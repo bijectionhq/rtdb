@@ -8,7 +8,7 @@ use crate::{
     instant::{Reduction, Sample},
     model::{Value, KEY_PREFIX},
     query::{Answer, Query, Shape, effective_limit},
-    recorded_answer::AnswerErasure,
+    query_witness::AnswerErasure,
 };
 use crate::key_walk::after_row;
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};

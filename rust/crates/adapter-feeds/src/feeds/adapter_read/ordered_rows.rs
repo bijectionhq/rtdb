@@ -15,7 +15,7 @@ use rtdb_typed_model::{
     index_projection::ordered_slices,
     planning::SelectionBasis,
     query::{Answer, Projection, ReadFootprint, SectionCursor, SectionPosition, Shape, effective_limit},
-    recorded_answer::{AnswerErasure, RowEvidence},
+    query_witness::{AnswerErasure, RowEvidence},
 };
 use rtdb_storage_encoding::zone_label::label_mask;
 use std::time::Instant;

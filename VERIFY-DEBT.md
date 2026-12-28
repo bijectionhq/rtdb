@@ -12377,3 +12377,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(read): require complete query witnesses for live replay (unverified)
   - [ ] Regenerate bindings and check builds, types and lint for hosted and embedded witness consumers. Run typed memory and engine replay tests, scoped erasure, indexed lookups, aggregate and host equivalence tests. Recheck answer-guard and derived-read-footprint shell mutations, census, and proof obligations for replay and retention.
+
+- [ ] refactor(read): share query replay admission and dependency keys (unverified)
+  - [ ] Rebuild and typecheck the query_witness module moves, regenerate crate-graph and verification inventories, lint both adapters and transaction paths. Run witness cache, invalid recipe, guard, contributor, watch, client, erasure and hosted/embedded parity cases. Recheck shell mutation coverage, Verus mounts and Lean read and transaction proofs.

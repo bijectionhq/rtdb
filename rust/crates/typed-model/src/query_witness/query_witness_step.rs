@@ -1,4 +1,4 @@
-//! Pure verified decision steps for `recorded_answer.rs`.
+//! Pure verified decision steps for `query_witness.rs`.
 //!
 //! Covers series-replay distance bounds, count-erasure reuse, ranked/spatial
 //! capture filtering, fused page-input pairing validation, membership interval
@@ -24,7 +24,7 @@ pub fn overlay_step<T>(first: Option<T>, local: T) -> T {
     }
 }
 
-/// Tag selecting the outer body envelope written by `RecordedAnswer::record_parts`.
+/// Tag selecting the outer body envelope written by `QueryReplay::record_parts`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -42,7 +42,7 @@ pub fn admits_series_replay_distance(through: u64, basis_pos: u64, window: u64) 
     through >= basis_pos && through - basis_pos <= window
 }
 
-/// Checks whether `RecordedAnswer::record` can reuse the pre-filter version set of an index-only count.
+/// Checks whether `QueryReplay::record` can reuse the pre-filter version set of an index-only count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (
@@ -153,7 +153,7 @@ pub fn should_update_live_at(instant: i64, cut: i64) -> bool {
     instant > cut
 }
 
-/// Checks whether a row is visible during `RecordedAnswer::agrees` replay.
+/// Checks whether a row is visible during `QueryReplay::agrees` replay.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> ((reads_expiry || live_at_time) && access_admits),
 ))]

@@ -40,20 +40,20 @@ fn query(area: SpatialArea, limit: u32) -> Query {
     }
 }
 
-fn agrees(db: &MemoryDatabase, answer: &RecordedAnswer) -> bool {
+fn agrees(db: &MemoryDatabase, answer: &QueryReplay) -> bool {
     let table = &db.state.tables[&table()];
     let rows: Vec<_> = table.rows.values().flat_map(|events| table.visible(events, |_| false)).collect();
     let slices = rows.iter().rev().map(|(row, event)| (row.as_ref(), event.origin(db.id).rank_position(event.version.ordinal)));
     answer.agrees(&table.def.def, slices, db.cut().system_time, RowAccess::All, None).unwrap()
 }
 
-fn page(db: &MemoryDatabase, query: &Query) -> (RankedPage<AdapterRow>, RecordedAnswer, Guard) {
+fn page(db: &MemoryDatabase, query: &Query) -> (RankedPage<AdapterRow>, QueryReplay, Guard) {
     let cut = db.cut();
     let read = complete(db.read(
         std::slice::from_ref(query), Some(cut.basis.position()), &ScopeFilter::Unrestricted, 1 << 22, cut.system_time, None,
     )).unwrap();
-    let sealed = read.recorded_answers.into_iter().next().flatten().expect("recorded spatial page");
-    let held = db.open_recorded_answer(&sealed.sealed, &sealed.recipe, &BTreeSet::new()).unwrap();
+    let sealed = read.query_dependencies.into_iter().next().flatten().expect("recorded spatial page");
+    let held = db.open_query_replay(&sealed, &BTreeSet::new()).unwrap();
     let Answer::Ranked(page) = read.result.answers.into_iter().next().unwrap().answer else { panic!("ranked page") };
     assert!(page.meta.is_none());
     assert!(agrees(db, &held), "{query:?}");

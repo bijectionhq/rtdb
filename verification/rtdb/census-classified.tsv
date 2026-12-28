@@ -1609,7 +1609,7 @@ rust/crates/adapter-feeds/src/read_tokens.rs	seal_scoped_claim	shell	seals the c
 rust/crates/adapter-feeds/src/read_tokens.rs	seal_section_cursor	shell	is_own decides; seals the payload and returns it only after check_readable
 rust/crates/adapter-feeds/src/read_tokens.rs	seal_witness	shell	is_own decides; seals the payload and returns it only after check_readable
 rust/crates/adapter-feeds/src/read_tokens.rs	with_writer	shell	hands the writer the custody of the answers
-rust/crates/adapter-feeds/src/read_tokens/custody.rs	redeem	shell	Reads HeldAnswers::get for the same handle. The answer-guard rule requires RecordedAnswer::is_recorded_body on those exact bytes before returning them.
+rust/crates/adapter-feeds/src/read_tokens/custody.rs	redeem	shell	Reads HeldAnswers::get for the same handle. The answer-guard rule requires QueryReplay::is_recorded_body on those exact bytes before returning them.
 rust/crates/adapter-feeds/src/retained_batches.rs	batch_cuts	shell	Reads both position_before keys under the same head and passes the results to batch_clock and cut_pair.
 rust/crates/adapter-feeds/src/retained_batches.rs	bound	shell	Asks the captured fold for the restore bound on the requested positions.
 rust/crates/adapter-feeds/src/retained_batches.rs	check_resume	shell	delegates resume validation to the folded metadata
@@ -33969,7 +33969,7 @@ rust/crates/tx/src/transact.rs	feature_required	shell	puts one fixed error code 
 rust/crates/tx/src/transact.rs	guards_can_rebind	shell	is_rebindable_guard decides over each guard
 rust/crates/tx/src/transact.rs	is_plain_batch	shell	asks_rows_only, answers_rows_only and records_rows_only decide
 rust/crates/tx/src/transact.rs	ledger_subjects	shell	entry_count, custody_count, resolution_count and part_count decide, and Held::subjects sums
-rust/crates/tx/src/transact.rs	open_adapter_answer	shell	opens both sealed tokens before it redeems the answer that they name
+rust/crates/tx/src/transact.rs	open_query_replay	shell	opens both sealed tokens before it redeems the answer that they name
 rust/crates/tx/src/transact.rs	open_adapter_guards	shell	Cache each witness or answer opening and charge the submission for each new check.
 rust/crates/tx/src/transact.rs	open_adapter_witnesses	shell	opens every guard of an adapter submission
 rust/crates/tx/src/transact.rs	open_guard_answer	shell	Redeem the authenticated recipe and pass its selection and writer binding to guard_answer.
@@ -36909,65 +36909,65 @@ rust/crates/typed-engine/src/read/work.rs	refused	shell	takes the work and clear
 rust/crates/typed-engine/src/read/work.rs	returned	shell	names the served report of each answer; returned_rows counts its rows
 rust/crates/typed-engine/src/read/work.rs	returned_rows	shell	names the rows of each kind of answer
 rust/crates/typed-engine/src/read/work.rs	served_exactly	shell	reason_stands decides whether the reason stays
-rust/crates/typed-engine/src/recorded_answer.rs	admit_membership_erasure	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	admits_dependency	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	admitted_data_rows	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	agrees	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	agrees_series	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	agrees_signed_answer	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	agrees_spatial	shell	feeds admitted staged rows to the replay window and dispatches to the region or distance walk
-rust/crates/typed-engine/src/recorded_answer.rs	agrees_spatial_distance	shell	charges reached versions, submits competitive pieces to the ranked window and asks the probe to widen while pieces remain
-rust/crates/typed-engine/src/recorded_answer.rs	agrees_spatial_region	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	agrees_spatial_region_walk	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	agrees_total	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	agrees_total_carries	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	agrees_total_fold	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	can_record	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	capture	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	capture_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	capture_early_query	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	capture_erasure	shell	routes scans through needs_table_erasure and reads visible registry sections for admit_membership_erasure
-rust/crates/typed-engine/src/recorded_answer.rs	capture_finalize	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	capture_footprint	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	capture_live_summary	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	capture_prepare	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	capture_query_with_predicate	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	capture_table_erasure	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	clock_at_ordering	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	collect_membership_keys	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	data_row_units	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	digest_ranked	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	digest_summary	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	finish_total_answer	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	fold_total_rows	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	into_live_witness	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	is_ordered_page	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	is_ranked_or_fuse_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	is_spatial_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	logical_position	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	observed	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	open_recorded	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	reads_ordered_candidates	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	recipe_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	record	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	record_pages	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	record_parts	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	replays	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	replays_sections	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	requires_local_signed_replay	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	same_count_selection	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	scored_rows	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	selected_places	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	serialize	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	spatial_pieces	shell	groups slices accepted by spatial_replay_row_admitted by place, id and version
-rust/crates/typed-engine/src/recorded_answer.rs	staged_dependencies	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	staged_expired_at	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	through_cursor	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	validate_fuse_len	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	validate_fuse_pairing	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	validate_fuse_slot	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	value_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
+rust/crates/typed-engine/src/query_witness.rs	admit_membership_erasure	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	admits_dependency	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	admitted_data_rows	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	agrees	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	agrees_series	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	agrees_signed_answer	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	agrees_spatial	shell	feeds admitted staged rows to the replay window and dispatches to the region or distance walk
+rust/crates/typed-engine/src/query_witness.rs	agrees_spatial_distance	shell	charges reached versions, submits competitive pieces to the ranked window and asks the probe to widen while pieces remain
+rust/crates/typed-engine/src/query_witness.rs	agrees_spatial_region	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	agrees_spatial_region_walk	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	agrees_total	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	agrees_total_carries	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	agrees_total_fold	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	can_record	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	capture	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	capture_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	capture_early_query	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	capture_erasure	shell	routes scans through needs_table_erasure and reads visible registry sections for admit_membership_erasure
+rust/crates/typed-engine/src/query_witness.rs	capture_finalize	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	capture_footprint	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	capture_live_summary	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	capture_prepare	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	capture_query_with_predicate	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	capture_table_erasure	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	clock_at_ordering	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	collect_membership_keys	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	data_row_units	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	digest_ranked	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	digest_summary	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	finish_total_answer	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	fold_total_rows	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	into_live_witness	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	is_ordered_page	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	is_ranked_or_fuse_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	is_spatial_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	logical_position	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	observed	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	open_recorded	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	reads_ordered_candidates	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	recipe_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	record	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	record_pages	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	record_parts	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	replays	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	replays_sections	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	requires_local_signed_replay	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	same_count_selection	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	scored_rows	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	selected_places	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	serialize	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	spatial_pieces	shell	groups slices accepted by spatial_replay_row_admitted by place, id and version
+rust/crates/typed-engine/src/query_witness.rs	staged_dependencies	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	staged_expired_at	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	through_cursor	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	validate_fuse_len	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	validate_fuse_pairing	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	validate_fuse_slot	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	value_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-model/src/replication/history.rs	append	shell	drops the oldest release of a full history and adds one; replication_step::next_sequence and is_full decide
 rust/crates/typed-model/src/replication/history.rs	deserialize	shell	reads the image; replication_step::is_lawful_span decides whether it is one
 rust/crates/typed-model/src/replication/history.rs	end	shell	reads the floor of a collected prefix; replication_w33_step::ending decides
@@ -37590,7 +37590,7 @@ rust/crates/typed-memory/src/memory.rs	next_back	shell	thin variant projection o
 rust/crates/typed-memory/src/memory.rs	next_expiry	shell	reads the first entry of the expiry index of an ordinary history
 rust/crates/typed-memory/src/memory.rs	note_ledger	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	of	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/typed-memory/src/memory.rs	open_recorded_answer	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-memory/src/memory.rs	open_query_replay	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	open_retained	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	open_witness	shell	Opens the guard token with the database sealer and passes the derived read payload to WitnessEvidence::decode.
 rust/crates/typed-memory/src/memory.rs	origin	shell	delegates put origin attribution to memory_step::decide_put_origin or builds AdapterOrigin
@@ -39542,24 +39542,24 @@ rust/crates/typed-model/src/read/series/range.rs	remove	shell	rebuilds the branc
 rust/crates/typed-model/src/read/series/range.rs	shared	shell	counts the leading bits that two instants share
 rust/crates/typed-model/src/read/series/range.rs	split	shell	range_step::left_end decides; stores both parts
 rust/crates/typed-model/src/read/series/range.rs	visit	shell	walks the runs of a gap in order; range_step::excludes, Span::intact_in and stands decide what is asked and descended
-rust/crates/typed-model/src/recorded_answer.rs	add_unit_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	add_unit_refs	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	add_units	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	add_version	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	add_version_id	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	check	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	contains_unit	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	contains_version	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	decode_recorded_body	shell	Strips the matching answer tag and decodes the remaining bytes with that exact size limit, mapping failures to an invalid read token.
-rust/crates/typed-model/src/recorded_answer.rs	facts	shell	Projects the query shape, staging, placement, membership and section facts into the inputs of recordable.
-rust/crates/typed-model/src/recorded_answer.rs	from	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	holds	shell	Passes the query facts and aggregate pagination flag to recordable.
-rust/crates/typed-model/src/recorded_answer.rs	intersects	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	is_recorded_body	shell	Checks the three supported answer prefixes without decoding the payload.
-rust/crates/typed-model/src/recorded_answer.rs	open	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	reads	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-model/src/recorded_answer.rs	recordable_page	shell	forwards query membership and aggregate pagination to holds
-rust/crates/typed-model/src/recorded_answer.rs	recorded_erasure	shell	Returns the cut and erasure evidence from the same decoded answer, propagating decoding errors.
+rust/crates/typed-model/src/query_witness.rs	add_unit_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	add_unit_refs	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	add_units	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	add_version	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	add_version_id	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	check	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	contains_unit	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	contains_version	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	decode_recorded_body	shell	Strips the matching answer tag and decodes the remaining bytes with that exact size limit, mapping failures to an invalid read token.
+rust/crates/typed-model/src/query_witness.rs	facts	shell	Projects the query shape, staging, placement, membership and section facts into the inputs of recordable.
+rust/crates/typed-model/src/query_witness.rs	from	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	holds	shell	Passes the query facts and aggregate pagination flag to recordable.
+rust/crates/typed-model/src/query_witness.rs	intersects	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	is_recorded_body	shell	Checks the three supported answer prefixes without decoding the payload.
+rust/crates/typed-model/src/query_witness.rs	open	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	reads	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-model/src/query_witness.rs	recordable_page	shell	forwards query membership and aggregate pagination to holds
+rust/crates/typed-model/src/query_witness.rs	recorded_erasure	shell	Returns the cut and erasure evidence from the same decoded answer, propagating decoding errors.
 rust/crates/typed-model/src/replication.rs	admit_custody	shell	obtains ancestry for an owned span and maps the custody verdict to the archive refusal
 rust/crates/typed-model/src/replication.rs	advanced	shell	maps the answer of replication_w33_step::advance
 rust/crates/typed-model/src/replication.rs	affected	shell	intersects the closed units with those of the predecessor

@@ -374,10 +374,10 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         let mut rows = read.rows;
         assert_eq!(rows.cut, memory.cut);
         assert_eq!(memory.recorded.len(), usize::from(record));
-        assert_eq!(rows.recorded_answers.len(), memory.recorded.len());
-        assert_eq!(rows.recorded_answers.first().is_some_and(Option::is_some), record);
+        assert_eq!(rows.query_dependencies.len(), memory.recorded.len());
+        assert_eq!(rows.query_dependencies.first().is_some_and(Option::is_some), record);
         assert_eq!(memory.recorded.first().is_some_and(Option::is_some), record);
-        let held = match (rows.recorded_answers.first().cloned().flatten(), memory.recorded.pop().flatten()) {
+        let held = match (rows.query_dependencies.first().cloned().flatten(), memory.recorded.pop().flatten()) {
             (Some(recorded), Some(embedded)) => {
                 let tokens = self.hosted.read_tokens();
                 let hosted = rows.hold_answer(&tokens, &recorded).await.unwrap().guard();

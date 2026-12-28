@@ -41,7 +41,7 @@ use rtdb_typed_engine::seek::PlaceSeeks;
 use crate::erased_units;
 use rtdb_index::section::{SectionKey, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect as Matched, Use}, witness::WitnessEvidence};
-use rtdb_typed_engine::recorded_answer::RecordedAnswer;
+use rtdb_typed_engine::query_witness::QueryReplay;
 
 /// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do, and at most.
 pub use rtdb_domain::retry_identity::RECEIPT_RETENTION as ADAPTER_RECEIPT_RETENTION;

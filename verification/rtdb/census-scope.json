@@ -1672,9 +1672,9 @@
     "rust/crates/typed-engine/src/storage/feed.rs::resident": {
       "test": "rust/crates/typed-engine/src/storage/feed.rs::a_resident_feed_takes_a_ready_page_and_refuses_a_wait"
     },
-    "rust/crates/typed-engine/src/recorded_answer.rs::capture_erasure": {
+    "rust/crates/typed-engine/src/query_witness.rs::capture_erasure": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed-engine/src/recorded_answer.rs::a_fused_guard_rechecks_only_staged_inputs_live_at_capture"
+      "test": "rust/crates/typed-engine/src/query_witness.rs::a_fused_guard_rechecks_only_staged_inputs_live_at_capture"
     },
     "rust/crates/writer/src/pipeline/erasure/hold.rs::settle_stream": {
       "model": "WriterConcurrency",

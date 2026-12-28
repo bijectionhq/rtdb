@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use rtdb_index::section::{IndexRead, SectionKey};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
-use crate::recorded_answer::RowEvidence;
+use crate::query_witness::RowEvidence;
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::{
     filter::{Predicate, ValidSelect}, model::{Row, TableDef, TableName},
@@ -72,19 +72,6 @@ impl From<Read> for Query {
                 section_after: None,
             },
         }
-    }
-}
-
-/// A query dependency and its authenticated replay input, carried as a unit.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct QueryWitness {
-    pub sealed: Vec<u8>,
-    pub recipe: Vec<u8>,
-}
-
-impl QueryWitness {
-    pub fn guard(self) -> crate::submit::Guard {
-        crate::submit::Guard::Query(self)
     }
 }
 

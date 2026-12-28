@@ -57,7 +57,7 @@ pub enum Owed {
     ForkPins,
     OwnerCounters,
     /// The recorded answer to a retry key.
-    RecordedAnswers,
+    QueryReplays,
     Reservations,
     StagedPublications,
     /// Terminal principal revocations.
@@ -173,7 +173,7 @@ pub open spec fn is_final(owed: Owed) -> bool { owed is FamilyErases || owed is 
 
 /// Somebody holds its name and asks for it again.
 pub open spec fn asked_by_name(owed: Owed) -> bool {
-    owed is EraseReceipts || owed is RecordedAnswers || owed is Reservations || owed is StagedPublications
+    owed is EraseReceipts || owed is QueryReplays || owed is Reservations || owed is StagedPublications
 }
 
 pub open spec fn parent_lives(succession: Succession) -> bool { succession is Branch || succession is Continue }
@@ -275,7 +275,7 @@ pub fn inherit(succession: Succession, owed: Owed) -> Fate {
             Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Unneeded },
         },
         // A filtered fork takes none, because the rows that an answer tells of can be missing there.
-        Owed::RecordedAnswers => match succession {
+        Owed::QueryReplays => match succession {
             Branch | Continue | Loss | Region => TakenOver { form: Form::AtCut, timer: Timer::Unneeded },
             Restore => TakenOver { form: Form::AtHead, timer: Timer::Unneeded },
         },
@@ -372,7 +372,7 @@ pub fn timers(succession: Succession) -> Timers {
         .with(inherit(succession, Owed::ScopedHolds))
         .with(inherit(succession, Owed::ForkPins))
         .with(inherit(succession, Owed::OwnerCounters))
-        .with(inherit(succession, Owed::RecordedAnswers))
+        .with(inherit(succession, Owed::QueryReplays))
         .with(inherit(succession, Owed::Reservations))
         .with(inherit(succession, Owed::StagedPublications))
         .with(inherit(succession, Owed::Revocations))

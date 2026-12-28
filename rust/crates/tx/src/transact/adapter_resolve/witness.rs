@@ -136,7 +136,7 @@ fn first_recheck(
 pub(super) fn witnessed_changes(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_domain::scope::ScopeFilter,
-    answer: Option<&RecordedAnswer>,
+    answer: Option<&QueryReplay>,
 ) -> Result<WitnessCheck> {
     Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, answer)? {
         None => WitnessCheck::Invalid,
@@ -261,7 +261,7 @@ fn captured_basis(
 type ReplayRequest<'a> = Option<(&'a super::answer_replay::AnswerReplays, &'a (Vec<u8>, rtdb_storage_encoding::hash::Digest))>;
 
 pub(super) fn answer_changed(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &QueryReplay,
     scope: &rtdb_domain::scope::ScopeFilter, time: Timestamp,
     replay: ReplayRequest<'_>,
 ) -> Result<WitnessCheck> {
@@ -290,7 +290,7 @@ pub(super) fn answer_changed(
 #[derive(Clone, Copy)]
 struct AnswerComparison<'a, 'v> {
     view: &'a View<'v>,
-    answer: &'a RecordedAnswer,
+    answer: &'a QueryReplay,
     scope: &'a rtdb_domain::scope::ScopeFilter,
     time: Timestamp,
     access: RowAccess<'a>,
@@ -459,7 +459,7 @@ fn registry_place_rows<'a>(
 
 /// Judges the answer of an instant series, which is selected again over the whole manifest. `first` is what its witness saw change.
 fn series_changed(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &QueryReplay,
     scope: &rtdb_domain::scope::ScopeFilter, time: Timestamp, first: Option<Version>,
 ) -> Result<WitnessCheck> {
     let query = answer.query();
@@ -488,7 +488,7 @@ fn series_changed(
 
 /// The version of the first edit since the answer that reaches what was `selected` again and that the reader may see.
 fn first_series_edit(
-    view: &View<'_>, answer: &RecordedAnswer, scope: &rtdb_domain::scope::ScopeFilter,
+    view: &View<'_>, answer: &QueryReplay, scope: &rtdb_domain::scope::ScopeFilter,
     selected: &rtdb_typed_model::read::series::Selection, agrees: bool,
 ) -> Option<u64> {
     let query = answer.query();
@@ -504,7 +504,7 @@ fn first_series_edit(
 /// witness is invalid there.
 fn witness_part_at(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_domain::scope::ScopeFilter, use_as: Use, answer: Option<&RecordedAnswer>,
+    scope: &rtdb_domain::scope::ScopeFilter, use_as: Use, answer: Option<&QueryReplay>,
 ) -> Result<Option<WitnessPart>> {
     let at = witness.cut();
     let latest = view.cut.frontier(view.head.applied_version()).0;
@@ -560,7 +560,7 @@ struct WitnessRead<'a, 'v> {
     witness: &'a WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &'a rtdb_domain::scope::ScopeFilter,
     use_as: Use,
-    answer: Option<&'a RecordedAnswer>,
+    answer: Option<&'a QueryReplay>,
     at: Cut,
     latest: u64,
     predicate: Predicate,
@@ -722,7 +722,7 @@ impl WitnessRead<'_, '_> {
             .filter(|event| witness_step::is_judged(event_version(event), until)).collect();
         let folded_group = self.folded_group(&basis.sections);
         let deadlines = Self::deadlines(&histories, folded_group.is_some())?;
-        let valid = (!answer.is_some_and(RecordedAnswer::is_aggregate_page)).then_some(predicate.valid);
+        let valid = (!answer.is_some_and(QueryReplay::is_aggregate_page)).then_some(predicate.valid);
         let mut commits = crate::typed::derive::witness_commits(defined, generation, histories, at, valid, access, label, witness.footprint())?;
         if let Some(section) = folded_group {
             self.add_transfers(basis, section, &deadlines, &mut commits);

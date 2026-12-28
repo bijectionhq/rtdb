@@ -1051,7 +1051,7 @@ Direct unit closure always masks a dependent receipt, while a folded dependency 
 This is the embedded comparison for RG-215 (`llm-wiki/wiki/kernel/writes.md`), conditional on current admission, family opening and the normalized Submit fingerprint including applicable procedure and custody bindings.
 It supplies no equality with a hosted admission digest.
 
-`held_reopened` rebuilds the handle from position and body and preserves the erasure descriptor for `open_recorded_answer`.
+`held_reopened` rebuilds the handle from position and body and preserves the erasure descriptor for `open_query_replay`.
 Both tokens, retained-cut access, erasure checks and recipe validation remain necessary.
 `book_roundtrip` retains limits, fence, succession and ordered live turns with principal, lapse and footprint (SHARD-v2 R40 and R60 §3).
 `sequence_matters` distinguishes the next eligible grant after no issue from one after a lapsed first grant.

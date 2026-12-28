@@ -1,12 +1,12 @@
 //! Cross-step invariants over the pure state-machine decision modules carved from
-//! `rtdb-typed-model` and `rtdb-typed-engine` (`seek`, `planning`, `recorded_answer`, `query`, `read/primary`) and
+//! `rtdb-typed-model` and `rtdb-typed-engine` (`seek`, `planning`, `query_witness`, `query`, `read/primary`) and
 //! `rtdb-typed-memory` (`memory/purge`).
 
 use crate::planning_step;
 use crate::primary_step;
 use crate::purge_step;
 use crate::query_step;
-use crate::recorded_answer_step;
+use crate::query_witness_step;
 use crate::seek_step;
 use vstd::prelude::*;
 
@@ -86,27 +86,27 @@ fn planning_access_window_and_multiplier_invariants_hold(
 
 /// Recorded-answer replay bounds reject backward cuts, ranked capture requires a derived
 /// footprint, body tag selection is total, and visibility requires access admission.
-fn recorded_answer_replay_and_tag_invariants_hold(
+fn query_witness_replay_and_tag_invariants_hold(
     through: u64, basis: u64, window: u64, instant: i64, cut: i64,
 ) {
-    let derived = recorded_answer_step::ranked_capture_refused(true, false);
+    let derived = query_witness_step::ranked_capture_refused(true, false);
     assert(!derived);
-    let places = recorded_answer_step::ranked_capture_refused(true, true);
+    let places = query_witness_step::ranked_capture_refused(true, true);
     assert(places);
-    let crce = recorded_answer_step::can_reuse_count_erasure(true, true, true, true, true, true);
+    let crce = query_witness_step::can_reuse_count_erasure(true, true, true, true, true, true);
     assert(!crce);
-    let rbtk0 = recorded_answer_step::recorded_body_tag_kind(true, true);
+    let rbtk0 = query_witness_step::recorded_body_tag_kind(true, true);
     assert(rbtk0 is AggregatePage);
-    let rbtk1 = recorded_answer_step::recorded_body_tag_kind(false, true);
+    let rbtk1 = query_witness_step::recorded_body_tag_kind(false, true);
     assert(rbtk1 is LiveAggregate);
-    let rbtk2 = recorded_answer_step::recorded_body_tag_kind(false, false);
+    let rbtk2 = query_witness_step::recorded_body_tag_kind(false, false);
     assert(rbtk2 is Ordinary);
-    let arv = recorded_answer_step::agrees_row_visible(true, true, false);
+    let arv = query_witness_step::agrees_row_visible(true, true, false);
     assert(!arv);
-    if recorded_answer_step::admits_series_replay_distance(through, basis, window) {
+    if query_witness_step::admits_series_replay_distance(through, basis, window) {
         assert(through >= basis && through - basis <= window);
     }
-    if recorded_answer_step::should_update_live_at(instant, cut) {
+    if query_witness_step::should_update_live_at(instant, cut) {
         assert(instant > cut);
     }
 }

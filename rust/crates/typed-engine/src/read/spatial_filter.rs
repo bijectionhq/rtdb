@@ -4,7 +4,7 @@
 use rtdb_typed_model::{
     index_projection::section_key, model::{Defined, Row},
     planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis}, query::{Answer, Query, ReadFootprint, Shape},
-    read::{invalid_predicate, AccessPath, AdapterOrigin, AdapterRow}, recorded_answer::{AnswerErasure, RowEvidence},
+    read::{invalid_predicate, AccessPath, AdapterOrigin, AdapterRow}, query_witness::{AnswerErasure, RowEvidence},
 };
 use super::{
     answer_step, index, range_footprint, require_point_groups, row_answer_bounded, row_key, spatial_ranges, Admission, BTreeSet,

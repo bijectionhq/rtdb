@@ -310,8 +310,8 @@ fn covered_rejection_precedes_corrupt_geometry_on_index_scan_and_replay() {
         let count = query(Filter::And(vec![Filter::And(vec![inside()]), open]), Shape::Count);
         let empty = read(&db, count, &ScopeFilter::Unrestricted);
         assert_eq!(empty.result.answers[0].answer, Answer::Count(0));
-        let sealed = empty.recorded_answers.into_iter().next().flatten().unwrap();
-        let held = db.open_recorded_answer(&sealed.sealed, &sealed.recipe, &BTreeSet::new()).unwrap();
+        let sealed = empty.query_dependencies.into_iter().next().flatten().unwrap();
+        let held = db.open_query_replay(&sealed, &BTreeSet::new()).unwrap();
         row.columns.insert("location".into(), Value::Geometry(vec![1, 2, 3]));
         let replay = |row: &Row| held.agrees(&def, std::iter::once((row, (Version(2), 0))), db.cut().system_time, RowAccess::All, None);
         assert!(replay(&row).unwrap());
@@ -366,7 +366,7 @@ fn every_row_and_ranked_residual_reports_the_unreadable_stored_row() {
     let mut count = query(inside(), Shape::Count);
     let at = db.cut().basis.position();
     let observed = complete(db.read(std::slice::from_ref(&count), Some(at), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None)).unwrap();
-    let held = observed.recorded_answers.into_iter().next().flatten().unwrap();
+    let held = observed.query_dependencies.into_iter().next().flatten().unwrap();
     count.shape = Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
         witness: held, columns: ["body".into()].into(), after: None,
     });

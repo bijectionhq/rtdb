@@ -120,7 +120,7 @@ impl<'a> PredecessorView<'a> {
     }
 
     fn compare_ranked_answer(
-        &self, answer: &RecordedAnswer, defined: &Defined, places: BTreeSet<Vec<u8>>, time: Timestamp, access: RowAccess<'_>,
+        &self, answer: &QueryReplay, defined: &Defined, places: BTreeSet<Vec<u8>>, time: Timestamp, access: RowAccess<'_>,
     ) -> Result<bool, WitnessError> {
 
         let cut = TimedCut { system_time: time, ..self.db.cut() };
@@ -615,9 +615,9 @@ impl Predecessor for PredecessorView<'_> {
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;
         self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false, self.erased).map_err(|_| WitnessError::Invalid)
     }
-    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> {
+    fn answer_conflict(&self, dependency: &rtdb_typed_model::query_witness::QueryWitness, time: Timestamp) -> Result<Option<Version>, WitnessError> {
         let invalid = |_| WitnessError::Invalid;
-        let answer = self.db.open_recorded_answer(sealed, recipe, self.erased).map_err(invalid)?;
+        let answer = self.db.open_query_replay(dependency, self.erased).map_err(invalid)?;
         let witness = answer.witness();
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(invalid)?;
         let (query, at) = (answer.query(), witness.cut());
@@ -680,7 +680,7 @@ impl PredecessorView<'_> {
 
     fn series_answer_conflict(
         &self,
-        answer: &RecordedAnswer,
+        answer: &QueryReplay,
         before: &State,
         table: &Table,
         time: Timestamp,
@@ -753,14 +753,14 @@ impl PredecessorView<'_> {
         })
     }
 
-    fn answer_ordered_or_corpus(answer: &RecordedAnswer, table: &Table, access: RowAccess<'_>, label: Option<&str>) -> bool {
+    fn answer_ordered_or_corpus(answer: &QueryReplay, table: &Table, access: RowAccess<'_>, label: Option<&str>) -> bool {
         answer.reads_ordered_candidates(&table.def.def, access, label)
             || matches!(answer.query().shape, Shape::Text { .. } | Shape::Fuse { .. })
     }
 
     fn answer_change_possible(
         &self,
-        answer: &RecordedAnswer,
+        answer: &QueryReplay,
         before: &State,
         table: &Table,
         time: Timestamp,
@@ -810,7 +810,7 @@ impl PredecessorView<'_> {
 
     fn replay_answer_conflict(
         &self,
-        answer: RecordedAnswer,
+        answer: QueryReplay,
         table: &Table,
         members: Option<BTreeSet<Vec<u8>>>,
         time: Timestamp,
@@ -834,7 +834,7 @@ impl PredecessorView<'_> {
 
     fn replay_aggregate_answer(
         &self,
-        answer: &RecordedAnswer,
+        answer: &QueryReplay,
         table: &Table,
         members: &Option<BTreeSet<Vec<u8>>>,
         time: Timestamp,
@@ -860,7 +860,7 @@ impl PredecessorView<'_> {
 
     fn replay_rows_or_total_answer(
         &self,
-        answer: &RecordedAnswer,
+        answer: &QueryReplay,
         table: &Table,
         members: Option<BTreeSet<Vec<u8>>>,
         time: Timestamp,
@@ -891,7 +891,7 @@ impl PredecessorView<'_> {
 
     fn replay_total_agrees(
         &self,
-        answer: &RecordedAnswer,
+        answer: &QueryReplay,
         table: &Table,
         rows: &ReplayRows<'_>,
         members: &Option<BTreeSet<Vec<u8>>>,

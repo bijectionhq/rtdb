@@ -8,7 +8,7 @@
 \* rust/crates/session (capture.rs, connection/attached_connection.rs,
 \*   connection/attached_session.rs, connection/placed_write.rs, scan_dispatch.rs,
 \*   serving/multi.rs, statement_time.rs, txn.rs),
-\* rust/crates/typed-engine (read.rs, read/operator_cases.rs, recorded_answer.rs),
+\* rust/crates/typed-engine (read.rs, read/operator_cases.rs, query_witness.rs),
 \* rust/crates/typed-memory (memory/predecessor.rs, memory/source.rs),
 \* rust/crates/history (basis.rs), and rust/crates/tx (transact/outcome.rs).
 EXTENDS Naturals, FiniteSets

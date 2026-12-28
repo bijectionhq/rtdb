@@ -11,7 +11,7 @@ use rtdb_typed_memory::{
 };
 use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeLimits, Changes}, interest::Selection, query::Query,
-    read::QueryWitness, replication::observation, submit::{Evidence, Refusal, Submit},
+    query_witness::QueryWitness, replication::observation, submit::{Evidence, Refusal, Submit},
 };
 use rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
@@ -22,12 +22,12 @@ pub struct Watch(RegisteredWitness);
 pub struct Page {
     pub cut: TimedCut,
     pub result: ReadResult,
-    pub recorded_answers: Vec<Option<QueryWitness>>,
+    pub query_dependencies: Vec<Option<QueryWitness>>,
 }
 
 impl Page {
     fn answered(read: MemoryRead) -> Self {
-        Self { cut: read.cut, result: read.result, recorded_answers: read.recorded_answers }
+        Self { cut: read.cut, result: read.result, query_dependencies: read.query_dependencies }
     }
 }
 

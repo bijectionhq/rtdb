@@ -148,7 +148,7 @@ pub enum Guard {
     /// [`GuardToken`](rtdb_index::guard_token::GuardToken), exactly as the read answered it.
     Witnessed { sealed: Vec<u8> },
     /// Re-evaluate the query only when its authenticated dependency may have changed.
-    Query(crate::read::QueryWitness),
+    Query(crate::query_witness::QueryWitness),
     Global { record: GlobalRef, generation: Version },
 }
 

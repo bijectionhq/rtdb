@@ -68,8 +68,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/recorded_answer.rs",
-        "rust/crates/typed-engine/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/typed-engine/src/query_witness.rs"
       ],
       "require": {
         "recorded Rows carry their bounded erasure evidence without a second data seek": "(?s)let erasure = if matches!\\(query\\.shape, Shape::InstantSeries\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{\\s*let Some\\(evidence\\) = answer\\.row_erasure\\.clone\\(\\) else \\{ return Ok\\(None\\); \\};\\s*evidence\\.erasure\\s*\\} else \\{\\s*AnswerErasure::default\\(\\)\\s*\\};\\s*Ok\\(Some\\(Self \\{ witness, query, digest, spans_places, erasure, aggregate_page, live_summary \\}\\)\\).*?let mut erasure = self\\.erasure\\.clone\\(\\);.*?if access != RowAccess::Hidden && !matches!\\(self\\.query\\.shape, Shape::InstantSeries\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{.*?source\\.rows"

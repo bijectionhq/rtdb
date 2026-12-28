@@ -236,7 +236,7 @@ theorem before_iff {α : Type} (s : Image) (legal : s.pins.floor ≤ s.pins.head
           old, dropped, keep, ahead, Nat.le_of_not_gt ahead]
 
 /-- One already authenticated handle and matching recipe, under the
-unit-only erasure check of MemoryDatabase.open_recorded_answer. -/
+unit-only erasure check of MemoryDatabase.open_query_replay. -/
 def Image.redeem (s : Image) (c key : Nat) : Option Nat :=
   match s.read c (fun _ closed => closed) with
   | .answer closed => do

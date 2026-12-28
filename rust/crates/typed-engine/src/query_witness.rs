@@ -4,8 +4,8 @@ use rtdb_typed_model::{
     model::{Defined, F64, IndexKind, Row, TableDef, TableName},
     query::{spatial::Met, AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape},
     read::{primary_position, ReadSections, TypedAnswer},
-    recorded_answer::{
-        facts, holds, recordable::{recordable, Asked}, recordable_page, recorded_answer_step,
+    query_witness::{
+        facts, holds, recipe_digest, recordable::{recordable, Asked}, recordable_page, query_witness_step,
         AGGREGATE_PAGE_ENCODING, AnswerErasure, HELD_ENCODING, LIVE_AGGREGATE_ENCODING,
         RecordedBody, RecordedKind, RowEvidence,
     },
@@ -18,6 +18,7 @@ use rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest};
 use rtdb_value::{error::{IncorrectKind, Kind, Result}, id::TableRef, timestamp::Timestamp};
 use rtdb_domain::scope::{RowAccess, ScopeFilter};
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use sha2::{Digest as _, Sha256};
 
 use rtdb_index::{derive::signed, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, TokenPayload}, section::{SectionKey, Sign, WideSummary}, total};
@@ -41,7 +42,7 @@ use registry_reads::{Noted, Part, Sought, reads_what_is_named};
 
 /// Authenticated recipe and digest of a complete logical answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecordedAnswer {
+pub struct QueryReplay {
     witness: WitnessEvidence<WitnessSelection, SummaryWitness>,
     query: Query,
     digest: Digest,
@@ -62,10 +63,6 @@ struct RecordedBodyRef<'a> {
 
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x03";
 const LIVE_AGGREGATE_RECIPE: &[u8] = b"rtdb.answer-recipe.live-aggregate\x02";
-
-pub fn recipe_digest(recipe: &[u8]) -> Digest {
-    Sha256::new_with_prefix(b"rtdb.read/answer-recipe-digest/v1\0").chain_update(recipe).finalize().into()
-}
 
 /// A visible slice and the spatial tie breakers supplied by its originating put.
 type ReplaySlice<'a> = (&'a Row, (Version, u64));
@@ -143,7 +140,7 @@ impl crate::read::ReadResult {
         match (&query.shape, &answer.answer) {
             (Shape::Fuse { components, .. }, Answer::Fused { footprints, .. }) => {
                 let Some((&slot, windows)) = inputs.next() else { return Err(AnswerReadToken::invalid()); };
-                if recorded_answer_step::fuse_pairing_slot_mismatch(
+                if query_witness_step::fuse_pairing_slot_mismatch(
                     slot != index,
                     windows.len() != components.len(),
                     footprints.len() != windows.len(),
@@ -173,19 +170,19 @@ impl crate::read::ReadResult {
     pub async fn record_pages<S: SectionSource, T>(
         &self, source: &S, budget: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut,
         incarnation: u64, scope: &ScopeFilter, queries: &[Query], record_answers: bool,
-        mut retain: impl FnMut(RecordedAnswer) -> Result<T>,
+        mut retain: impl FnMut(QueryReplay) -> Result<T>,
     ) -> Result<PageRecords<T>> {
         let mut records = PageRecords { answers: Vec::new(), components: BTreeMap::new() };
         if !record_answers { return Ok(records); }
         self.validate_fuse_pairing(queries)?;
         records.answers.reserve(queries.len());
         for (index, (query, answer)) in queries.iter().zip(&self.answers).enumerate() {
-            let recorded = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, query, answer).await?;
+            let recorded = QueryReplay::record(source, budget, definitions, cut, incarnation, scope, query, answer).await?;
             if recorded.is_none() && let Some(queries) = query.fuse_queries() {
                 let inputs = self.fuse_inputs.get(&index).ok_or_else(AnswerReadToken::invalid)?;
                 let mut components = Vec::with_capacity(inputs.len());
                 for (component, input) in queries.zip(inputs) {
-                    let record = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, &component, input).await?;
+                    let record = QueryReplay::record(source, budget, definitions, cut, incarnation, scope, &component, input).await?;
                     components.push(record.map(&mut retain).transpose()?);
                 }
                 records.components.insert(index, components);
@@ -202,7 +199,7 @@ pub fn can_record(query: &Query) -> bool {
     recordable(Asked { stamped: false, ..facts(query, query.predicate.has_membership()) }, false)
 }
 
-impl RecordedAnswer {
+impl QueryReplay {
     fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>, captured: Timestamp) -> bool {
         if !can_record(query) { return false; }
         let selectors: Vec<_> = query.predicate.memberships()
@@ -235,7 +232,7 @@ impl RecordedAnswer {
         incarnation: u64, scope: &ScopeFilter, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {
         let Some(mut recorded) = Self::capture(cut, incarnation, scope, query, answer)? else { return Ok(None); };
-        let reuse = recorded_answer_step::can_reuse_count_erasure(
+        let reuse = query_witness_step::can_reuse_count_erasure(
             matches!(query.shape, Shape::Count | Shape::CompleteCount),
             query.predicate.closed_places().is_some(),
             query.staged.is_empty(),
@@ -310,7 +307,7 @@ impl RecordedAnswer {
         let bounded = Self::capture_early_query(query, answer)?;
         let active = match &bounded { Some(q) => q, None => query };
         let footprint = Self::capture_footprint(answer);
-        if recorded_answer_step::ranked_capture_refused(
+        if query_witness_step::ranked_capture_refused(
             Self::is_ranked_or_fuse_shape(&active.shape), footprint.is_place_selection(),
         ) { return None; }
         Some((bounded, footprint))
@@ -378,7 +375,7 @@ impl RecordedAnswer {
         budget: &mut B,
     ) -> Result<()> {
         for row in rows {
-            if recorded_answer_step::membership_window_overlaps(row.valid.from, row.valid.to, window) {
+            if query_witness_step::membership_window_overlaps(row.valid.from, row.valid.to, window) {
                 erasure.add_version(table, row.version, &row.units, budget)?;
             }
         }
@@ -393,7 +390,7 @@ impl RecordedAnswer {
         let table = predicate.table.table_ref();
         let visibility = source.visibility_column(&table);
         let access = scope.for_table(visibility.is_some());
-        if recorded_answer_step::needs_table_erasure(
+        if query_witness_step::needs_table_erasure(
             access == RowAccess::Hidden,
             matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }),
         ) {
@@ -484,7 +481,7 @@ impl RecordedAnswer {
     }
 
     pub(crate) fn same_count_selection(&self, replay: &Self) -> bool {
-        recorded_answer_step::same_count_selection_check(
+        query_witness_step::same_count_selection_check(
             self.witness == replay.witness, self.query == replay.query, self.digest == replay.digest,
         )
     }
@@ -493,13 +490,13 @@ impl RecordedAnswer {
 
     /// One retained change window bounds negative-space validation, even for an empty answer.
     pub fn admits_series_replay(&self, through: u64) -> bool {
-        recorded_answer_step::admits_series_replay_distance(
+        query_witness_step::admits_series_replay_distance(
             through, self.witness.cut().basis.position(), rtdb_typed_model::changes::CHANGE_WINDOW,
         )
     }
 
     pub fn agrees_series(&self, selected: &rtdb_typed_model::read::series::Selection, time: Timestamp) -> bool {
-        recorded_answer_step::agrees_series_matches(
+        query_witness_step::agrees_series_matches(
             matches!(self.query.shape, Shape::InstantSeries { .. }),
             selected.digest == Some(self.digest),
             selected.holds_at(self.query.predicate.valid, time),
@@ -533,7 +530,7 @@ impl RecordedAnswer {
             Shape::Fuse { components, .. } => components.first().map(|component| &component.staged),
             _ => None,
         };
-        let staged = recorded_answer_step::overlay_step(first, &self.query.staged);
+        let staged = query_witness_step::overlay_step(first, &self.query.staged);
         let tests = rtdb_typed_model::filter::SpatialTests::new(predicate);
         admitted_staged_rows(staged, self.witness.cut().system_time, access, visibility)
             .filter(move |row| match self.query.shape {
@@ -552,7 +549,7 @@ impl RecordedAnswer {
         &'a self, def: &'a TableDef, rows: impl Iterator<Item = ReplaySlice<'a>>, time: Timestamp,
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
-        let rows = rows.filter(|(row, _)| recorded_answer_step::agrees_row_visible(
+        let rows = rows.filter(|(row, _)| query_witness_step::agrees_row_visible(
             self.query.reads_expiry(), row.live_at(time.0),
             access.admits(visibility.and_then(|column| row.scope_label(column))),
         ));
@@ -594,7 +591,7 @@ impl RecordedAnswer {
 
     /// Ordered section pages and spatial pages count candidates before the residual predicate.
     pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
-        recorded_answer_step::reads_ordered_candidates_check(
+        query_witness_step::reads_ordered_candidates_check(
             self.is_ordered_page(def, access, visibility),
             Self::is_spatial_shape(&self.query.shape),
         )
@@ -622,7 +619,7 @@ impl RecordedAnswer {
         // A version can survive in disjoint pieces. Meet its cover in the first ring that reaches it.
         let mut pending = SpatialPieces::new();
         for (row, position) in rows {
-            if !recorded_answer_step::spatial_replay_row_admitted(
+            if !query_witness_step::spatial_replay_row_admitted(
                 true, self.query.predicate.valid.admits(&row.valid), self.query.staged.edits(&row.key()),
             ) { continue; }
             pending.entry((row.place.as_slice(), row.id.as_slice(), position)).or_insert_with(Vec::new).push(row);
@@ -657,7 +654,7 @@ impl RecordedAnswer {
     ) -> Result<bool> {
         let heads = rows.filter_map(|(row, position)| {
             let order = (probe.sought_cell(row)?, row.id.clone(), row.place.clone());
-            recorded_answer_step::spatial_replay_row_admitted(
+            query_witness_step::spatial_replay_row_admitted(
                 probe.resumes(&order), self.query.predicate.valid.admits(&row.valid), self.query.staged.edits(&row.key()),
             ).then_some(LeafHead { order, entry: (row, position) })
         }).map(Some).collect();
@@ -808,12 +805,12 @@ impl RecordedAnswer {
             witness: &self.witness, recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasure: &self.erasure,
         };
         let mut bytes = Vec::with_capacity(512);
-        bytes.extend_from_slice(match recorded_answer_step::recorded_body_tag_kind(
+        bytes.extend_from_slice(match query_witness_step::recorded_body_tag_kind(
             self.aggregate_page, self.live_summary.is_some(),
         ) {
-            recorded_answer_step::BodyTagKind::AggregatePage => AGGREGATE_PAGE_ENCODING,
-            recorded_answer_step::BodyTagKind::LiveAggregate => LIVE_AGGREGATE_ENCODING,
-            recorded_answer_step::BodyTagKind::Ordinary => HELD_ENCODING,
+            query_witness_step::BodyTagKind::AggregatePage => AGGREGATE_PAGE_ENCODING,
+            query_witness_step::BodyTagKind::LiveAggregate => LIVE_AGGREGATE_ENCODING,
+            query_witness_step::BodyTagKind::Ordinary => HELD_ENCODING,
         });
         witness_encoding().serialize_into(&mut bytes, &held).map_err(|_| AnswerReadToken::invalid())?;
         let handle = AnswerHandle::from_body(self.witness.cut().basis.position(), &bytes);
@@ -864,7 +861,7 @@ impl RecordedAnswer {
         }
         let cut = self.witness.cut().system_time;
         let instant = self.query.predicate.expiry_instant(cut);
-        if recorded_answer_step::should_update_live_at(instant.0, cut.0) {
+        if query_witness_step::should_update_live_at(instant.0, cut.0) {
             self.witness.footprint_mut().set_live_at(instant);
         }
         Ok((self.witness, self.query.predicate.filter))
@@ -987,11 +984,11 @@ fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed_model::recorded_answer::{AnswerErasure, RowEvidence};
+    use rtdb_typed_model::query_witness::{AnswerErasure, RowEvidence};
     use rtdb_storage_encoding::coord::Cut;
 
     #[test]
-    fn a_recorded_answer_opens_only_under_its_original_address_and_cut() {
+    fn a_query_witness_opens_only_under_its_original_address_and_cut() {
         use rtdb_index_witness::witness::MembershipRange;
 
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
@@ -1007,21 +1004,21 @@ mod tests {
             range: (vec![1], vec![2]),
             place: b"registry".to_vec(), family: b"family".to_vec(), arity: 1, member_column: 0, valid: None,
         });
-        let answer = RecordedAnswer {
+        let answer = QueryReplay {
             witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, selection, footprint, cut.system_time),
             query, digest: [1; 32], spans_places: false, erasure: AnswerErasure::default(),
             aggregate_page: false, live_summary: None,
         };
         let (handle, body, recipe) = answer.record_parts().unwrap();
-        assert_eq!(RecordedAnswer::open_recorded(handle, &body, &recipe).unwrap(), answer);
-        let replay = RecordedAnswer::open_recorded(handle, &body, &recipe).unwrap();
+        assert_eq!(QueryReplay::open_recorded(handle, &body, &recipe).unwrap(), answer);
+        let replay = QueryReplay::open_recorded(handle, &body, &recipe).unwrap();
         assert_eq!(replay.into_live_witness(|_, _| Ok(())).unwrap().0.cut(), cut);
         for presented in [
             AnswerHandle::from_body(handle.position, b"other body"),
             AnswerHandle::from_body(handle.position + 1, &body),
         ] {
             let invalid = AnswerReadToken::invalid().code;
-            assert_eq!(RecordedAnswer::open_recorded(presented, &body, &recipe).unwrap_err().code, invalid);
+            assert_eq!(QueryReplay::open_recorded(presented, &body, &recipe).unwrap_err().code, invalid);
         }
     }
 
@@ -1043,7 +1040,7 @@ mod tests {
             id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: Some(40), units: [vec![3]].into(),
             columns: [("shape".into(), Value::Geometry(vec![0]))].into(),
         }], vec![]).unwrap();
-        let answer = RecordedAnswer {
+        let answer = QueryReplay {
             witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, (&predicate).into(),
                 DerivedFootprint::place_selection(), cut.system_time),
             query: Query { predicate, shape: Shape::Count, staged, section_after: None },
@@ -1082,7 +1079,7 @@ mod tests {
         };
         let observation = |system_time| {
             let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time };
-            RecordedAnswer {
+            QueryReplay {
                 witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, (&query.predicate).into(),
                     DerivedFootprint::place_selection(), system_time),
                 query: query.clone(), spans_places: false, digest: [0; 32], erasure: AnswerErasure::default(),
@@ -1178,10 +1175,10 @@ mod tests {
             row_system_from: Some(Vec::new()),
         };
         let cut = TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) };
-        assert!(RecordedAnswer::capture(cut, 1, &ScopeFilter::Unrestricted, &query, &answer).unwrap().is_none());
+        assert!(QueryReplay::capture(cut, 1, &ScopeFilter::Unrestricted, &query, &answer).unwrap().is_none());
 
         let selection = WitnessSelection::from(&query.predicate);
-        let forged = RecordedAnswer {
+        let forged = QueryReplay {
             witness: WitnessEvidence::new(
                 cut,
                 1,
@@ -1198,6 +1195,6 @@ mod tests {
             live_summary: None,
         };
         let (handle, body, recipe) = forged.record_parts().unwrap();
-        assert!(RecordedAnswer::open_recorded(handle, &body, &recipe).is_err());
+        assert!(QueryReplay::open_recorded(handle, &body, &recipe).is_err());
     }
 }

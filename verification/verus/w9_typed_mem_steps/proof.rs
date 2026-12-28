@@ -4,8 +4,8 @@
 mod seek_step;
 #[path = "../../../rust/crates/typed-model/src/planning/planning_step.rs"]
 mod planning_step;
-#[path = "../../../rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs"]
-mod recorded_answer_step;
+#[path = "../../../rust/crates/typed-model/src/query_witness/query_witness_step.rs"]
+mod query_witness_step;
 #[path = "../../../rust/crates/typed-model/src/query/query_step.rs"]
 mod query_step;
 #[path = "../../../rust/crates/typed-model/src/read/primary/primary_step.rs"]

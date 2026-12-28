@@ -9,7 +9,7 @@ use rtdb_typed_model::{
     submit::{AtomicAdd, EraseScope, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
     summary_witness::SummaryWitness,
 };
-use rtdb_typed_engine::recorded_answer::RecordedAnswer;
+use rtdb_typed_engine::query_witness::QueryReplay;
 use rtdb_index_witness::witness::WitnessEvidence;
 
 use super::*;
@@ -76,7 +76,7 @@ fn witness(owner: &TransactState) -> WitnessEvidence<WitnessSelection, SummaryWi
         section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
     };
     let cut = owner.cut();
-    RecordedAnswer::observed(
+    QueryReplay::observed(
         cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_domain::scope::ScopeFilter::Unrestricted, &count, &one,
     ).unwrap().expect("a count is recorded").witness().clone()
 }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_typed_model::{
     model::TableDef, query::{join_read::{JoinAnswer, JoinQuery}, Answer, Query}, read::AdapterRow,
-    read::QueryWitness,
+    query_witness::QueryWitness,
 };
 use {rtdb_storage_encoding::coord::Version, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 

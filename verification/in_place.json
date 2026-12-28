@@ -131865,22 +131865,22 @@
         "rtdb_typed_model::read::series::window::holds_until": "rust/crates/typed-model/src/read/series/window.rs",
         "rtdb_typed_model::read::series::window::probes": "rust/crates/typed-model/src/read/series/window.rs",
         "rtdb_typed_model::read::series::window::touches": "rust/crates/typed-model/src/read/series/window.rs",
-        "rtdb_typed_model::recorded_answer::recordable::recordable": "rust/crates/typed-model/src/recorded_answer/recordable.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::overlay_step": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::admits_series_replay_distance": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::agrees_row_visible": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::agrees_series_matches": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::can_reuse_count_erasure": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::erasure_intersects_check": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::fuse_pairing_slot_mismatch": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::membership_window_overlaps": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::needs_table_erasure": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::ranked_capture_refused": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::reads_ordered_candidates_check": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::recorded_body_tag_kind": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::same_count_selection_check": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::should_update_live_at": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-        "rtdb_typed_model::recorded_answer::recorded_answer_step::spatial_replay_row_admitted": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+        "rtdb_typed_model::query_witness::recordable::recordable": "rust/crates/typed-model/src/query_witness/recordable.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::overlay_step": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::admits_series_replay_distance": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::agrees_row_visible": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::agrees_series_matches": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::can_reuse_count_erasure": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::erasure_intersects_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::fuse_pairing_slot_mismatch": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::membership_window_overlaps": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::needs_table_erasure": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::ranked_capture_refused": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::reads_ordered_candidates_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::recorded_body_tag_kind": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::same_count_selection_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::should_update_live_at": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+        "rtdb_typed_model::query_witness::query_witness_step::spatial_replay_row_admitted": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
         "rtdb_typed_model::replication::observation::observation_step::follows": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
         "rtdb_typed_model::replication::observation::observation_step::is_asked": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
         "rtdb_typed_model::replication::observation::observation_step::is_at": "rust/crates/typed-model/src/replication/observation/observation_step.rs",
@@ -132701,8 +132701,8 @@
           "defect": "Refuses a build that can still make progress."
         },
         "fused_staged_overlay": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::overlay_step",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::overlay_step",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "        Some(shared) => shared,",
           "replace": "        Some(shared) => local,",
           "defect": "Check dependencies against the local overlay instead of the shared fusion overlay."
@@ -133863,8 +133863,8 @@
           "replace": "taken < selected"
         },
         "typed_needs_table_erasure": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::needs_table_erasure",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::needs_table_erasure",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "!hidden && !captured_rows",
           "replace": "!captured_rows"
         },
@@ -137849,80 +137849,80 @@
           "replace": "    if valid_time && !valid_is_at {\n        1\n    } else {"
         },
         "w9_rec_agrees_row_ignores_access": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::agrees_row_visible",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::agrees_row_visible",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    (reads_expiry || live_at_time) && access_admits\n}",
           "replace": ") -> bool {\n    reads_expiry || live_at_time\n}"
         },
         "w9_rec_agrees_series_ignores_digest": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::agrees_series_matches",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::agrees_series_matches",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    is_instant_series && digest_matches && holds_at_time\n}",
           "replace": ") -> bool {\n    is_instant_series && holds_at_time\n}"
         },
         "w9_rec_body_tag_swaps_live": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::recorded_body_tag_kind",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::recorded_body_tag_kind",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "    } else if has_live_summary {\n        BodyTagKind::LiveAggregate\n    } else {",
           "replace": "    } else if has_live_summary {\n        BodyTagKind::Ordinary\n    } else {"
         },
         "w9_rec_count_erasure_ignores_staging": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::can_reuse_count_erasure",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::can_reuse_count_erasure",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "    is_count_shape\n        && has_closed_places\n        && staged_empty",
           "replace": "    is_count_shape\n        && has_closed_places"
         },
         "w9_rec_erasure_intersects_drops_versions": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::erasure_intersects_check",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::erasure_intersects_check",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "pub fn erasure_intersects_check(any_unit_closed: bool, any_version_hidden: bool) -> bool {\n    any_unit_closed || any_version_hidden\n}",
           "replace": "pub fn erasure_intersects_check(any_unit_closed: bool, any_version_hidden: bool) -> bool {\n    any_unit_closed\n}"
         },
         "w9_rec_fuse_pairing_drops_footprint_check": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::fuse_pairing_slot_mismatch",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::fuse_pairing_slot_mismatch",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    slot_mismatch || windows_mismatch || footprints_mismatch || any_footprint_mismatch\n}",
           "replace": ") -> bool {\n    slot_mismatch || windows_mismatch || footprints_mismatch\n}"
         },
         "w9_rec_live_at_updates_on_equal": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::should_update_live_at",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::should_update_live_at",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "pub fn should_update_live_at(instant: i64, cut: i64) -> bool {\n    instant > cut\n}",
           "replace": "pub fn should_update_live_at(instant: i64, cut: i64) -> bool {\n    instant >= cut\n}"
         },
         "w9_rec_membership_overlap_inclusive_end": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::membership_window_overlaps",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::membership_window_overlaps",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "                && match row_to {\n                    Some(end) => end > w_from,",
           "replace": "                && match row_to {\n                    Some(end) => end >= w_from,"
         },
         "w9_rec_ordered_candidates_drops_spatial": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::reads_ordered_candidates_check",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::reads_ordered_candidates_check",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    is_ordered_page || is_spatial\n}",
           "replace": ") -> bool {\n    is_ordered_page\n}"
         },
         "w9_rec_ranked_capture_rejects_derived": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::ranked_capture_refused",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::ranked_capture_refused",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    is_ranked_or_fuse && is_place_selection\n}",
           "replace": ") -> bool {\n    is_ranked_or_fuse\n}"
         },
         "w9_rec_same_count_ignores_witness": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::same_count_selection_check",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::same_count_selection_check",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    same_witness && same_query && same_digest\n}",
           "replace": ") -> bool {\n    same_query && same_digest\n}"
         },
         "w9_rec_series_distance_off_by_one": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::admits_series_replay_distance",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::admits_series_replay_distance",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "pub fn admits_series_replay_distance(through: u64, basis_pos: u64, window: u64) -> bool {\n    through >= basis_pos && through - basis_pos <= window\n}",
           "replace": "pub fn admits_series_replay_distance(through: u64, basis_pos: u64, window: u64) -> bool {\n    through >= basis_pos && through - basis_pos < window\n}"
         },
         "w9_rec_spatial_replay_allows_staged": {
-          "function": "rtdb_typed_model::recorded_answer::recorded_answer_step::spatial_replay_row_admitted",
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "function": "rtdb_typed_model::query_witness::query_witness_step::spatial_replay_row_admitted",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    resumes && valid_admits && !staged_edits\n}",
           "replace": ") -> bool {\n    resumes && valid_admits\n}"
         },
@@ -140269,8 +140269,8 @@
         "rtdb_typed_engine::read::work::work_step::first_named": "rust/crates/typed-engine/src/read/work/work_step.rs",
         "rtdb_typed_engine::read::work::work_step::join_rows": "rust/crates/typed-engine/src/read/work/work_step.rs",
         "rtdb_typed_engine::read::work::work_step::reason_stands": "rust/crates/typed-engine/src/read/work/work_step.rs",
-        "rtdb_typed_engine::recorded_answer::registry_reads::reads_what_is_named": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
-        "rtdb_typed_engine::recorded_answer::registry_reads::same": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
+        "rtdb_typed_engine::query_witness::registry_reads::reads_what_is_named": "rust/crates/typed-engine/src/query_witness/registry_reads.rs",
+        "rtdb_typed_engine::query_witness::registry_reads::same": "rust/crates/typed-engine/src/query_witness/registry_reads.rs",
         "rtdb_typed_engine::storage::batch::batch_step::independent_query": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
         "rtdb_typed_engine::storage::batch::batch_step::record_direct": "rust/crates/typed-engine/src/storage/batch/batch_step.rs",
         "rtdb_typed_engine::submit::distinct::index": "rust/crates/typed-engine/src/submit/distinct.rs",
@@ -140351,7 +140351,7 @@
         "rust/crates/typed-engine/src/page_note.rs",
         "rust/crates/typed-engine/src/read/walk_ranges.rs",
         "rust/crates/typed-engine/src/read/window_rows.rs",
-        "rust/crates/typed-engine/src/recorded_answer/early_page.rs",
+        "rust/crates/typed-engine/src/query_witness/early_page.rs",
         "rust/crates/typed-engine/src/submit/erase_only.rs"
       ],
       "controls": {

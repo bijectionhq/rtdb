@@ -25,7 +25,7 @@ pub mod text;
 pub mod temporal_join;
 pub mod total_basis;
 pub mod read;
-pub mod recorded_answer;
+pub mod query_witness;
 pub mod erase;
 pub mod judge;
 pub mod submit;

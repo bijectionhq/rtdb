@@ -227,7 +227,7 @@ fn joins_reject_extra_left_columns_bad_right_order_scores_and_continuations() {
             answer: Answer::Joined {
                 left: side(vec![left], None), right: vec![side(rows, next)], right_def: Box::new((*def).clone()), resume,
             },
-            section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None,
+            section_footprint: None, witness: None, count_contributors: None,
             row_system_from: None, unwitnessed: true,
         };
         slot.materialized(&decoded).is_ok()
@@ -302,7 +302,7 @@ fn nearest_rows_admit_only_the_projected_order_and_its_matching_keyset() {
             answer: Answer::Joined {
                 left: side(rows), right: vec![side(vec![]), side(vec![])], right_def: Box::new((*def).clone()), resume,
             },
-            section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(), count_contributors: None,
+            section_footprint: None, witness: None, count_contributors: None,
             row_system_from: None, unwitnessed: true,
         }).is_ok()
     };

@@ -28,7 +28,7 @@ structure Answer where
   reads : List Nat
   recorded : List Nat
 
-/-- `RecordedAnswer::record` names every unit and version the answer derives from. -/
+/-- `QueryReplay::record` names every unit and version the answer derives from. -/
 def Answer.Complete (a : Answer) : Prop := ∀ s ∈ a.reads, s ∈ a.recorded
 
 /-- `typed_read_with_versions` samples the generation before it opens the mask, and `bind_answers` refuses an answer that

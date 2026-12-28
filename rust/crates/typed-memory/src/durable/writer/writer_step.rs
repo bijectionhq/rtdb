@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_recorded_answer_is_decided() {
+    fn only_a_query_witness_is_decided() {
         assert!(matches!(judged::<_, u8, u8>(Err(3)), Judged::<u8, _, _>::Refused(3)));
         assert!(matches!(judged::<_, u8, u8>(Ok((4, None))), Judged::Settled(4)));
         assert!(matches!(judged::<_, _, u8>(Ok((4, Some(5)))), Judged::Decided(4, 5)));

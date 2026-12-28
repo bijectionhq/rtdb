@@ -1,9 +1,9 @@
 {
-  "summary": "Pure state-machine decision steps carved from typed ({seek, planning, recorded_answer, query, read/primary}) and typed-memory (memory/purge).",
+  "summary": "Pure state-machine decision steps carved from typed ({seek, planning, query_witness, query, read/primary}) and typed-memory (memory/purge).",
   "caller_sources": [
     "rust/crates/typed-model/src/operators/seek.rs",
     "rust/crates/typed-model/src/operators/planning.rs",
-    "rust/crates/typed-engine/src/recorded_answer.rs",
+    "rust/crates/typed-engine/src/query_witness.rs",
     "rust/crates/typed-model/src/query.rs",
     "rust/crates/typed-engine/src/read/primary.rs",
     "rust/crates/typed-memory/src/memory/purge.rs"
@@ -57,20 +57,20 @@
     "proof::planning_step::retain_budget_fits": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::join_probe_empty": "rust/crates/typed-model/src/planning/planning_step.rs",
     "proof::planning_step::probe_overhead_by_shape": "rust/crates/typed-model/src/planning/planning_step.rs",
-    "proof::recorded_answer_step::overlay_step": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::admits_series_replay_distance": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::can_reuse_count_erasure": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::ranked_capture_refused": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::fuse_pairing_slot_mismatch": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::membership_window_overlaps": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::spatial_replay_row_admitted": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::recorded_body_tag_kind": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::should_update_live_at": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::agrees_row_visible": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::agrees_series_matches": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::reads_ordered_candidates_check": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::erasure_intersects_check": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::same_count_selection_check": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+    "proof::query_witness_step::overlay_step": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::admits_series_replay_distance": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::can_reuse_count_erasure": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::ranked_capture_refused": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::fuse_pairing_slot_mismatch": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::membership_window_overlaps": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::spatial_replay_row_admitted": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::recorded_body_tag_kind": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::should_update_live_at": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::agrees_row_visible": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::agrees_series_matches": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::reads_ordered_candidates_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::erasure_intersects_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
+    "proof::query_witness_step::same_count_selection_check": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
     "proof::query_step::combine_projections": "rust/crates/typed-model/src/query/query_step.rs",
     "proof::query_step::projection_keeps_column": "rust/crates/typed-model/src/query/query_step.rs",
     "proof::query_step::narrow_vector_len_valid": "rust/crates/typed-model/src/query/query_step.rs",
@@ -122,21 +122,21 @@
     "proof::purge_step::full_snapshot_erase_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::publication_slot": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::settled_observed_time_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::recorded_answer_step::needs_table_erasure": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs"
+    "proof::query_witness_step::needs_table_erasure": "rust/crates/typed-model/src/query_witness/query_witness_step.rs"
   },
   "controls": {
     "fused_staged_overlay": {
       "defect": "Check dependencies against the local overlay instead of the shared fusion overlay.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "        Some(shared) => shared,",
           "replace": "        Some(shared) => local,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "overlay_step",
           "category": "postcondition not satisfied"
         }
@@ -933,14 +933,14 @@
       "defect": "Rejects replay distance exactly equal to window.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "pub fn admits_series_replay_distance(through: u64, basis_pos: u64, window: u64) -> bool {\n    through >= basis_pos && through - basis_pos <= window\n}",
           "replace": "pub fn admits_series_replay_distance(through: u64, basis_pos: u64, window: u64) -> bool {\n    through >= basis_pos && through - basis_pos < window\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "admits_series_replay_distance",
           "category": "postcondition not satisfied"
         }
@@ -950,14 +950,14 @@
       "defect": "Reuses a count erasure while staged edits may change the result.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "    is_count_shape\n        && has_closed_places\n        && staged_empty",
           "replace": "    is_count_shape\n        && has_closed_places"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "can_reuse_count_erasure",
           "category": "postcondition not satisfied"
         }
@@ -967,14 +967,14 @@
       "defect": "Refuses ranked capture even with a derived footprint.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    is_ranked_or_fuse && is_place_selection\n}",
           "replace": ") -> bool {\n    is_ranked_or_fuse\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "ranked_capture_refused",
           "category": "postcondition not satisfied"
         }
@@ -984,14 +984,14 @@
       "defect": "Ignores any_footprint_mismatch during fused slot pairing.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    slot_mismatch || windows_mismatch || footprints_mismatch || any_footprint_mismatch\n}",
           "replace": ") -> bool {\n    slot_mismatch || windows_mismatch || footprints_mismatch\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "fuse_pairing_slot_mismatch",
           "category": "postcondition not satisfied"
         }
@@ -1001,14 +1001,14 @@
       "defect": "Treats abutting end == w_from as overlapping.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "                && match row_to {\n                    Some(end) => end > w_from,",
           "replace": "                && match row_to {\n                    Some(end) => end >= w_from,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "membership_window_overlaps",
           "category": "postcondition not satisfied"
         }
@@ -1018,14 +1018,14 @@
       "defect": "Admits spatial replay row that was edited in staged overlay.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    resumes && valid_admits && !staged_edits\n}",
           "replace": ") -> bool {\n    resumes && valid_admits\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "spatial_replay_row_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1035,14 +1035,14 @@
       "defect": "Returns Ordinary instead of LiveAggregate when has_live_summary holds.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "    } else if has_live_summary {\n        BodyTagKind::LiveAggregate\n    } else {",
           "replace": "    } else if has_live_summary {\n        BodyTagKind::Ordinary\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "recorded_body_tag_kind",
           "category": "postcondition not satisfied"
         }
@@ -1052,14 +1052,14 @@
       "defect": "Updates live_at even when instant equals cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "pub fn should_update_live_at(instant: i64, cut: i64) -> bool {\n    instant > cut\n}",
           "replace": "pub fn should_update_live_at(instant: i64, cut: i64) -> bool {\n    instant >= cut\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "should_update_live_at",
           "category": "postcondition not satisfied"
         }
@@ -1069,14 +1069,14 @@
       "defect": "Treats row as visible without access_admits.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    (reads_expiry || live_at_time) && access_admits\n}",
           "replace": ") -> bool {\n    reads_expiry || live_at_time\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "agrees_row_visible",
           "category": "postcondition not satisfied"
         }
@@ -1086,14 +1086,14 @@
       "defect": "Accepts series replay without verifying digest_matches.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    is_instant_series && digest_matches && holds_at_time\n}",
           "replace": ") -> bool {\n    is_instant_series && holds_at_time\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "agrees_series_matches",
           "category": "postcondition not satisfied"
         }
@@ -1103,14 +1103,14 @@
       "defect": "Omits spatial reads from candidate counting before the residual.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    is_ordered_page || is_spatial\n}",
           "replace": ") -> bool {\n    is_ordered_page\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "reads_ordered_candidates_check",
           "category": "postcondition not satisfied"
         }
@@ -1120,14 +1120,14 @@
       "defect": "Ignores hidden versions when checking erasure intersection.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "pub fn erasure_intersects_check(any_unit_closed: bool, any_version_hidden: bool) -> bool {\n    any_unit_closed || any_version_hidden\n}",
           "replace": "pub fn erasure_intersects_check(any_unit_closed: bool, any_version_hidden: bool) -> bool {\n    any_unit_closed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "erasure_intersects_check",
           "category": "postcondition not satisfied"
         }
@@ -1137,14 +1137,14 @@
       "defect": "Treats count selections as matching without comparing witness.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": ") -> bool {\n    same_witness && same_query && same_digest\n}",
           "replace": ") -> bool {\n    same_query && same_digest\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "same_count_selection_check",
           "category": "postcondition not satisfied"
         }
@@ -1958,14 +1958,14 @@
       "defect": "Scans a hidden table when the answer carries no row evidence.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "find": "!hidden && !captured_rows",
           "replace": "!captured_rows"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
+          "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "needs_table_erasure",
           "category": "postcondition not satisfied"
         }

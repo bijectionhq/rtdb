@@ -152,7 +152,7 @@ impl MemoryDatabase {
     }
 
     fn stage_read_answer(
-        &self, answer: RecordedAnswer, pending: &mut Vec<(AnswerHandle, HeldAnswer)>,
+        &self, answer: QueryReplay, pending: &mut Vec<(AnswerHandle, HeldAnswer)>,
     ) -> Result<QueryWitness> {
         let (handle, body, recipe) = answer.record_parts()?;
         let sealer = TokenSealer::new(self.id);
@@ -210,7 +210,7 @@ impl MemoryDatabase {
         let current = family.closed_units(id);
         redemption.observation().erasure().check(|unit| current.contains(unit), |_, _| false)?;
         Ok(MemoryRead {
-            cut, result, witnesses: vec![None], recorded_answers: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
+            cut, result, witnesses: vec![None], query_dependencies: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
             evidence: CutEvidence::Embedded { cut }, cut_token,
         })
     }
@@ -300,7 +300,7 @@ impl MemoryDatabase {
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
         let mut redemption = held.map(|(query, request)| {
-            let observation = self.open_recorded_answer(&request.witness.sealed, &request.witness.recipe, &erased)?;
+            let observation = self.open_query_replay(&request.witness, &erased)?;
             Redemption::admit(observation, query, request, cut.basis, self.state.incarnation, scope)
         }).transpose()?;
         let batch = TypedBatch {
@@ -318,10 +318,10 @@ impl MemoryDatabase {
             &source, &mut budget, definitions, cut, self.state.incarnation, scope, queries, recorded,
             |record| self.stage_read_answer(record, &mut pending),
         ).await?;
-        let recorded_answers = records.answers;
+        let query_dependencies = records.answers;
         let fuse_records = records.components;
         self.publish_answers(pending, target)?;
-        Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })
+        Ok(MemoryRead { cut, result, witnesses, query_dependencies, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })
     }
 
     pub async fn read(

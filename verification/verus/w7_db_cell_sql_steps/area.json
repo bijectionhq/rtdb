@@ -1661,7 +1661,7 @@
         }
       ]
     },
-    "witness_unrecorded_answers": {
+    "witness_unquery_dependencies": {
       "defect": "Requires an answer witness even with recording disabled.",
       "mutate": [
         {

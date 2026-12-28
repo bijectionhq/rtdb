@@ -45,7 +45,7 @@ use rtdb_typed_model::operators::planning::ShownReceipt;
 use rtdb_typed_engine::{
     interest::{RegistrySnapshot, WitnessInterest},
     read::{KeyIndex, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, unknown_table},
-    recorded_answer::RecordedAnswer,
+    query_witness::QueryReplay,
     storage::{DirectAnswer, DirectRead, Evaluated, Redemption, TypedBatch, TypedReadView, TypedStoragePort},
 };
 use {rtdb_storage_encoding::{coord::{Cut as Basis, TimedCut as Cut}, id::{Iid, Place}, index_key::{KeyRange, KeyRanges, ordered_component, prefix_range}, row_key::{row_key, split_key}, time::{EventHeader, EventOp}}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, value::Value}, rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}};
@@ -69,8 +69,8 @@ pub struct AdapterRows {
     pub join: Option<rtdb_typed_model::query::join_read::JoinAnswer>,
     /// Zero-copy columnar Arrow row pages (by query index) for eligible primary/scan queries.
     pub columnar_answers: BTreeMap<usize, rtdb_typed_model::read::ColumnarRows>,
-    pub recorded_answers: Vec<Option<RecordedAnswer>>,
-    pub fuse_records: BTreeMap<usize, Vec<Option<RecordedAnswer>>>,
+    pub query_dependencies: Vec<Option<QueryReplay>>,
+    pub fuse_records: BTreeMap<usize, Vec<Option<QueryReplay>>>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     /// The signed birth record that opens the cut this database was born at. Then the three frame fields are absent.
@@ -121,7 +121,7 @@ impl AdapterRows {
         &mut self, tokens: &crate::read_tokens::ReadTokens, admission: rtdb_reclaim_ledger::held_answers::WitnessAdmission, head: &CapturedHead,
     ) -> Result<()> {
         let mut handles = BTreeSet::new();
-        for answer in self.recorded_answers.iter().chain(self.fuse_records.values().flatten()).flatten() {
+        for answer in self.query_dependencies.iter().chain(self.fuse_records.values().flatten()).flatten() {
             head.fold().check_answer_erasure(answer.erasure(), answer.witness().cut().basis.version())?;
             handles.insert(answer.record_parts()?.0);
         }
@@ -136,8 +136,8 @@ impl AdapterRows {
     }
 
     pub async fn hold_answer(
-        &mut self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_typed_engine::recorded_answer::RecordedAnswer,
-    ) -> Result<rtdb_typed_model::read::QueryWitness> {
+        &mut self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_typed_engine::query_witness::QueryReplay,
+    ) -> Result<rtdb_typed_model::query_witness::QueryWitness> {
         use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
         let admission = self.custody.as_mut().ok_or_else(AnswerReadToken::invalid)?;
         tokens.seal_answer(admission, answer).await
@@ -326,7 +326,7 @@ async fn read_typed_at_mode_inner(
         &source, &mut admission, &definitions, cut, incarnation, scope, queries, read_policy::record_batch(record_answers, redemption.is_some()), Ok,
     ).await?;
     append_series_columns(prefer_columnar, &result.answers, &mut admission, &mut columnar_answers)?;
-    let recorded_answers = records.answers;
+    let query_dependencies = records.answers;
     let fuse_records = records.components;
     trace_read(&source, observation.as_ref().map(|(_, io)| io.as_ref()), queries.len(), &result.work);
     publish_stats(&source, stats_out, index_stats_out);
@@ -334,7 +334,7 @@ async fn read_typed_at_mode_inner(
         custody: None,
         witnessed_lo: head.witnessed_lo(),
         cut, incarnation, local_sections: true,
-        answers: result.answers, join: None, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: result.work,
+        answers: result.answers, join: None, columnar_answers, query_dependencies, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: result.work,
         read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })
@@ -2488,7 +2488,7 @@ fn release_unused_window_charge(
 
 fn record_window_erasure(
     track_erasure: bool,
-    erasure: &mut rtdb_typed_model::recorded_answer::AnswerErasure,
+    erasure: &mut rtdb_typed_model::query_witness::AnswerErasure,
     table: &TableRef,
     slices: &[ColumnarSlice],
     examined_end: usize,
@@ -2512,8 +2512,8 @@ fn append_columnar_part(parts: &mut Vec<arrow_array::RecordBatch>, limited: arro
 /// The end of a page before a window that was refused with `error`. A row whose own slices fill a window is one that the
 /// reader may see, so the page ends before it. Any other error is the answer.
 fn page_before(
-    plan: &engine_read::PrimaryColumnarPlan<'_>, error: Anomaly, erasure: Option<rtdb_typed_model::recorded_answer::AnswerErasure>,
-) -> Result<(Option<rtdb_typed_model::filter::Keyset>, Option<rtdb_typed_model::recorded_answer::RowEvidence>)> {
+    plan: &engine_read::PrimaryColumnarPlan<'_>, error: Anomaly, erasure: Option<rtdb_typed_model::query_witness::AnswerErasure>,
+) -> Result<(Option<rtdb_typed_model::filter::Keyset>, Option<rtdb_typed_model::query_witness::RowEvidence>)> {
     let shown = plan.last_shown();
     if !plan_page_step::ends_before(is_unbounded(&error), shown.is_some()) { return Err(error); }
     Ok((shown.cloned(), erasure.map(Into::into)))
@@ -2527,12 +2527,12 @@ async fn eval_primary_columnar(
     access: RowAccess<'_>,
     track_erasure: bool,
     budget: &mut ReadBudget,
-) -> Result<(read::ColumnarRows, Option<rtdb_typed_model::recorded_answer::RowEvidence>, u64)> {
+) -> Result<(read::ColumnarRows, Option<rtdb_typed_model::query_witness::RowEvidence>, u64)> {
     let defined = first.defined();
     let table = defined.def.table.table_ref();
     let needed_cols = first.project().input_columns(&defined.def, first.predicate().row_filter());
     let mut examined = 0u64;
-    let mut erasure = rtdb_typed_model::recorded_answer::AnswerErasure::default();
+    let mut erasure = rtdb_typed_model::query_witness::AnswerErasure::default();
     let mut parts: Vec<arrow_array::RecordBatch> = Vec::new();
     let mut following = None;
     let (resume, row_erasure) = loop {
@@ -3257,7 +3257,7 @@ async fn count_erasure(
     can_record: bool,
     temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
     budget: &mut ReadBudget,
-) -> Result<Option<rtdb_typed_model::recorded_answer::RowEvidence>> {
+) -> Result<Option<rtdb_typed_model::query_witness::RowEvidence>> {
     let meta = &source.head.fold().meta;
     let ancestry = adapter_read_w31_step::has_ancestry(meta.ancestors().is_empty(), meta.fork_caps().is_empty());
     if !adapter_read_w29_step::obliges_entries(
@@ -3266,7 +3266,7 @@ async fn count_erasure(
     {
         return Ok(None);
     }
-    let mut erasure = rtdb_typed_model::recorded_answer::AnswerErasure::default();
+    let mut erasure = rtdb_typed_model::query_witness::AnswerErasure::default();
     for place in &query.predicate.partition_in {
         let scanned = place_erasure(source, planned, place, temporal, &mut erasure, budget).await?;
         if let Some(stats) = &source.index_stats && let Ok(mut stats) = stats.lock() {
@@ -3282,7 +3282,7 @@ async fn place_erasure(
     planned: &TypedCoveringPlan,
     place: &[u8],
     temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
-    erasure: &mut rtdb_typed_model::recorded_answer::AnswerErasure,
+    erasure: &mut rtdb_typed_model::query_witness::AnswerErasure,
     budget: &mut ReadBudget,
 ) -> Result<u64> {
     let range = prefix_range(ordered_component(place));
@@ -4747,7 +4747,7 @@ mod covering_scan_tests {
         assert_eq!(stats.base_table_page_reads, 0);
         assert_eq!(stats.base_table_rows_fetched, 0);
         assert_eq!(covered.answers[0].answer, reference.answers[0].answer);
-        let evidence = covered.recorded_answers[0].as_ref().unwrap().erasure();
+        let evidence = covered.query_dependencies[0].as_ref().unwrap().erasure();
         assert!(evidence.intersects(|_| false, |_, version| version.version == 2 && version.ordinal == 0));
 
         // 2. IndexOnlyProject (ascending & descending, row & columnar): 0 base-table page reads, exact parity!
@@ -4812,7 +4812,7 @@ mod covering_scan_tests {
                 general_rows,
                 "desc={descending} columnar mismatch"
             );
-            assert!(idx_only.recorded_answers[0].is_some(), "Guard::Query recording preserved");
+            assert!(idx_only.query_dependencies[0].is_some(), "Guard::Query recording preserved");
             assert!(idx_only.answers[0].section_footprint.is_some(), "ReadFootprint preserved");
 
             let Answer::Rows { rows, resume } = &idx_only.answers[0].answer else { panic!("expected Rows") };
@@ -4850,7 +4850,7 @@ mod covering_scan_tests {
                 assert_eq!(page.work[0].executor, executor);
                 let Answer::Rows { rows: tail, resume: None } = &page.answers[0].answer else { panic!() };
                 assert_eq!(tail.as_slice(), &rows[2..]);
-                assert!(page.recorded_answers[0].is_some());
+                assert!(page.query_dependencies[0].is_some());
             }
             resumed.predicate.filter = Some(open_ge_150.clone());
             assert!(AdapterRows::read_typed_with_index_stats(
@@ -7086,7 +7086,7 @@ mod covering_scan_tests {
         ).await.unwrap();
         assert!(cold_io.transfers() > 0);
         assert_eq!(cold.columnar_answers[&0].batch.num_rows(), 1);
-        assert!(cold.recorded_answers.iter().all(Option::is_none));
+        assert!(cold.query_dependencies.iter().all(Option::is_none));
 
         // Warm point read hits TypedDefinitionsMemo + DecodedBatchCache with ZERO backing transfers.
         let (warm_pool, warm_io) = storage_pool.observe_io();
@@ -7097,7 +7097,7 @@ mod covering_scan_tests {
         assert_eq!(warm_io.page_decodes(), 0);
         assert!(warm_io.decoded_hits() > 0);
         assert_eq!(warm.columnar_answers[&0], cold.columnar_answers[&0]);
-        assert!(warm.recorded_answers.iter().all(Option::is_none));
+        assert!(warm.query_dependencies.iter().all(Option::is_none));
 
         // Verify `record_answers = false` performs zero HeldAnswers PUTs, while `record_answers = true`
         // produces the exact same columnar batch and seals/persists its HeldAnswers custody record.
@@ -7133,13 +7133,13 @@ mod covering_scan_tests {
         ).await.unwrap();
         assert_eq!(recorded_io.transfers(), 0);
         assert_eq!(recorded.columnar_answers[&0], warm.columnar_answers[&0]);
-        let answers = std::mem::take(&mut recorded.recorded_answers);
+        let answers = std::mem::take(&mut recorded.query_dependencies);
         assert!(recorded.hold_answer(&tokens, answers[0].as_ref().unwrap()).await.is_err());
-        recorded.recorded_answers = answers;
+        recorded.query_dependencies = answers;
         recorded.bind_answers(&tokens, admission, &head).await.unwrap();
         assert!(recorded.confirm_answers(&tokens).await.is_err());
-        let recorded_answer = recorded.recorded_answers[0].take().unwrap();
-        let sealed = recorded.hold_answer(&tokens, &recorded_answer).await.unwrap();
+        let query_witness = recorded.query_dependencies[0].take().unwrap();
+        let sealed = recorded.hold_answer(&tokens, &query_witness).await.unwrap();
         recorded.confirm_answers(&tokens).await.unwrap();
         assert!(!sealed.sealed.is_empty());
         assert!(!sealed.recipe.is_empty());

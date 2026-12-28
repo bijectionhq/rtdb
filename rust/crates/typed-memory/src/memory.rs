@@ -23,14 +23,14 @@ use rtdb_typed_model::{
     index_projection::{index_targets, maintained_keys, staged_projections, Image},
     interest::{IndexedSelection, Selection}, judge::{judge_step::{retry_route, RetryRoute}, BatchOutcome},
     model::{Defined, Row, TableName, ValidTime}, query::{Query, Shape},
-    read::{AdapterOrigin, QueryWitness}, recorded_answer::AnswerErasure, reservation::{self, AfterConflict},
+    read::AdapterOrigin, query_witness::{AnswerErasure, QueryWitness}, reservation::{self, AfterConflict},
     submit::{ChangeError, Evidence, ExpiryEntry, Guard, Head, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Mutation, Recorded, Refusal, RetainedReceipt, SWEEP_PAGE_SIZE, Submit, TableChanges, UnitVersion, Write},
 };
 use rtdb_typed_engine::{
     changes::{IntervalErase, IntervalErases, PastRestore}, erase::ErasedUnits,
     interest::{PrefixRows, WitnessInterest},
     judge::{woken::{self, first_woken}, PreparedBatch, Resolution, SubmitJudge}, read::{self, AnswerWitness, ReadResult},
-    recorded_answer::RecordedAnswer, submit::Predecessor, total_basis::TotalBasis,
+    query_witness::QueryReplay, submit::Predecessor, total_basis::TotalBasis,
 };
 
 use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, guard_token::GuardToken, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload}, section::{HeadSection, IndexDelta, Section, SectionKey}};
@@ -159,7 +159,7 @@ pub struct MemoryRead {
     pub cut: TimedCut,
     pub result: ReadResult,
     pub witnesses: Vec<Option<Vec<u8>>>,
-    pub recorded_answers: Vec<Option<QueryWitness>>,
+    pub query_dependencies: Vec<Option<QueryWitness>>,
     pub fuse_records: BTreeMap<usize, Vec<Option<QueryWitness>>>,
     /// The read's cut evidence, which a client judges with the one verifier (`rtdb_frame_evidence::certificate::judge`, R79 §3.3):
     /// always [`CutEvidence::Embedded`]. Use [`MemoryDatabase::admit_read`] to check local issuance.
@@ -2369,7 +2369,7 @@ impl MemoryDatabase {
         self.require_ordinary_history()?;
         let ledger = self.erasures.lock().expect("memory erase ledger");
         let erased = ledger.closed_units(DatabaseId(self.id));
-        let replay = self.open_recorded_answer(&dependency.sealed, &dependency.recipe, &erased)?;
+        let replay = self.open_query_replay(dependency, &erased)?;
         let (witness, filter) = replay.into_live_witness(|erasure, _| erasure.check(|unit| erased.contains(unit), |_, _| false))?;
         self.admit_witness_interest(WitnessInterest::new(witness, filter, positioned), scope)
     }
@@ -2380,16 +2380,16 @@ impl MemoryDatabase {
         Ok(RegisteredWitness(interest))
     }
 
-    fn open_recorded_answer(&self, sealed: &[u8], recipe: &[u8], erased: &BTreeSet<KeyId>) -> Result<RecordedAnswer> {
+    fn open_query_replay(&self, dependency: &QueryWitness, erased: &BTreeSet<KeyId>) -> Result<QueryReplay> {
         let sealer = TokenSealer::new(self.id);
-        let address = sealer.open::<AnswerReadToken>(0, &self.key, GuardToken::open(sealed)?)?;
+        let address = sealer.open::<AnswerReadToken>(0, &self.key, GuardToken::open(&dependency.sealed)?)?;
         let handle = AnswerHandle::from_bytes(&address)?;
-        let recipe = sealer.open::<AnswerRecipeToken>(0, &self.key, recipe)?;
+        let recipe = sealer.open::<AnswerRecipeToken>(0, &self.key, &dependency.recipe)?;
         self.retained(handle.position).map_err(|_| AnswerReadToken::invalid())?;
         let answers = self.answers.lock().expect("memory answer holds");
         let held = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
         held.erasure.check(|unit| erased.contains(unit), |_, _| false)?;
-        RecordedAnswer::open_recorded(handle, &held.body, &recipe)
+        QueryReplay::open_recorded(handle, &held.body, &recipe)
     }
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.

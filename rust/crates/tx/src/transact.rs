@@ -136,26 +136,28 @@ impl AnswerHolds for rtdb_reclaim_ledger::held_answers::HeldAnswers {
 }
 
 /// Authenticate the fixed-width handle before reading its named ranges.
-pub async fn open_adapter_answer(
+pub async fn open_query_replay(
     database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
-    answers: &dyn AnswerHolds, sealed: &[u8], recipe: &[u8],
-) -> Result<rtdb_typed_engine::recorded_answer::RecordedAnswer> {
+    answers: &dyn AnswerHolds, dependency: &rtdb_typed_model::query_witness::QueryWitness,
+    charge: impl FnOnce(usize, usize) -> Result<()>,
+) -> Result<rtdb_typed_engine::query_witness::QueryReplay> {
     use rtdb_index::{guard_token::GuardToken, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken}};
-    let address = rtdb_token_issuer::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(sealed)?).await?;
+    let address = rtdb_token_issuer::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(&dependency.sealed)?).await?;
     let handle = AnswerHandle::from_bytes(&address)?;
-    let recipe = rtdb_token_issuer::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await?;
+    let recipe = rtdb_token_issuer::open_read_token::<AnswerRecipeToken>(database, keys, &dependency.recipe).await?;
     let held = answers.redeem(handle).await?;
-    rtdb_typed_engine::recorded_answer::RecordedAnswer::open_recorded(handle, &held, &recipe)
+    charge(held.len(), recipe.len())?;
+    rtdb_typed_engine::query_witness::QueryReplay::open_recorded(handle, &held, &recipe)
 }
 
 /// The selection is opaque at wire admission. Check it after opening the authenticated recipe.
 async fn open_guard_answer(
     database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing, answers: &dyn AnswerHolds,
-    sealed: &[u8], recipe: &[u8], is_writer_bound: bool,
-) -> Result<rtdb_typed_engine::recorded_answer::RecordedAnswer> {
+    dependency: &rtdb_typed_model::query_witness::QueryWitness, is_writer_bound: bool,
+) -> Result<rtdb_typed_engine::query_witness::QueryReplay> {
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
 
-    let answer = open_adapter_answer(database, keys, answers, sealed, recipe).await?;
+    let answer = open_query_replay(database, keys, answers, dependency, |_, _| Ok(())).await?;
     step::guard_answer(answer.query().is_all_place_series(), is_writer_bound, answer)
         .ok_or_else(AnswerReadToken::invalid)
 }
@@ -178,10 +180,10 @@ async fn open_adapter_guards(
                 charge_opening();
                 adapter.witnesses.insert(sealed.clone(), opened);
             }
-            Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) => {
-                let key = (sealed.clone(), rtdb_typed_engine::recorded_answer::recipe_digest(recipe));
+            Guard::Query(dependency) => {
+                let key = dependency.cache_key();
                 if let Entry::Vacant(slot) = adapter.answers.entry(key) {
-                    let opened = open_guard_answer(database, keys, answers, sealed, recipe, is_writer_bound).await;
+                    let opened = open_guard_answer(database, keys, answers, dependency, is_writer_bound).await;
                     charge_opening();
                     slot.insert(opened);
                 }

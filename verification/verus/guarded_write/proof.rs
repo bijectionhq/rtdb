@@ -34,7 +34,7 @@ pub mod submit {
 pub mod owner_counter { pub type CounterActor = crate::Payload<12>; }
 pub mod filter { pub type Predicate = crate::Payload<13>; }
 pub mod reservation { pub type Turn = crate::Payload<14>; }
-pub mod recorded_answer { pub type RecordedAnswer = crate::Payload<15>; }
+pub mod query_witness { pub type QueryReplay = crate::Payload<15>; }
 pub mod history { pub type StagingRootEdit = crate::Payload<17>; }
 pub mod memory { pub type MemoryReservation = crate::Payload<18>; }
 pub mod event { pub type EventAdmission = crate::Payload<19>; }

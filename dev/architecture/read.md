@@ -26,6 +26,15 @@ An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-typed-engine`, `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## Query dependencies
+
+A query witness carries a sealed handle and the authenticated replay input as one value.
+An indexed subscription registers a selection at the resume cut.
+A guard instead tests the observed query at the decision cut.
+Hosted guard evaluation, contributor paging and live replay open the same witness through `rtdb_tx::transact::open_query_replay`.
+The caller accounts for the decoded input before replay and applies its erasure, authority and retention checks.
+The embedded engine uses the same witness and replay types with a local custody store.
+
 ## Private transition observations
 
 The hosted payload includes the writer and incarnation for every response, including a closure lookup.
@@ -914,7 +923,7 @@ For an exhausted ordered run, `ordered_answer` retains every bound from `Ordered
 An empty read of [10, 12) and one of [11, 12) therefore disagree on an insertion at 10.
 A row-limit page clips each range at the first extra match, including its IID tie position (`OrderedPage::footprint`).
 The Verus area `ordered_selection` proves that a stored row outside that footprint comes after the page.
-`RecordedAnswer::capture` preserves these ranges and binds the projection and cursor through the recipe.
+`QueryReplay::capture` preserves these ranges and binds the projection and cursor through the recipe.
 The memory predecessor's `answer_conflict` and the single-log adapter's `answer_changed` can replay after a signed change or expiry.
 A removed transient match can leave the answer equal even though the signed witness changed.
 
@@ -977,7 +986,7 @@ The memory source and durable `seek_rank_rows` apply visibility and expiry to re
 A missing group or wrong row key refuses the batch.
 A partial retraction can leave two pieces of the same version with equal score and different continuation positions.
 The distance budget counts that version once and the region budget counts its leaf, ID and place once.
-Temporal spatial pages remain excluded from recorded-answer replay by `RecordedAnswer::capture`.
+Temporal spatial pages remain excluded from recorded-answer replay by `QueryReplay::capture`.
 Their cursor binds the section generation, effective scope and erasure admission.
 The scan enforces a logical candidate bound and uses the ordinary configured read memory budget.
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
@@ -1253,7 +1262,7 @@ The wire carries those frames unchanged in `CountContributorPage.frames`, and th
 Protobuf and gRPC framing and the `next` position come on top of the cap.
 A page uses the original cut and primary order: the ordered key components, which is storage-key order, then valid start.
 A page resumes strictly after `CountContributors.after`, the `ContributorPosition` the previous page returned as `next`: the last delivered row's storage key, its valid start and the number delivered through it.
-`rtdb_typed_engine::count_contributors::page` walks the selected places (`RecordedAnswer::selected_places`) from that key through `SectionSource::primary_rows` in windows of 129 live keys (`PrimaryWalk`).
+`rtdb_typed_engine::count_contributors::page` walks the selected places (`QueryReplay::selected_places`) from that key through `SectionSource::primary_rows` in windows of 129 live keys (`PrimaryWalk`).
 It stops once the window's settled key and the staged overlay through it hold 129 admitted rows, or when the selection ends.
 Every candidate at or before the settled key is then known, so the page delivers the first 128 in order within 1 MiB and names the last as `next`.
 A page that names `next` must have delivered fewer than the count, and the page that names none must bring the delivered number to exactly the count, so skipping or repeating a row refuses `InvalidReadWitness` before the Count is usable.
@@ -2125,7 +2134,7 @@ An empty text expression needs no posting range, but still goes through admissio
 A restricted window outside its selected place refuses even when no posting could prompt a point lookup.
 A flat vector probe takes its place from the selection and a routed cell takes it from its generation scope.
 `SignedRanks::sections` reads the sections of the one owner at the requested predecessor.
-A guard on a recorded page in index order goes the same way: `RecordedAnswer::replays` calls `ordered_answer`, the code that served the page, at the assigned time.
+A guard on a recorded page in index order goes the same way: `QueryReplay::replays` calls `ordered_answer`, the code that served the page, at the assigned time.
 A row without a live version then costs it no more than its index entries, and of a row in the page only the versions that stand are read (`ReadKey::Believed`).
 The pin cannot be inferred from the first reply.
 `file_sections` drops a damaged advertised prefix and derives the entire file from row groups or propagates failure.
@@ -2192,7 +2201,7 @@ It establishes no completeness claim about an unpublished object or a missing ca
 Equal selections and overlays allow one record, while each leg still supplies its own window, including misses.
 `ReadResult::record_pages` checks the executed input slots before invoking retention.
 A later budget refusal can leave retained bodies without delivering any page.
-`RecordedAnswer::staged_dependencies` takes the common overlay directly for custody and expiry, including pre-residual corpus inputs.
+`QueryReplay::staged_dependencies` takes the common overlay directly for custody and expiry, including pre-residual corpus inputs.
 A possible vector change follows the authenticated query into the same signed rank evaluator as fusion, including exact flat reads.
 The logical report retains mode, exactness, distance bound, examined count and beyond-ceiling count.
 The execution route is diagnostic.

@@ -1263,7 +1263,7 @@ mod tests {
     }
 
     #[test]
-    fn a_receipt_round_trips_its_recorded_adapter_evidence_and_refuses_an_unrecorded_answer() {
+    fn a_receipt_round_trips_its_recorded_adapter_evidence_and_refuses_an_unquery_witness() {
         let original = record(Vec::new(), Metadata::default()).receipt;
         let applied = Evidence::Applied {
             head: super::evidence_head(original.timed_cut()),

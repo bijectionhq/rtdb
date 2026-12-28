@@ -11,8 +11,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/recorded_answer.rs",
-        "rust/crates/typed-engine/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/query_witness.rs",
+        "rust/crates/typed-engine/src/query_witness.rs"
       ],
       "require": {
         "held aggregate state stays in the authenticated recipe and is restored only after the erasure check": "impl\\s*RecordedBody\\s*\\{[\\s\\S]*?fn\\s*open\\(handle:\\s*AnswerHandle,\\s*body:\\s*&\\[u8\\]\\)[\\s\\S]*?if\\s*held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\)\\s*!=\\s*handle\\.position",

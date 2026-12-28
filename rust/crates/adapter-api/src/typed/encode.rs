@@ -241,7 +241,7 @@ pub fn guard_to_wire(guard: &Guard) -> Result<proto::Guard, rtdb_wire::status::S
             predicate: Some(predicate_to_wire(predicate)), since: *since,
         }),
         Guard::Witnessed { sealed } => Wire::Witnessed(Bytes::copy_from_slice(sealed)),
-        Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) => Wire::Query(proto::QueryWitness {
+        Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed, recipe }) => Wire::Query(proto::QueryWitness {
             token: Bytes::copy_from_slice(sealed), recipe: Bytes::copy_from_slice(recipe),
         }),
         Guard::Global { .. } => return Err(invalid("a guard on a typed global is judged only by the embedded library")),
@@ -657,7 +657,7 @@ mod tests {
         use rtdb_storage_encoding::coord::Version;
 
         let sealed = vec![1, 2];
-        let answer = guard_to_wire(&Guard::Query(rtdb_typed_model::read::QueryWitness { sealed: sealed.clone(), recipe: vec![3, 4] })).unwrap();
+        let answer = guard_to_wire(&Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed: sealed.clone(), recipe: vec![3, 4] })).unwrap();
         assert_eq!(answer.guard, Some(Wire::Query(proto::QueryWitness {
             token: Bytes::from_static(&[1, 2]), recipe: Bytes::from_static(&[3, 4]),
         })));

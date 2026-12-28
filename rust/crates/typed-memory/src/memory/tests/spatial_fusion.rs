@@ -128,7 +128,7 @@ fn shared_fusion_replays_the_spatial_window_against_signed_sections() {
     let area = SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) };
     let query = fusion([(words(), 1.0), (spatial(area), 2.0)], Staged::default(), 1);
     let result = read(&db, &query);
-    let held = result.recorded_answers[0].as_ref().unwrap();
+    let held = result.query_dependencies[0].as_ref().unwrap();
     let judge = |db: &mut MemoryDatabase, time| {
         let request = Submit {
             blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),

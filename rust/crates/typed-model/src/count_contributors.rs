@@ -33,7 +33,7 @@ pub const PAGE_BYTES: usize = 1 << 20;
 /// The existing authenticated held-answer pair, with a metadata projection and the position after which to resume.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
-    pub witness: crate::read::QueryWitness,
+    pub witness: crate::query_witness::QueryWitness,
     pub columns: BTreeSet<String>,
     /// Absent for the first page. Echo [`Page::next`] thereafter.
     pub after: Option<Position>,

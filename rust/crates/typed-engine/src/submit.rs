@@ -81,7 +81,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError>;
     /// First conflicting commit or expiry for this authenticated derived read.
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError>;
-    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError>;
+    fn answer_conflict(&self, dependency: &rtdb_typed_model::query_witness::QueryWitness, time: Timestamp) -> Result<Option<Version>, WitnessError>;
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;

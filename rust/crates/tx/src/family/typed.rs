@@ -585,7 +585,7 @@ pub(crate) fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
         },
         Kind::Absent(absent) => Guard::Absent { predicate: predicate_of(Some(absent))? },
         Kind::Witnessed(sealed) => Guard::Witnessed { sealed },
-        Kind::Query(witness) => Guard::Query(rtdb_typed_model::read::QueryWitness {
+        Kind::Query(witness) => Guard::Query(rtdb_typed_model::query_witness::QueryWitness {
             sealed: required(witness.token, "a query token")?, recipe: required(witness.recipe, "a query recipe")?,
         }),
         Kind::Global(wire) => Guard::Global {
@@ -1369,7 +1369,7 @@ mod tests {
             guards: vec![
                 Guard::Unchanged { predicate: predicate(), since: 4 },
                 Guard::Witnessed { sealed: vec![6; 24] },
-                Guard::Query(rtdb_typed_model::read::QueryWitness { sealed: vec![7; 24], recipe: vec![2; 48] }),
+                Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed: vec![7; 24], recipe: vec![2; 48] }),
             ],
             ops: vec![
                 Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: "_key_prefix".into() } },

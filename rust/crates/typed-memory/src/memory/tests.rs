@@ -1725,7 +1725,7 @@ fn a_unit_read_keeps_its_seek_in_a_mixed_batch_and_when_recording_the_answer() {
         complete(db.read(queries, None, &ScopeFilter::Unrestricted, bytes, Timestamp(2), Some(&clock))).unwrap()
     };
     let single = read(std::slice::from_ref(&named), 4096);
-    assert!(single.recorded_answers[0].is_some());
+    assert!(single.query_dependencies[0].is_some());
     assert_eq!(single.result.answers[0].answer, Answer::Count(1));
     let mixed = read(&[named, broad], 1 << 20);
     assert_eq!(mixed.result.answers[1].answer, Answer::Count(2));
@@ -1755,7 +1755,7 @@ fn an_answer_is_recorded_over_a_place_whose_rows_do_not_fit_the_memory_of_the_re
     let place = || vec![rtdb_typed_model::operators::seek::place_rows(b"one")];
     assert!(complete(source.rows(&data.def, place(), read::RowTime::Cut, &mut source::Budget::new(64 << 10))).unwrap_err().is_memory_exhausted());
 
-    let recorded = complete(RecordedAnswer::record(
+    let recorded = complete(QueryReplay::record(
         &source, &mut source::Budget::new(64 << 10), &BTreeMap::from([(table(), data.def.clone())]), cut, 0, &scope, &query, &answer,
     )).unwrap().expect("a count of a named place is recorded");
     for id in 0..40 {
@@ -2075,7 +2075,7 @@ fn primary_rows_seek_past_deleted_prefixes_to_the_first_live_row() {
     let Answer::Rows { rows, resume } = &read.result.answers[0].answer else { panic!("expected a primary page"); };
     assert_eq!(rows.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"\x04".as_slice()]);
     assert!(resume.is_none());
-    assert!(read.recorded_answers[0].is_some());
+    assert!(read.query_dependencies[0].is_some());
 }
 
 #[test]
@@ -2149,14 +2149,14 @@ fn primary_row_continuation_does_not_require_a_second_match_in_the_window() {
     let primary = read(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false });
     let first = read(ordered(None));
     assert_eq!(first.result.answers[0].answer, primary.result.answers[0].answer);
-    assert!(first.recorded_answers[0].is_some(), "the answer covers the ids up to its cursor");
+    assert!(first.query_dependencies[0].is_some(), "the answer covers the ids up to its cursor");
     let Answer::Rows { resume: Some(resume), .. } = &first.result.answers[0].answer else { panic!("continuation") };
     let second = read(ordered(Some(resume.clone())));
     let Answer::Rows { rows, resume: None } = &second.result.answers[0].answer else {
         panic!("the last key drained the range")
     };
     assert_eq!(rows.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"\x03".as_slice()]);
-    assert!(second.recorded_answers[0].is_some());
+    assert!(second.query_dependencies[0].is_some());
 }
 
 #[test]
@@ -2173,11 +2173,11 @@ fn empty_primary_window_needs_the_end_of_the_sparse_key_range() {
     let read = |db: &MemoryDatabase, at| complete(db.read(std::slice::from_ref(&query), Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(3), None));
     let drained = read(&db, 2).unwrap();
     assert!(matches!(&drained.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
-    assert!(drained.recorded_answers[0].is_some());
+    assert!(drained.query_dependencies[0].is_some());
     apply(&mut db, 3, vec![put(250, "match", b"fixture/primary")]);
     let early = read(&db, 3).unwrap();
     assert!(matches!(&early.result.answers[0].answer, Answer::Rows { rows, resume: Some(_) } if rows.is_empty()));
-    assert!(early.recorded_answers[0].is_some(), "the answer covers the ids up to its cursor");
+    assert!(early.query_dependencies[0].is_some(), "the answer covers the ids up to its cursor");
 }
 
 #[test]
@@ -2227,7 +2227,7 @@ fn a_page_behind_deleted_rows_is_empty_with_a_cursor_that_goes_on() {
 }
 
 #[test]
-fn the_recorded_answer_of_an_early_page_guards_the_ids_up_to_its_cursor() {
+fn the_query_witness_of_an_early_page_guards_the_ids_up_to_its_cursor() {
     let key = |n: u16| n.to_be_bytes().to_vec();
     let write = |id: Vec<u8>| {
         let mut op = put(1, "due", b"fixture/primary");
@@ -2254,7 +2254,7 @@ fn the_recorded_answer_of_an_early_page_guards_the_ids_up_to_its_cursor() {
     let (_, last) = rtdb_storage_encoding::row_key::split_key(last).unwrap();
     let last = last.to_vec();
     assert!(last < key(2_999));
-    let sealed = read.recorded_answers.into_iter().next().flatten().expect("an early page has a recorded answer");
+    let sealed = read.query_dependencies.into_iter().next().flatten().expect("an early page has a recorded answer");
     let check = |db: &mut MemoryDatabase, time: u8| {
         let request = Submit {
             blinding: None,
@@ -2300,7 +2300,7 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
         let answer = &read.result.answers[0];
         let Answer::Rows { rows, resume } = &answer.answer else { panic!("expected rows") };
         if rows.is_empty() && resume.is_some() {
-            assert!(read.recorded_answers[0].is_none(), "empty partial window carries no answer witness");
+            assert!(read.query_dependencies[0].is_none(), "empty partial window carries no answer witness");
             assert_eq!(answer.row_system_from.as_deref(), Some(&[][..]));
         } else {
             hits.extend(rows.iter().map(|(row, _)| row.id.clone()));
@@ -2414,13 +2414,13 @@ fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
         let page = read(&db, &query).unwrap();
         let Answer::Rows { rows, resume: Some(shown) } = &page.result.answers[0].answer else { panic!("a full page") };
         assert_eq!(rows[0].0.id, vec![id(127)], "a restricted page reads on past the window that found no row");
-        assert!(page.recorded_answers[0].is_some());
+        assert!(page.query_dependencies[0].is_some());
         assert_eq!(shown, &Keyset(vec![Value::Binary(rtdb_storage_encoding::row_key::row_key(b"one", &[id(127)]))]));
         query.staged = Staged::new(vec![staged(2, b"hidden"), staged(3, b"public"), staged(250, b"public")], vec![]).unwrap();
         let page = read(&db, &query).unwrap();
         let Answer::Rows { rows, resume: Some(bound) } = &page.result.answers[0].answer else { panic!("frontier replacement") };
         assert_eq!(rows, &vec![(staged(3, b"public"), AdapterOrigin::Staged)]);
-        assert!(page.recorded_answers[0].is_some());
+        assert!(page.query_dependencies[0].is_some());
         let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
         *after = Some(bound.clone());
         let pinned = read(&db, &query).unwrap();
@@ -2735,7 +2735,7 @@ fn report_work_changes_no_answers_cuts_cursors_witnesses_or_admission() {
     assert_eq!(profiled.cut, plain.cut);
     assert_eq!(profiled.result.answers, plain.result.answers);
     assert_eq!(profiled.witnesses, plain.witnesses);
-    assert_eq!(profiled.recorded_answers, plain.recorded_answers);
+    assert_eq!(profiled.query_dependencies, plain.query_dependencies);
     let Answer::Ranked(page) = &profiled.result.answers[0].answer else { panic!("expected text results") };
     assert!(page.resume.is_some());
     assert_eq!(
@@ -2892,7 +2892,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
     query.predicate.filter = Some(Filter::KeyIn { union, residual: None });
     let capture = |db: &MemoryDatabase, query| {
         complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 24, db.cut().system_time, None))
-            .unwrap().recorded_answers.into_iter().next().flatten().unwrap()
+            .unwrap().query_dependencies.into_iter().next().flatten().unwrap()
     };
     let narrow = capture(&db, Query { shape: Shape::Count, ..text() });
     let broad = capture(&db, query);
@@ -2901,7 +2901,7 @@ fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
     let handle = TokenSealer::new(db.id).open::<AnswerReadToken>(0, &db.key, GuardToken::open(&broad.sealed).unwrap()).unwrap();
     assert_eq!(handle.len(), AnswerHandle::WIDTH);
     assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].body.len() > 16 * 1024);
-    let live = db.open_recorded_answer(&broad.sealed, &broad.recipe, &BTreeSet::new()).unwrap();
+    let live = db.open_query_replay(&broad, &BTreeSet::new()).unwrap();
     assert_eq!(live.into_live_witness(|_, _| Ok(())).unwrap().0.selection().partition_in.len(), 2048);
 
     let submit = |db: &mut MemoryDatabase, retry, observation: QueryWitness| {
@@ -2940,7 +2940,7 @@ fn a_wide_read_recipe_round_trips_into_an_ordered_memory_guard() {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("x".repeat(3 << 20)),
     });
     let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 24, Timestamp(1), None)).unwrap();
-    let answer = read.recorded_answers.into_iter().next().flatten().unwrap();
+    let answer = read.query_dependencies.into_iter().next().flatten().unwrap();
     assert!(answer.recipe.len() > rtdb_typed_model::submit::SUBMIT_ENVELOPE.max_bytes_per_operation as usize);
     assert!(answer.recipe.len() <= READ_ENVELOPE_BYTES);
     let request = Submit {
@@ -2963,7 +2963,7 @@ fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
 
     let query = Query { shape: Shape::Count, ..text() };
     let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
-    let guard = read.recorded_answers.into_iter().next().flatten().unwrap().guard();
+    let guard = read.query_dependencies.into_iter().next().flatten().unwrap().guard();
     let erase = |unit: &[u8]| Mutation::Erase(EraseScope { scope_keys: BTreeSet::from([unit.to_vec()]) });
     let submit = |db: &mut MemoryDatabase, time: u8| {
         let request = Submit {
@@ -3008,8 +3008,8 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
         let read = complete(db.read(&[query], None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
         let Answer::Rows { rows, resume: None } = &read.result.answers[0].answer else { panic!("exhausted page") };
         assert_eq!(rows.iter().map(|(row, _)| row.id[0]).collect::<Vec<_>>(), expected);
-        let observation = read.recorded_answers.into_iter().next().flatten().unwrap();
-        let held = db.open_recorded_answer(&observation.sealed, &observation.recipe, &BTreeSet::new()).unwrap();
+        let observation = read.query_dependencies.into_iter().next().flatten().unwrap();
+        let held = db.open_query_replay(&observation, &BTreeSet::new()).unwrap();
         let mut ranges = Vec::new();
         held.witness().footprint().visit_ranges(|_, range| ranges.push(range.clone()));
         assert_eq!(ranges.len(), 1);
@@ -3026,7 +3026,7 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
     assert_eq!(a.witness().cut(), b.witness().cut());
     assert!(wide[0].0 < narrow[0].0);
     assert_eq!(wide[0].1, narrow[0].1);
-    assert!(db.open_recorded_answer(&ten.sealed, &eleven.recipe, &BTreeSet::new()).is_err());
+    assert!(db.open_query_replay(&QueryWitness { sealed: ten.sealed.clone(), recipe: eleven.recipe.clone() }, &BTreeSet::new()).is_err());
     assert_eq!(judge(&mut db, 2, &ten, &ScopeFilter::PublicOnly, Vec::new()), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
     apply(&mut db, 3, vec![row(2, 12, "outside", None)]);
     assert_eq!(db.match_witness(a.witness(), Use::Unchanged, &scope, Timestamp(3), false, &BTreeSet::new()).unwrap(), None);
@@ -3063,7 +3063,7 @@ fn answer_guard_compares_the_count_after_a_matching_write() {
     apply(&mut db, 2, vec![put(1, "before", b"unit/subject")]);
     let query = Query { shape: Shape::Count, ..text() };
     let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
-    let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
+    let sealed = read.query_dependencies.into_iter().next().flatten().unwrap();
     let check = |db: &mut MemoryDatabase, time, sealed: QueryWitness| {
         let request = Submit {
             blinding: None,
@@ -3127,7 +3127,7 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
     let second = read(&db, query);
     let Answer::Ranked(page) = &second.result.answers[0].answer else { panic!("expected a ranked continuation page") };
     assert_eq!((page.rows[0].0).0.id, vec![2]);
-    let seal = second.recorded_answers.into_iter().next().flatten().unwrap();
+    let seal = second.query_dependencies.into_iter().next().flatten().unwrap();
     let judge = |db: &mut MemoryDatabase, time| {
         let request = Submit {
             blinding: None,
@@ -4258,8 +4258,8 @@ fn a_spatial_index_evaluates_any_subset_of_filter_fields_from_postings() {
         let read = complete(db.read(&[query], Some(at), &ScopeFilter::Unrestricted, 1 << 20, now, Some(&clock))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("spatial page") };
         assert!(read.result.work[0].rows_examined <= covered);
-        let record = read.recorded_answers[0].as_ref().expect("recorded spatial answer");
-        let answer = db.open_recorded_answer(&record.sealed, &record.recipe, &BTreeSet::new()).unwrap();
+        let record = read.query_dependencies[0].as_ref().expect("recorded spatial answer");
+        let answer = db.open_query_replay(&record, &BTreeSet::new()).unwrap();
         assert!(answer.agrees(&sites.def.def, rows.iter(), now, RowAccess::All, None).unwrap());
         if let Some(((first, _), _)) = page.rows.first() {
             let missing = rows.iter().filter(|row| row.id != first.id);
@@ -4328,7 +4328,7 @@ fn an_embedded_ranked_guard_resumes_between_valid_slices_in_a_family() {
     let next = read(&db, query);
     let Answer::Ranked(page) = &next.result.answers[0].answer else { panic!("ranked continuation"); };
     assert_eq!(page.rows[0].0.0.valid.from, 30);
-    let guard = next.recorded_answers.into_iter().next().unwrap().unwrap().guard();
+    let guard = next.query_dependencies.into_iter().next().unwrap().unwrap().guard();
     let check = |db: &mut MemoryDatabase, time: u8| {
         let submit = Submit {
             blinding: None,
@@ -4398,17 +4398,17 @@ fn vector_answer_guard(mode: rtdb_typed_model::query::Nearness, scope: ScopeFilt
     assert_eq!(served.mode, mode);
     if mode != Nearness::Exact {
         assert!(complete(db.read(&[query.clone()], Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None))
-            .unwrap().recorded_answers[0].is_some());
+            .unwrap().query_dependencies[0].is_some());
     }
     assert_eq!((page.rows[0].0).0.id, vec![1]);
-    let first_guard = first.recorded_answers[0].clone().unwrap().guard();
+    let first_guard = first.query_dependencies[0].clone().unwrap().guard();
     let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
     *after = page.resume.clone();
     assert!(after.is_some());
     let next = read(&db, query);
     let Answer::Nearest { page, .. } = &next.result.answers[0].answer else { panic!("expected a continuation") };
     assert_eq!((page.rows[0].0).0.id, vec![2]);
-    let seal = next.recorded_answers.into_iter().next().flatten().unwrap();
+    let seal = next.query_dependencies.into_iter().next().flatten().unwrap();
     let visibility = scope.for_decision();
     let judge = |db: &mut MemoryDatabase, time| {
         let request = Submit {
@@ -4521,7 +4521,7 @@ fn an_unreturned_contender_can_replace_the_winner_without_editing_it() {
     let first = capture(&db);
     let Answer::Nearest { page, .. } = &first.result.answers[0].answer else { unreachable!() };
     assert_eq!(page.rows[0].0.0.id, vec![1]);
-    let guard = first.recorded_answers[0].clone().unwrap().guard();
+    let guard = first.query_dependencies[0].clone().unwrap().guard();
     let check = |db: &mut MemoryDatabase, time: u8, visibility: &DecisionScope| db.submit(&Submit {
         blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: vec![guard.clone()], ops: Vec::new(), within: None,
@@ -4564,7 +4564,7 @@ fn a_delayed_vector_refill_expires_the_staged_winner_without_unmasking_its_base(
     let first = capture(&db);
     let Answer::Nearest { page, served } = &first.result.answers[0].answer else { unreachable!() };
     assert_eq!((page.rows[0].0.0.id[0], served.examined), (1, 2));
-    let guard = first.recorded_answers[0].clone().unwrap().guard();
+    let guard = first.query_dependencies[0].clone().unwrap().guard();
     let visibility = scope.clone().for_decision();
     let check = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
         blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
@@ -5170,12 +5170,12 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     let Answer::SectionRows { rows, resume } = &first.result.answers[0].answer else { panic!("expected a section page") };
     assert!(rows.is_empty());
     query.section_after = Some(resume.clone());
-    let first_seal = first.recorded_answers.into_iter().next().flatten().unwrap();
+    let first_seal = first.query_dependencies.into_iter().next().flatten().unwrap();
     let second = read(&db, query);
     let Answer::Rows { rows, resume: None } = &second.result.answers[0].answer else { panic!("expected a complete continuation") };
     let key = u32::try_from(stop).unwrap().to_be_bytes().to_vec();
     assert_eq!(rows[0].0.id, key);
-    let second_seal = second.recorded_answers.into_iter().next().flatten().unwrap();
+    let second_seal = second.query_dependencies.into_iter().next().flatten().unwrap();
     let judge = |db: &mut MemoryDatabase, time, sealed: QueryWitness| {
         let request = Submit {
             blinding: None,
@@ -5199,7 +5199,7 @@ fn answer_guards_require_a_signed_membership_dependency() {
     use rtdb_typed_model::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut query = Query { shape: Shape::Count, ..text() };
-    assert!(rtdb_typed_engine::recorded_answer::can_record(&query));
+    assert!(rtdb_typed_engine::query_witness::can_record(&query));
     query.predicate.partition_in.clear();
     query.predicate.partition_prefixes.clear();
     query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"one".to_vec(), IndexedMembership {
@@ -5220,7 +5220,7 @@ fn answer_guards_require_a_signed_membership_dependency() {
     let erased = BTreeSet::new();
     let source = source::MemorySections::new(&db, cut, &scope, &db.state, &db.state.carries, &erased);
     let mut budget = source::Budget::new(usize::MAX);
-    assert!(complete(RecordedAnswer::record(&source, &mut budget, &BTreeMap::new(), cut, 0, &scope, &query, &answer))
+    assert!(complete(QueryReplay::record(&source, &mut budget, &BTreeMap::new(), cut, 0, &scope, &query, &answer))
         .unwrap().is_none());
 }
 
@@ -5258,7 +5258,7 @@ fn journaled_observations_require_the_issuing_head_and_an_intact_record() {
     assert!(recovered.restore_journal_answers(&torn).is_err());
     assert!(recovered.answers.lock().unwrap().is_empty());
     recovered.restore_journal_answers(&record).unwrap();
-    let guard = page.recorded_answers.into_iter().next().flatten().unwrap();
+    let guard = page.query_dependencies.into_iter().next().flatten().unwrap();
     let sealed = TokenSealer::new(recovered.id).open::<AnswerReadToken>(0, &recovered.key, GuardToken::open(&guard.sealed).unwrap()).unwrap();
     assert!(recovered.answers.lock().unwrap().contains_key(&AnswerHandle::from_bytes(&sealed).unwrap()));
     apply(&mut recovered, 2, vec![put(1, "one", b"unit/one")]);
@@ -5283,7 +5283,7 @@ fn exhausted_pages_share_repeated_observations_and_preserve_both_tokens() {
     for _ in 0..3 {
         let last = page(Some(next.clone()), AnswerWitness::Inline);
         assert!(matches!(&last.result.answers[0].answer, Answer::Rows { resume: None, .. }));
-        assert!(last.recorded_answers.is_empty());
+        assert!(last.query_dependencies.is_empty());
         assert!(Arc::ptr_eq(&initial.0, &db.answers.lock().unwrap().0));
     }
     let last = page(Some(next.clone()), AnswerWitness::Recorded);
@@ -5291,19 +5291,19 @@ fn exhausted_pages_share_repeated_observations_and_preserve_both_tokens() {
     assert_eq!(both.len(), 2);
     let (handle, held) = initial.first_key_value().unwrap();
     assert!(Arc::ptr_eq(held, &both[handle]));
-    assert_eq!(page(Some(next.clone()), AnswerWitness::Recorded).recorded_answers, last.recorded_answers);
+    assert_eq!(page(Some(next.clone()), AnswerWitness::Recorded).query_dependencies, last.query_dependencies);
     assert!(Arc::ptr_eq(&both.0, &db.answers.lock().unwrap().0));
     let restored = MemoryDatabase::from_snapshot_bytes(db.key, &db.export_snapshot_bytes().unwrap()).unwrap();
     for read in [&first, &last] {
-        let observation = read.recorded_answers[0].as_ref().unwrap();
+        let observation = read.query_dependencies[0].as_ref().unwrap();
         for source in [&db, &restored] {
-            source.open_recorded_answer(&observation.sealed, &observation.recipe, &BTreeSet::new()).unwrap();
+            source.open_query_replay(&observation, &BTreeSet::new()).unwrap();
         }
     }
 }
 
 #[test]
-fn omitting_recorded_answers_skips_custody_and_preserves_rows_and_witnesses() {
+fn omitting_query_dependencies_skips_custody_and_preserves_rows_and_witnesses() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     apply(&mut db, 2, vec![put(1, "fox", b"fixture/primary")]);
@@ -5312,10 +5312,10 @@ fn omitting_recorded_answers_skips_custody_and_preserves_rows_and_witnesses() {
     let omitted = complete(db.read_with_options(
         &queries, None, &scope, 1 << 20, ReadOptions { witness: AnswerWitness::Inline, ..Default::default() }, Timestamp(3), None,
     )).unwrap();
-    assert!(omitted.recorded_answers.is_empty() && omitted.fuse_records.is_empty());
+    assert!(omitted.query_dependencies.is_empty() && omitted.fuse_records.is_empty());
     assert!(db.answers.lock().unwrap().is_empty());
     let recorded = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(3), None)).unwrap();
-    assert!(recorded.recorded_answers[0].is_some());
+    assert!(recorded.query_dependencies[0].is_some());
     assert!(!db.answers.lock().unwrap().is_empty());
     assert_eq!(omitted.cut, recorded.cut);
     assert_eq!(omitted.result.answers, recorded.result.answers);
@@ -5353,7 +5353,7 @@ fn an_unwitnessed_read_answers_every_kind_without_a_witness() {
         let bare = read(&query, AnswerWitness::Unasked);
         assert_eq!(bare.result.answers, read(&query, AnswerWitness::Inline).result.answers);
         assert_eq!(bare.witnesses, vec![None]);
-        assert!(bare.recorded_answers.is_empty() && bare.fuse_records.is_empty());
+        assert!(bare.query_dependencies.is_empty() && bare.fuse_records.is_empty());
     }
     assert!(db.answers.lock().unwrap().is_empty());
 }
@@ -5383,7 +5383,7 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
     let observed = read(&db, query.clone(), at, &scope).unwrap();
     assert_eq!(observed.result.answers[0].answer, Answer::Count(2));
     assert!(observed.result.answers[0].count_contributors.is_none());
-    let held = observed.recorded_answers.into_iter().next().flatten().unwrap();
+    let held = observed.query_dependencies.into_iter().next().flatten().unwrap();
     query.shape = Shape::CountContributors(Request {
         witness: held, columns: BTreeSet::from(["body".into()]), after: None,
     });
@@ -5471,7 +5471,7 @@ fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor(
     let Answer::SectionAggregate { fragment: AggregateFragment::Count(count), resume: Some(resume) } = &fragment.result.answers[0].answer
         else { panic!("expected a Count fragment") };
     assert_eq!(*count, limit as u64);
-    let held = fragment.recorded_answers[0].as_ref().unwrap();
+    let held = fragment.query_dependencies[0].as_ref().unwrap();
     let first = project(query.clone(), held, None);
     assert_eq!(first.contributors.len(), PAGE_OCCURRENCES);
     let resumed = first.next.clone().unwrap();
@@ -5499,14 +5499,14 @@ fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor(
 
     let continuation = Query { section_after: Some(resume.clone()), ..query.clone() };
     let final_fragment = read(&db, continuation.clone());
-    let last = project(continuation, final_fragment.recorded_answers[0].as_ref().unwrap(), None);
+    let last = project(continuation, final_fragment.query_dependencies[0].as_ref().unwrap(), None);
     assert_eq!(last.contributors.len(), 1);
     assert_eq!(last.contributors[0].id, (limit as u32).to_be_bytes());
     assert_eq!(last.next, None);
     query.shape = Shape::CompleteCount;
     let merged = read(&db, query.clone());
     assert_eq!(merged.result.answers[0].answer, Answer::Count(limit as u64 + 1));
-    let merged_held = merged.recorded_answers[0].as_ref().unwrap();
+    let merged_held = merged.query_dependencies[0].as_ref().unwrap();
     let across = project(query.clone(), merged_held, Some(resumed));
     assert_eq!(across.contributors[0].id, (PAGE_OCCURRENCES as u32).to_be_bytes());
     let merged_whole = drain(query, merged_held);
@@ -5545,7 +5545,7 @@ fn complete_groups_redeem_a_value_witness_beyond_the_inline_cap() {
     assert_eq!(groups.len(), limit + 1);
     assert_eq!(groups.last().unwrap().key, [Value::Int64(limit as i64)]);
     assert!(read.witnesses[0].is_none());
-    let held = read.recorded_answers[0].as_ref().unwrap();
+    let held = read.query_dependencies[0].as_ref().unwrap();
     let registration = db.register_query_witness(held, &scope, true).unwrap();
     assert!(registration.0.evidence.footprint().summary_section().is_some());
     apply(&mut db, 91, vec![indexed(limit, b"unit/unit", b"outside")]);
@@ -5599,8 +5599,8 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
         else { panic!("expected the final aggregate fragment"); };
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].measures, [MeasureFragment::IntegerSum(stop as i128)]);
-    let first = first.recorded_answers.into_iter().next().flatten().unwrap();
-    let continued = continued.recorded_answers.into_iter().next().flatten().unwrap();
+    let first = first.query_dependencies.into_iter().next().flatten().unwrap();
+    let continued = continued.query_dependencies.into_iter().next().flatten().unwrap();
     let judge = |db: &mut MemoryDatabase, time, observed: &QueryWitness| {
         db.submit(&Submit {
             blinding: None,
@@ -5651,7 +5651,7 @@ fn an_aggregate_page_depends_on_the_entry_it_leaves_behind_a_bound() {
     };
     let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 26, Timestamp(90), None)).unwrap();
     assert!(matches!(&read.result.answers[0].answer, Answer::SectionAggregate { resume: Some(_), .. }));
-    let first = read.recorded_answers.into_iter().next().flatten().unwrap();
+    let first = read.query_dependencies.into_iter().next().flatten().unwrap();
     // The row falls below the bound, and nothing is left behind the page.
     apply(&mut db, 91, vec![indexed(stop, 1)]);
     let judged = db.submit(&Submit {
@@ -5682,7 +5682,7 @@ fn an_off_page_document_displaces_the_shared_fusion_winner() {
         let Answer::Fused { page, .. } = &read.result.answers[0].answer else { unreachable!() };
         assert_eq!(page.rows.len(), 1);
         assert_eq!(page.rows[0].0.ranks, [Some(1), Some(1)]);
-        (page.rows[0].0.row.0.id.clone(), read.recorded_answers[0].clone().unwrap())
+        (page.rows[0].0.row.0.id.clone(), read.query_dependencies[0].clone().unwrap())
     };
     let (first, held) = winner(&db);
     assert_eq!(first, vec![2]);
@@ -5710,7 +5710,7 @@ fn an_excluded_document_moves_a_ranked_guard_without_entering_the_page() {
     let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None,
         &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
     let before = read(&db);
-    let held = before.recorded_answers[0].clone().unwrap();
+    let held = before.query_dependencies[0].clone().unwrap();
     apply(&mut db, 3, vec![put(2, "owl", b"unit/two")]);
     let after = read(&db);
     let (Answer::Ranked(left), Answer::Ranked(right)) =
@@ -5742,9 +5742,9 @@ fn a_staged_corpus_input_outside_the_result_filter_still_carries_custody() {
         columns: BTreeMap::from([("body".into(), Value::Utf8("fox fox".into()))]),
     }], Vec::new()).unwrap();
     let page = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
-    let held = page.recorded_answers[0].as_ref().unwrap();
+    let held = page.query_dependencies[0].as_ref().unwrap();
     let closed = BTreeSet::from([rtdb_storage_encoding::key_id::KeyId::of(b"unit/draft")]);
-    assert!(db.open_recorded_answer(&held.sealed, &held.recipe, &closed).is_err());
+    assert!(db.open_query_replay(&held, &closed).is_err());
 }
 
 #[test]
@@ -5771,7 +5771,7 @@ fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
     let Answer::Rows { rows, resume: None } = &initial.result.answers[0].answer else { panic!("a complete row page"); };
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0.columns["body"], Value::Utf8("draft".into()));
-    let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
+    let sealed = initial.query_dependencies.into_iter().next().flatten().unwrap();
     let check = |db: &mut MemoryDatabase, time, sealed: QueryWitness| {
         let request = Submit {
             blinding: None,
@@ -5782,7 +5782,7 @@ fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
     };
     apply(&mut db, 3, vec![put(1, "replacement", b"unit/base"), put(2, "still hidden", b"unit/base")]);
     assert!(matches!(check(&mut db, 4, sealed), Ok(Evidence::Validated { .. })));
-    let sealed = read(&db, 4).recorded_answers.into_iter().next().flatten().unwrap();
+    let sealed = read(&db, 4).query_dependencies.into_iter().next().flatten().unwrap();
     assert!(matches!(check(&mut db, 6, sealed), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
 }
 
@@ -5905,7 +5905,7 @@ fn a_reservation_uses_the_signed_group_of_the_conflicting_answer() {
     });
     let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
     assert_eq!(read.result.answers[0].answer, Answer::Count(1));
-    let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
+    let sealed = read.query_dependencies.into_iter().next().flatten().unwrap();
     apply(&mut db, 3, vec![put(2, "kept", b"unit/subject")]);
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let request = Submit {
@@ -6025,7 +6025,7 @@ fn answer_guard_compares_complete_groups_with_or_without_a_section() {
             ..text()
         };
         let read = complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
-        let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
+        let sealed = read.query_dependencies.into_iter().next().flatten().unwrap();
         let check = |db: &mut MemoryDatabase, time| {
             let request = Submit {
                 blinding: None,
@@ -6657,7 +6657,7 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
         column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("match".into()),
     });
     let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(1), None)).unwrap();
-    let answer = read.recorded_answers[0].as_ref().unwrap();
+    let answer = read.query_dependencies[0].as_ref().unwrap();
     assert!(db.register_query_witness(answer, &ScopeFilter::PublicOnly, true)
         .err().unwrap().is(&AnswerReadToken::invalid().kind));
 
@@ -6801,7 +6801,7 @@ fn reclaim_prunes_only_answers_strictly_below_the_floor() {
         apply(&mut db, time, vec![put(time, "fox", b"unit/one")]);
         let cut = db.cut();
         let read = complete(db.read(&queries, None, &ScopeFilter::Unrestricted, 1 << 20, cut.system_time, None)).unwrap();
-        for record in read.recorded_answers {
+        for record in read.query_dependencies {
             observations.push((cut.basis.position(), record.unwrap()));
         }
     }
@@ -6812,7 +6812,7 @@ fn reclaim_prunes_only_answers_strictly_below_the_floor() {
         let expected = before.keys().filter(|handle| handle.position >= floor).copied().collect::<Vec<_>>();
         assert_eq!(db.answers.lock().unwrap().keys().copied().collect::<Vec<_>>(), expected);
         for (position, record) in &observations {
-            let opened = db.open_recorded_answer(&record.sealed, &record.recipe, &BTreeSet::new());
+            let opened = db.open_query_replay(&record, &BTreeSet::new());
             assert_eq!(opened.is_ok(), *position >= floor);
         }
     }
@@ -7323,7 +7323,7 @@ fn a_moving_total_witness_and_answer_guard_net_handoffs() {
     let registration = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
     let check = |db: &mut MemoryDatabase, observation: usize, time: u8, key: u8| {
         let request = Submit { blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
-            guards: vec![before.recorded_answers[observation].as_ref().unwrap().clone().guard()],
+            guards: vec![before.query_dependencies[observation].as_ref().unwrap().clone().guard()],
             ops: Vec::new(), within: None };
         db.submit(&request, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
     };
@@ -7436,7 +7436,7 @@ fn one_indexed_key_in_reads_and_watches_more_than_sixty_four_members() {
         let submit = Submit {
             blinding: None,
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry_key),
-            guards: vec![read.recorded_answers[0].as_ref().unwrap().clone().guard()],
+            guards: vec![read.query_dependencies[0].as_ref().unwrap().clone().guard()],
             within: None, ops: Vec::new(),
         };
         db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(time))
@@ -7535,7 +7535,7 @@ fn indexed_key_in_range_uses_one_retained_cut_and_fixed_valid_window() {
         within: None, ops: Vec::new(),
     }, [4; 32], &DecisionScope::unrestricted(), Timestamp(5));
     assert!(matches!(check(&mut db, 5, Guard::Witnessed { sealed: seal.clone() }), Err(Refusal::AssertFailed { guard: 0, .. })));
-    let recorded = initial.recorded_answers[0].as_ref().unwrap().clone();
+    let recorded = initial.query_dependencies[0].as_ref().unwrap().clone();
     assert!(matches!(check(&mut db, 6, recorded.guard()), Err(Refusal::AssertFailed { guard: 0, .. })));
 
     let mut prefix = query.clone();
@@ -7572,7 +7572,7 @@ fn indexed_key_in_range_uses_one_retained_cut_and_fixed_valid_window() {
     };
     let page = complete(db.read(&[grouped], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
     assert!(matches!(page.result.answers[0].answer, Answer::SectionAggregate { resume: Some(_), .. }));
-    let observed = page.recorded_answers[0].as_ref().unwrap();
+    let observed = page.query_dependencies[0].as_ref().unwrap();
     let judge = |db: &mut MemoryDatabase, time| db.submit(&Submit {
         blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
         guards: vec![observed.clone().guard()], within: None, ops: Vec::new(),
@@ -7669,7 +7669,7 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
     assert_eq!(initial.result.answers[0].answer, Answer::Count(3));
     let seal = initial.witnesses[0].as_ref().unwrap();
     let watch = db.register_witness(seal, &scope).unwrap();
-    let recorded = initial.recorded_answers[0].as_ref().unwrap();
+    let recorded = initial.query_dependencies[0].as_ref().unwrap();
     let held = db.register_query_witness(recorded, &scope, true).unwrap();
     let inline = db.register_positioned_witness(unsigned_seal, &scope).unwrap();
     assert_eq!(held.0.rows(), inline.0.rows());
@@ -7862,7 +7862,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
         1 << 20, db.cut().system_time, None)).unwrap();
     let initial = read(&db);
     assert_eq!(initial.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
-    let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
+    let sealed = initial.query_dependencies.into_iter().next().flatten().unwrap();
     let check = |db: &mut MemoryDatabase, time: u8| {
         let request = Submit { blinding: None, database_id, retry_key: perpetual_key(time), guards: vec![sealed.clone().guard()],
             ops: Vec::new(), within: None };
@@ -7905,7 +7905,7 @@ fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
     let [count, total, groups] = read.witnesses.as_slice() else { panic!("three witnesses") };
     let register = |db: &MemoryDatabase, sealed: &Option<Vec<u8>>| db.register_witness(sealed.as_ref().unwrap(), &scope).unwrap();
     let [count, total, groups] = [count, total, groups].map(|sealed| register(&db, sealed));
-    let held = read.recorded_answers[1].as_ref().unwrap();
+    let held = read.query_dependencies[1].as_ref().unwrap();
     let held_total = db.register_query_witness(held, &scope, true).unwrap();
     let registrations = [count, total, groups, held_total];
 
@@ -7997,7 +7997,7 @@ fn answer_guard_compares_a_total_after_replacements_and_elapsed_expiry() {
     let observe = |db: &MemoryDatabase| {
         let answer = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
         assert_eq!(answer.result.answers[0].answer, Answer::Total { count: 2, sums: vec![5] });
-        answer.recorded_answers.into_iter().next().flatten().unwrap()
+        answer.query_dependencies.into_iter().next().flatten().unwrap()
     };
     let sealed = observe(&db);
     let check = |db: &mut MemoryDatabase, time: u8, sealed: QueryWitness| {
@@ -8048,7 +8048,7 @@ fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
     let scope = ScopeFilter::Unrestricted;
     let read = complete(db.read(&[query], Some(basis), &scope, 1 << 20, Timestamp(9), None)).unwrap();
     let witness = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
-    let sealed = read.recorded_answers[0].as_ref().unwrap().clone();
+    let sealed = read.query_dependencies[0].as_ref().unwrap().clone();
     assert_eq!(db.witness_changes(&witness, &scope, Timestamp(10)).unwrap(), None);
     let entries = db.expired_keys(basis, Timestamp(10), None).unwrap();
     let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), perpetual_key(200), entries);
@@ -8100,7 +8100,7 @@ fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
     let read = |db: &MemoryDatabase, now, count| {
         let read = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, Timestamp(now), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Total { count, sums: vec![] }, "at {now}");
-        read.recorded_answers.into_iter().next().flatten().unwrap()
+        read.query_dependencies.into_iter().next().flatten().unwrap()
     };
     let check = |db: &mut MemoryDatabase, time: u8, sealed: QueryWitness| db.submit(&Submit {
         blinding: None,
@@ -8264,7 +8264,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     assert_eq!(totals(&member, Some(older)), zero);
     let scope = ScopeFilter::Unrestricted;
     let read = complete(member.read(&queries, None, &scope, 1 << 20, Timestamp(10), None)).unwrap();
-    let guard = read.recorded_answers.into_iter().last().flatten().unwrap().guard();
+    let guard = read.query_dependencies.into_iter().last().flatten().unwrap().guard();
     let request = Submit {
         blinding: None,
         database_id: LogId::of(DatabaseId(member.id)).bytes(), retry_key: perpetual_key(12),
@@ -8390,7 +8390,7 @@ fn grouped_expiry_uses_birth_coverage_and_keeps_each_group_through_sweep() {
     let read = |db: &MemoryDatabase, at| complete(db.read(&queries, at, &scope, 1 << 20, Timestamp(10), None)).unwrap();
     let before = read(&db, Some(basis));
     let witness = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
-    let guard = before.recorded_answers.into_iter().next().unwrap().unwrap().guard();
+    let guard = before.query_dependencies.into_iter().next().unwrap().unwrap().guard();
     assert_eq!(before.result.answers.into_iter().map(|answer| answer.answer).collect::<Vec<_>>(), expected);
     let expired = db.expired_keys(basis, Timestamp(10), None).unwrap();
     assert_eq!(expired.len(), 3);
@@ -8516,7 +8516,7 @@ fn a_text_guard_sees_the_expiry_of_a_document_put_again_since_the_read() {
 
     let guards = [
         Guard::Witnessed { sealed: read.witnesses[0].clone().unwrap() },
-        read.recorded_answers[0].clone().unwrap().guard(),
+        read.query_dependencies[0].clone().unwrap().guard(),
     ];
     for (key, guard) in guards.into_iter().enumerate() {
         let mut guarded = |time: i64, key: usize| db.submit(&Submit {
@@ -10305,7 +10305,7 @@ fn series_answer_guards(every_place: bool) {
     };
     let empty = read(&db);
     assert!(matches!(&empty.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
-    let empty = empty.recorded_answers[0].clone().unwrap();
+    let empty = empty.query_dependencies[0].clone().unwrap();
     apply(&mut db, 2, vec![put(0)]);
     apply(&mut db, 3, vec![edit(Op::Point(0))]);
     assert!(matches!(check(&mut db, 4, empty), Err(Refusal::AssertFailed { guard: 0, .. })));
@@ -10313,7 +10313,7 @@ fn series_answer_guards(every_place: bool) {
     let page = read(&db);
     assert!(matches!(&page.result.answers[0].answer, Answer::Rows { rows, resume: Some(_) }
         if rows[0].0.valid.from == 0 && !rows[0].0.columns.contains_key("accepted_micros")));
-    let held = page.recorded_answers[0].clone().unwrap();
+    let held = page.query_dependencies[0].clone().unwrap();
     apply(&mut db, 6, vec![put(21), edit(Op::Span { from: 1, to: Some(20) })]);
     assert!(matches!(check(&mut db, 7, held.clone()), Ok(Evidence::Validated { .. })));
     let before = db.cut().basis.version();
@@ -10326,7 +10326,7 @@ fn series_answer_guards(every_place: bool) {
     assert!(matches!(&groups[0].events[0].change.action,
         ChangeAction::InstantSeries(Edit { op: Op::Span { from: 15, to: Some(21) }, .. })));
 
-    let held = read(&db).recorded_answers[0].clone().unwrap();
+    let held = read(&db).query_dependencies[0].clone().unwrap();
     apply(&mut db, 10, vec![put(1)]);
     let inserted = db.cut().basis.position();
     apply(&mut db, 11, vec![put(22)]);
@@ -10337,7 +10337,7 @@ fn series_answer_guards(every_place: bool) {
         query.predicate.valid = valid;
         let page = complete(db.read(std::slice::from_ref(&query), None,
             &ScopeFilter::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
-        let held = page.recorded_answers[0].clone().unwrap();
+        let held = page.query_dependencies[0].clone().unwrap();
         apply(&mut db, time, vec![put(22)]);
         let replaced = db.cut().basis.position();
         assert!(matches!(check(&mut db, time + 1, held),
@@ -10365,7 +10365,7 @@ fn a_series_answer_for_a_later_instant_commits_on_a_quiet_database() {
     let read = |db: &MemoryDatabase, query: &Query| {
         let read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Unrestricted, 1 << 20, Timestamp(6), None)).unwrap();
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("series rows") };
-        (rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), read.recorded_answers[0].clone().unwrap())
+        (rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), read.query_dependencies[0].clone().unwrap())
     };
     let check = |db: &mut MemoryDatabase, time, held: &QueryWitness| {
         let request = Submit {

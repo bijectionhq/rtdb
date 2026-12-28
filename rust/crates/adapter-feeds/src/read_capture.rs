@@ -751,7 +751,7 @@ impl AdapterWitnessHead {
 
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
-    pub fn check_answer_erasure(&self, erasure: &rtdb_typed_model::recorded_answer::AnswerErasure, at: rtdb_storage_encoding::coord::Version) -> Result<()> {
+    pub fn check_answer_erasure(&self, erasure: &rtdb_typed_model::query_witness::AnswerErasure, at: rtdb_storage_encoding::coord::Version) -> Result<()> {
         self.head.fold().check_answer_erasure(erasure, at)
     }
 }

@@ -6,7 +6,7 @@ use rtdb_typed_model::{
         arrow_read_schema, arrow_read_schema_with_system_from, page_bytes::PageBytes,
         primary::{primary_cursor, primary_step}, primary_cmp, primary_order, ARROW_SYSTEM_FROM, AccessPath, AdapterRow,
     },
-    recorded_answer::{AnswerErasure, RowEvidence},
+    query_witness::{AnswerErasure, RowEvidence},
 };
 use std::{borrow::Cow, collections::BTreeSet, num::NonZeroUsize, sync::Arc};
 

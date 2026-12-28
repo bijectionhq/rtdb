@@ -1874,8 +1874,8 @@ class ProtocolsShellTests(ShellCase):
             ("Ok(Verdict::Embedded)",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })",
-            ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, evidence: CutEvidence::SingleLog(Box::new(todo!())), cut_token })",))
+            "Ok(MemoryRead { cut, result, witnesses, query_dependencies, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })",
+            ("Ok(MemoryRead { cut, result, witnesses, query_dependencies, fuse_records, evidence: CutEvidence::SingleLog(Box::new(todo!())), cut_token })",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
             "evidence: CutEvidence::Embedded { cut }, cut_token,",

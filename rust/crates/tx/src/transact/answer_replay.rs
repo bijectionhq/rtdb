@@ -7,7 +7,7 @@ use rtdb_catalog::Admission;
 use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, SectionDerivation, repaired_sections_at}};
 use rtdb_index::section::SectionKey;
 use rtdb_typed_model::model::Defined;
-use rtdb_typed_engine::{read::AggregateReplay, recorded_answer::RecordedAnswer};
+use rtdb_typed_engine::{read::AggregateReplay, query_witness::QueryReplay};
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_storage_encoding::{hash::Digest, index_key::KeyRange}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
@@ -29,7 +29,7 @@ pub struct AnswerReplays {
 }
 
 pub(super) struct Observation {
-    pub answer: RecordedAnswer,
+    pub answer: QueryReplay,
     pub defined: Defined,
     pub places: BTreeSet<Vec<u8>>,
     pub scope: ScopeFilter,

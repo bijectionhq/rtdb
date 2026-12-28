@@ -353,7 +353,7 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::CompleteCount,
         Shape::CompleteGroups { group_by: vec!["body".into()], measures: vec![Measure::Count] },
         Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
-            witness: rtdb_typed_model::read::QueryWitness { sealed: vec![1], recipe: vec![2] }, columns: BTreeSet::from(["name".into()]),
+            witness: rtdb_typed_model::query_witness::QueryWitness { sealed: vec![1], recipe: vec![2] }, columns: BTreeSet::from(["name".into()]),
             after: Some(rtdb_typed_model::count_contributors::Position {
                 key: rtdb_storage_encoding::row_key::row_key(b"place", b"row"), valid_from: -9, delivered: 128,
             }),

@@ -17,7 +17,7 @@ What each guard of an admitted commit says. A commit is admitted only when no gu
   present selection.
   The expiry that a witness names is the first instant at which time alone can change its answer
   (`a_witness_stands_until_its_first_expiry`). A guard on an answer asks at the clock of the answer, which stays at the
-  frame of a total that has a fixed one (`RecordedAnswer::clock_at_ordering`).
+  frame of a total that has a fixed one (`QueryReplay::clock_at_ordering`).
 * `answer`: the recorded answer is the answer at the commit, whether or not a row under it changed
   (`an_answer_guard_keeps_its_answer`).
 * `global`: the record has the value it had at the read, and no version between the two wrote it

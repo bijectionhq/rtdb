@@ -17,7 +17,7 @@ use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPaylo
 use {rtdb_storage_encoding::coord::{Cut, TimedCut}, rtdb_value::{error::Result, id::TableRef}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
 use crate::{
-    read::{admitted_staged_rows, owed_ranges, PrimaryWalk, RowRange, SectionSource}, recorded_answer::RecordedAnswer,
+    read::{admitted_staged_rows, owed_ranges, PrimaryWalk, RowRange, SectionSource}, query_witness::QueryReplay,
 };
 use rtdb_budget::admission::Admission;
 
@@ -44,7 +44,7 @@ fn primary((row, _): &Selected) -> (usize, &[u8], &[u8], i64) {
 }
 
 /// The occurrence of an admitted committed row, which the held observation's erasure custody must name.
-fn committed(observation: &RecordedAnswer, table: &TableRef, version: VersionId, origin: AdapterOrigin) -> Result<Occurrence> {
+fn committed(observation: &QueryReplay, table: &TableRef, version: VersionId, origin: AdapterOrigin) -> Result<Occurrence> {
     let AdapterOrigin::Committed { database, position } = origin else { return Err(AnswerReadToken::invalid()); };
     if !observation.erasure().contains_version(table, &version) {
         return Err(AnswerReadToken::invalid());
@@ -64,7 +64,7 @@ fn place_ranges(places: &BTreeSet<Vec<u8>>, start: Option<&[u8]>) -> Vec<RowRang
 
 /// Prepare the original operation from its authenticated recipe.
 /// The caller echoes the predicate so membership routing uses the original selectors.
-pub fn query_at(observation: &RecordedAnswer, request: &Query, cut: Cut, incarnation: u64, scope: &ScopeFilter) -> Result<Query> {
+pub fn query_at(observation: &QueryReplay, request: &Query, cut: Cut, incarnation: u64, scope: &ScopeFilter) -> Result<Query> {
     let witness = observation.witness();
     witness.check_context(cut.database_id(), incarnation, scope).map_err(|_| AnswerReadToken::invalid())?;
     let recipe = observation.query();
@@ -106,7 +106,7 @@ pub fn rebind_cursor<S: SectionSource>(
 /// Only a chain starting at the first page and echoing every next position establishes coverage.
 pub async fn page<S: SectionSource>(
     source: &S, defined: &Defined, budget: &mut S::Budget, scope: &ScopeFilter, query: &Query,
-    cut: TimedCut, answer: &TypedAnswer, observation: &RecordedAnswer, request: &Request,
+    cut: TimedCut, answer: &TypedAnswer, observation: &QueryReplay, request: &Request,
 ) -> Result<Page> {
     let (count, delivered, resume) = admit_replay(defined, scope, query, cut, answer, observation, request)?;
     let table_ref = query.predicate.table.table_ref();
@@ -137,12 +137,12 @@ pub async fn page<S: SectionSource>(
 
 fn admit_replay<'a>(
     defined: &Defined, scope: &ScopeFilter, query: &Query, cut: TimedCut,
-    answer: &'a TypedAnswer, observation: &RecordedAnswer, request: &Request,
+    answer: &'a TypedAnswer, observation: &QueryReplay, request: &Request,
 ) -> Result<(u64, u64, Option<&'a SectionCursor>)> {
     let witness = observation.witness();
     if witness.cut() != cut { return Err(AnswerReadToken::invalid()); }
     let original = Query { section_after: observation.query().section_after.clone(), ..query.clone() };
-    let replay = RecordedAnswer::capture(cut, witness.incarnation(), scope, &original, answer)?
+    let replay = QueryReplay::capture(cut, witness.incarnation(), scope, &original, answer)?
         .ok_or_else(AnswerReadToken::invalid)?;
     if !observation.same_count_selection(&replay) { return Err(AnswerReadToken::invalid()); }
     if request.columns.iter().any(|name| defined.def.column(name).is_none()) {
@@ -169,7 +169,7 @@ fn start_count(count: u64, after: Option<&Position>) -> Result<u64> {
 struct Selection<'a> {
     live_at: rtdb_value::timestamp::Timestamp,
     query: &'a Query,
-    observation: &'a RecordedAnswer,
+    observation: &'a QueryReplay,
     table: TableRef,
     visibility: Option<&'a str>,
     access: RowAccess<'a>,

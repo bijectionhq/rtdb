@@ -8,9 +8,9 @@ use {
     rtdb_index::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, SectionCursorToken, TokenPayload},
 };
 use rtdb_index_witness::witness::WitnessEvidence;
-use rtdb_tx::transact::AnswerHolds as _;
-use rtdb_typed_model::{query::SectionCursor, read::QueryWitness};
-use rtdb_typed_engine::recorded_answer::RecordedAnswer;
+use rtdb_tx::transact::open_query_replay;
+use rtdb_typed_model::{query::SectionCursor, query_witness::QueryWitness};
+use rtdb_typed_engine::query_witness::QueryReplay;
 use rtdb_token_issuer::{self as tokens, TokenIssuer};
 use rtdb_unit_store::ephemeral::EphemeralCustody;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
@@ -87,13 +87,10 @@ impl ReadTokens {
         &self, dependency: &QueryWitness, head: &crate::read_capture::AdapterWitnessHead, scope: &ScopeFilter,
         charge: &mut rtdb_budget::memory::MemoryReservation,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<Filter>)> {
-        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(&dependency.sealed)?).await?;
-        let handle = AnswerHandle::from_bytes(&address)?;
-        let body = self.answers.redeem(handle).await?;
-        charge.extend(body.len().saturating_mul(4))?;
-        let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &dependency.recipe).await?;
-        charge.extend(recipe.len().saturating_mul(4))?;
-        let replay = RecordedAnswer::open_recorded(handle, &body, &recipe)?;
+        let replay = open_query_replay(self.database_id, self.keys.as_ref(), &self.answers, dependency, |body, recipe| {
+            charge.extend(body.saturating_mul(4))?;
+            charge.extend(recipe.saturating_mul(4))
+        }).await?;
         let (witness, filter) = replay.into_live_witness(|erasure, at| head.check_answer_erasure(erasure, at))?;
         witness.check_context(*self.database_id.as_bytes(), head.incarnation(), scope)?;
         Ok((witness, filter))
@@ -101,13 +98,10 @@ impl ReadTokens {
 
     pub(crate) async fn open_count_answer(
         &self, request: &rtdb_typed_model::count_contributors::Request, budget: &mut impl rtdb_budget::admission::Admission,
-    ) -> Result<RecordedAnswer> {
-        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(&request.witness.sealed)?).await?;
-        let handle = AnswerHandle::from_bytes(&address)?;
-        let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &request.witness.recipe).await?;
-        let retained = self.answers.redeem(handle).await?;
-        budget.charge(retained.len().saturating_mul(4) as u64)?;
-        RecordedAnswer::open_recorded(handle, &retained, &recipe)
+    ) -> Result<QueryReplay> {
+        open_query_replay(self.database_id, self.keys.as_ref(), &self.answers, &request.witness, |body, _| {
+            budget.charge(body.saturating_mul(4) as u64)
+        }).await
     }
 
     pub async fn admit_answers(&self) -> Result<rtdb_reclaim_ledger::held_answers::WitnessAdmission> {
@@ -125,7 +119,7 @@ impl ReadTokens {
     }
 
     pub(crate) async fn seal_answer(
-        &self, admission: &mut rtdb_reclaim_ledger::held_answers::WitnessBatch, evidence: &RecordedAnswer,
+        &self, admission: &mut rtdb_reclaim_ledger::held_answers::WitnessBatch, evidence: &QueryReplay,
     ) -> Result<QueryWitness> {
         if !self.is_own(evidence.witness().cut().basis.database_id()) {
             return Err(AnswerReadToken::invalid());

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-model/src/query/spatial.rs",
     "rust/crates/typed-engine/src/read.rs",
-    "rust/crates/typed-engine/src/recorded_answer.rs"
+    "rust/crates/typed-engine/src/query_witness.rs"
   ],
   "flags": [
     "--no-external-by-default"

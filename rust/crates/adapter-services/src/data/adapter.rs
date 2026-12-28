@@ -12,7 +12,7 @@ use rtdb_database::serving::{CommittedReadOutcome, ReadBody};
 use rtdb_domain::table_versions::{ObservedVersions, VersionExpectation};
 use rtdb_typed_model::query::Query;
 use rtdb_typed_model::read::TypedAnswer;
-use rtdb_typed_engine::recorded_answer::RecordedAnswer;
+use rtdb_typed_engine::query_witness::QueryReplay;
 
 use bytes::Bytes;
 use rtdb_typed_model::filter::WitnessSelection;
@@ -645,7 +645,7 @@ impl ReadCall {
             return Err(Reason::Unsupported(proto::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
         }
         let mut page = typed_read_page(cut, &read, evidence, (!unwitnessed).then_some(witnesses.as_slice()), tokens).await?;
-        if adapter_step::confirm_records(speculative.is_some(), unwitnessed, read.recorded_answers.len(), page.answers.len())
+        if adapter_step::confirm_records(speculative.is_some(), unwitnessed, read.query_dependencies.len(), page.answers.len())
             .map_err(|_| Reason::InvalidReadWitness(Default::default()))?
         {
             Self::confirm_page(&mut read, tokens, &mut page, fuse_queries, witnesses, request.redeems_count).await?;
@@ -725,7 +725,7 @@ impl ReadCall {
         if adapter_step::should_collect_read_witnesses(unwitnessed, redeems_count, read.local_sections, speculative.is_some()) {
             let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
             for (number, (wanted, answer)) in expected.into_iter().zip(&read.answers).enumerate() {
-                let recordable = read.recorded_answers.get(number).is_some_and(Option::is_some);
+                let recordable = read.query_dependencies.get(number).is_some_and(Option::is_some);
                 let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                     .is_some_and(|footprint| footprint.memberships().next().is_some());
                 let complete = wanted.complete;
@@ -801,7 +801,7 @@ impl ReadCall {
         witnesses: Vec<Option<Vec<u8>>>, redeems_count: bool,
     ) -> Outcome<()> {
         let mut fuse_records = std::mem::take(&mut read.fuse_records);
-        let records = std::mem::take(&mut read.recorded_answers);
+        let records = std::mem::take(&mut read.query_dependencies);
         for (index, wire) in page.answers.iter_mut().enumerate() {
             let Some(queries) = fuse_queries.get(&index) else { continue };
             let shared = records.get(index).is_some_and(Option::is_some);
@@ -815,7 +815,7 @@ impl ReadCall {
 
     async fn hold_fused(
         read: &mut AdapterRows, tokens: &ReadTokens, wire: &mut proto::Answer, queries: &[Query],
-        shared: bool, components: Option<Vec<Option<RecordedAnswer>>>,
+        shared: bool, components: Option<Vec<Option<QueryReplay>>>,
     ) -> Outcome<()> {
         let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else {
             return Err(Reason::Internal(proto::Empty {}));
@@ -836,7 +836,7 @@ impl ReadCall {
 
     async fn hold_components(
         read: &mut AdapterRows, tokens: &ReadTokens, fused: &mut proto::answer::Fused,
-        queries: &[Query], records: Vec<Option<RecordedAnswer>>,
+        queries: &[Query], records: Vec<Option<QueryReplay>>,
     ) -> Outcome<()> {
         for ((component, record), query) in fused.components.iter_mut().zip(&records).zip(queries) {
             let record = adapter_step::component_record(query.predicate.has_membership(), record.as_ref())
@@ -850,7 +850,7 @@ impl ReadCall {
     }
 
     async fn hold_records(
-        read: &mut AdapterRows, tokens: &ReadTokens, page: &mut proto::ReadPage, records: Vec<Option<RecordedAnswer>>,
+        read: &mut AdapterRows, tokens: &ReadTokens, page: &mut proto::ReadPage, records: Vec<Option<QueryReplay>>,
     ) -> Outcome<()> {
         for (recorded, wire) in records.iter().zip(&mut page.answers) {
             if let Some(recorded) = recorded {
@@ -2052,7 +2052,7 @@ mod tests {
                 (&separate.components[1].witness, "notes"),
             ] {
                 let dependency = dependency.as_ref().unwrap();
-                let dependency = rtdb_typed_model::read::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() };
+                let dependency = rtdb_typed_model::query_witness::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() };
                 let (witness, _) = tokens.open_query_witness(
                     &dependency, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
                 ).await.unwrap();
@@ -2286,7 +2286,7 @@ mod tests {
             let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let current = replies.next().await.unwrap().unwrap();
             let dependency = current.answers[1].witness.as_ref().unwrap();
-            let guard = || typed::Guard::Query(rtdb_typed_model::read::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() });
+            let guard = || typed::Guard::Query(rtdb_typed_model::query_witness::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() });
             let erase = |unit| typed::Mutation::Erase(typed::EraseScope { scope_keys: [unit_id(unit)].into() });
             cell.pass_writes();
             let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();

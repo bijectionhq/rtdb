@@ -53,8 +53,8 @@ fn walk(db: &MemoryDatabase, mut query: Query, sizes: &[usize]) -> (usize, usize
     let (mut found, mut read, mut taken) = (0, 0, 0);
     loop {
         let page = complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 26, Timestamp(240), None)).unwrap();
-        let held = page.recorded_answers.into_iter().next().flatten().expect("a page of named places is recorded");
-        let answer = db.open_recorded_answer(&held.sealed, &held.recipe, &erased).unwrap();
+        let held = page.query_dependencies.into_iter().next().flatten().expect("a page of named places is recorded");
+        let answer = db.open_query_replay(&held, &erased).unwrap();
         assert!(answer.replays_sections(&defined.def, RowAccess::All, None));
         for &keys in sizes {
             let mut source = source::MemorySections::new(db, answer.witness().cut(), &scope, &db.state, &db.state.carries, &erased);

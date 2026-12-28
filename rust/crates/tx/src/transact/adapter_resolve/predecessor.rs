@@ -327,12 +327,11 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     fn read_answer_guard(
         &mut self,
         request: &super::super::AdapterSubmission,
-        sealed: &Vec<u8>,
-        recipe: &[u8],
+        dependency: &rtdb_typed_model::query_witness::QueryWitness,
         assigned: Option<Timestamp>,
         answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
     ) -> Result<()> {
-        let key = (sealed.clone(), rtdb_typed_engine::recorded_answer::recipe_digest(recipe));
+        let key = dependency.cache_key();
         if self.answers.contains_key(&key) { return Ok(()); }
         let result = self.check_answer_entry(request, &key, assigned, answer_replays)?;
         self.answers.insert(key, result);
@@ -463,8 +462,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     ) -> Result<()> {
         for guard in guards {
             match guard {
-                adapter::Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) => {
-                    self.read_answer_guard(request, sealed, recipe, assigned, answer_replays)?;
+                adapter::Guard::Query(dependency) => {
+                    self.read_answer_guard(request, dependency, assigned, answer_replays)?;
                 }
                 adapter::Guard::Witnessed { sealed } => {
                     self.read_witnessed_guard(request, sealed)?;
@@ -690,8 +689,8 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         witness_line::witnessed(self.witnesses.get(sealed), time, self.head.cut.through)
     }
 
-    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], _: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
-        witness_line::answered(self.answers.get(&(sealed.to_vec(), rtdb_typed_engine::recorded_answer::recipe_digest(recipe))))
+    fn answer_conflict(&self, dependency: &rtdb_typed_model::query_witness::QueryWitness, _: Timestamp) -> std::result::Result<Option<Version>, WitnessError> {
+        witness_line::answered(self.answers.get(&dependency.cache_key()))
     }
 
     fn unit_versions(&self) -> std::result::Result<&[UnitVersion], Refusal> {

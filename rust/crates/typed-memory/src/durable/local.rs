@@ -1514,7 +1514,7 @@ mod tests {
     }
 
     #[test]
-    fn recorded_answer_guards_survive_wal_replay_and_checkpoint() -> io::Result<()> {
+    fn query_witness_guards_survive_wal_replay_and_checkpoint() -> io::Result<()> {
         use rtdb_typed_model::{filter::{Predicate, ValidSelect}, model::Value, query::Shape, submit::{PutRow, Term}};
         let table = TableName::new("app", "items").unwrap();
         let queries = [Query {
@@ -1542,10 +1542,10 @@ mod tests {
             assert!(matches!(db.admit_read(&page)?.unwrap(), LocalRead::Durable(receipt) if receipt.cut() == page.cut));
             let detached = db.snapshot()?;
             assert_eq!(detached.admit_read(&page).unwrap().cut(), page.cut);
-            assert!(page.recorded_answers.is_empty());
+            assert!(page.query_dependencies.is_empty());
             assert_eq!(suffix(&mut db)?.len(), 0);
             let page = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(2), None))?.unwrap();
-            let answer = page.recorded_answers.into_iter().next().flatten().unwrap();
+            let answer = page.query_dependencies.into_iter().next().flatten().unwrap();
             assert!(suffix(&mut db)?.len() > 0);
             if checkpoint { db.checkpoint(|| Timestamp(100))?; }
             drop(db);

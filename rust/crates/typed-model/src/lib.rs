@@ -55,7 +55,7 @@ pub mod series_frames;
 pub mod series_resample;
 pub mod series_query;
 pub mod read;
-pub mod recorded_answer;
+pub mod query_witness;
 pub mod erase;
 pub mod judge;
 pub mod submit;

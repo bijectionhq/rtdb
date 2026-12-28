@@ -126,9 +126,9 @@ impl MemoryDatabase {
                 self.retained(witness.cut().basis.position()).map_err(invalid)?;
                 Ok(Footprint::Signed { predicate: witness.selection().predicate(), dependency: witness.footprint().clone() })
             }
-            Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe }) => {
+            Guard::Query(dependency) => {
                 let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
-                let answer = self.open_recorded_answer(sealed, recipe, &erased).map_err(invalid)?;
+                let answer = self.open_query_replay(dependency, &erased).map_err(invalid)?;
                 let witness = answer.witness();
                 witness.check_context(self.id, self.state.incarnation, scope).map_err(invalid)?;
                 self.retained(witness.cut().basis.position()).map_err(invalid)?;

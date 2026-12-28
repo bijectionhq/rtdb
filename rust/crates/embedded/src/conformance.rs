@@ -238,7 +238,7 @@ impl Runner for Memory {
             position: read.cut.basis.position(),
             answer,
             witness: read.witnesses.into_iter().next().flatten(),
-            query_witness: read.recorded_answers.into_iter().next().flatten(),
+            query_witness: read.query_dependencies.into_iter().next().flatten(),
             count_contributors,
         })
     }

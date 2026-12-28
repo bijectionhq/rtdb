@@ -41,7 +41,7 @@ use rtdb_typed_model::{
         AccessPath, AdapterOrigin, AdapterRow, AnswerCharge, Described, DescribedStage, OwnerSectionSource,
         ReadSections, SectionPageCut, StageFailure, TypedAnswer,
     },
-    recorded_answer::{AnswerErasure, RowEvidence}, seek::{Index, Posting},
+    query_witness::{AnswerErasure, RowEvidence}, seek::{Index, Posting},
     summary_witness::{CoveredInputs, GroupInputs, SummaryWitness}, total_rule::Carry, workspace::Workspace,
 };
 use rtdb_budget::admission::Admission;

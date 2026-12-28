@@ -5276,9 +5276,9 @@ rust/crates/typed-engine/src/read/walk_ranges.rs	rust/crates/typed-engine	kernel
 rust/crates/typed-engine/src/read/window_rows.rs	rust/crates/typed-engine	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	window_rows
 rust/crates/typed-engine/src/read/work.rs	rust/crates/typed-engine	kernel+test	35	0	0	8	0	0	0	17	6	4	0	0	-
 rust/crates/typed-engine/src/read/work/work_step.rs	rust/crates/typed-engine	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w18_c06_steps
-rust/crates/typed-engine/src/recorded_answer.rs	rust/crates/typed-engine	kernel+test	102	0	0	10	0	0	1	81	8	2	0	0	-
-rust/crates/typed-engine/src/recorded_answer/early_page.rs	rust/crates/typed-engine	kernel	2	2	0	0	0	0	0	0	0	0	2	0	id_bounds
-rust/crates/typed-engine/src/recorded_answer/registry_reads.rs	rust/crates/typed-engine	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	registry_reads
+rust/crates/typed-engine/src/query_witness.rs	rust/crates/typed-engine	kernel+test	102	0	0	10	0	0	1	81	8	2	0	0	-
+rust/crates/typed-engine/src/query_witness/early_page.rs	rust/crates/typed-engine	kernel	2	2	0	0	0	0	0	0	0	0	2	0	id_bounds
+rust/crates/typed-engine/src/query_witness/registry_reads.rs	rust/crates/typed-engine	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	registry_reads
 rust/crates/typed-engine/src/seek.rs	rust/crates/typed-engine	kernel+test	137	0	0	15	0	2	0	74	42	4	0	0	-
 rust/crates/typed-engine/src/storage/batch/batch_step.rs	rust/crates/typed-engine	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	adapter_feed_policy
 rust/crates/typed-engine/src/submit.rs	rust/crates/typed-engine	kernel+test	186	0	0	22	0	6	0	124	12	22	0	0	-
@@ -5699,8 +5699,8 @@ rust/crates/typed-model/src/read/series/step.rs	rust/crates/typed-model	kernel+t
 rust/crates/typed-model/src/read/series/verdict.rs	rust/crates/typed-model	kernel+test	9	6	0	0	0	0	0	0	2	1	6	0	series_page
 rust/crates/typed-model/src/read/series/window.rs	rust/crates/typed-model	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	series_window
 rust/crates/typed-model/src/read/series_step.rs	rust/crates/typed-model	kernel+test	12	6	5	0	0	0	0	0	1	0	11	0	w19_c13_steps
-rust/crates/typed-model/src/recorded_answer/recordable.rs	rust/crates/typed-model	kernel	2	1	0	0	0	0	0	0	0	1	1	0	recordable
-rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs	rust/crates/typed-model	kernel	17	16	0	0	0	0	0	0	0	1	16	0	w9_typed_mem_steps
+rust/crates/typed-model/src/query_witness/recordable.rs	rust/crates/typed-model	kernel	2	1	0	0	0	0	0	0	0	1	1	0	recordable
+rust/crates/typed-model/src/query_witness/query_witness_step.rs	rust/crates/typed-model	kernel	17	16	0	0	0	0	0	0	0	1	16	0	w9_typed_mem_steps
 rust/crates/typed-model/src/replication/observation/observation_step.rs	rust/crates/typed-model	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w34_c03_steps
 rust/crates/typed-model/src/replication/observation/observation_w40_step.rs	rust/crates/typed-model	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	w40_c05_steps
 rust/crates/typed-model/src/replication/population/population_step.rs	rust/crates/typed-model	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w32_c05_steps

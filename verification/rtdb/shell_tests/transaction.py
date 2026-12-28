@@ -4723,7 +4723,7 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-judge-step", law, original, (replacement,))
 
-    def test_recorded_answer_selection_and_custody(self):
+    def test_query_witness_selection_and_custody(self):
         for law, original, replacement in (
             ("the held address authenticates the captured erasure dependencies",
              ("erasure: &self.erasure,\n"
@@ -4755,15 +4755,15 @@ class TransactionShellTests(ShellCase):
              "AnswerHandle::from_body(self.witness.cut().basis.position(), &bytes)",
              "AnswerHandle::from_body(self.witness.cut().basis.position(), &recipe)"),
             ("a recipe-backed interest authenticates the recipe and opens the retained answer",
-             "let replay = RecordedAnswer::open_recorded(handle, &body, &recipe)?;", "let replay = unbound;"),
+             "let replay = open_query_replay(self.database_id, self.keys.as_ref(), &self.answers, dependency,", "let replay = unbound;"),
             ("the recorded body authenticates both its original address and its recorded position",
              "if held.witness.cut().basis.position() != handle.position", "if false"),
             ("hosted count redemption authenticates both tokens charges custody and checks their binding",
-             "RecordedAnswer::open_recorded(handle, &retained, &recipe)",
-             "RecordedAnswer::open_recorded(AnswerHandle::from_body(handle.position, &retained), &retained, &recipe)"),
+             "budget.charge(body.saturating_mul(4) as u64)",
+             "budget.charge(0)"),
             ("the recorder authenticates the answer-purpose seal before decoding evidence",
-             "RecordedAnswer::open_recorded(handle, &held, &recipe)",
-             "RecordedAnswer::open_recorded(AnswerHandle::from_body(handle.position, &held), &held, &recipe)"),
+             "QueryReplay::open_recorded(handle, &held, &recipe)",
+             "QueryReplay::open_recorded(AnswerHandle::from_body(handle.position, &held), &held, &recipe)"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -4813,13 +4813,13 @@ class TransactionShellTests(ShellCase):
     def test_held_answer_changes_uses_authenticated_and_charged_membership_evidence(self):
         for law, original, replacement in (
             ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
-             "charge.extend(body.len().saturating_mul(4))?;", ""),
+             "charge.extend(body.saturating_mul(4))?;", ""),
             ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
-             "let body = self.answers.redeem(handle).await?;", "let body = address;"),
+             "open_query_replay(self.database_id, self.keys.as_ref(), &self.answers, dependency,", "let body = address;"),
             ("a recipe-backed interest authenticates the recipe and opens the retained answer",
-             "tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &dependency.recipe).await?", "dependency.recipe"),
+             "dependency, |body, recipe| {", "dependency.recipe"),
             ("a recipe-backed interest authenticates the recipe and opens the retained answer",
-             "charge.extend(recipe.len().saturating_mul(4))?;", ""),
+             "charge.extend(recipe.saturating_mul(4))", ""),
             ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
              "interest.evidence.check_context(self.id, self.state.incarnation, scope)?;", ""),
             ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
@@ -4890,7 +4890,7 @@ class TransactionShellTests(ShellCase):
             ("only an observation flagged by its matcher requests a signed comparison",
              "let agrees = replays.request(key,", "let agrees = agree_without_read(key,"),
             ("an aggregate page matches prefix changes independently of valid time",
-             "let valid = (!answer.is_some_and(RecordedAnswer::is_aggregate_page)).then_some(predicate.valid);", "let valid = Some(predicate.valid);"),
+             "let valid = (!answer.is_some_and(QueryReplay::is_aggregate_page)).then_some(predicate.valid);", "let valid = Some(predicate.valid);"),
             ("aggregate replay reads predecessor signed sections and uses the assigned expiry clock",
              "system_time: time, ..predecessor", "system_time: predecessor.system_time, ..predecessor"),
             ("single-head signed sections are read at the head's own predecessor position",
@@ -5095,7 +5095,7 @@ class TransactionShellTests(ShellCase):
         records = "A local answer seals the combined observation at the captured cut"
         cut = "read evidence names the answered cut and failure work requires the delivery grant"
         for law, original, mutant in (
-            (records, "read.recorded_answers.len(), page.answers.len()", "0, page.answers.len()"),
+            (records, "read.query_dependencies.len(), page.answers.len()", "0, page.answers.len()"),
             (records, "queries.len(), shared, components.as_ref().map(|records| records.len())",
              "queries.len(), false, components.as_ref().map(|records| records.len())"),
             (records, "queries.iter().any(|query| query.predicate.has_membership()),", "false,"),
@@ -5272,10 +5272,10 @@ class TransactionShellTests(ShellCase):
              "After::Row(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),",
              "After::Row(position) => compare(position),"),
             ("the recorder authenticates the answer-purpose seal before decoding evidence",
-             "tokens::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(sealed)?).await",
+             "rtdb_token_issuer::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(&dependency.sealed)?).await",
              "Ok(sealed)"),
             ("the recorder authenticates the answer-purpose seal before decoding evidence",
-             "tokens::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await",
+             "rtdb_token_issuer::open_read_token::<AnswerRecipeToken>(database, keys, &dependency.recipe).await",
              "Ok(recipe)"),
             ("a stable signed dependency skips re-evaluation",
              "if witness_w33_step::before_expiry(first.is_some(), expiry.map(|end| end.0), answer.clock_at_ordering(time).0) && !answer.staged_expired_at(time, access, label) {",
@@ -5445,7 +5445,7 @@ class TransactionShellTests(ShellCase):
              "require_read_owner(head.fold(), cut.basis)?;\n    let head = &head.read_at(cut);\n    let TypedReadOptions",
              "let head = &head.read_at(cut);\n    let TypedReadOptions"),
             ("typed issuance refuses retired placement before redemption and records only admitted answers",
-             "let recorded_answers = records.answers;", "let recorded_answers = Vec::new();"),
+             "let query_dependencies = records.answers;", "let query_dependencies = Vec::new();"),
         ):
             self.check_rejected_replacements("answer-owners", law, original, (mutant,))
 
@@ -5828,8 +5828,8 @@ class TransactionShellTests(ShellCase):
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.reservation_footprint(request, guard, visibility.read_scope()),", "Ok(Vec::new()),"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
-             "let answer = self.open_recorded_answer(sealed, recipe, &erased).map_err(invalid)?;",
-             "let answer = self.decode_recorded_answer(sealed, recipe).map_err(invalid)?;"),
+             "let answer = self.open_query_replay(dependency, &erased).map_err(invalid)?;",
+             "let answer = self.decode_query_witness(sealed, recipe).map_err(invalid)?;"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.id, principal, self.state.incarnation,\n                    self.reservation_footprint(request, guard, visibility.read_scope()),",
              "self.id, principal, 0,\n                    self.reservation_footprint(request, guard, visibility.read_scope()),"),

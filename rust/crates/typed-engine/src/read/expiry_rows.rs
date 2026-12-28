@@ -3,7 +3,7 @@
 
 use rtdb_typed_model::{
     filter::{Keyset, OrderKey, Predicate}, model::{Defined, Row, Value}, query::{effective_limit, Answer, Query, Shape}, read::AdapterRow,
-    recorded_answer::AnswerErasure, seek,
+    query_witness::AnswerErasure, seek,
 };
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 

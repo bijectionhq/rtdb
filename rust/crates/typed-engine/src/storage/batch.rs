@@ -16,7 +16,7 @@ mod batch_step;
 
 use crate::{
     count_contributors, read::{record_work, QueryWork, ReadReport, ReadResult, SectionSource, TypedPages, WorkClock},
-    recorded_answer::{can_record, RecordedAnswer},
+    query_witness::{can_record, QueryReplay},
 };
 
 /// A store at one admitted cut, with the masks and the definitions of that cut.
@@ -188,21 +188,21 @@ fn unanswered() -> Anomaly {
 /// A recorded count that the caller presents, and the query of its contributors that the recording admits.
 pub struct Redemption<'a> {
     query: [Query; 1],
-    observation: RecordedAnswer,
+    observation: QueryReplay,
     request: &'a Request,
 }
 
 impl<'a> Redemption<'a> {
     /// The recording must be of the cut, the incarnation, the scope and the selection that the caller now names.
     pub fn admit(
-        observation: RecordedAnswer, query: &Query, request: &'a Request, cut: rtdb_storage_encoding::coord::Cut, incarnation: u64, scope: &ScopeFilter,
+        observation: QueryReplay, query: &Query, request: &'a Request, cut: rtdb_storage_encoding::coord::Cut, incarnation: u64, scope: &ScopeFilter,
     ) -> Result<Self> {
         let query = count_contributors::query_at(&observation, query, cut, incarnation, scope)?;
         Ok(Self { query: [query], observation, request })
     }
 
     pub fn queries(&self) -> &[Query] { &self.query }
-    pub fn observation(&self) -> &RecordedAnswer { &self.observation }
+    pub fn observation(&self) -> &QueryReplay { &self.observation }
 }
 
 /// Counts again at the cut of the recording, and pages through the rows that the count holds.

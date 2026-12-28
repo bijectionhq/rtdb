@@ -2199,7 +2199,7 @@ async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
     assert_eq!(rows.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), ids);
     let last = Value::Binary(row_key(b"public", &3u16.to_be_bytes()));
     assert_eq!(resume, Some(Keyset(vec![last])));
-    assert!(page.recorded_answers[0].is_some());
+    assert!(page.query_dependencies[0].is_some());
     let [work] = page.work.as_slice() else { panic!("expected one query work report") };
     assert_eq!(work.access, AccessPath::PrimaryKeySeek);
     assert_eq!((work.rows_examined, work.rows_returned), (5, 4));
@@ -3933,7 +3933,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     query.predicate.partition_in = BTreeSet::from([KEY_PREFIX.to_vec()]);
     let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None, &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
-    let observation = page.recorded_answers[0].clone().unwrap();
+    let observation = page.query_dependencies[0].clone().unwrap();
     page.hold_answer(&driver.read_tokens(), &observation).await.unwrap();
     let held = async || {
         let prefix = rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(id).unwrap().into_key();
@@ -4556,7 +4556,7 @@ async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
     let (mut page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
     let since = page.cut.basis.position();
-    let observation = page.recorded_answers[0].clone().unwrap();
+    let observation = page.query_dependencies[0].clone().unwrap();
     let sealed = page.hold_answer(&driver.read_tokens(), &observation).await.unwrap();
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionScope::unrestricted(), &cancel);
     let check = |retry, guard| {
@@ -4577,7 +4577,7 @@ async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
     let (mut page, _) = driver.adapter_read(vec![ranked.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(initial) = &page.answers[0].answer else { panic!("expected a ranked page"); };
     assert_eq!(initial.rows[0].0.0.place, a);
-    let recorded = page.recorded_answers[0].clone().unwrap();
+    let recorded = page.query_dependencies[0].clone().unwrap();
     let ranked_seal = page.hold_answer(&driver.read_tokens(), &recorded).await.unwrap();
     let (equal, _) = submit(check(6, ranked_seal.clone().guard())).await.unwrap();
     assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
@@ -4600,7 +4600,7 @@ async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
 /// row. Its bounds must not prune the page that holds that dependency: the recorded answer would lack the row's erasure
 /// unit, and a later erase of the unit would leave the held answer standing.
 #[tokio::test]
-async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
+async fn a_batch_never_prunes_what_a_query_witness_depends_on() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed_model::{
         filter::{Column, Compare, Filter, IndexedMembership, MembershipRegistry, MembershipSelector, ValidSelect},
@@ -4693,12 +4693,12 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
         (&counted, elsewhere(ranked, b"elsewhere", ValidSelect::All), b"note-unit".as_slice()),
     ] {
         let (alone, _) = read(vec![query.clone()]).await.unwrap();
-        let expected = alone.recorded_answers[0].as_ref().unwrap().erasure();
+        let expected = alone.query_dependencies[0].as_ref().unwrap().erasure();
         assert!(expected.intersects(|held| *held == KeyId::of(unit), |_, _| false));
         for (queries, at) in [(vec![query.clone(), companion.clone()], 0), (vec![companion, query.clone()], 1)] {
             let (mut page, _) = read(queries).await.unwrap();
             assert_eq!(page.answers[at].answer, Answer::Count(2));
-            let recorded = page.recorded_answers[at].clone().unwrap();
+            let recorded = page.query_dependencies[at].clone().unwrap();
             assert_eq!(recorded.erasure(), expected, "a companion query removed a dependency of query {at}");
             held.push((page.hold_answer(&driver.read_tokens(), &recorded).await.unwrap(), unit));
         }
@@ -4708,7 +4708,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
         epoch, [4; 32], request, None, DecisionScope::unrestricted(), &cancel,
     );
     let mut retry = 10;
-    let mut guarded = |answer: &rtdb_typed_model::read::QueryWitness| {
+    let mut guarded = |answer: &rtdb_typed_model::query_witness::QueryWitness| {
         retry += 1;
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
         request.guards.push(answer.clone().guard());
@@ -4788,7 +4788,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     let (mut page, _) = driver.adapter_read(vec![query.clone()], Some(page.cut.basis.position()), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(second) = &page.answers[0].answer else { panic!("expected a ranked text continuation") };
     assert_eq!((second.rows[0].0).0.id.as_slice(), b"b");
-    let observed = page.recorded_answers[0].clone().unwrap();
+    let observed = page.query_dependencies[0].clone().unwrap();
     let sealed = page.hold_answer(&driver.read_tokens(), &observed).await.unwrap();
     let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
     let until = follower.handle().monotonic().now().saturating_add(Duration::from_secs(10));
@@ -4873,7 +4873,7 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
             _ => unreachable!(),
         }
         let (mut page, _) = driver.adapter_read(vec![query.clone()], Some(page.cut.basis.position()), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
-        let answer = page.recorded_answers[0].clone().unwrap();
+        let answer = page.query_dependencies[0].clone().unwrap();
         observations.push(page.hold_answer(&driver.read_tokens(), &answer).await.unwrap().guard());
     }
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionScope::unrestricted(), &cancel);
@@ -4965,7 +4965,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
             _ => panic!("expected a ranked continuation"),
         };
         assert_eq!(valid_from, 30);
-        let answer = page.recorded_answers[0].clone().unwrap();
+        let answer = page.query_dependencies[0].clone().unwrap();
         guards.push(page.hold_answer(&driver.read_tokens(), &answer).await.unwrap().guard());
     }
 
@@ -6878,7 +6878,7 @@ async fn a_repeat_is_answered_from_its_receipt_after_the_answer_of_its_guard_end
     let count = || driver.adapter_read(vec![notes_query(Shape::Count)], None, AdapterReadEvidence::None, &scope, &cancel, false);
     let tokens = driver.read_tokens();
     let (mut read, _) = count().await.unwrap();
-    let record = read.recorded_answers[0].clone().unwrap();
+    let record = read.query_dependencies[0].clone().unwrap();
     let held = read.hold_answer(&tokens, &record).await.unwrap();
     read.confirm_answers(&tokens).await.unwrap();
 
@@ -6934,7 +6934,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let tokens = driver.read_tokens();
         let (mut first, _) = capture().await.unwrap();
         assert_eq!(first.answers[0].answer, rtdb_typed_model::query::Answer::Count(1));
-        let record = first.recorded_answers[0].clone().unwrap();
+        let record = first.query_dependencies[0].clone().unwrap();
         let sealed = first.hold_answer(&tokens, &record).await.unwrap();
         first.confirm_answers(&tokens).await.unwrap();
         let (mut late, _) = capture().await.unwrap();
@@ -6944,7 +6944,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let (live, _) = tokens.open_query_witness(
             &sealed, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
-        assert_eq!(live.cut(), first.recorded_answers[0].as_ref().unwrap().witness().cut());
+        assert_eq!(live.cut(), first.query_dependencies[0].as_ref().unwrap().witness().cut());
 
         // Stop after the collector has fenced producers but before it can
         // remove the body. The old capture cannot re-publish even identical bytes.
@@ -6955,7 +6955,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         }).await.unwrap_err();
         assert_eq!(interrupted.load(Ordering::SeqCst), 1);
         assert_eq!(failure.code, AnswerReadToken::invalid().code);
-        let record = late.recorded_answers[0].clone().unwrap();
+        let record = late.query_dependencies[0].clone().unwrap();
         // The interrupted walk left identical bytes. Comparison can succeed,
         // but the captured generation can no longer authorize delivery.
         late.hold_answer(&tokens, &record).await.unwrap();
@@ -6966,12 +6966,12 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
 
         let judged = AtomicI64::new(0);
         cell.purge_held_answers(id, |body| {
-            assert!(rtdb_typed_model::recorded_answer::is_recorded_body(body));
+            assert!(rtdb_typed_model::query_witness::is_recorded_body(body));
             judged.fetch_add(1, Ordering::SeqCst);
             Ok(true)
         }).await.unwrap();
         assert_eq!(judged.load(Ordering::SeqCst), 1);
-        let record = during.recorded_answers[0].clone().unwrap();
+        let record = during.query_dependencies[0].clone().unwrap();
         let stale = during.hold_answer(&tokens, &record).await.unwrap_err();
         assert_eq!(stale.code, AnswerReadToken::invalid().code);
         let missing = tokens.open_query_witness(
@@ -6981,7 +6981,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
 
         let (mut fresh, _) = capture().await.unwrap();
         assert_eq!(fresh.cut, first.cut);
-        let record = fresh.recorded_answers[0].clone().unwrap();
+        let record = fresh.query_dependencies[0].clone().unwrap();
         let replacement = fresh.hold_answer(&tokens, &record).await.unwrap();
         fresh.confirm_answers(&tokens).await.unwrap();
         cell.purge_held_answers(id, |_| {
@@ -7003,14 +7003,14 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let undone = driver.adapter_read(vec![notes_query(Shape::Count)], Some(removed.basis.position()),
             AdapterReadEvidence::None, &scope, &cancel, false).await.err().expect("restore undid the removal");
         assert_eq!(undone.code.name, rtdb_value::error::CUT_UNDONE);
-        let record = fresh.recorded_answers[0].clone().unwrap();
+        let record = fresh.query_dependencies[0].clone().unwrap();
         let stale = fresh.hold_answer(&tokens, &record).await.unwrap_err();
         assert_eq!(stale.code, AnswerReadToken::invalid().code);
         let missing = tokens.open_query_witness(
             &replacement, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.err().expect("restore resurrected a purged witness");
         assert_eq!(missing.code, AnswerReadToken::invalid().code);
-        let record = restored.recorded_answers[0].clone().unwrap();
+        let record = restored.query_dependencies[0].clone().unwrap();
         let current = restored.hold_answer(&tokens, &record).await.unwrap();
         restored.confirm_answers(&tokens).await.unwrap();
         let current_head = driver.adapter_witness_head().await.unwrap();
@@ -7018,7 +7018,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let (opened, _) = tokens.open_query_witness(
             &current, &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
-        assert_eq!(opened.cut(), restored.recorded_answers[0].as_ref().unwrap().witness().cut());
+        assert_eq!(opened.cut(), restored.query_dependencies[0].as_ref().unwrap().witness().cut());
 
         // History.RestoreLink keeps the first hole even when a later cap
         // lies above it. Delay the collector until the replacement serves.
@@ -7071,7 +7071,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
             Ok(true)
         }).await.unwrap();
         assert_eq!(judged.load(Ordering::SeqCst), 3);
-        let record = delayed.recorded_answers[0].clone().unwrap();
+        let record = delayed.query_dependencies[0].clone().unwrap();
         let stale = delayed.hold_answer(&replacement_tokens, &record).await.unwrap_err();
         assert_eq!(stale.code, AnswerReadToken::invalid().code);
         let missing = replacement_tokens.open_query_witness(
@@ -7089,7 +7089,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let (mut fresh, _) = read(None).await.unwrap();
         assert_eq!(fresh.cut, delayed.cut);
         assert_eq!(fresh.answers[0].answer, restored.answers[0].answer);
-        let record = fresh.recorded_answers[0].clone().unwrap();
+        let record = fresh.query_dependencies[0].clone().unwrap();
         let held = fresh.hold_answer(&replacement_tokens, &record).await.unwrap();
         fresh.confirm_answers(&replacement_tokens).await.unwrap();
         let (accepted, _) = validate(6, held.clone().guard()).await.unwrap();
@@ -7098,7 +7098,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let (reopened, _) = replacement_tokens.open_query_witness(
             &held, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
-        assert_eq!(reopened.cut(), fresh.recorded_answers[0].as_ref().unwrap().witness().cut());
+        assert_eq!(reopened.cut(), fresh.query_dependencies[0].as_ref().unwrap().witness().cut());
     });
 }
 
@@ -7285,10 +7285,10 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     });
     query.predicate.partition_in.clear();
     query.predicate.valid = ValidSelect::At(10);
-    assert!(!rtdb_typed_engine::recorded_answer::can_record(&rtdb_typed_model::query::Query { shape: Shape::Count, ..query.clone() }));
+    assert!(!rtdb_typed_engine::query_witness::can_record(&rtdb_typed_model::query::Query { shape: Shape::Count, ..query.clone() }));
     let (mut page, _) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,
         &ScopeFilter::Unrestricted, &cancel, false).await.unwrap();
-    let record = page.recorded_answers[0].clone().unwrap();
+    let record = page.query_dependencies[0].clone().unwrap();
     let held = page.hold_answer(&driver.read_tokens(), &record).await.unwrap();
     let check = |retry, is_writer_bound| {
         let mut submit = typed_submit(driver.database_id(), retry, Vec::new());
@@ -7412,9 +7412,9 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
                 assert_eq!(rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), expected);
                 assert!(rows.iter().map(|(row, _)| row).eq(peer.iter().map(|(row, _)| row)));
                 if query == &range && matches!(retry, 2 | 4) {
-                    let record = native.recorded_answers[0].clone().unwrap();
+                    let record = native.query_dependencies[0].clone().unwrap();
                     let held = native.hold_answer(&driver.read_tokens(), &record).await.unwrap();
-                    guards.push((held.guard(), embedded.recorded_answers[0].clone().unwrap().guard()));
+                    guards.push((held.guard(), embedded.query_dependencies[0].clone().unwrap().guard()));
                 }
             }
         }

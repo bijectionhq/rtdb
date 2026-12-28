@@ -5,7 +5,7 @@ mod engine_equivalence;
 use engine_equivalence::{Followed, Page, Reference};
 use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeLimits, Changes, Selected}, interest::Selection, query::Query,
-    read::QueryWitness, submit::{Evidence, Guard, Submit},
+    query_witness::QueryWitness, submit::{Evidence, Guard, Submit},
 };
 use rtdb_typed_engine::read::AnswerWitness;
 use rtdb_embedded::reference::{Model, Watch, PinTrace};
@@ -45,7 +45,7 @@ impl Reference for Embedded {
         Ok(Page {
             cut: read.cut,
             answer: read.result.answers.pop().unwrap().answer,
-            recorded: read.recorded_answers.into_iter().map(|held| held.map(QueryWitness::guard)).collect(),
+            recorded: read.query_dependencies.into_iter().map(|held| held.map(QueryWitness::guard)).collect(),
         })
     }
 

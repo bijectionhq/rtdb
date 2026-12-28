@@ -2129,7 +2129,7 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
         filter::{Predicate, ValidSelect}, model::TableDef, query::{Answer, Query, Shape}, read::TypedAnswer,
         submit::{Evidence, Guard, Refusal},
     };
-    use rtdb_typed_engine::recorded_answer::{RecordedAnswer, recipe_digest};
+    use rtdb_typed_engine::query_witness::QueryReplay;
 
     let count = Query {
         predicate: Predicate {
@@ -2148,16 +2148,17 @@ async fn an_answer_from_before_a_retired_erase_is_an_invalid_witness() -> Result
     };
     let recorded = |owner: &TransactState| {
         let cut = owner.cut();
-        RecordedAnswer::observed(
+        QueryReplay::observed(
             cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_domain::scope::ScopeFilter::Unrestricted, &count, &none,
         ).unwrap().expect("a count is recorded")
     };
-    let guarded = |key: u8, answer: &RecordedAnswer| {
+    let guarded = |key: u8, answer: &QueryReplay| {
         let (sealed, recipe) = (vec![7; 24], vec![2; 48]);
         let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());
         let adapter = request.adapter.as_mut().unwrap();
-        adapter.answers.insert((sealed.clone(), recipe_digest(&recipe)), Ok(answer.clone()));
-        adapter.submit.guards = vec![Guard::Query(rtdb_typed_model::read::QueryWitness { sealed, recipe })];
+        let dependency = rtdb_typed_model::query_witness::QueryWitness { sealed, recipe };
+        adapter.answers.insert(dependency.cache_key(), Ok(answer.clone()));
+        adapter.submit.guards = vec![Guard::Query(dependency)];
         request
     };
     let put = |key: u8| BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionScope::unrestricted());

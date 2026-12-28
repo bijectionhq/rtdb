@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/index-witness/src/witness.rs",
     "rust/crates/index/src/section.rs",
-    "rust/crates/typed-engine/src/recorded_answer.rs",
+    "rust/crates/typed-engine/src/query_witness.rs",
     "rust/crates/typed-engine/src/witness_expiry.rs",
     "rust/crates/typed-engine/src/read.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs"

@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_typed_model::{
     filter::Predicate, model::{IndexKind, TableDef, TableName}, query::{FuseComponent, FuseRank, Query, Shape},
-    recorded_answer::recordable_page,
+    query_witness::recordable_page,
 };
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
 use rtdb_wire::status::Status;

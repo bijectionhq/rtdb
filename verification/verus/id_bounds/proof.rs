@@ -125,7 +125,7 @@ pub mod row_key;
 pub mod point_ids;
 pub mod read { pub use crate::point_ids; }
 
-#[path = "../../../rust/crates/typed-engine/src/recorded_answer/early_page.rs"]
+#[path = "../../../rust/crates/typed-engine/src/query_witness/early_page.rs"]
 pub mod early_page;
 
 #[path = "../../../rust/crates/value/src/signed_word.rs"]
