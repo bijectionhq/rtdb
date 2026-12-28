@@ -191,6 +191,8 @@ impl<F: Medium> Log<F> {
         final(self).wf(), final(self).has_stopped(), final(self).decisions() == old(self).decisions(),
         final(self).faithful() == old(self).faithful(),
         final(self).accepted() == old(self).accepted(), final(self).grouped() == old(self).grouped(),
+        final(self).pending() == old(self).pending(),
+        final(self).acknowledgements() == old(self).acknowledgements(),
     ))]
     pub fn stop(&mut self) {
         self.failed = true;
@@ -201,6 +203,10 @@ impl<F: Medium> Log<F> {
         requires old(self).wf(),
         ensures
             final(self).wf(),
+            old(self).grouped() && !old(self).has_stopped() && old(self).decisions() < u64::MAX
+                ==> out is Ok && final(self).grouped()
+                    && final(self).pending() == old(self).pending().push(record)
+                    && final(self).acknowledgements() == old(self).acknowledgements(),
             out is Ok ==> final(self).accepted() == old(self).accepted() + seq![record]
                 && final(self).decisions() == old(self).decisions() + 1
                 && (old(self).grouped() || final(self).acknowledged()),
@@ -242,6 +248,8 @@ impl<F: Medium> Log<F> {
         ensures
             final(self).wf(),
             final(self).grouped() == !old(self).has_stopped(),
+            final(self).pending() == old(self).pending(),
+            final(self).acknowledgements() == old(self).acknowledgements(),
             final(self).faithful() == old(self).faithful(),
             final(self).has_stopped() == old(self).has_stopped(),
             final(self).accepted() == old(self).accepted(),
@@ -262,6 +270,9 @@ impl<F: Medium> Log<F> {
                 && final(self).decisions() == old(self).decisions()
                 && final(self).grouped() == old(self).grouped(),
             *clock is None ==> !final(self).grouped(),
+            out is Ok ==> final(self).pending().len() == 0,
+            out is Err ==> final(self).pending() == old(self).pending()
+                && final(self).acknowledgements() == old(self).acknowledgements(),
             out is Err ==> final(self).has_stopped(),
             old(self).has_stopped() ==> out is Err,
             out is Ok ==> final(self).has_stopped() == old(self).has_stopped(),
@@ -287,6 +298,9 @@ impl<F: Medium> Log<F> {
         ensures
             final(self).wf(),
             !final(self).grouped(),
+            out is Ok ==> final(self).pending().len() == 0,
+            out is Err ==> final(self).pending() == old(self).pending()
+                && final(self).acknowledgements() == old(self).acknowledgements(),
             out is Ok ==> final(self).faithful() == (old(self).faithful() &&
                 (old(self).pending().len() == 0 || final(self).persisted(old(self), old(self).pending()))),
             out is Ok ==> final(self).acknowledged()
@@ -321,6 +335,8 @@ impl<F: Medium> Log<F> {
             final(self).failed == old(self).failed,
             final(self).grouped() == old(self).grouped(),
             final(self).decisions() == old(self).decisions(),
+            out is Err ==> final(self).pending() == old(self).pending()
+                && final(self).acknowledgements() == old(self).acknowledgements(),
             out is Ok ==> final(self).wf() && final(self).acknowledged()
                 && final(self).pending().len() == 0 && final(self).accepted() == old(self).accepted(),
             out is Ok ==> final(self).faithful() == (old(self).faithful() &&

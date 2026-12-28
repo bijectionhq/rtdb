@@ -108827,6 +108827,97 @@
           "find": "    through >= stamp\n",
           "replace": "    through > stamp\n",
           "defect": "Drops a settlement made at the exact inherited cut."
+        },
+        "wal_forgets_opening_ordinal": {
+          "function": "rtdb_typed_memory::durable::wal::Log::opened",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "failed: false,\n            sequence,",
+          "replace": "failed: false,\n            sequence: 0,",
+          "defect": "Reopens every settled log at ordinal zero."
+        },
+        "wal_reports_previous_ordinal": {
+          "function": "rtdb_typed_memory::durable::wal::Log::sequence",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "    self.sequence\n    }",
+          "replace": "    if self.sequence == 0 { 0 } else { self.sequence - 1 }\n    }",
+          "defect": "Reports the preceding decision after a nonempty log opens."
+        },
+        "wal_group_hides_stop": {
+          "function": "rtdb_typed_memory::durable::wal::Log::stopped",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "    self.failed\n    }",
+          "replace": "    self.failed && !self.grouping\n    }",
+          "defect": "Hides a stopped writer until its group closes."
+        },
+        "wal_skips_final_ordinal": {
+          "function": "rtdb_typed_memory::durable::wal::Log::next",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "if self.sequence == u64::MAX { None }",
+          "replace": "if self.sequence >= u64::MAX - 1 { None }",
+          "defect": "Reports exhaustion one decision early."
+        },
+        "wal_stopped_writer_idle": {
+          "function": "rtdb_typed_memory::durable::wal::Log::idle",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "let idle = !self.failed && !self.grouping",
+          "replace": "let idle = !self.grouping",
+          "defect": "Admits a stopped writer with an empty buffer for capture."
+        },
+        "wal_stop_forgets_group": {
+          "function": "rtdb_typed_memory::durable::wal::Log::stop",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "pub fn stop(&mut self) {\n        self.failed = true;",
+          "replace": "pub fn stop(&mut self) {\n        self.failed = true;\n        self.grouping = false;",
+          "defect": "Ends the pending group when an unfinished clock stops the log."
+        },
+        "wal_record_closes_group": {
+          "function": "rtdb_typed_memory::durable::wal::Log::record",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "if self.grouping {\n            return Ok(());",
+          "replace": "if self.grouping {\n            self.grouping = false;\n            return Ok(());",
+          "defect": "Closes the group after its first buffered record without crossing the barrier."
+        },
+        "wal_group_reopens_stopped_log": {
+          "function": "rtdb_typed_memory::durable::wal::Log::begin_group",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "self.grouping = !self.failed;",
+          "replace": "self.grouping = !self.failed;\n        self.failed = false;",
+          "defect": "Clears a stop on the next request to group decisions."
+        },
+        "wal_clock_failure_loses_batch": {
+          "function": "rtdb_typed_memory::durable::wal::Log::finish_turn",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "self.stop();\n            return Err(FinishError::UnfinishedClock);",
+          "replace": "self.stop();\n            self.buffer.clear();\n            return Err(FinishError::UnfinishedClock);",
+          "defect": "Drops the pending group when an unfinished clock prevents the barrier."
+        },
+        "wal_flush_discards_failed_batch": {
+          "function": "rtdb_typed_memory::durable::wal::Log::flush",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "Err(stop) => {\n                self.failed = true;",
+          "replace": "Err(stop) => {\n                self.buffer.clear();\n                self.failed = true;",
+          "defect": "Discards the submitted batch after an uncertain barrier."
+        },
+        "wal_failed_append_drains_buffer": {
+          "function": "rtdb_typed_memory::durable::wal::Log::write_out",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "if let Err(error) = reply {\n            return Err(Stop::File(error));",
+          "replace": "if let Err(error) = reply {\n            self.buffer.clear();\n            return Err(Stop::File(error));",
+          "defect": "Drains pending bytes on an append error before the caller can fence the writer."
+        },
+        "wal_mismatched_owner": {
+          "function": "rtdb_typed_memory::durable::wal::same_database",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "let equal = stored == requested;",
+          "replace": "let equal = stored == requested && stored[0] != 0;",
+          "defect": "Rejects a matching database whose first byte is zero."
+        },
+        "wal_metadata_substitutes_for_local_key": {
+          "function": "rtdb_typed_memory::durable::wal::local_checkpoint",
+          "file": "rust/crates/typed-memory/src/durable/wal.rs",
+          "find": "same_database(stored, requested) && local && metadata == 0",
+          "replace": "same_database(stored, requested) && (local || metadata == 0)",
+          "defect": "Accepts a hosted checkpoint with empty metadata or a standalone key with foreign metadata."
         }
       }
     },
