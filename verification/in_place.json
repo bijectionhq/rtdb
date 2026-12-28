@@ -71164,6 +71164,12 @@
           "find": "    bytes == 0 || bytes < target\n",
           "replace": "    true\n"
         },
+        "an_output_slot_before_dealing": {
+          "function": "rtdb_maintenance::merge::dealt::Dealt::none",
+          "file": "rust/crates/maintenance/src/merge/dealt.rs",
+          "find": "Self { rows: Vec::new() }",
+          "replace": "let mut rows = Vec::new(); rows.push(Vec::new()); Self { rows }"
+        },
         "an_overwritten_part_stays": {
           "function": "rtdb_maintenance::compact::same_time_step::part_stays",
           "file": "rust/crates/maintenance/src/compact/same_time_step.rs",

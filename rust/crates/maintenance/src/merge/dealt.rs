@@ -51,7 +51,10 @@ impl<T> Dealt<T> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> Dealt<T> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|output: int| (#[trigger] out.of(output)) == Seq::<T>::empty()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.slots().len() == 0,
+        forall|output: int| (#[trigger] out.of(output)) == Seq::<T>::empty(),
+    ))]
     pub(crate) fn none() -> Self { Self { rows: Vec::new() } }
 
     /// These rows and one more, the last one of `output`. No other output changes.
@@ -127,7 +130,9 @@ mod tests {
     fn a_row_is_in_the_output_it_was_dealt_to_and_an_output_without_rows_is_not_written() {
         let dealt = Dealt::none().with(2, 'a').with(0, 'b').with(2, 'c');
         assert_eq!(dealt.into_outputs(), [(0, vec!['b']), (2, vec!['a', 'c'])]);
-        assert!(Dealt::<char>::none().into_outputs().is_empty());
+        let empty = Dealt::<char>::none();
+        assert!(empty.rows.is_empty());
+        assert!(empty.into_outputs().is_empty());
     }
 
     #[test]

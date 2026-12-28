@@ -1752,13 +1752,13 @@
         }
       ]
     },
-    "one_row_before_dealing": {
-      "defect": "Promises a row for every output before any rows have been dealt.",
+    "an_output_slot_before_dealing": {
+      "defect": "The merge starts with an empty slot for output zero before any row has been dealt.",
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/merge/dealt.rs",
-          "find": "(#[trigger] out.of(output)) == Seq::<T>::empty()",
-          "replace": "(#[trigger] out.of(output)).len() == 1"
+          "find": "Self { rows: Vec::new() }",
+          "replace": "let mut rows = Vec::new(); rows.push(Vec::new()); Self { rows }"
         }
       ],
       "expect": [
