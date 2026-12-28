@@ -16,33 +16,29 @@ pub open spec fn stands(usable: bool, now: i64, end: i64) -> bool {
 }
 
 // lean-link: stream_transfer = RTDB.Trust.StreamTransfer.shortPart
-pub open spec fn short_part_spec(len: nat) -> Option<nat> {
-    if len > 1 { Some((len / 2) as nat) } else { None }
+pub open spec fn short_part_spec(len: nat, short: bool) -> Option<nat> {
+    if short && len > 1 { Some((len / 2) as nat) } else { None }
 }
 
 // lean-link: stream_transfer = RTDB.Trust.StreamTransfer.writePrefix
 pub open spec fn write_prefix_spec(frame: Seq<u8>, short: bool) -> Seq<u8> {
-    if short {
-        match short_part_spec(frame.len()) {
-            None => frame,
-            Some(width) => frame.take(width as int),
-        }
-    } else {
-        frame
+    match short_part_spec(frame.len(), short) {
+        None => frame,
+        Some(width) => frame.take(width as int),
     }
 }
 
 }
 
-/// The part of a transfer of `len` bytes that a short read or write makes. One byte cannot be cut.
+/// A read or write uses the full buffer unless a fault requests a cut and at least two bytes remain.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        (match out { Some(width) => Some(width as nat), None => None }) == short_part_spec(len as nat),
-        out is None <==> len <= 1,
-        out matches Some(part) ==> part == len / 2 && 0 < part && part < len,
+        (match out { Some(width) => Some(width as nat), None => None }) == short_part_spec(len as nat, short),
+        out is None <==> !short || len <= 1,
+        out matches Some(part) ==> short && part == len / 2 && 0 < part && part < len,
 ))]
-pub(crate) fn short_part(len: usize) -> Option<usize> {
-    if len > 1 { Some(len / 2) } else { None }
+pub(crate) fn short_part(len: usize, short: bool) -> Option<usize> {
+    if short && len > 1 { Some(len / 2) } else { None }
 }
 
 /// A short write may withhold a suffix but cannot change the offset of the next byte.
@@ -55,10 +51,8 @@ pub(crate) fn short_part(len: usize) -> Option<usize> {
     !short || buf@.len() <= 1 ==> out@ == buf@,
 ))]
 pub(crate) fn write_prefix(buf: &[u8], short: bool) -> &[u8] {
-    if short {
-        if let Some(width) = short_part(buf.len()) {
-            return buf.split_at(width).0;
-        }
+    if let Some(width) = short_part(buf.len(), short) {
+        return buf.split_at(width).0;
     }
     #[cfg(verus_keep_ghost)]
     proof! { assert(buf@.subrange(0, buf@.len() as int) =~= buf@); }

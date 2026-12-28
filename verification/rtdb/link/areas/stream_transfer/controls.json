@@ -2,8 +2,15 @@
   {
     "name": "zero_room_on_last_byte",
     "file": "rust/crates/net/src/net_step.rs",
-    "find": "if len > 1 { Some((len / 2) as nat)",
-    "replace": "if len > 0 { Some((len / 2) as nat)",
+    "find": "if short && len > 1 { Some((len / 2) as nat)",
+    "replace": "if short && len > 0 { Some((len / 2) as nat)",
+    "theorem": "link_short_part_spec"
+  },
+  {
+    "name": "unrequested_cut",
+    "file": "rust/crates/net/src/net_step.rs",
+    "find": "if short && len > 1 { Some((len / 2) as nat)",
+    "replace": "if len > 1 { Some((len / 2) as nat)",
     "theorem": "link_short_part_spec"
   },
   {

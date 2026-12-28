@@ -316,7 +316,7 @@ impl AsyncRead for NetStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        let cut_short = if rtdb_buggify::buggify!("net::short_read") { step::short_part(buf.remaining()) } else { None };
+        let cut_short = step::short_part(buf.remaining(), rtdb_buggify::buggify!("net::short_read"));
         if let Some(limit) = cut_short {
             let mut part = ReadBuf::new(buf.initialize_unfilled_to(limit));
             self.poll_peer_expiry(cx, false)?;

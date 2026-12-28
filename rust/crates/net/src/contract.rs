@@ -17,9 +17,9 @@ fn short_writes_resume_at_the_first_unwritten_byte() {
         for short in [false, true] {
             let offered = crate::net_step::write_prefix(input, short);
             assert_eq!(offered.len(), if short && len > 1 { len / 2 } else { len });
-            let read_room = crate::net_step::short_part(len).unwrap_or(len);
-            let room = if short { read_room } else { len };
-            assert_eq!(offered, &input[..room]);
+            let room = crate::net_step::short_part(len, short);
+            assert_eq!(room, (short && len > 1).then_some(len / 2));
+            assert_eq!(offered, &input[..room.unwrap_or(len)]);
             for written in 0..=offered.len() {
                 let retry = crate::net_step::write_prefix(&input[written..], false);
                 assert_eq!([&offered[..written], retry].concat(), input);

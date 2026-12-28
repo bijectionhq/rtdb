@@ -83,9 +83,9 @@ fn partial_write_reassembles(buf: &[u8], short: bool, written: usize) {
 }
 
 /// Read room and write credit agree. Neither a partial transfer nor a second short offer loses the tail.
-fn successive_short_transfers(frame: &[u8], first: usize, second: usize) {
-    let offered = net_step::write_prefix(frame, true);
-    match net_step::short_part(frame.len()) {
+fn successive_short_transfers(frame: &[u8], short: bool, first: usize, second: usize) {
+    let offered = net_step::write_prefix(frame, short);
+    match net_step::short_part(frame.len(), short) {
         None => assert(offered@ == frame@),
         Some(room) => assert(offered@.len() == room && room > 0),
     }

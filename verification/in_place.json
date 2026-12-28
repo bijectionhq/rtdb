@@ -76181,6 +76181,12 @@
           "find": "if remaining > 64 { 64 }",
           "replace": "if remaining > 64 { 63 }"
         },
+        "uncut_transfer_halved": {
+          "function": "rtdb_net::net_step::short_part",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if short && len > 1 { Some(len / 2) }",
+          "replace": "if len > 1 { Some(len / 2) }"
+        },
         "w16_c03_net_short_part": {
           "function": "rtdb_net::net_step::short_part",
           "file": "rust/crates/net/src/net_step.rs",
