@@ -238,6 +238,6 @@ pub(crate) fn masked(page: &Page<'_>, filter: &Filter, want: bool) -> Result<Mas
             }
             joined(page, terms, want, !want)
         }
-        Filter::Spatial { .. } | Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => Err(kernels::unsupported()),
+        Filter::Spatial { .. } | Filter::Keyset { .. } | Filter::KeyIn { .. } => Err(kernels::unsupported()),
     }
 }

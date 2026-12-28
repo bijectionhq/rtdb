@@ -532,7 +532,7 @@ A query naming no place and no family selects every place and seeks its table wh
 Every-place reads and change-feed selections require the current writer epoch or unrestricted Read over the database.
 Sealed reads and feeds authorize every-place selections using unrestricted Read.
 A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_typed_model::operators::seek::predicate_seeks`).
-A place is opaque bytes: a predicate selects by explicit places, by place family (the bytes up to the first zero byte), by an indexed place set, or every place.
+A place is opaque bytes: a predicate selects by explicit places, by place family (the bytes up to the first zero byte), by an indexed KeyIn, or every place.
 No predicate parses a place, so a caller that keeps labels in its places decides which places a reader may see and names them.
 For a declared ordered index, the planner chooses the longest leading equality or membership prefix, then intersects comparisons on the next column into a half-open derived-key range for each prefix and each selected place.
 The reader seeks those section ranges and applies the full predicate to the resolved rows at the same cut.
@@ -824,7 +824,9 @@ Definition, erase, restore, row-history and family-member changes are the caller
 Absent fields read as null. Keyset comparison reads through the first unequal value, including the ascending ID tie-break when needed.
 The caller still resolves place membership, provides the logical units and applies the valid window.
 An indexed place-set filter selects one named family through an ordered membership index on another typed table.
-A `PlaceSetUnion` carries a nonempty list of exact destinations and indexed selectors under one outer filter with an optional residual.
+The reader compares the projected value with the entire binary output prefix, including any zero bytes.
+An empty output prefix admits every projected value.
+A `KeyIn` carries a nonempty list of exact destinations and indexed selectors under one outer filter with an optional residual.
 An exact destination carries the logical place bytes, including an empty place, and contributes the data dependency of that place.
 Each indexed selector accepts a complete indexed tuple, a tuple prefix or an ordered range with inclusive lower and exclusive upper tuple bounds.
 An indexed union selector can also share its registry and valid window across a nonempty set of ordered half-open intervals.
@@ -856,11 +858,11 @@ Distinct windows can still require P complete passes and a cold scan can differ 
 The original recording walk still observes each selector separately for custody, budget, refusal order and digest.
 On an indexed place-set read, writes at other family members stay outside the data footprint until a membership change.
 Each registry selector is resolved at the line time of that frame.
-The adapter advertises the union as `typed.place-set-union` and advertises `typed.place-set-exact-destination` and `typed.place-set-interval-set` for the additional selector arms.
+The adapter advertises the union as `typed.key-in-union` and advertises `typed.key-in-exact-destination` and `typed.key-in-interval-set` for the additional selector arms.
 A committed answer can seal its membership dependency for a live interest.
 Rows, counts and groups without a signed data plan capture a row-history dependency over the exact admitted destination set.
 The registry dependencies retain their ordered intervals and fixed valid windows.
-This route is advertised as `typed.place-set-row-witness`.
+This route is advertised as `typed.key-in-row-witness`.
 The feed tracks the applied activity examined for witnesses independently of its row cursor, including when a row page stops inside a commit.
 The minimum stable premise in the feed's existing deadline index also wakes the applied wait when the ordered cut crosses it, even on a disjoint write.
 The candidate prefix ends at the later of ordered time and the keeper lower bound, or ordered time alone when the keeper is unavailable.
@@ -1101,8 +1103,8 @@ Authority entries and interests share the feed's 64 MiB residency limit.
 The client registers and unregisters interest IDs individually and refreshes credentials by authority handle.
 With `typed.byte-budgeted-selectors`, a Changes selection registration and the open of a sealed range use the shared 4 MiB Read envelope.
 A wide Changes registration that exceeds this byte budget is refused at its interest id and the stream continues.
-An exact-destination `PlaceSetUnion` in `Selection.filter` selects its distinct literal places with the union's residual in both a live feed and a sealed range of Changes.
-With `typed.place-set-indexed-interest`, live Changes also accepts `PlaceSet` and indexed `PlaceSetUnion` in `Selection.filter`.
+An exact-destination `KeyIn` in `Selection.filter` selects its distinct literal places with the union's residual in both a live feed and a sealed range of Changes.
+With `typed.key-in-indexed-interest`, live Changes also accepts indexed `KeyIn` in `Selection.filter`.
 Registration resolves the registry at the feed cursor's complete basis in the interest's own scope, including the predecessor when the cursor is inside a commit.
 The feed charges the captured destinations and registry dependencies, and positioned pages deliver row events there with the residual and the original image projection.
 Data changes can deliver events while the interest stays live.
@@ -1203,7 +1205,7 @@ The stream holds no history across collection.
 `Interest.target.witnessed` redeems the same `ReadFootprint.derived` used by typed guards under the interest's own effective read scope.
 The witness cut must be retained at registration and for each evaluation.
 A handle renewal preserves the effective scope bound by its witnesses.
-`Interest.held_answer` accepts `Answer.recorded_answer` from a committed indexed PlaceSet read under `typed.held-answer-interest`.
+`Interest.held_answer` accepts `Answer.recorded_answer` from a committed indexed KeyIn read under `typed.held-answer-interest`.
 The recorded body validates the original handle against both its bytes and recorded position before registration, count redemption, or ordered guard evaluation can use it.
 The adapter authenticates and redeems the handle under the interest's scope and the current erase certificate, and charges the decoded dependency to the feed's memory.
 The embedded engine registers inline positioned witnesses and held answers through its memory ports.
@@ -1625,7 +1627,7 @@ This contract is advertised as `typed.refusal-query-work`.
 The typed engine counts logical inputs after R18 visibility and the admitted R52 family erase mask.
 `exact_fallback` names why a ranking that allowed approximation was answered exactly, and is unset when the request required an exact ranking or the answer is approximate.
 The reason depends on the reader's own labels and on the routers of admitted places only.
-`member_roots` counts distinct destinations of the admitted indexed place set before data predicates or pagination, including those without matching data.
+`member_roots` counts distinct destinations of the admitted indexed KeyIn before data predicates or pagination, including those without matching data.
 
 `Read` admits at most 4 MiB of encoded protobuf per request across all queries and their explicit places and families, with a separate allowance for sealed section cursors.
 The receive ceiling includes a maximum section cursor and its framing, and the query budget still charges wire bytes Prost discards.

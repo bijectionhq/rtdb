@@ -311,7 +311,7 @@ message Query {
   }
   // The enclosing Query's predicate and staged edits select up to 32 left facts in their own order.
   // Each left geometry becomes the region of a right spatial read at the same cut.
-  // Neither side may name an indexed place set.
+  // Neither side may name an indexed KeyIn.
   message SpatialJoin {
     message Right {
       Table table = 1;
@@ -352,7 +352,7 @@ message Query {
   // Facts rank by distance to the nearest part of the origin, with ties in index order.
   // A null or empty origin has an empty right page.
   // Answer.Joined holds one right page per left fact, whose cursor only says that more facts lie within the radius.
-  // Neither side may name an indexed place set.
+  // Neither side may name an indexed KeyIn.
   message NearestJoin {
     oneof left {
       Text text = 1;

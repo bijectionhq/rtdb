@@ -41,7 +41,6 @@
     "proof::typed_step::stage_failure_shape": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::index_options_consistent": "rust/crates/adapter-api/src/typed_step.rs",
-    "proof::typed_step::union_selector_kind": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::membership_group_conflicts_ordered": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::queries_within_limit": "rust/crates/adapter-api/src/typed_step.rs",
     "proof::typed_step::staged_budget_within_limits": "rust/crates/adapter-api/src/typed_step.rs",
@@ -558,23 +557,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed_step.rs",
           "function": "index_options_consistent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "typed_union_selector_indexed_ignores_residual": {
-      "defect": "Indexed union selector ignores non-none residual.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed_step.rs",
-          "find": "    } else if !has_exact && has_membership && !has_interval_set && !family_empty && residual_none {\n        UnionSelectorKind::Indexed",
-          "replace": "    } else if !has_exact && has_membership && !has_interval_set && !family_empty {\n        UnionSelectorKind::Indexed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed_step.rs",
-          "function": "union_selector_kind",
           "category": "postcondition not satisfied"
         }
       ]

@@ -64,7 +64,6 @@
     "proof::recorded_answer_step::fuse_pairing_slot_mismatch": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::membership_window_overlaps": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::spatial_replay_row_admitted": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-    "proof::recorded_answer_step::admits_place_set_dependency": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::recorded_body_tag_kind": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::should_update_live_at": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
     "proof::recorded_answer_step::agrees_row_visible": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
@@ -1028,23 +1027,6 @@
         {
           "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
           "function": "spatial_replay_row_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_rec_place_set_allows_multi_family": {
-      "defect": "Allows PlaceSet dependency with more than one place family.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-          "find": "pub fn admits_place_set_dependency(is_place_set_filter: bool, families_len: usize) -> bool {\n    !is_place_set_filter || families_len == 1\n}",
-          "replace": "pub fn admits_place_set_dependency(is_place_set_filter: bool, families_len: usize) -> bool {\n    !is_place_set_filter || families_len >= 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/recorded_answer/recorded_answer_step.rs",
-          "function": "admits_place_set_dependency",
           "category": "postcondition not satisfied"
         }
       ]

@@ -17,8 +17,8 @@ message Selection {
   // interest needs the current writer epoch or unrestricted Read over the database.
   repeated bytes places = 2;
   repeated bytes families = 5;
-  // An exact-destination PlaceSetUnion selects its distinct named places.
-  // On live Changes, a PlaceSet or indexed PlaceSetUnion captures its distinct
+  // An exact-destination KeyIn selects its distinct named places.
+  // On live Changes, a KeyIn with indexed sources captures its distinct
   // destinations at the registration cursor's complete basis. Positioned feeds
   // deliver matching data row events there until the registry dependency changes.
   Filter filter = 3;
@@ -70,7 +70,7 @@ message Interest {
     // Witness advancement is independent of the row cursor, including partial commit positions.
     // Positioned Changes also deliver data-table events at the witnessed destinations.
     bytes witnessed = 3;
-    // The opaque Answer.recorded_answer of a committed indexed PlaceSet read.
+    // The opaque Answer.recorded_answer of a committed indexed KeyIn read.
     // Redeemed under InterestAuthority as a witnessed dependency at its retained cut.
     bytes held_answer = 4;
     // Requires ChangesOpen.event_pages. Within each delivered cursor interval
@@ -616,7 +616,7 @@ message RetainedFloorAdvanced {
   repeated uint64 interests = 3;
 }
 
-// With typed.indexed-sealed-changes, a selection can use PlaceSet or PlaceSetUnion.
+// With typed.indexed-sealed-changes, a selection can use KeyIn.
 // A window checks at most 64 further complete cuts. An indexed page affirms registry coverage through page.through,
 // even when no events matched. The ordinary Exact seal applies to this cut.
 message IndexedSealedChangesPage {

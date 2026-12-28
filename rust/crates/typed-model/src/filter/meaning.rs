@@ -90,7 +90,7 @@ pub open spec fn placed(order: Seq<OrderKey>, key: Keyset, row: spec_fn(Column) 
     )
 }
 
-/// The truth of `filter` over the row whose columns hold `row`. A place set is resolved before a row is tested, so it has
+/// The truth of `filter` over the row whose columns hold `row`. An indexed IN is resolved before a row is tested, so it has
 /// no truth here, and no row passes it.
 pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<bool>
     decreases filter, 0nat,
@@ -115,8 +115,7 @@ pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<
         Filter::And(terms) => all_of(terms, row, terms@.len()),
         Filter::Or(terms) => any_of(terms, row, terms@.len()),
         Filter::Not(term) => negation(truth(*term, row)),
-        Filter::PlaceSet { .. } => None,
-        Filter::PlaceSetUnion { .. } => None,
+        Filter::KeyIn { .. } => None,
     }
 }
 
@@ -690,7 +689,7 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
             out
         }
         Filter::Not(term) => decided(term, read, !want),
-        Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => false,
+        Filter::KeyIn { .. } => false,
     }
 }
 
@@ -798,6 +797,6 @@ pub(super) fn may_select(filter: &Filter, held: &Value) -> bool {
         }
         // A term that may be true does not disprove its negation, and the id decides no other test.
         Filter::Not(_) | Filter::Compare { .. } | Filter::In { .. } | Filter::Prefix { .. } | Filter::IsNull(_)
-        | Filter::Contains { .. } | Filter::Spatial { .. } | Filter::Keyset { .. } | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => true,
+        | Filter::Contains { .. } | Filter::Spatial { .. } | Filter::Keyset { .. } | Filter::KeyIn { .. } => true,
     }
 }

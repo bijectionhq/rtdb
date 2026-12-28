@@ -136,41 +136,43 @@ fn section() -> SealedSectionCursor {
 }
 
 #[test]
-fn codec_round_trips_an_indexed_place_set_and_its_residual() {
+fn codec_round_trips_an_indexed_key_in_and_its_residual() {
     use rtdb_typed_model::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut selected = selection_predicate();
     selected.places.clear();
-    selected.filter = Some(Filter::PlaceSet {
-        membership: IndexedMembership {
+    selected.families.clear();
+    selected.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"family".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: TableName::new("app", "grants").unwrap(), index: "by_clearance".into(), place: b"grant-index".to_vec(),
                 valid: None, member_column: "destination".into(),
             },
             selector: MembershipSelector::Group(vec![Value::Binary(b"principal".to_vec())]),
-        },
-        residual: Some(Box::new(Filter::IsNull(Column::Expires))),
+        }), residual: Some(Box::new(Filter::IsNull(Column::Expires))),
     });
     let wire = protobuf(predicate_to_wire(&selected));
     assert_eq!(predicate(Some(&wire)).unwrap(), selected);
     let mut missing_column = wire.clone();
-    let Some(proto::filter::Filter::PlaceSet(set)) = missing_column.filter.as_mut().unwrap().filter.as_mut() else { unreachable!() };
-    set.member_column.clear();
+    let Some(proto::filter::Filter::KeyIn(set)) = missing_column.filter.as_mut().unwrap().filter.as_mut() else { unreachable!() };
+    let Some(proto::filter::key_in::source::Input::Scan(scan)) = &mut set.sources[0].input else { unreachable!() };
+    scan.query.as_mut().unwrap().project.clear();
     assert!(predicate(Some(&missing_column)).is_err());
     let selection = proto::Selection { table: wire.table, filter: wire.filter, ..Default::default() };
     assert!(super::selection(&selection).is_err());
-    assert!(super::change_selection(&selection).is_err());
+    assert!(matches!(super::change_selection(&selection), Ok(ChangeSelection::Indexed(_))));
     for selector in [
         MembershipSelector::Prefix(vec![Value::Int64(1)]),
         MembershipSelector::Range { lower: None, upper: Some(vec![Value::Int64(3), Value::Utf8("clear".into())]) },
     ] {
-        let Some(Filter::PlaceSet { membership, .. }) = &mut selected.filter else { unreachable!() };
+        let Some(Filter::KeyIn { union, .. }) = &mut selected.filter else { unreachable!() };
+        let rtdb_typed_model::filter::KeySource::Indexed { membership, .. } = union.first_mut() else { unreachable!() };
         membership.selector = selector;
         membership.registry.valid = Some(ValidSelect::At(194));
         let mut wire = protobuf(predicate_to_wire(&selected));
         assert_eq!(predicate(Some(&wire)).unwrap(), selected);
-        let Some(proto::filter::Filter::PlaceSet(set)) = wire.filter.as_mut().unwrap().filter.as_mut() else { unreachable!() };
-        set.group.push(super::value_to_wire(&Value::Int64(9)));
+        let Some(proto::filter::Filter::KeyIn(set)) = wire.filter.as_mut().unwrap().filter.as_mut() else { unreachable!() };
+        let Some(proto::filter::key_in::source::Input::Scan(scan)) = &mut set.sources[0].input else { unreachable!() };
+        scan.query.as_mut().unwrap().group.push(super::value_to_wire(&Value::Int64(9)));
         assert!(predicate(Some(&wire)).is_err());
     }
 }
@@ -203,9 +205,9 @@ fn change_columns_have_canonical_names_and_distinguish_empty_from_ids() {
 
 #[test]
 fn a_literal_union_interest_stays_an_exact_selection() {
-    let filter = Filter::PlaceSetUnion {
-        union: PlaceSetUnion::new([b"".as_slice(), b"group\0member", b"group\0member"].map(|place| {
-            PlaceSetSelector::ExactDestination(place.to_vec())
+    let filter = Filter::KeyIn {
+        union: KeyInputs::new([b"".as_slice(), b"group\0member", b"group\0member"].map(|place| {
+            KeySource::Literal(place.to_vec())
         })).unwrap(),
         residual: Some(Box::new(Filter::IsNull(Column::Expires))),
     };
@@ -223,8 +225,8 @@ fn a_literal_union_interest_stays_an_exact_selection() {
 }
 
 #[test]
-fn codec_round_trips_a_place_set_union_and_refuses_malformed_selectors() {
-    let registry = |family: &[u8], rank| PlaceSetSelector::Indexed {
+fn codec_round_trips_a_key_in_and_refuses_malformed_selectors() {
+    let registry = |family: &[u8], rank| KeySource::Indexed {
         family: family.to_vec(),
         membership: IndexedMembership {
             registry: MembershipRegistry {
@@ -236,11 +238,11 @@ fn codec_round_trips_a_place_set_union_and_refuses_malformed_selectors() {
     };
     let selected = Predicate {
         places: BTreeSet::new(), families: BTreeSet::new(),
-        filter: Some(Filter::PlaceSetUnion {
-            union: PlaceSetUnion::new([
+        filter: Some(Filter::KeyIn {
+            union: KeyInputs::new([
                 registry(b"first", 1), registry(b"second", 3),
-                PlaceSetSelector::ExactDestination(b"compound\0member".to_vec()),
-                PlaceSetSelector::ExactDestination(Vec::new()),
+                KeySource::Literal(b"compound\0member".to_vec()),
+                KeySource::Literal(Vec::new()),
             ]).unwrap(),
             residual: Some(Box::new(Filter::IsNull(Column::Expires))),
         }),
@@ -251,15 +253,17 @@ fn codec_round_trips_a_place_set_union_and_refuses_malformed_selectors() {
     let selection = proto::Selection { table: wire.table.clone(), filter: wire.filter.clone(), ..Default::default() };
     let ChangeSelection::Indexed(interest) = super::change_selection(&selection).unwrap() else { panic!("expected indexed selection") };
     assert_eq!(interest.predicate(), &Predicate { valid: ValidSelect::All, ..selected.clone() });
-    for bad in ["empty", "no family", "inner residual", "mixed arms"] {
+    for bad in ["empty", "missing input", "missing query"] {
         let mut malformed = wire.clone();
-        let Some(proto::filter::Filter::PlaceSetUnion(union)) = malformed.filter.as_mut().unwrap().filter.as_mut()
+        let Some(proto::filter::Filter::KeyIn(union)) = malformed.filter.as_mut().unwrap().filter.as_mut()
             else { unreachable!() };
         match bad {
-            "empty" => union.selectors.clear(),
-            "no family" => union.selectors[0].family = Bytes::new(),
-            "mixed arms" => union.selectors[0].exact_destination = Some(Bytes::new()),
-            _ => union.selectors[0].membership.as_mut().unwrap().residual = union.residual.clone(),
+            "empty" => union.sources.clear(),
+            "missing input" => union.sources[0].input = None,
+            _ => {
+                let Some(proto::filter::key_in::source::Input::Scan(scan)) = &mut union.sources[0].input else { unreachable!() };
+                scan.query = None;
+            }
         }
         assert!(predicate(Some(&malformed)).is_err(), "{bad}");
     }
@@ -274,8 +278,8 @@ fn codec_round_trips_membership_interval_sets_and_refuses_unordered_or_overlappi
     };
     let selected = Predicate {
         places: BTreeSet::new(), families: BTreeSet::new(),
-        filter: Some(Filter::PlaceSetUnion {
-            union: PlaceSetUnion::new([PlaceSetSelector::IndexedIntervals {
+        filter: Some(Filter::KeyIn {
+            union: KeyInputs::new([KeySource::IndexedIntervals {
                 registry: MembershipRegistry {
                     table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(),
                     place: b"registry".to_vec(), member_column: "member".into(), valid: None,
@@ -288,11 +292,12 @@ fn codec_round_trips_membership_interval_sets_and_refuses_unordered_or_overlappi
     };
     let wire = protobuf(predicate_to_wire(&selected));
     assert_eq!(predicate(Some(&wire)).unwrap(), selected);
-    let invalid = |edit: fn(&mut Vec<proto::filter::place_set_union::Interval>)| {
+    let invalid = |edit: fn(&mut Vec<proto::filter::key_in::Interval>)| {
         let mut malformed = wire.clone();
-        let Some(proto::filter::Filter::PlaceSetUnion(union)) = malformed.filter.as_mut().unwrap().filter.as_mut()
+        let Some(proto::filter::Filter::KeyIn(union)) = malformed.filter.as_mut().unwrap().filter.as_mut()
             else { unreachable!() };
-        edit(&mut union.selectors[0].interval_set.as_mut().unwrap().intervals);
+        let Some(proto::filter::key_in::source::Input::Ranges(ranges)) = &mut union.sources[0].input else { unreachable!() };
+        edit(&mut ranges.intervals);
         let status = predicate(Some(&malformed)).unwrap_err();
         let refusal = proto::Refusal::decode(status.details()).unwrap();
         assert!(matches!(refusal.reason(), Some(proto::Reason::InvalidPredicate(_))));

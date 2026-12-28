@@ -12,7 +12,7 @@ import "v1/types.proto";
 // optional filter. A family selects every place whose bytes up to the member
 // separator (a zero byte) are the family.
 // Selectors in a guard predicate count toward the whole append's byte budget.
-// A PlaceSetUnion names its families inside the filter and leaves both lists empty.
+// A KeyIn names its inputs inside the filter and leaves both lists empty.
 // Otherwise, empty places and families select every place of the table. RTDB admits an
 // every-place read to a request under the current writer epoch or with
 // unrestricted Read over the database. A Submit using an every-place guard
@@ -34,8 +34,8 @@ message Unchanged {
 }
 
 message Guard {
-  // An exact-destination PlaceSetUnion in a predicate guards its distinct named places.
-  // A PlaceSet or indexed PlaceSetUnion resolves at the predecessor for Absent
+  // An exact-destination KeyIn in a predicate guards its distinct named places.
+  // A KeyIn with indexed sources resolves at the predecessor for Absent
   // and at Unchanged.since for Unchanged. A changed registry dependency can
   // fail Unchanged even when the data table did not change.
   oneof guard {

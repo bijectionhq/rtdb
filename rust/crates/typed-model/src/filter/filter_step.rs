@@ -41,26 +41,6 @@ pub enum OrderColumnVerdict {
     Unorderable,
 }
 
-/// Outer filter kind inspected by `Predicate::check_read`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum OuterFilterKind {
-    PlaceSet,
-    PlaceSetUnion,
-    Other,
-}
-
-/// Outer place-selection shape verdict in `Predicate::check_read`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ReadShapeVerdict {
-    Valid,
-    PlaceSetNeedsOneFamily,
-    UnionDisallowsOuterPlaces,
-}
-
 /// Precheck verdict in `Predicate::check_filter`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -177,21 +157,21 @@ pub fn family_valid(len: usize, max_key_bytes: usize, has_nul: bool) -> bool {
     len <= max_key_bytes && !has_nul
 }
 
-/// Whether one `MembershipInterval` has a non-empty family and non-empty present tuple bounds.
+/// Whether one `MembershipInterval` has a bounded output prefix and non-empty present tuple bounds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (
-            family_len > 0
+            family_len <= max_key_bytes
             && !(lower_len matches Some(l) && l == 0)
             && !(upper_len matches Some(u) && u == 0)
         ),
 ))]
 pub fn interval_bounds_valid(
-    family_len: usize,
+    family_len: usize, max_key_bytes: usize,
     lower_len: Option<usize>,
     upper_len: Option<usize>,
 ) -> bool {
-    if family_len == 0 {
+    if family_len > max_key_bytes {
         return false;
     }
     if let Some(l) = lower_len {
@@ -228,48 +208,13 @@ pub fn order_column_admitted(
     }
 }
 
-/// Outer place-selection shape rule for `Predicate::check_read`.
+/// Whether a membership operand names a bounded output prefix through a different typed table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is PlaceSetNeedsOneFamily <==> (kind is PlaceSet && (places_len > 0 || families_len != 1)),
-        out is UnionDisallowsOuterPlaces <==> (kind is PlaceSetUnion && (places_len > 0 || families_len > 0)),
-        out is Valid <==> (
-            kind is Other
-            || (kind is PlaceSet && places_len == 0 && families_len == 1)
-            || (kind is PlaceSetUnion && places_len == 0 && families_len == 0)
-        ),
+        out <==> (family_len <= max_key_bytes && !same_table),
 ))]
-pub fn read_outer_shape(
-    kind: OuterFilterKind,
-    places_len: usize,
-    families_len: usize,
-) -> ReadShapeVerdict {
-    match kind {
-        OuterFilterKind::PlaceSet => {
-            if places_len > 0 || families_len != 1 {
-                ReadShapeVerdict::PlaceSetNeedsOneFamily
-            } else {
-                ReadShapeVerdict::Valid
-            }
-        }
-        OuterFilterKind::PlaceSetUnion => {
-            if places_len > 0 || families_len > 0 {
-                ReadShapeVerdict::UnionDisallowsOuterPlaces
-            } else {
-                ReadShapeVerdict::Valid
-            }
-        }
-        OuterFilterKind::Other => ReadShapeVerdict::Valid,
-    }
-}
-
-/// Whether a membership operand names a non-empty family through a different typed table.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (family_len > 0 && !same_table),
-))]
-pub fn membership_target_valid(family_len: usize, same_table: bool) -> bool {
-    family_len > 0 && !same_table
+pub fn membership_target_valid(family_len: usize, max_key_bytes: usize, same_table: bool) -> bool {
+    family_len <= max_key_bytes && !same_table
 }
 
 /// Precheck rule for `Predicate::check_filter` before validating the inner filter tree.

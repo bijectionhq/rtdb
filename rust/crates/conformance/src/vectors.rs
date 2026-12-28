@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}};
 
 use rtdb_index::total::TotalFrame;
 use rtdb_typed_model::{
-    filter::{Column, Compare, Filter, Keyset, KeysetSide, MembershipInterval, MembershipIntervalSet, MembershipRegistry, OrderKey, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
+    filter::{Column, Compare, Filter, Keyset, KeysetSide, MembershipInterval, MembershipIntervalSet, MembershipRegistry, OrderKey, KeySource, KeyInputs, Predicate, ValidSelect},
     instant, interest::Selection,
     model::{ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, Row, TableDef, TableName, TotalBound, ValidMode, ValidTime, Value},
     query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
@@ -141,7 +141,7 @@ impl Fixture {
         let interval = |family: &[u8], lower, upper| MembershipInterval {
             family: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
         };
-        let selector = PlaceSetSelector::IndexedIntervals {
+        let selector = KeySource::IndexedIntervals {
             registry: MembershipRegistry {
                 table: registry.table.clone(), index: "by_rank".into(), place: registry_place.to_vec(),
                 valid: None, member_column: "member".into(),
@@ -149,8 +149,8 @@ impl Fixture {
             intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
         };
         let gap = b"other_\0gap";
-        let filter = Some(Filter::PlaceSetUnion {
-            union: PlaceSetUnion::new([selector, PlaceSetSelector::ExactDestination(HERE.to_vec())]).unwrap(),
+        let filter = Some(Filter::KeyIn {
+            union: KeyInputs::new([selector, KeySource::Literal(HERE.to_vec())]).unwrap(),
             residual: None,
         });
         let query = Query {
@@ -171,7 +171,7 @@ impl Fixture {
         Vector {
             name: "held answers and an indexed union follow the same destinations until membership changes",
             features: &[
-                "typed.held-answer-interest", "typed.place-set-indexed-interest",
+                "typed.held-answer-interest", "typed.key-in-indexed-interest",
                 "typed.positioned-witness-events", "typed.range-completeness",
             ],
             setup: vec![self.batch(1, vec![define(&def), define(&registry)])],
@@ -552,11 +552,11 @@ impl Fixture {
         let def = self.def("literal_destinations");
         let exact = b"team\0one\0exact";
         let neighboring = b"team\0one\0neighbor";
-        let filter = Filter::PlaceSetUnion {
-            union: PlaceSetUnion::new([
-                PlaceSetSelector::ExactDestination(exact.to_vec()),
-                PlaceSetSelector::ExactDestination(HERE.to_vec()),
-                PlaceSetSelector::ExactDestination(exact.to_vec()),
+        let filter = Filter::KeyIn {
+            union: KeyInputs::new([
+                KeySource::Literal(exact.to_vec()),
+                KeySource::Literal(HERE.to_vec()),
+                KeySource::Literal(exact.to_vec()),
             ]).unwrap(),
             residual: Some(Box::new(Filter::Compare {
                 column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("included".into()),
@@ -572,7 +572,7 @@ impl Fixture {
         };
         Vector {
             name: "Literal destinations apply exactly once before the same residual in reads and changes",
-            features: &["typed.place-set-exact-destination", "typed.place-set-literal-selection"],
+            features: &["typed.key-in-exact-destination", "typed.key-in-literal-selection"],
             setup: vec![],
             operation: vec![
                 applied(self.batch(1, vec![define(&def)]), "defined"),
@@ -613,7 +613,7 @@ impl Fixture {
         let interval = |family: &[u8], lower, upper| MembershipInterval {
             family: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
         };
-        let selector = PlaceSetSelector::IndexedIntervals {
+        let selector = KeySource::IndexedIntervals {
             registry: MembershipRegistry {
                 table: registry.table.clone(), index: "by_rank".into(), place: registry_place.to_vec(),
                 valid: None, member_column: "member".into(),
@@ -621,18 +621,18 @@ impl Fixture {
             intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
         };
         let gap = b"other_\0gap";
-        let union = PlaceSetUnion::new([selector, PlaceSetSelector::ExactDestination(HERE.to_vec())]).unwrap();
-        let place_set = |residual| Some(Filter::PlaceSetUnion { union: union.clone(), residual });
+        let union = KeyInputs::new([selector, KeySource::Literal(HERE.to_vec())]).unwrap();
+        let key_in = |residual| Some(Filter::KeyIn { union: union.clone(), residual });
         let query = Query {
             predicate: Predicate {
                 places: BTreeSet::new(),
-                filter: place_set(None),
+                filter: key_in(None),
                 ..predicate(&def, HERE)
             },
             ..shape(&def, Shape::Count)
         };
         let gap_predicate = Predicate {
-            filter: place_set(Some(Box::new(Filter::Compare {
+            filter: key_in(Some(Box::new(Filter::Compare {
                 column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("in the gap".into()),
             }))),
             ..query.predicate.clone()
@@ -648,7 +648,7 @@ impl Fixture {
         };
         Vector {
             name: "an indexed union witnesses changes to membership and selected rows",
-            features: &["typed.place-set-union", "typed.place-set-interval-set", "typed.place-set-indexed-guard", "typed.place-set-row-witness"],
+            features: &["typed.key-in-union", "typed.key-in-interval-set", "typed.key-in-indexed-guard", "typed.key-in-row-witness"],
             setup: vec![self.batch(1, vec![define(&def), define(&registry)])],
             operation: vec![
                 applied(self.batch(2, vec![
@@ -1826,7 +1826,7 @@ impl Fixture {
         let interval = |family: &[u8], lower, upper| MembershipInterval {
             family: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
         };
-        let selector = PlaceSetSelector::IndexedIntervals {
+        let selector = KeySource::IndexedIntervals {
             registry: MembershipRegistry {
                 table: registry.table.clone(), index: "by_rank".into(), place: registry_place.to_vec(),
                 valid: None, member_column: "member".into(),
@@ -1835,7 +1835,7 @@ impl Fixture {
         };
         let selection = Selection {
             table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(), projection: rtdb_typed_model::interest::ChangeProjection::Full,
-            filter: Some(Filter::PlaceSetUnion { union: PlaceSetUnion::new([selector]).unwrap(), residual: None }),
+            filter: Some(Filter::KeyIn { union: KeyInputs::new([selector]).unwrap(), residual: None }),
         };
         let window = |after, keys: Vec<(&[u8], u8)>, registry_changed_at| Check {
             operation: Operation::SealedIndexedChanges { after, selection: selection.clone() },

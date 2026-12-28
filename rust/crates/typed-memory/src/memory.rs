@@ -1787,9 +1787,9 @@ impl MemoryDatabase {
     pub fn changes(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ScopeFilter,
     ) -> Result<Changes> {
-        let normalized = if selection.filter.as_ref().is_some_and(rtdb_typed_model::filter::Filter::contains_place_set) {
+        let normalized = if selection.filter.as_ref().is_some_and(rtdb_typed_model::filter::Filter::contains_key_in) {
             Some(selection.literal_union().ok_or_else(|| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE,
-                "An indexed place set is followed through a witnessed interest"))?)
+                "An indexed IN is followed through a witnessed interest"))?)
         } else { None };
         let selection = normalized.as_ref().unwrap_or(selection);
         self.read_change_page(FeedOpening::Live, cursor, through, limits, Some(FeedSelection::Ordinary(selection)), ValidSelect::All, scope)

@@ -544,7 +544,7 @@ rule CommitTransaction {
 -- It reads the page again from the sections of its index, as serving does, so its work follows the page and not the rows of the selected places.
 -- A total authenticates its count and finished sums over the selected valid window.
 -- Its replay includes the signed contribution of the current group and the admitted carries at the predecessor.
--- When the total selects an indexed place set, current cleared membership restricts both signed contributions and carries.
+-- When the total selects an indexed KeyIn, current cleared membership restricts both signed contributions and carries.
 -- Its implicit expiry clock is the assigned time, and an explicit fixed expiry clock retains the recorded time.
 -- A moving valid instant advances by the elapsed time since the recorded frame, along with the expiry clock.
 -- Response seals and the physical origin of a row are delivery metadata.
@@ -1437,7 +1437,7 @@ rule FailSessionTransaction {
 -- A guard on a selection of rows reads of each row that its places, units or expiries name only the versions that stand at the head, and of each index entry only the newest one.
 -- A total whose window moves with time takes the keys of its places, also those of rows deleted since, and reads each row since the cut of the answer.
 -- So the work of a guard grows with the rows of its selection and with what changed since its cut, and not with how often a row was written before.
--- An indexed place set against an older cut reads its registry rows in that way too.
+-- An indexed KeyIn against an older cut reads its registry rows in that way too.
 -- A native claim still reads every version.
 -- A put takes its coordinates from its own cells, so a put over a deleted row reads no history.
 -- An exact erase of a row whose newest version is a delete, a delete of a put that an erase by unit redacted, and the key of a deleted row with a folded deadline are read from the whole history, since the newest version hides the put that names them.
@@ -1489,8 +1489,8 @@ rule FailSessionTransaction {
 value TypedPredicate {
     -- A family selects every place whose bytes up to the member separator are the family.
     -- None of either selects every place of the table.
-    -- An exact-destination PlaceSetUnion contributes its distinct literal places and its residual as an ordinary predicate guard.
-    -- Indexed PlaceSet and PlaceSetUnion guards resolve the distinct member destinations from the guarded reader's scoped, masked registries.
+    -- An exact-destination KeyIn contributes its distinct literal places and its residual as an ordinary predicate guard.
+    -- Indexed KeyIn guards resolve the distinct member destinations from the guarded reader's scoped, masked registries.
     -- Absent selects at the ordered predecessor and evaluates the data residual at the assigned commit time.
     -- Unchanged selects at its retained basis and requires both the registry intervals and the selected data predicate to stay unchanged.
     -- A definition or a drop is a change of the whole of the table that it names and of no other table.
@@ -1883,7 +1883,7 @@ rule JudgeTypedGuards {
     -- changes a table as a whole.
     -- The competitor of a restored table is the first restore after since, however many restores followed it.
     -- A catalog generation uses a point Unchanged guard at its observed cut; a moved catalog row fails through the same assertion conflict.
-    -- Before either guard reads a row, trust.allium DecisionScopeSupport clears its predicate: places it names, keys it pins and an indexed place set's registry.
+    -- Before either guard reads a row, trust.allium DecisionScopeSupport clears its predicate: places it names, keys it pins and an indexed KeyIn's registry.
     -- A native Version condition, count condition and Unchanged claim are cleared the same way, against the rows the request puts.
     when: TypedSubmitJudged(submit)
     requires: submit.absent_match or submit.unchanged_conflict

@@ -71,17 +71,6 @@ fn erase_crosses_shared_cut(source: u64, admitted: u64, cut: u64) {
     assert(source == cut && admitted > cut ==> missed);
 }
 
-/// Outer read shape validation admits PlaceSet only with zero explicit places and one family,
-/// and PlaceSetUnion only with neither explicit places nor outer families.
-proof fn read_outer_shape_exclusivity(kind: OuterFilterKind, places_len: usize, families_len: usize)
-    requires
-        places_len > 0,
-    ensures
-        kind is PlaceSet ==> (places_len > 0 || families_len != 1),
-        kind is PlaceSetUnion ==> (places_len > 0 || families_len > 0),
-{
-}
-
 /// Predicate term budget steps monotonically and stops once the maximum term count is reached.
 proof fn term_budget_monotone_bound(current: usize, max_terms: usize)
     requires

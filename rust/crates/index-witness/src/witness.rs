@@ -239,9 +239,9 @@ pub fn ordered_member_value(key: &[u8], column: usize) -> Option<Vec<u8>> {
     witness_step::ordered_member_len_valid(member.len()).then_some(member)
 }
 
-pub fn ordered_member(key: &[u8], column: usize, family: &[u8]) -> Option<Vec<u8>> {
+pub fn ordered_member(key: &[u8], column: usize, prefix: &[u8]) -> Option<Vec<u8>> {
     let member = ordered_member_value(key, column)?;
-    (rtdb_value::place::family_of(&member) == family).then_some(member)
+    member.starts_with(prefix).then_some(member)
 }
 
 /// The answer semantics a consumer supplies for a signed summary.
@@ -947,6 +947,19 @@ mod tests {
         assert_eq!(DerivedFootprint::<()>::rows(granted.clone(), None).with_membership(membership.clone()).read_places(&table),
             ReadPlaces::Captured(granted));
         assert_eq!(ranges((Vec::new(), Vec::new())).with_membership(membership).read_places(&table), ReadPlaces::Unknown);
+    }
+
+    #[test]
+    fn projected_keys_match_arbitrary_binary_prefixes() {
+        use rtdb_value::index_key::{FieldValue, ordered_field};
+
+        let mut key = ordered_place(b"registry");
+        let value = b"abc\0d\xff";
+        assert!(ordered_field(&FieldValue::Binary(value), &mut key));
+        for prefix in [b"".as_slice(), b"a", b"abc\0d", value] {
+            assert_eq!(super::ordered_member(&key, 0, prefix), Some(value.to_vec()));
+        }
+        assert_eq!(super::ordered_member(&key, 0, b"abc\0e"), None);
     }
 
     #[test]

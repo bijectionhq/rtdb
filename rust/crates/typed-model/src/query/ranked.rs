@@ -327,7 +327,7 @@ pub struct TextServed {
 /// non-membership-selected.
 ///
 /// Always `None` on approximate reads, label-scoped / visibility-column tables,
-/// bitemporal/expiring tables, staged overlays, indexed place-set reads, and
+/// bitemporal/expiring tables, staged overlays, indexed IN reads, and
 /// pattern text queries so protected or hidden corpus metadata is never disclosed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

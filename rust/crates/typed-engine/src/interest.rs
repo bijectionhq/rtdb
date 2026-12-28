@@ -25,7 +25,7 @@ pub async fn capture_interest<S: SectionSource>(
     let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
     projection.check(&defined.def)?;
     predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
-    let (places, dependencies) = read::resolve_place_set(source, definitions, &predicate, cut, scope, budget, None).await?;
+    let (places, dependencies) = read::resolve_key_in(source, definitions, &predicate, cut, scope, budget, None).await?;
     let footprint = dependencies.into_iter().fold(DerivedFootprint::place_selection(), DerivedFootprint::with_membership);
     let evidence = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&predicate), footprint, now);
     let rows = if positioned { predicate.at(places).map(|rows| Selection::of(rows, projection)) } else { None };
@@ -47,7 +47,7 @@ pub async fn registry_at<S: SectionSource>(
     let identity = encoding.serialize(&(predicate, projection, scope.read_fingerprint())).map_err(|_| invalid())?;
     digest.update((identity.len() as u64).to_le_bytes());
     digest.update(identity);
-    let (places, _) = read::resolve_place_set(source, definitions, predicate, cut, scope, budget, Some(&mut digest)).await?;
+    let (places, _) = read::resolve_key_in(source, definitions, predicate, cut, scope, budget, Some(&mut digest)).await?;
     let rows = predicate.at(places).map(|rows| Selection::of(rows, projection.clone()));
     Ok(RegistrySelection { digest: digest.finalize().into(), rows })
 }

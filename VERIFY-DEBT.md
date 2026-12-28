@@ -12215,3 +12215,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Exercise empty pages, overlapping restores, expired cursors, changed range answers and interrupted recovery on the pinned build.
   At Bijection revision `9ae394314a3fec16f80a219e8735698b7dfd84e1` the 304 private imports span 162 of the 167 files importing RTDB.
   Port the downstream proofs and retired public model uses before building the downstream Lean package against this cut.
+- [ ] refactor(read): resolve literal and indexed key inputs through one IN predicate (unverified)
+  - [ ] Regenerate v1 and outcome bindings with the normal build scripts, run `cargo check --locked -p rtdb-adapter-services -p rtdb-tx -p rtdb-typed-engine`, `cargo test --locked -p rtdb-adapter-api round_trip`, `cargo test --locked -p rtdb-tx key_in`, `cargo test --locked -p rtdb-index-witness projected_keys`, `cargo test --locked -p rtdb-typed-memory key_in` and `cargo test --locked -p rtdb-host indexed`.
+  - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh` and the Lean, Link, Verus and simulation obligations from `python3 verification/verify_queue.py --since 1241e827e84bbbf3cc24d30b31e6b63af85315c3 --emit-commands`.
+    Check persisted name retirement, membership replay with overlapping binary output prefixes and empty projections, feed invalidation, retry serialization, guard and filter proof coverage after deleting the single-source selector.
+    Implementation and review were source-only.

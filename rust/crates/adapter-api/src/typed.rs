@@ -3,7 +3,7 @@
 use rtdb_typed_model::interest::{ChangeProjection, Selection};
 use rtdb_typed_model::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
-    PlaceSetSelector, PlaceSetUnion,
+    KeySource, KeyInputs,
 };
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
@@ -640,32 +640,28 @@ fn decode_keyset_filter(bound: &proto::filter::KeysetBound) -> Result<Filter, St
     Ok(Filter::Keyset { order: order(&bound.order)?, key: keyset(bound.key.as_ref().ok_or_else(|| invalid("missing keyset"))?)?, side })
 }
 
-fn decode_union_selector(selector: &proto::filter::place_set_union::Selector) -> Result<PlaceSetSelector, Status> {
-    let (residual_none, ordered_none, group_empty) = selector.membership.as_ref().map_or((false, false, false), |m| {
-        (m.residual.is_none(), m.ordered_selector.is_none(), m.group.is_empty())
-    });
-    match step::union_selector_kind(
-        selector.exact_destination.is_some(), selector.membership.is_some(), selector.interval_set.is_some(),
-        selector.family.is_empty(), residual_none, ordered_none, group_empty,
-    ) {
-        step::UnionSelectorKind::ExactDestination => Ok(PlaceSetSelector::ExactDestination(selector.exact_destination.as_ref().ok_or_else(|| invalid("missing exact destination"))?.to_vec())),
-        step::UnionSelectorKind::Indexed => Ok(PlaceSetSelector::Indexed {
-            family: selector.family.to_vec(),
-            membership: indexed_membership(selector.membership.as_ref().ok_or_else(|| invalid("missing membership"))?)?,
+fn key_source(source: &proto::filter::key_in::Source) -> Result<KeySource, Status> {
+    use proto::filter::key_in::source::Input;
+    match source.input.as_ref().ok_or_else(|| invalid("missing IN source"))? {
+        Input::Value(value) => Ok(KeySource::Literal(value.to_vec())),
+        Input::Scan(scan) => Ok(KeySource::Indexed {
+            family: scan.output_prefix.to_vec(),
+            membership: indexed_membership(scan.query.as_ref().ok_or_else(|| invalid("missing index scan"))?)?,
         }),
-        step::UnionSelectorKind::IndexedIntervals => {
-            let membership = selector.membership.as_ref().ok_or_else(|| invalid("missing membership"))?;
-            let set = selector.interval_set.as_ref().ok_or_else(|| invalid("missing interval set"))?;
-            let intervals = set.intervals.iter().map(|interval| {
+        Input::Ranges(ranges) => {
+            let query = ranges.query.as_ref().ok_or_else(|| invalid("missing index scan"))?;
+            if !query.group.is_empty() || query.ordered_selector.is_some() {
+                return Err(invalid("an interval scan supplies its bounds once"));
+            }
+            let intervals = ranges.intervals.iter().map(|interval| {
                 let (lower, upper) = membership_bounds(interval.range.as_ref().ok_or_else(invalid_membership_intervals)?)?;
-                Ok(MembershipInterval { family: interval.family.to_vec(), lower, upper })
+                Ok(MembershipInterval { family: interval.output_prefix.to_vec(), lower, upper })
             }).collect::<Result<Vec<_>, Status>>()?;
-            Ok(PlaceSetSelector::IndexedIntervals {
-                registry: membership_registry(membership)?,
+            Ok(KeySource::IndexedIntervals {
+                registry: membership_registry(query)?,
                 intervals: MembershipIntervalSet::new(intervals).ok_or_else(invalid_membership_intervals)?,
             })
         }
-        step::UnionSelectorKind::Invalid => Err(invalid("a union selector needs an exact destination or a family and registry interval")),
     }
 }
 
@@ -676,14 +672,10 @@ fn decode_compound_filter(wire: &proto::filter::Filter) -> Result<Filter, Status
         Wire::And(all) => Filter::And(filters(all)?),
         Wire::Or(any) => Filter::Or(filters(any)?),
         Wire::Not(inner) => Filter::Not(Box::new(self::filter(inner)?)),
-        Wire::PlaceSet(set) => Filter::PlaceSet {
-            membership: indexed_membership(set)?,
-            residual: set.residual.as_ref().map(|op| self::filter(op).map(Box::new)).transpose()?,
-        },
-        Wire::PlaceSetUnion(set) => {
-            let selectors = set.selectors.iter().map(decode_union_selector).collect::<Result<Vec<_>, Status>>()?;
-            Filter::PlaceSetUnion {
-                union: PlaceSetUnion::new(selectors).ok_or_else(|| invalid("an empty place-set union"))?,
+        Wire::KeyIn(set) => {
+            let selectors = set.sources.iter().map(key_source).collect::<Result<Vec<_>, Status>>()?;
+            Filter::KeyIn {
+                union: KeyInputs::new(selectors).ok_or_else(|| invalid("an empty IN expression"))?,
                 residual: set.residual.as_ref().map(|op| self::filter(op).map(Box::new)).transpose()?,
             }
         }
@@ -723,8 +715,8 @@ fn decode_spatial_filter(spatial: &proto::filter::Spatial) -> Result<Filter, Sta
     Ok(Filter::Spatial { column: spatial.column.clone(), area })
 }
 
-fn indexed_membership(set: &proto::filter::PlaceSet) -> Result<IndexedMembership, Status> {
-    use proto::filter::place_set::OrderedSelector;
+fn indexed_membership(set: &proto::filter::IndexScan) -> Result<IndexedMembership, Status> {
+    use proto::filter::index_scan::OrderedSelector;
     if step::membership_group_conflicts_ordered(set.ordered_selector.is_some(), set.group.is_empty()) {
         return Err(invalid("a membership group cannot accompany a prefix or range"));
     }
@@ -743,7 +735,7 @@ fn membership_tuple(values: &[proto::TypedValue]) -> Result<Vec<Value>, Status> 
     values.iter().map(|item| value(Some(item))).collect()
 }
 
-fn membership_bounds(range: &proto::filter::place_set::OrderedRange) -> Result<(Option<Vec<Value>>, Option<Vec<Value>>), Status> {
+fn membership_bounds(range: &proto::filter::index_scan::OrderedRange) -> Result<(Option<Vec<Value>>, Option<Vec<Value>>), Status> {
     let lower = range.lower.as_ref().map(|bound| membership_tuple(&bound.values)).transpose()?;
     let upper = range.upper.as_ref().map(|bound| membership_tuple(&bound.values)).transpose()?;
     Ok((lower, upper))
@@ -758,8 +750,8 @@ fn invalid_membership_intervals() -> Status {
     Status::with_details(rtdb_wire::status::Code::InvalidArgument, detail, refusal.encode_to_vec().into())
 }
 
-fn membership_registry(set: &proto::filter::PlaceSet) -> Result<MembershipRegistry, Status> {
-    if set.member_column.is_empty() {
+fn membership_registry(set: &proto::filter::IndexScan) -> Result<MembershipRegistry, Status> {
+    if set.project.is_empty() {
         return Err(invalid("missing membership member column"));
     }
     if set.valid.as_ref().is_some_and(|valid| valid.select.is_none()) {
@@ -768,9 +760,9 @@ fn membership_registry(set: &proto::filter::PlaceSet) -> Result<MembershipRegist
     Ok(MembershipRegistry {
         table: table(set.table.as_ref())?,
         index: set.index.clone(),
-        place: set.place.to_vec(),
+        place: set.partition_key.to_vec(),
         valid: set.valid.as_ref().map(|valid| valid_select(Some(valid))).transpose()?,
-        member_column: set.member_column.clone(),
+        member_column: set.project.clone(),
     })
 }
 
@@ -1786,7 +1778,7 @@ pub enum ChangeSelection {
 pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
     match change_selection(selection)? {
         ChangeSelection::Rows(selection) => Ok(selection),
-        ChangeSelection::Indexed(_) => Err(invalid("an indexed place set requires a registry observation")),
+        ChangeSelection::Indexed(_) => Err(invalid("an indexed IN requires a registry observation")),
     }
 }
 
@@ -1818,10 +1810,10 @@ pub fn change_selection(selection: &proto::Selection) -> Result<ChangeSelection,
         filter: selection.filter.as_ref().map(filter).transpose()?,
         projection: change_projection(selection)?,
     };
-    if selection.filter.as_ref().is_some_and(Filter::contains_place_set) {
+    if selection.filter.as_ref().is_some_and(Filter::contains_key_in) {
         if let Some(rows) = selection.literal_union() { return Ok(ChangeSelection::Rows(rows)); }
         return rtdb_typed_model::interest::IndexedSelection::new(selection).map(ChangeSelection::Indexed)
-            .ok_or_else(|| invalid("a change interest names its place set as the top-level filter"));
+            .ok_or_else(|| invalid("a change interest names its indexed IN as the top-level filter"));
     }
     Ok(ChangeSelection::Rows(selection))
 }

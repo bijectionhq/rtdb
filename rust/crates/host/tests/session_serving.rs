@@ -4481,7 +4481,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 }
 
 #[tokio::test]
-async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
+async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_typed_model::{
         filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector},
@@ -4542,9 +4542,8 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
     let mut query = notes_query(Shape::Count);
     query.predicate.places.clear();
-    query.predicate.families.insert(b"tenant".to_vec());
-    query.predicate.filter = Some(Filter::PlaceSet {
-        membership: IndexedMembership {
+    query.predicate.families.clear();
+    query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
                 valid: Some(rtdb_typed_model::filter::ValidSelect::At(25)), member_column: "member".into(),
@@ -4553,8 +4552,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
                 lower: Some(vec![Value::Utf8("cleared".into())]),
                 upper: Some(vec![Value::Utf8("other".into())]),
             },
-        },
-        residual: None,
+        }), residual: None,
     });
     let scope = ScopeFilter::Unrestricted;
     let cancel = CancellationToken::new();
@@ -4663,16 +4661,14 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
     let cancel = CancellationToken::new();
     let mut members = notes_query(Shape::Count);
     members.predicate.places.clear();
-    members.predicate.families.insert(b"tenant".to_vec());
-    members.predicate.filter = Some(Filter::PlaceSet {
-        membership: IndexedMembership {
+    members.predicate.families.clear();
+    members.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
                 valid: Some(ValidSelect::At(25)), member_column: "member".into(),
             },
             selector: MembershipSelector::Group(vec![Value::Utf8("cleared".into())]),
-        },
-        residual: None,
+        }), residual: None,
     });
     let mut counted = notes_query(Shape::Count);
     counted.predicate.places = BTreeSet::from([place.to_vec()]);

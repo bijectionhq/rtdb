@@ -85,8 +85,7 @@ pub mod filter {
     pub struct OrderKey { pub column: Column, pub descending: bool }
     pub struct Keyset(pub Vec<Value>);
     pub enum KeysetSide { After, Through }
-    pub struct IndexedMembership(pub u64);
-    pub struct PlaceSetUnion(pub u64);
+    pub struct KeyInputs(pub u64);
     pub enum Filter {
         Compare { column: Column, op: Compare, value: Value },
         In { column: Column, values: Vec<Value> },
@@ -97,8 +96,7 @@ pub mod filter {
         And(Vec<Filter>),
         Or(Vec<Filter>),
         Not(Box<Filter>),
-        PlaceSet { membership: IndexedMembership, residual: Option<Box<Filter>> },
-        PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
+        KeyIn { union: KeyInputs, residual: Option<Box<Filter>> },
         Spatial { column: u64, area: u64 },
     }
     }

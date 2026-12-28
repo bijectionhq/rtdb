@@ -253,10 +253,8 @@ pub enum Filter {
     And(Vec<Filter>),
     Or(Vec<Filter>),
     Not(Box<Filter>),
-    /// Resolve a single family through a typed membership index at the read cut.
-    PlaceSet { membership: IndexedMembership, residual: Option<Box<Filter>> },
-    /// Resolve the union of independently selected membership intervals at the read cut.
-    PlaceSetUnion { union: PlaceSetUnion, residual: Option<Box<Filter>> },
+    /// An IN predicate over projected index rows and literals at one cut.
+    KeyIn { union: KeyInputs, residual: Option<Box<Filter>> },
     /// The field meets the same WGS84 area as a spatial page, independent of rank.
     Spatial { column: String, area: crate::query::SpatialArea },
 }
@@ -273,7 +271,7 @@ fn collect_filter_terms(terms: &[Filter], out: &mut BTreeSet<String>) {
     }
 }
 
-/// The fields every reader decodes to evaluate `filter`, including its keyset and place-set residual.
+/// The fields every reader decodes to evaluate `filter`, including its keyset and indexed IN residual.
 /// A reader that narrows its decoded columns keeps these, so an absent cell never reads as null.
 pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
     match filter {
@@ -286,7 +284,7 @@ pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
         Filter::Keyset { order, .. } => order.iter().for_each(|key| collect_column_field(&key.column, out)),
         Filter::And(terms) | Filter::Or(terms) => collect_filter_terms(terms, out),
         Filter::Not(inner) => collect_filter_fields(inner, out),
-        Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. } => {
+        Filter::KeyIn { residual, .. } => {
             if let Some(residual) = residual {
                 collect_filter_fields(residual, out);
             }
@@ -295,25 +293,31 @@ pub fn collect_filter_fields(filter: &Filter, out: &mut BTreeSet<String>) {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum PlaceSetSelector {
+pub enum KeySource {
     Indexed { family: Vec<u8>, membership: IndexedMembership },
     IndexedIntervals { registry: MembershipRegistry, intervals: MembershipIntervalSet },
-    ExactDestination(Vec<u8>),
+    Literal(Vec<u8>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct PlaceSetUnion {
-    first: PlaceSetSelector,
-    rest: Vec<PlaceSetSelector>,
+pub struct KeyInputs {
+    first: KeySource,
+    rest: Vec<KeySource>,
 }
 
-impl PlaceSetUnion {
-    pub fn new(selectors: impl IntoIterator<Item = PlaceSetSelector>) -> Option<Self> {
+impl KeyInputs {
+    pub fn scan(prefix: Vec<u8>, membership: IndexedMembership) -> Self {
+        Self { first: KeySource::Indexed { family: prefix, membership }, rest: Vec::new() }
+    }
+
+    pub fn first_mut(&mut self) -> &mut KeySource { &mut self.first }
+
+    pub fn new(selectors: impl IntoIterator<Item = KeySource>) -> Option<Self> {
         let mut selectors = selectors.into_iter();
         Some(Self { first: selectors.next()?, rest: selectors.collect() })
     }
 
-    pub fn selectors(&self) -> impl Iterator<Item = &PlaceSetSelector> {
+    pub fn selectors(&self) -> impl Iterator<Item = &KeySource> {
         std::iter::once(&self.first).chain(&self.rest)
     }
 }
@@ -373,7 +377,7 @@ impl MembershipIntervalSet {
         let mut previous_upper = None;
         for interval in &intervals {
             if !filter_step::interval_bounds_valid(
-                interval.family.len(),
+                interval.family.len(), super::model::MAX_KEY_BYTES,
                 interval.lower.as_ref().map(Vec::len),
                 interval.upper.as_ref().map(Vec::len),
             ) {
@@ -449,7 +453,7 @@ impl Filter {
             Self::Keyset { order, .. } => admits(&Column::Id) && order.iter().all(|key| admits(&key.column)),
             Self::And(terms) | Self::Or(terms) => terms.iter().all(|term| term.references_only(admits)),
             Self::Not(term) => term.references_only(admits),
-            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => false,
+            Self::KeyIn { .. } => false,
         }
     }
 
@@ -497,7 +501,7 @@ impl Filter {
             Self::Keyset { order, key, .. } => Self::check_keyset(order, key.0.len(), def),
             Self::And(nested) | Self::Or(nested) => Self::check_compound(nested, def, terms),
             Self::Not(term) => term.check_within(def, terms),
-            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => Err("An indexed place set must be the outer filter of a typed read".to_owned()),
+            Self::KeyIn { .. } => Err("An indexed IN must be the outer filter of a typed read".to_owned()),
         }
     }
 
@@ -528,18 +532,18 @@ impl Filter {
             Self::Spatial { .. } => true,
             Self::And(terms) | Self::Or(terms) => terms.iter().any(Self::has_spatial),
             Self::Not(term) => term.has_spatial(),
-            Self::PlaceSet { residual, .. } | Self::PlaceSetUnion { residual, .. } =>
+            Self::KeyIn { residual, .. } =>
                 residual.as_deref().is_some_and(Self::has_spatial),
             _ => false,
         }
     }
 
     /// Whether some part of the filter selects places, which no row test decides.
-    pub fn contains_place_set(&self) -> bool {
+    pub fn contains_key_in(&self) -> bool {
         match self {
-            Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => true,
-            Self::And(terms) | Self::Or(terms) => terms.iter().any(Self::contains_place_set),
-            Self::Not(term) => term.contains_place_set(),
+            Self::KeyIn { .. } => true,
+            Self::And(terms) | Self::Or(terms) => terms.iter().any(Self::contains_key_in),
+            Self::Not(term) => term.contains_key_in(),
             _ => false,
         }
     }
@@ -637,58 +641,55 @@ impl Predicate {
     }
 
     pub fn has_membership(&self) -> bool {
-        matches!(&self.filter, Some(Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. }))
+        matches!(&self.filter, Some(Filter::KeyIn { .. }))
     }
 
     pub fn memberships(&self) -> impl Iterator<Item = (&[u8], MembershipOperand<'_>)> {
-        let (single, union) = match &self.filter {
-            Some(Filter::PlaceSet { membership, .. }) => (
-                self.families.first().map(|family| (family.as_slice(), membership.operand())), None,
-            ),
-            Some(Filter::PlaceSetUnion { union, .. }) => (None, Some(union)),
-            _ => (None, None),
+        let sources = match &self.filter {
+            Some(Filter::KeyIn { union, .. }) => Some(union),
+            _ => None,
         };
-        single.into_iter().chain(union.into_iter().flat_map(|union| union.selectors()).flat_map(|selector| {
+        sources.into_iter().flat_map(|union| union.selectors()).flat_map(|selector| {
             let (single, cover) = match selector {
-                PlaceSetSelector::Indexed { family, membership } => (Some((family.as_slice(), membership.operand())), None),
-                PlaceSetSelector::IndexedIntervals { registry, intervals } => (None, Some((registry, intervals))),
-                PlaceSetSelector::ExactDestination(_) => (None, None),
+                KeySource::Indexed { family, membership } => (Some((family.as_slice(), membership.operand())), None),
+                KeySource::IndexedIntervals { registry, intervals } => (None, Some((registry, intervals))),
+                KeySource::Literal(_) => (None, None),
             };
             single.into_iter().chain(cover.into_iter().flat_map(|(registry, intervals)| {
                 intervals.iter().map(move |interval| (interval.family.as_slice(), MembershipOperand {
                     registry, selector: interval.selector(),
                 }))
             }))
-        }))
+        })
     }
 
     pub fn exact_destinations(&self) -> impl Iterator<Item = &Vec<u8>> {
         let union = match &self.filter {
-            Some(Filter::PlaceSetUnion { union, .. }) => Some(union),
+            Some(Filter::KeyIn { union, .. }) => Some(union),
             _ => None,
         };
         union.into_iter().flat_map(|union| union.selectors()).filter_map(|selector| match selector {
-            PlaceSetSelector::Indexed { .. } | PlaceSetSelector::IndexedIntervals { .. } => None,
-            PlaceSetSelector::ExactDestination(place) => Some(place),
+            KeySource::Indexed { .. } | KeySource::IndexedIntervals { .. } => None,
+            KeySource::Literal(place) => Some(place),
         })
     }
 
     /// An exact-only union has an ordinary, nonempty place selection.
     pub fn literal_union(&self) -> Option<Predicate> {
-        let Some(Filter::PlaceSetUnion { union, residual }) = &self.filter else { return None };
+        let Some(Filter::KeyIn { union, residual }) = &self.filter else { return None };
         if !self.places.is_empty() || !self.families.is_empty()
-            || residual.as_deref().is_some_and(Filter::contains_place_set)
+            || residual.as_deref().is_some_and(Filter::contains_key_in)
         { return None; }
         let places = union.selectors().map(|selector| match selector {
-            PlaceSetSelector::ExactDestination(place) if place.len() <= super::model::MAX_KEY_BYTES => Some(place.clone()),
-            PlaceSetSelector::ExactDestination(_) | PlaceSetSelector::Indexed { .. } | PlaceSetSelector::IndexedIntervals { .. } => None,
+            KeySource::Literal(place) if place.len() <= super::model::MAX_KEY_BYTES => Some(place.clone()),
+            KeySource::Literal(_) | KeySource::Indexed { .. } | KeySource::IndexedIntervals { .. } => None,
         }).collect::<Option<_>>()?;
         Some(Predicate { table: self.table.clone(), places, families: BTreeSet::new(), valid: self.valid, filter: residual.as_deref().cloned() })
     }
 
     pub fn row_filter(&self) -> Option<&Filter> {
         match &self.filter {
-            Some(Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. }) => residual.as_deref(),
+            Some(Filter::KeyIn { residual, .. }) => residual.as_deref(),
             filter => filter.as_ref(),
         }
     }
@@ -760,7 +761,7 @@ impl Predicate {
             listed: self.places.contains(place),
             in_family: !self.families.is_empty() && self.families.contains(family_of(place)),
             member: self.has_membership() && (self.exact_destinations().any(|destination| destination.as_slice() == place)
-                || self.memberships().any(|(family, _)| family == family_of(place))),
+                || self.memberships().any(|(family, _)| place.starts_with(family))),
         }
     }
 
@@ -813,35 +814,21 @@ impl Predicate {
         self.check_filter(def, self.filter.as_ref())
     }
 
-    fn outer_filter_kind(&self) -> filter_step::OuterFilterKind {
-        match &self.filter {
-            Some(Filter::PlaceSet { .. }) => filter_step::OuterFilterKind::PlaceSet,
-            Some(Filter::PlaceSetUnion { .. }) => filter_step::OuterFilterKind::PlaceSetUnion,
-            _ => filter_step::OuterFilterKind::Other,
-        }
-    }
-
     fn check_read_places(&self) -> Result<(), String> {
-        if !self.memberships().all(|(family, membership)| filter_step::membership_target_valid(family.len(), self.table == membership.registry.table)) {
-            return Err("An indexed selector resolves a named family through a different typed table".to_owned());
+        if !self.memberships().all(|(family, membership)| filter_step::membership_target_valid(family.len(), super::model::MAX_KEY_BYTES, self.table == membership.registry.table)) {
+            return Err("An indexed projection requires a bounded prefix and a separate source table".to_owned());
         }
         if !self.exact_destinations().all(|place| is_place(place))
             || !self.memberships().all(|(_, membership)| is_place(&membership.registry.place))
         {
-            return Err("A place-set destination or registry place is empty or longer than a key".to_owned());
+            return Err("An indexed IN destination or registry place is empty or longer than a key".to_owned());
         }
         Ok(())
     }
 
     pub fn check_read(&self, def: &TableDef) -> Result<(), String> {
-        match filter_step::read_outer_shape(self.outer_filter_kind(), self.places.len(), self.families.len()) {
-            filter_step::ReadShapeVerdict::Valid => {}
-            filter_step::ReadShapeVerdict::PlaceSetNeedsOneFamily => {
-                return Err("An indexed place set selects one named family".to_owned());
-            }
-            filter_step::ReadShapeVerdict::UnionDisallowsOuterPlaces => {
-                return Err("A place-set union names its destinations and families within the selectors".to_owned());
-            }
+        if self.has_membership() && (!self.places.is_empty() || !self.families.is_empty()) {
+            return Err("Key IN already supplies the partition predicate".to_owned());
         }
         self.check_read_places()?;
         self.check_filter(def, self.row_filter())

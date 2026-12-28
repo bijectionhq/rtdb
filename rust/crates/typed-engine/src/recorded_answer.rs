@@ -205,10 +205,6 @@ pub fn can_record(query: &Query) -> bool {
 
 impl RecordedAnswer {
     fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>, captured: Timestamp) -> bool {
-        let is_place_set = matches!(query.predicate.filter, Some(rtdb_typed_model::filter::Filter::PlaceSet { .. }));
-        if !recorded_answer_step::admits_place_set_dependency(is_place_set, query.predicate.families.len()) {
-            return false;
-        }
         if !can_record(query) { return false; }
         let selectors: Vec<_> = query.predicate.memberships()
             .map(|(family, membership)| (family, membership.registry, membership.registry.table.table_ref(), membership.selector))
@@ -885,7 +881,7 @@ impl RecordedAnswer {
         }
     }
 
-    /// An indexed PlaceSet can register its committed ranges directly from its handle.
+    /// An indexed IN can register its committed ranges directly from its handle.
     fn open_held_membership_witness(
         handle: AnswerHandle, body: &[u8], check_erasure: impl FnOnce(&AnswerErasure, Version) -> Result<()>,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {

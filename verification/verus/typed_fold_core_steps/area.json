@@ -40,7 +40,6 @@
     "proof::filter_step::family_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::interval_bounds_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::order_column_admitted": "rust/crates/typed-model/src/filter/filter_step.rs",
-    "proof::filter_step::read_outer_shape": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::membership_target_valid": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::check_filter_precheck": "rust/crates/typed-model/src/filter/filter_step.rs",
     "proof::filter_step::predicate_spans_places": "rust/crates/typed-model/src/filter/filter_step.rs",
@@ -91,7 +90,6 @@
     "proof::laws::left_out_fill_clears_selected_tables": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::projection_modes_partition": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::erase_crosses_shared_cut": "verification/verus/typed_fold_core_steps/laws.rs",
-    "proof::laws::read_outer_shape_exclusivity": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::term_budget_monotone_bound": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::group_two_pass_exact_once": "verification/verus/typed_fold_core_steps/laws.rs",
     "proof::laws::budget_add_deduct_roundtrip": "verification/verus/typed_fold_core_steps/laws.rs",
@@ -608,30 +606,13 @@
         }
       ]
     },
-    "read_outer_shape_allows_union_places": {
-      "defect": "Admits explicit outer places on a PlaceSetUnion.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
-          "find": "ReadShapeVerdict::UnionDisallowsOuterPlaces",
-          "replace": "ReadShapeVerdict::Valid"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/filter/filter_step.rs",
-          "function": "read_outer_shape",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "membership_target_valid_allows_same_table": {
       "defect": "Allows an indexed selector to reference its own table.",
       "mutate": [
         {
           "file": "rust/crates/typed-model/src/filter/filter_step.rs",
-          "find": "    family_len > 0 && !same_table\n}",
-          "replace": "    family_len > 0\n}"
+          "find": "    family_len <= max_key_bytes && !same_table\n}",
+          "replace": "    family_len <= max_key_bytes\n}"
         }
       ],
       "expect": [

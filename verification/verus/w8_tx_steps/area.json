@@ -18,7 +18,6 @@
   "required_functions": {
     "proof::family_typed_step::index_options_consistent": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::membership_group_conflicts_ordered": "rust/crates/tx/src/family/typed_step.rs",
-    "proof::family_typed_step::union_selector_verdict": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::global_key_len_valid": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::bounded_wkb": "rust/crates/tx/src/family/typed_step.rs",
     "proof::family_typed_step::define_mutation_kind": "rust/crates/tx/src/family/typed_step.rs",
@@ -361,23 +360,6 @@
         {
           "file": "rust/crates/tx/src/family/typed_step.rs",
           "function": "membership_group_conflicts_ordered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "family_typed_step_union_selector_verdict_breaks_postcondition": {
-      "defect": "Indexed selector ignores non-empty residual.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "find": "        if !residual_none {\n            UnionSelectorVerdict::InvalidResidual\n        } else {\n            UnionSelectorVerdict::Indexed\n        }",
-          "replace": "        UnionSelectorVerdict::Indexed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/typed_step.rs",
-          "function": "union_selector_verdict",
           "category": "postcondition not satisfied"
         }
       ]

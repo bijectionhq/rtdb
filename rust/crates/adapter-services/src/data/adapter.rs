@@ -2040,7 +2040,7 @@ mod tests {
             use crate::protocol::{ChangeFeedPort, interests::Target};
             use rtdb_database::DatabaseHandle;
             use rtdb_typed_model::{
-                filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
+                filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs, Predicate, ValidSelect},
                 model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
                 query::{FuseComponent, FuseRank, Projection, Query, Shape}, submit as typed,
             };
@@ -2086,8 +2086,8 @@ mod tests {
             let remote = membership(b"team\0empty");
             let base = Query {
                 predicate: Predicate {
-                    table: table.clone(), places: Default::default(), families: [b"other".to_vec()].into(), valid: ValidSelect::All,
-                    filter: Some(Filter::PlaceSet { membership: home.clone(), residual: None }),
+                    table: table.clone(), places: Default::default(), families: Default::default(), valid: ValidSelect::All,
+                    filter: Some(Filter::KeyIn { union: KeyInputs::scan(b"other".to_vec(), home.clone()), residual: None }),
                 },
                 shape: Shape::Total { frame: None, index: "by_category".into(), group: vec![Value::Utf8("chosen".into())] },
                 staged: Default::default(), section_after: None,
@@ -2096,11 +2096,11 @@ mod tests {
             let union = Query {
                 predicate: Predicate {
                     families: Default::default(),
-                    filter: Some(Filter::PlaceSetUnion {
-                        union: PlaceSetUnion::new([
-                            PlaceSetSelector::Indexed { family: b"other".to_vec(), membership: home },
-                            PlaceSetSelector::Indexed { family: b"team".to_vec(), membership: remote },
-                            PlaceSetSelector::ExactDestination(b"direct\0compound".to_vec()),
+                    filter: Some(Filter::KeyIn {
+                        union: KeyInputs::new([
+                            KeySource::Indexed { family: b"other".to_vec(), membership: home },
+                            KeySource::Indexed { family: b"team".to_vec(), membership: remote },
+                            KeySource::Literal(b"direct\0compound".to_vec()),
                         ]).unwrap(),
                         residual: None,
                     }),

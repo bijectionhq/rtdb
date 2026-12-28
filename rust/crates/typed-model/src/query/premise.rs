@@ -7,7 +7,7 @@
 //! - The primary walk, the unit page, the totals, the strict scan and
 //!   the complete counts and groups read committed rows alone: `reads_committed_only`.
 //! - Only an ordered page, an aggregate over an index and a strict scan go on inside a section: `goes_on_inside`.
-//! - The members of an indexed place set come from the registry at the cut, where staged rows add none.
+//! - The members of an indexed IN come from the registry at the cut, where staged rows add none.
 //! - Rows past their lifetime show the system columns, to whoever may name the row. A filter would tell of the other
 //!   columns by which rows are missing: `may_show_expired`.
 //! - Strict scans read every place without a filter: `selects_what_it_reads`.
@@ -327,7 +327,7 @@ impl Refusal {
         match self {
             Self::Section => "A section position must continue the same committed read operator",
             Self::Series => "Instant series require the native series operator",
-            Self::Members => "An indexed place set requires a committed read",
+            Self::Members => "An indexed IN requires a committed read",
             Self::Expired => "Expiry requires a committed lifetime page with an exact id, an expiry range or no filter",
             Self::ExpiredOrder => "Expiry requires primary order or an ascending expiry range",
             Self::Describe => "Describe selects only a table",

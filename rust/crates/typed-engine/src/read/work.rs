@@ -44,7 +44,7 @@ pub struct QueryWork {
     /// Set only when the request allowed an approximate ranking and its answer is exact by fallback. A fusion keeps the
     /// first in component order.
     pub exact_fallback: Option<ExactFallback>,
-    /// Distinct admitted PlaceSet roots, including roots without matching data.
+    /// Distinct admitted projected keys, including roots without matching data.
     pub member_roots: u64,
 }
 

@@ -3,7 +3,7 @@
 //! Covers series-replay distance bounds, count-erasure reuse, ranked/spatial
 //! capture filtering, fused page-input pairing validation, membership interval
 //! overlap, row-visibility gating, spatial
-//! replay candidate gating, place-set dependency admission, and body-encoding
+//! replay candidate gating, and body-encoding
 //! tag selection.
 //!
 //! `verification/verus/w9_typed_mem_steps` mounts this file and `rust/crates/typed-model` verifies it in place.
@@ -126,14 +126,6 @@ pub fn spatial_replay_row_admitted(
     staged_edits: bool,
 ) -> bool {
     resumes && valid_admits && !staged_edits
-}
-
-/// Checks that a `Filter::PlaceSet` dependency names exactly one place family.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!is_place_set_filter || families_len == 1usize),
-))]
-pub fn admits_place_set_dependency(is_place_set_filter: bool, families_len: usize) -> bool {
-    !is_place_set_filter || families_len == 1
 }
 
 /// Selects the body tag envelope for a recorded answer based on its aggregate/summary kind.

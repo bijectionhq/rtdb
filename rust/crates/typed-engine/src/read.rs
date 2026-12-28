@@ -580,8 +580,8 @@ async fn indexed_members<S: SectionSource>(
     Ok((places, dependency))
 }
 
-/// Resolve one admitted place set, retaining every registry interval and deduplicating the destinations.
-pub(crate) async fn resolve_place_set<S: SectionSource>(
+/// Resolve one admitted indexed IN, retaining every registry interval and deduplicating the destinations.
+pub(crate) async fn resolve_key_in<S: SectionSource>(
     source: &S, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut, scope: &ScopeFilter,
     budget: &mut S::Budget, mut registry: Option<&mut Sha256>,
 ) -> Result<(BTreeSet<Vec<u8>>, Vec<MembershipRange>)> {
@@ -624,7 +624,7 @@ pub fn membership_dependency(
 
 fn membership_columns<'a>(def: &'a TableDef, membership: MembershipOperand<'_>) -> Result<(&'a [String], usize)> {
     let Some(IndexKind::Ordered { columns }) = def.index(&membership.registry.index).map(|index| &index.kind) else {
-        return Err(invalid_predicate("The place set names no ordered membership index"));
+        return Err(invalid_predicate("The indexed IN names no ordered membership index"));
     };
     let member_column = member_position(def, columns, &membership.registry.member_column)
         .ok_or_else(|| invalid_predicate("The member column must be a declared Binary or Id column in the membership index"))?;
@@ -664,7 +664,7 @@ fn require_membership_table(def: &TableDef, registry: &MembershipRegistry) -> Re
     ) {
         read_step::MembershipTableCheck::Valid => Ok(()),
         read_step::MembershipTableCheck::HasExpiry => {
-            Err(invalid_predicate("A place set needs a membership index without row expiry"))
+            Err(invalid_predicate("An indexed IN needs a membership index without row expiry"))
         }
         read_step::MembershipTableCheck::NoValidTime => Err(invalid_predicate("The membership table has no valid time")),
         read_step::MembershipTableCheck::EmptyWindow => Err(invalid_predicate("The membership valid-time window is empty")),
@@ -675,13 +675,13 @@ pub(crate) fn membership_valid(registry: &MembershipRegistry, captured: Timestam
     registry.valid.unwrap_or(ValidSelect::At(captured.0))
 }
 
-type MembersByFamily = BTreeMap<Vec<u8>, BTreeMap<Vec<u8>, Vec<u8>>>;
+type ProjectedKeys = BTreeMap<Vec<u8>, Vec<u8>>;
 
 /// One destination union at a fixed cut, owner, reader scope and erase mask.
 /// An ordered key contributes at most once to this union. The caller still
 /// retains every interval in the witness, including empty and repeated ones.
 pub struct RegistryReplay {
-    repeated: BTreeMap<(TableRef, Vec<u8>), BTreeMap<RegistryProjection, MembersByFamily>>,
+    repeated: BTreeMap<(TableRef, Vec<u8>), BTreeMap<RegistryProjection, ProjectedKeys>>,
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -726,7 +726,7 @@ impl RegistryReplay {
         };
         let slot = self.repeated.get_mut(&(membership.section.table.clone(), membership.place.clone()))
             .map(|projections| projections.entry(projection));
-        let families = match slot {
+        let projected = match slot {
             Some(std::collections::btree_map::Entry::Occupied(entry)) => entry.into_mut(),
             vacant => {
                 let columns = registry_columns(def, generation, membership)?;
@@ -735,12 +735,12 @@ impl RegistryReplay {
                 let Some(entry) = vacant else {
                     return Ok(keys.filter_map(|key| membership.member(&key)).collect());
                 };
-                let families = entry.or_default();
-                index_families(families, keys, membership.member_column);
-                families
+                let projected = entry.or_default();
+                index_projection(projected, keys, membership.member_column);
+                projected
             }
         };
-        Ok(take_family(families, membership))
+        Ok(take_projection(projected, membership))
     }
 }
 
@@ -760,22 +760,20 @@ fn registry_row(row: &Row, membership: &MembershipRange, access: RowAccess<'_>, 
         && access.admits(visibility.and_then(|column| row.scope_label(column)))
 }
 
-fn index_families(families: &mut MembersByFamily, keys: impl Iterator<Item = Vec<u8>>, column: usize) {
+fn index_projection(projected: &mut ProjectedKeys, keys: impl Iterator<Item = Vec<u8>>, column: usize) {
     for key in keys {
         let Some(member) = rtdb_index_witness::witness::ordered_member_value(&key, column) else { continue };
-        families.entry(family_of(&member).to_vec()).or_default().insert(key, member);
+        projected.insert(key, member);
     }
 }
 
-fn take_family(families: &mut MembersByFamily, membership: &MembershipRange) -> BTreeSet<Vec<u8>> {
+fn take_projection(projected: &mut ProjectedKeys, membership: &MembershipRange) -> BTreeSet<Vec<u8>> {
     use std::ops::Bound::{Excluded, Included};
     let mut members = BTreeSet::new();
-    if let Some(keys) = families.get_mut(&membership.family) {
-        let (lo, hi) = &membership.range;
-        if lo < hi {
-            let selected = keys.extract_if((Included(lo), Excluded(hi)), |_, _| true);
-            members.extend(selected.map(|(_, member)| member));
-        }
+    let (lo, hi) = &membership.range;
+    if lo < hi {
+        let selected = projected.extract_if((Included(lo), Excluded(hi)), |_, member| member.starts_with(&membership.family));
+        members.extend(selected.map(|(_, member)| member));
     }
     members
 }
@@ -875,17 +873,15 @@ fn typed_page_plan_captures_each_fusion_component_and_its_registry() {
         valid: ValidSelect::All, filter: None,
     };
     let indexed = Predicate {
-        table: second.clone(), places: BTreeSet::new(), families: BTreeSet::from([vec![2]]),
+        table: second.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
         valid: ValidSelect::All,
-        filter: Some(Filter::PlaceSet {
-            membership: IndexedMembership {
+        filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(vec![2], IndexedMembership {
                 registry: MembershipRegistry {
                     table: registry.clone(), index: "membership".into(), place: vec![3],
                     valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(Vec::new()),
-            },
-            residual: None,
+            }), residual: None,
         }),
     };
     let component = |predicate, weight| FuseComponent {
@@ -1545,7 +1541,7 @@ async fn answer_at<S: SectionSource>(
         let mut indexed = Vec::with_capacity(queries.len());
         for (number, query) in queries.iter().enumerate() {
             let selection = if query.predicate.has_membership() {
-                let (members, dependencies) = resolve_place_set(captured_ref, definitions, &query.predicate, evaluation, scope, admission, None).await?;
+                let (members, dependencies) = resolve_key_in(captured_ref, definitions, &query.predicate, evaluation, scope, admission, None).await?;
                 if let Some(report) = work.get_mut(number)
                     && scope.for_table(cached_vis(&query.predicate.table).is_some()) != RowAccess::Hidden
                 {

@@ -1683,15 +1683,13 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
 
         let mut count = scan(10, None, false);
         count.predicate.places.clear();
-        count.predicate.families = BTreeSet::from([b"tenant".to_vec()]);
-        count.predicate.filter = Some(Filter::PlaceSet {
-            membership: IndexedMembership {
+        count.predicate.families.clear();
+        count.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), place: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(vec![Value::Int64(0)]),
-            },
-            residual: None,
+            }), residual: None,
         });
         count.shape = Shape::Count;
         let mut ordered = count.clone();
@@ -1841,7 +1839,7 @@ async fn stands_past_the_expiry_it_was_told_of<R: Reference>(
     let all = ScopeFilter::Unrestricted;
     let live = |at| {
         let mut query = query.clone();
-        if let Some(Filter::PlaceSet { residual, .. }) = &mut query.predicate.filter {
+        if let Some(Filter::KeyIn { residual, .. }) = &mut query.predicate.filter {
             *residual = Some(Box::new(Filter::live_at(at)));
         } else {
             query.predicate = query.predicate.and(Filter::live_at(at));
@@ -1909,15 +1907,13 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
 
         let mut query = scan(10, None, false);
         query.predicate.places.clear();
-        query.predicate.families = BTreeSet::from([b"tenant".to_vec()]);
-        query.predicate.filter = Some(Filter::PlaceSet {
-            membership: IndexedMembership {
+        query.predicate.families.clear();
+        query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), place: REGISTRY.to_vec(), valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(vec![Value::Int64(0)]),
-            },
-            residual: None,
+            }), residual: None,
         });
         let by_seq = Shape::Rows {
             project: Projection::All, order: vec![OrderKey { column: Column::Field("seq".into()), descending: false }], limit: 10, after: None,

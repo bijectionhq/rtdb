@@ -651,7 +651,7 @@ impl HostedDatabase {
             serving_step::SpeculativeReadGate::Admit => Ok(()),
             serving_step::SpeculativeReadGate::RefuseUnboundDatabase => Err(rtdb_writer::adapter_submit::not_seat()),
             serving_step::SpeculativeReadGate::RefuseUntestedSpeculative => {
-                Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"))
+                Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "An indexed IN requires a committed read"))
             }
         }
     }

@@ -537,9 +537,9 @@ An exact denied Publish retry reads its receipt before the staging directory, an
 The single-owner data API issues `Answer.recorded_answer` for a complete row, count or group answer whose bounded recipe can be sealed.
 `Guard.answer` redeems that seal under the same database, retained cut, restore incarnation and effective read scope.
 The writer checks the signed footprint first, then evaluates only observations the matcher marks as possibly changed at the ordered predecessor and assigned time.
-Totals can also issue a recorded answer for explicit places, ordinary families or an indexed place set.
+Totals can also issue a recorded answer for explicit places, ordinary families or an indexed KeyIn.
 Replay applies the same signed contribution over the selected valid window and uses the same overflow policy and admitted carries at the predecessor.
-For an indexed place set the current cleared members select both the data rows and the payload-free carries, including places that have carries alone.
+For an indexed KeyIn the current cleared members select both the data rows and the payload-free carries, including places that have carries alone.
 For a total with an implicit clock, expiry is evaluated at the assigned time.
 An explicit fixed frame retains the clock named by the query.
 A moving frame keeps the recorded offset between its expiry clock and valid instant and advances both through the assigned time.
@@ -804,8 +804,8 @@ The caller sends it as one request of the `Submit` stream. The message limit of 
 The server charges a call 32 times the bytes of its request, so a batch at the limit needs about 256 MiB of the node's execution memory, which is 512 MiB by default. A node without that room refuses the call for its memory.
 One mutation, sealed guard or non-predicate condition member with its row can cost up to 2 MiB.
 With `typed.byte-budgeted-selectors`, ordinary and conditional predicate guards draw from the whole append envelope.
-An exact-destination `PlaceSetUnion` in an `Absent` or `Unchanged` predicate is lowered to its distinct literal places and residual before any guard seek.
-With `typed.place-set-indexed-guard`, an indexed guard resolves registry membership under its own reader scope and erase mask.
+An exact-destination `KeyIn` in an `Absent` or `Unchanged` predicate is lowered to its distinct literal places and residual before any guard seek.
+With `typed.key-in-indexed-guard`, an indexed guard resolves registry membership under its own reader scope and erase mask.
 `Absent` opens membership at the ordered predecessor and tests the residual over its admitted data destinations at the assigned commit time.
 `Unchanged` opens membership at `since` and judges the signed registry intervals together with the ordinary row predicate at those destinations.
 An empty membership selection supplies no data seek.

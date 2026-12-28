@@ -1,7 +1,7 @@
 //! Pure verified validation and classification steps carved from `tx/src/family/typed.rs`.
 //!
 //! Covers index-option consistency, membership selector exclusivity,
-//! place-set union selector classification, stage owner & global key bounds, mutation & write
+//! stage owner & global key bounds, mutation & write
 //! wire-shape gates, and folded expiry bounds.
 //!
 //! `verification/verus/w8_tx_steps` mounts this file and `rust/crates/tx` verifies it in place.
@@ -20,19 +20,6 @@ pub enum IndexOptionsVerdict {
     RequiresText,
     RequiresVector,
     RequiresSpatial,
-}
-
-/// Classification of one place-set union selector wire message.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum UnionSelectorVerdict {
-    ExactDestination,
-    Indexed,
-    IndexedIntervals,
-    InvalidResidual,
-    InvalidIntervalMembership,
-    InvalidShape,
 }
 
 /// Classification of a decoded `Kind::Define` mutation.
@@ -87,55 +74,6 @@ pub fn index_options_consistent(
 ))]
 pub fn membership_group_conflicts_ordered(has_ordered_selector: bool, group_empty: bool) -> bool {
     has_ordered_selector && !group_empty
-}
-
-/// Classifies a wire `PlaceSetUnion` selector into its valid shape or exact refusal cause.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is ExactDestination <==> (has_exact && !has_family && !has_membership && !has_interval_set),
-        out is Indexed <==> (!has_exact && has_family && !family_empty && has_membership && !has_interval_set && residual_none),
-        out is InvalidResidual <==> (!has_exact && has_family && !family_empty && has_membership && !has_interval_set && !residual_none),
-        out is IndexedIntervals <==> (
-            !has_exact && !has_family && has_membership && has_interval_set
-            && residual_none && ordered_selector_none && group_empty
-        ),
-        out is InvalidIntervalMembership <==> (
-            !has_exact && !has_family && has_membership && has_interval_set
-            && !(residual_none && ordered_selector_none && group_empty)
-        ),
-        out is InvalidShape <==> (
-            !(has_exact && !has_family && !has_membership && !has_interval_set)
-            && !(!has_exact && has_family && !family_empty && has_membership && !has_interval_set)
-            && !(!has_exact && !has_family && has_membership && has_interval_set)
-        ),
-))]
-pub fn union_selector_verdict(
-    has_exact: bool,
-    has_family: bool,
-    family_empty: bool,
-    has_membership: bool,
-    has_interval_set: bool,
-    residual_none: bool,
-    ordered_selector_none: bool,
-    group_empty: bool,
-) -> UnionSelectorVerdict {
-    if has_exact && !has_family && !has_membership && !has_interval_set {
-        UnionSelectorVerdict::ExactDestination
-    } else if !has_exact && has_family && !family_empty && has_membership && !has_interval_set {
-        if !residual_none {
-            UnionSelectorVerdict::InvalidResidual
-        } else {
-            UnionSelectorVerdict::Indexed
-        }
-    } else if !has_exact && !has_family && has_membership && has_interval_set {
-        if !residual_none || !ordered_selector_none || !group_empty {
-            UnionSelectorVerdict::InvalidIntervalMembership
-        } else {
-            UnionSelectorVerdict::IndexedIntervals
-        }
-    } else {
-        UnionSelectorVerdict::InvalidShape
-    }
 }
 
 /// Accept the entire wire geometry, including the last byte allowed by the limit.

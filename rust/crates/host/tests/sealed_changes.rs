@@ -1359,7 +1359,7 @@ fn counted(page: &proto::ReadPage) -> u64 {
 #[tokio::test]
 async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_its_pin() {
     use rtdb_typed_model::{
-        filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion},
+        filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, KeySource, KeyInputs},
         interest::Selection, model::{IndexDef, IndexKind},
     };
     use proto::changes_reply::Outcome;
@@ -1427,10 +1427,10 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     };
     let selection = Selection {
         table: table(), places: Default::default(), families: Default::default(), projection: rtdb_typed_model::interest::ChangeProjection::Ids,
-        filter: Some(Filter::PlaceSetUnion {
-            union: PlaceSetUnion::new([
-                PlaceSetSelector::Indexed { family: b"team".to_vec(), membership: membership.clone() },
-                PlaceSetSelector::ExactDestination(direct.to_vec()),
+        filter: Some(Filter::KeyIn {
+            union: KeyInputs::new([
+                KeySource::Indexed { family: b"team".to_vec(), membership: membership.clone() },
+                KeySource::Literal(direct.to_vec()),
             ]).unwrap(), residual: None,
         }),
     };
@@ -1473,7 +1473,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
 
     let mut request = sealed_request(db, opening, Some(reverted), 1);
     let empty = Selection {
-        families: [b"absent-family".to_vec()].into(), filter: Some(Filter::PlaceSet { membership, residual: None }), ..selection
+        families: Default::default(), filter: Some(Filter::KeyIn { union: KeyInputs::scan(b"absent-family".to_vec(), membership), residual: None }), ..selection
     };
     request.1.interests[0].target = Some(proto::interest::Target::Selection(rtdb_adapter_api::typed::selection_to_wire(&empty)));
     let Outcome::IndexedPage(page) = reply(request).await else { panic!("expected empty covered page") };

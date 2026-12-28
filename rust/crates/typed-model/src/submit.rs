@@ -1431,14 +1431,14 @@ mod tests {
     /// an owner with no member adds none, and the registry evidence stays the deciding owner's.
     #[test]
     fn owner_parts_of_an_indexed_guard_union_their_destinations_once() {
-        use crate::filter::{Filter, PlaceSetSelector, PlaceSetUnion, ValidSelect};
+        use crate::filter::{Filter, KeySource, KeyInputs, ValidSelect};
 
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 3), system_time: Timestamp(30) };
         let guard = |destinations: &[&[u8]]| Predicate {
             table: TableName { schema: "public".into(), name: "notes".into() },
             places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
-            filter: Some(Filter::PlaceSetUnion {
-                union: PlaceSetUnion::new(destinations.iter().map(|place| PlaceSetSelector::ExactDestination(place.to_vec()))).unwrap(),
+            filter: Some(Filter::KeyIn {
+                union: KeyInputs::new(destinations.iter().map(|place| KeySource::Literal(place.to_vec()))).unwrap(),
                 residual: None,
             }),
         };

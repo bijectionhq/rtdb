@@ -103,8 +103,6 @@ fn recorded_answer_replay_and_tag_invariants_hold(
     assert(rbtk2 is Ordinary);
     let arv = recorded_answer_step::agrees_row_visible(true, true, false);
     assert(!arv);
-    let apsd = recorded_answer_step::admits_place_set_dependency(true, 2usize);
-    assert(!apsd);
     if recorded_answer_step::admits_series_replay_distance(through, basis, window) {
         assert(through >= basis && through - basis <= window);
     }

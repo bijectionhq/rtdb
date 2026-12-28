@@ -50,7 +50,7 @@ pub fn transition_binding(
     selection: &Selection, valid: ValidSelect, commit: Cut, interest: u64, event_key: &[u8],
     place: &[u8], id: &[u8], prior: Option<[u8; 32]>, put: Option<[u8; 32]>,
 ) -> [u8; 32] {
-    let normalized = selection.filter.as_ref().filter(|filter| filter.contains_place_set())
+    let normalized = selection.filter.as_ref().filter(|filter| filter.contains_key_in())
         .and_then(|_| selection.literal_union());
     let mut sink = Sha256Writer::with_prefix(b"rtdb.changes.transition/v1\0");
     append_digest(&mut sink, (

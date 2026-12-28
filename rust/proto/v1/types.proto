@@ -465,8 +465,8 @@ message Filter {
     optional KeysetSide side = 3;
   }
   message Filters { repeated Filter filters = 1; }
-  // An outer read filter for one Predicate family.
-  message PlaceSet {
+  reserved 10, 11;
+  message IndexScan {
     message Tuple { repeated TypedValue values = 1; }
     // Tuple bounds are inclusive below and exclusive above.
     message OrderedRange {
@@ -475,36 +475,41 @@ message Filter {
     }
     Table table = 1;
     string index = 2;
-    bytes place = 3;
+    bytes partition_key = 3;
     // Complete group. Mutually exclusive with prefix and range.
     repeated TypedValue group = 4;
-    Filter residual = 5;
     // On a bitemporal membership table, absence selects the admitted cut's valid instant.
     ValidSelect valid = 6;
     oneof ordered_selector {
       Tuple prefix = 7;
       OrderedRange range = 8;
     }
-    // Required Binary or Id column in the ordered index. Its value names the member place.
-    string member_column = 9;
+    // Required Binary or Id column in the ordered index. Its values feed IN.
+    string project = 9;
   }
-  // An outer read filter with one selector per grant and one residual over the union of resolved places.
-  message PlaceSetUnion {
+  // The leading key IN a nonempty collection of literals and indexed projections at this cut.
+  // The residual is evaluated once per matching row, including when several scans select it.
+  message KeyIn {
+    message Scan {
+      IndexScan query = 1;
+      bytes output_prefix = 2;
+    }
     message Interval {
-      bytes family = 1;
-      PlaceSet.OrderedRange range = 2;
+      bytes output_prefix = 1;
+      IndexScan.OrderedRange range = 2;
     }
-    message IntervalSet { repeated Interval intervals = 1; }
-    message Selector {
-      bytes family = 1;
-      // The registry selector. Its residual must be omitted.
-      PlaceSet membership = 2;
-      // Literal data place, exclusive of family and membership. Presence permits the empty place.
-      optional bytes exact_destination = 3;
-      // Registry only in membership, with one family per sorted, disjoint ordered interval.
-      IntervalSet interval_set = 4;
+    message Ranges {
+      IndexScan query = 1;
+      repeated Interval intervals = 2;
     }
-    repeated Selector selectors = 1;
+    message Source {
+      oneof input {
+        bytes value = 1;
+        Scan scan = 2;
+        Ranges ranges = 3;
+      }
+    }
+    repeated Source sources = 1;
     Filter residual = 2;
   }
   // Exact membership in an area, without ranking. A null field is unknown.
@@ -531,8 +536,7 @@ message Filter {
     Filters and = 7;
     Filters or = 8;
     Filter not = 9;
-    PlaceSet place_set = 10;
-    PlaceSetUnion place_set_union = 11;
+    KeyIn key_in = 14;
     Spatial spatial = 13;
   }
 }

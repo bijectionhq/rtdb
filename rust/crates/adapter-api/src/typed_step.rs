@@ -143,17 +143,6 @@ pub enum IndexOptionsVerdict {
     RequiresSpatial,
 }
 
-/// Classification of one place-set union selector wire message.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum UnionSelectorKind {
-    ExactDestination,
-    Indexed,
-    IndexedIntervals,
-    Invalid,
-}
-
 /// Mutual-exclusion classification of a wire `Staged` overlay.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -238,45 +227,7 @@ pub fn index_options_consistent(
     }
 }
 
-/// Classifies a wire `PlaceSetUnion` selector into its valid kind or `Invalid`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is ExactDestination <==> (has_exact && !has_membership && !has_interval_set && family_empty),
-        out is Indexed <==> (!has_exact && has_membership && !has_interval_set && !family_empty && residual_none),
-        out is IndexedIntervals <==> (
-            !has_exact && has_membership && has_interval_set && family_empty
-            && residual_none && ordered_selector_none && group_empty
-        ),
-        out is Invalid <==> (
-            !(has_exact && !has_membership && !has_interval_set && family_empty)
-            && !(!has_exact && has_membership && !has_interval_set && !family_empty && residual_none)
-            && !(!has_exact && has_membership && has_interval_set && family_empty
-                && residual_none && ordered_selector_none && group_empty)
-        ),
-))]
-pub fn union_selector_kind(
-    has_exact: bool,
-    has_membership: bool,
-    has_interval_set: bool,
-    family_empty: bool,
-    residual_none: bool,
-    ordered_selector_none: bool,
-    group_empty: bool,
-) -> UnionSelectorKind {
-    if has_exact && !has_membership && !has_interval_set && family_empty {
-        UnionSelectorKind::ExactDestination
-    } else if !has_exact && has_membership && !has_interval_set && !family_empty && residual_none {
-        UnionSelectorKind::Indexed
-    } else if !has_exact && has_membership && has_interval_set && family_empty
-        && residual_none && ordered_selector_none && group_empty
-    {
-        UnionSelectorKind::IndexedIntervals
-    } else {
-        UnionSelectorKind::Invalid
-    }
-}
-
-/// Whether a `PlaceSet` membership wire message illegally specifies both a group and an ordered selector.
+/// Whether a `IndexScan` membership wire message illegally specifies both a group and an ordered selector.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (has_ordered_selector && !group_empty),

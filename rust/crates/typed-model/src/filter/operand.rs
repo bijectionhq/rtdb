@@ -205,7 +205,7 @@ impl Filter {
                 let fault = operand_w43_step::spatial_fault(Kind::of_type(def.readable_type(column)?))?;
                 return Some(MistypedOperand { column: Column::Field(column.clone()), fault });
             }
-            Self::IsNull(_) | Self::PlaceSet { .. } | Self::PlaceSetUnion { .. } => return None,
+            Self::IsNull(_) | Self::KeyIn { .. } => return None,
             Self::And(_) | Self::Or(_) | Self::Not(_) | Self::Keyset { .. } => return self.nested_operand(def),
         };
         fault.map(|fault| MistypedOperand { column: column.clone(), fault })
@@ -277,7 +277,7 @@ impl Predicate {
         })
     }
 
-    /// [`Filter::mistyped_operand`] of the test over a row, which is the residual of a place set.
+    /// [`Filter::mistyped_operand`] of the test over a row, which is the residual of an indexed IN.
     pub fn mistyped_operand(&self, def: &TableDef) -> Option<MistypedOperand> {
         self.row_filter().and_then(|filter| filter.mistyped_operand(def))
     }

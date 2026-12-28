@@ -283,7 +283,7 @@
 -- A write refuses the same geometry and repairs none, so a caller gives one form for both.
 -- A prefix test over a column of text takes text, over a column of bytes or ids takes bytes, and over any other column is refused.
 -- A place family that holds a zero byte or is longer than a place has no member, so a read, a guard or a feed selection that names one is refused.
--- An empty place and one longer than a key are refused there too, as a destination of a place set and as its registry place, because no row stands at either.
+-- An empty place and one longer than a key are refused there too, as an IN destination and as its registry place, because no row stands at either.
 -- A selection without a place and without a family still selects every place, and the empty family has the places that begin with a zero byte.
 -- An absent guard is also refused where a conjunct names only ids, or a unit, that are empty or longer than a key, or an id prefix longer than one: its claim would always hold.
 -- An absent guard is refused too where its whole condition over a row is a null test of an id, the units, the start of valid time or a column that is not nullable.
@@ -1042,16 +1042,16 @@ entity TypedRead {
     -- An erase leaves no label on its row, so its reader is judged by the labels that the commit of the erase recorded, and by the row's place where the place is the label.
     -- Where no label of the erase is known, as for an erase of another database, any reader of labels may hold the row.
     -- Every host judges that member, and every definition, erase, restore and row-history change, before folding the commit's signed entries; the first commit one fires on is the witness's first change.
-    -- An indexed place-set operand resolves one or more family selectors through admitted rows of ordered membership indexes on other tables at the same system cut as the data read.
-    -- An indexed selector names its family and a complete tuple, a leading tuple prefix or a half-open tuple range at its registry place.
+    -- An indexed KeyIn resolves one or more binary output prefixes through admitted rows of ordered membership indexes on other tables at the same system cut as the data read.
+    -- An indexed selector names its binary output prefix and a complete tuple, a leading tuple prefix or a half-open tuple range at its registry place.
     -- An indexed union selector may share one registry and valid-time selection across a nonempty set of sorted, disjoint half-open ordered intervals.
-    -- Each interval names its own family, and a gap in the set admits no registry rows.
+    -- Each interval names its own output prefix, and a gap in the set admits no registry rows.
     -- Empty, reversed, overlapping and unsorted interval sets are refused as invalid predicates.
     -- A union may also carry literal exact destinations, including the empty place where it names a data destination.
     -- The exact destination contributes its normal data dependency and is pinned under the data table's route.
     -- A bitemporal membership index uses its selector's valid selection, or the admitted cut's valid instant when omitted.
     -- The union admits each destination once before applying one residual, ranking, pagination or aggregation.
-    -- Within one destination union, consume a projected registry key once across selectors of the same family, section, place, column and fixed valid window.
+    -- Within one destination union, consume a projected registry key once across selectors of the same section, place, column and fixed valid window.
     -- A repeated projection extracts the remaining half-open range in one traversal, counting every key even when destinations coincide.
     -- A single selector at a registry place may stream the same eligible keys directly through its half-open interval.
     -- Preserve each original interval as a dependency even after all its matching keys have contributed.
@@ -1064,7 +1064,7 @@ entity TypedRead {
     -- When a row-backed shape uses no signed data section, its data dependency is the exact set of destinations admitted at the cut.
     -- The row-backed evaluator and its dependency exclude a row from an unadmitted destination even when another query in the batch read that row.
     -- A positioned Changes interest judges the same membership dependency at the witnessed owner cut independently of its row event position.
-    -- A Changes interest may present the held answer of a committed indexed PlaceSet read.
+    -- A Changes interest may present the held answer of a committed indexed KeyIn read.
     -- A Changes interest may also present a committed answer's handle with its authenticated recipe.
     -- Hosted and embedded redemption match the exact stored body and its recorded cut against the authenticated handle before using its dependencies.
     -- The recipe must match the held answer and the registration must charge the opened dependency without encoding an inline witness.
@@ -1568,9 +1568,9 @@ entity SealedSnapshotRead {
 -- That refusal depends on the request and the scope alone.
 -- Every ReadPage names its cut.
 -- A refused or undeliverable read reports no rows returned.
--- For an indexed place set, QueryWork.member_roots counts distinct admitted destinations before data matching or pagination.
+-- For an indexed KeyIn, QueryWork.member_roots counts distinct admitted destinations before data matching or pagination.
 -- A destination with no matching data still contributes one, and duplicate grants to the same destination contribute one together.
--- A query without an indexed place set or without access to the data table reports zero member roots.
+-- A query without an indexed KeyIn or without access to the data table reports zero member roots.
 -- Expired, obsolete and fork-capped versions and payload-free carries contribute no count.
 -- Work reporting changes neither the answer, cut, cursor, evidence, admission, charges nor cache keys.
 -- An unprofiled read collects no work, creates no report and reads no reporting clock.
@@ -1967,7 +1967,7 @@ entity TypedChangeFeed {
     -- refused Overloaded{CHANGE_FEED_BYTES} and the feed goes on. A refusal or a restore marker ends the feed.
     -- An encoded selection registration draws from the 4 MiB Read request envelope, irrespective of how many places or families it names.
     -- A Changes selection with an exact-destination union follows its distinct named places and applies the union's residual to their rows.
-    -- A live selection may submit a PlaceSet or an indexed PlaceSetUnion directly.
+    -- A live selection may submit an indexed KeyIn directly.
     -- It captures the union and its registry dependencies under its own authority at the complete cut before the next deliverable event.
     -- If the cursor is mid-commit, that basis is the predecessor of the partial commit.
     -- A positioned interest applies the row residual at the captured destinations and preserves the requested image projection.
@@ -2092,7 +2092,7 @@ entity TypedChangeFeed {
 }
 
 entity IndexedSealedChangesWindow {
-    -- A sealed range admits indexed PlaceSet and PlaceSetUnion selections at its retained complete cursor under the request's scope.
+    -- A sealed range admits indexed KeyIn selections at its retained complete cursor under the request's scope.
     -- The terminal seal requires a Cold root whose complete retained history is held on Home's log.
     -- The indexed read certifies that property again before opening registry history.
     -- The hosted and embedded windows compare the same ordered, scoped, erasure-masked membership projections at every complete cut, for at most 64 further positions per window.

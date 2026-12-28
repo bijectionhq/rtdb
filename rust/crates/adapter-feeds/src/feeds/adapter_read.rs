@@ -2747,10 +2747,10 @@ fn filter_all_referenced_columns(filter: &rtdb_typed_model::filter::Filter, out:
         Filter::Keyset { order, .. } => order.iter().for_each(|key| record_filter_column(&key.column, out)),
         Filter::And(terms) | Filter::Or(terms) => terms.iter().for_each(|term| filter_all_referenced_columns(term, out)),
         Filter::Not(inner) => filter_all_referenced_columns(inner, out),
-        Filter::PlaceSet { residual: Some(r), .. } | Filter::PlaceSetUnion { residual: Some(r), .. } => {
+        Filter::KeyIn { residual: Some(r), .. } => {
             filter_all_referenced_columns(r, out)
         }
-        Filter::PlaceSet { residual: None, .. } | Filter::PlaceSetUnion { residual: None, .. } => {}
+        Filter::KeyIn { residual: None, .. } => {}
     }
 }
 
@@ -6396,11 +6396,11 @@ mod covering_scan_tests {
                 .unwrap(),
         );
 
-        let place_set = BTreeSet::from([place.to_vec()]);
+        let key_in = BTreeSet::from([place.to_vec()]);
         let make_point_query = |id_bytes: &[u8]| Query {
             predicate: Predicate {
                 table: def.table.clone(),
-                places: place_set.clone(),
+                places: key_in.clone(),
                 families: BTreeSet::new(),
                 valid: ValidSelect::All,
                 filter: Some(Filter::Compare {
@@ -6582,7 +6582,7 @@ mod covering_scan_tests {
                     let q = Query {
                         predicate: Predicate {
                             table: def.table.clone(),
-                            places: place_set.clone(),
+                            places: key_in.clone(),
                             families: BTreeSet::new(),
                             valid: ValidSelect::All,
                             filter: Some(u2_filter.clone()),

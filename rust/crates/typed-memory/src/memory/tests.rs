@@ -833,15 +833,15 @@ fn a_feed_whose_filter_a_new_definition_cannot_answer_ends_with_a_refusal() {
 
 #[test]
 fn an_exact_destination_union_guards_only_its_named_places() {
-    use rtdb_typed_model::filter::{Filter, PlaceSetSelector, PlaceSetUnion};
+    use rtdb_typed_model::filter::{Filter, KeySource, KeyInputs};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let predicate = Predicate {
         table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
-        filter: Some(Filter::PlaceSetUnion {
-            union: PlaceSetUnion::new([b"one".as_slice(), b"tenant\0two", b"one"].map(|place| {
-                PlaceSetSelector::ExactDestination(place.to_vec())
+        filter: Some(Filter::KeyIn {
+            union: KeyInputs::new([b"one".as_slice(), b"tenant\0two", b"one"].map(|place| {
+                KeySource::Literal(place.to_vec())
             })).unwrap(),
             residual: None,
         }),
@@ -2852,7 +2852,7 @@ fn report_work_changes_no_answers_cuts_cursors_witnesses_or_admission() {
 }
 
 #[test]
-fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() {
+fn report_work_counts_distinct_admitted_key_in_roots_without_matching_rows() {
     use rtdb_typed_model::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
     use rtdb_typed_model::submit::Instant;
     use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
@@ -2896,15 +2896,15 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
     apply(&mut root, 3, vec![grant(b"tenant\0empty", b"clear", b"unit/two", 5, 10)]);
     let query = Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]),
+            table: table(), places: BTreeSet::new(), families: BTreeSet::new(),
             valid: ValidSelect::All,
-            filter: Some(Filter::PlaceSet { membership: IndexedMembership {
+            filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: registry, index: "ordered".into(), place: b"registry".to_vec(),
                     valid: Some(ValidSelect::All), member_column: "destination".into(),
                 },
                 selector: MembershipSelector::Range { lower: None, upper: None },
-            }, residual: None }),
+            }), residual: None }),
         },
         shape: Shape::Count, staged: Default::default(), section_after: None,
     };
@@ -2982,17 +2982,17 @@ fn a_commit_position_and_ordinal_index_orders_the_requests_of_two_commits() {
 
 #[test]
 fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
-    use rtdb_typed_model::filter::{Filter, PlaceSetSelector, PlaceSetUnion};
+    use rtdb_typed_model::filter::{Filter, KeySource, KeyInputs};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let visibility = DecisionScope::unrestricted();
     apply(&mut db, 1, vec![definition()]);
-    let union = PlaceSetUnion::new((0..2048).map(|id| {
-        PlaceSetSelector::ExactDestination(format!("destination-{id:08}").into_bytes())
+    let union = KeyInputs::new((0..2048).map(|id| {
+        KeySource::Literal(format!("destination-{id:08}").into_bytes())
     })).unwrap();
     let mut query = Query { shape: Shape::Count, ..text() };
     query.predicate.places.clear();
-    query.predicate.filter = Some(Filter::PlaceSetUnion { union, residual: None });
+    query.predicate.filter = Some(Filter::KeyIn { union, residual: None });
     let capture = |db: &MemoryDatabase, query| {
         complete(db.read(&[query], None, &ScopeFilter::Unrestricted, 1 << 24, db.cut().system_time, None))
             .unwrap().recorded_answers.into_iter().next().flatten().unwrap()
@@ -5307,16 +5307,14 @@ fn answer_guards_require_a_signed_membership_dependency() {
     let mut query = Query { shape: Shape::Count, ..text() };
     assert!(rtdb_typed_engine::recorded_answer::can_record(&query));
     query.predicate.places.clear();
-    query.predicate.families.insert(b"one".to_vec());
-    query.predicate.filter = Some(Filter::PlaceSet {
-        membership: IndexedMembership {
+    query.predicate.families.clear();
+    query.predicate.filter = Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"one".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: table(), index: "membership".into(), place: b"registry".to_vec(),
                 valid: None, member_column: "member".into(),
             },
             selector: MembershipSelector::Group(Vec::new()),
-        },
-        residual: None,
+        }), residual: None,
     });
     let Mutation::Define(def) = definition() else { unreachable!() };
     let answer = read::TypedAnswer {
@@ -7510,14 +7508,14 @@ fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() 
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
     let selected = Predicate {
-        table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::Present(10),
-        filter: Some(Filter::PlaceSet { membership: IndexedMembership {
+        table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::Present(10),
+        filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
             registry: MembershipRegistry {
                 table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
                 valid: None, member_column: "member".into(),
             },
             selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]),
-        }, residual: None }),
+        }), residual: None }),
     };
     for (key, guard) in [
         (2, Guard::Absent { predicate: selected.clone() }),
@@ -7534,7 +7532,7 @@ fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() 
 }
 
 #[test]
-fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
+fn one_indexed_key_in_reads_and_watches_more_than_sixty_four_members() {
     use rtdb_typed_model::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -7569,14 +7567,14 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
     apply(&mut db, 2, (0..70).map(data_row).chain((0..69).map(|id| grant(id, "cleared"))).collect());
     let query = Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
-            filter: Some(Filter::PlaceSet { membership: IndexedMembership {
+            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
                     valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]),
-            }, residual: None }),
+            }), residual: None }),
         },
         shape: Shape::Count, staged: Default::default(), section_after: None,
     };
@@ -7619,7 +7617,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
 }
 
 #[test]
-fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
+fn indexed_key_in_range_uses_one_retained_cut_and_fixed_valid_window() {
     use rtdb_typed_model::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
     use rtdb_typed_model::submit::Instant;
 
@@ -7660,14 +7658,14 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
     ]);
     let query = Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
-            filter: Some(Filter::PlaceSet { membership: IndexedMembership {
+            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(),
                     valid: Some(ValidSelect::At(25)), member_column: "member".into(),
                 },
                 selector: MembershipSelector::Range { lower: Some(vec![Value::Int64(10)]), upper: Some(vec![Value::Int64(20)]) },
-            }, residual: None }),
+            }), residual: None }),
         },
         shape: Shape::Count, staged: Default::default(), section_after: None,
     };
@@ -7692,16 +7690,19 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
     assert!(matches!(check(&mut db, 6, recorded.guard()), Err(Refusal::AssertFailed { guard: 0, .. })));
 
     let mut prefix = query.clone();
-    let Some(Filter::PlaceSet { membership, .. }) = &mut prefix.predicate.filter else { unreachable!() };
+    let Some(Filter::KeyIn { union, .. }) = &mut prefix.predicate.filter else { unreachable!() };
+    let rtdb_typed_model::filter::KeySource::Indexed { membership, .. } = union.first_mut() else { unreachable!() };
     membership.selector = MembershipSelector::Prefix(vec![Value::Int64(10)]);
     membership.registry.valid = None;
     assert_eq!(read(&db, None, &prefix).result.answers[0].answer, Answer::Count(1));
     let mut group = prefix;
-    let Some(Filter::PlaceSet { membership, .. }) = &mut group.predicate.filter else { unreachable!() };
+    let Some(Filter::KeyIn { union, .. }) = &mut group.predicate.filter else { unreachable!() };
+    let rtdb_typed_model::filter::KeySource::Indexed { membership, .. } = union.first_mut() else { unreachable!() };
     membership.selector = MembershipSelector::Group(vec![Value::Int64(10), Value::Id(a.to_vec())]);
     assert_eq!(read(&db, None, &group).result.answers[0].answer, Answer::Count(1));
     for invalid_column in ["missing", "rank"] {
-        let Some(Filter::PlaceSet { membership, .. }) = &mut group.predicate.filter else { unreachable!() };
+        let Some(Filter::KeyIn { union, .. }) = &mut group.predicate.filter else { unreachable!() };
+        let rtdb_typed_model::filter::KeySource::Indexed { membership, .. } = union.first_mut() else { unreachable!() };
         membership.registry.member_column = invalid_column.into();
         let refused = complete(db.read(&[group.clone()], None, &scope, 1 << 20, db.cut().system_time, None));
         assert_eq!(refused.err().unwrap().reason.code, rtdb_typed_model::errors::INVALID_PREDICATE);
@@ -7734,9 +7735,9 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
 }
 
 #[test]
-fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
+fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
     use rtdb_typed_model::filter::{
-        Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry, PlaceSetSelector, PlaceSetUnion,
+        Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry, KeySource, KeyInputs,
     };
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -7779,7 +7780,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
         lower: Some(vec![Value::Int64(lower)]),
         upper: Some(vec![Value::Int64(upper)]),
     };
-    let selector = PlaceSetSelector::IndexedIntervals {
+    let selector = KeySource::IndexedIntervals {
         registry: MembershipRegistry {
             table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(),
             valid: Some(ValidSelect::At(25)), member_column: "member".into(),
@@ -7791,12 +7792,12 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     let query = Query {
         predicate: Predicate {
             table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
-            filter: Some(Filter::PlaceSetUnion {
-                union: PlaceSetUnion::new([
+            filter: Some(Filter::KeyIn {
+                union: KeyInputs::new([
                     selector,
-                    PlaceSetSelector::ExactDestination(exact.to_vec()),
-                    PlaceSetSelector::ExactDestination(a.to_vec()),
-                    PlaceSetSelector::ExactDestination(exact.to_vec()),
+                    KeySource::Literal(exact.to_vec()),
+                    KeySource::Literal(a.to_vec()),
+                    KeySource::Literal(exact.to_vec()),
                 ]).unwrap(),
                 residual: None,
             }),
@@ -7996,14 +7997,14 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
 
     let query = Query {
         predicate: Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
-            filter: Some(Filter::PlaceSet { membership: IndexedMembership {
+            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(Filter::KeyIn { union: rtdb_typed_model::filter::KeyInputs::scan(b"tenant".to_vec(), IndexedMembership {
                 registry: MembershipRegistry {
                     table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
                     valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]),
-            }, residual: None }),
+            }), residual: None }),
         },
         shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None },
         staged: Default::default(), section_after: None,

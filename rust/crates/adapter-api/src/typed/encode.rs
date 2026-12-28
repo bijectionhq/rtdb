@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_typed_model::{
-    filter::{Column, Filter, IndexedMembership, Keyset, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
+    filter::{Column, Filter, IndexedMembership, Keyset, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, KeySource, Predicate, ValidSelect},
     interest::{ChangeProjection, Selection},
     query::{FuseComponent, FuseRank, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, SpatialRelation, Staged},
     submit::Guard,
@@ -75,7 +75,7 @@ fn column_filter(filter: &Filter) -> Option<proto::filter::Filter> {
             column: column.clone(), area: Some(filter_area(area)),
         }),
         Filter::Keyset { .. } | Filter::And(_) | Filter::Or(_) | Filter::Not(_)
-        | Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. } => return None,
+        | Filter::KeyIn { .. } => return None,
     })
 }
 
@@ -112,9 +112,8 @@ fn compound_filter(filter: &Filter) -> Option<proto::filter::Filter> {
         Filter::And(terms) => Wire::And(filters(terms)),
         Filter::Or(terms) => Wire::Or(filters(terms)),
         Filter::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
-        Filter::PlaceSet { membership, residual } => Wire::PlaceSet(place_set_to_wire(membership, residual.as_deref()).into()),
-        Filter::PlaceSetUnion { union, residual } => Wire::PlaceSetUnion(proto::filter::PlaceSetUnion {
-            selectors: union.selectors().map(selector_to_wire).collect(),
+        Filter::KeyIn { union, residual } => Wire::KeyIn(proto::filter::KeyIn {
+            sources: union.selectors().map(selector_to_wire).collect(),
             residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),
         }.into()),
         Filter::Compare { .. } | Filter::In { .. } | Filter::Prefix { .. }
@@ -135,36 +134,29 @@ fn keyset_bound_to_wire(order: &[OrderKey], key: &Keyset, side: KeysetSide) -> p
     proto::filter::KeysetBound { order: order_to_wire(order), key, side }
 }
 
-fn selector_to_wire(selector: &PlaceSetSelector) -> proto::filter::place_set_union::Selector {
-    use proto::filter::place_set_union::{Interval, IntervalSet, Selector};
-    match selector {
-        PlaceSetSelector::Indexed { family, membership } => Selector {
-            family: Bytes::copy_from_slice(family),
-            membership: Some(place_set_to_wire(membership, None).into()),
-            exact_destination: None, interval_set: None,
-        },
-        PlaceSetSelector::IndexedIntervals { registry, intervals } => Selector {
-            family: Bytes::new(),
-            membership: Some(registry_to_wire(registry).into()),
-            exact_destination: None,
-            interval_set: Some(IntervalSet {
-                intervals: intervals.iter().map(|interval| Interval {
-                    family: Bytes::copy_from_slice(&interval.family),
-                    range: Some(membership_range_to_wire(interval.lower.as_deref(), interval.upper.as_deref())),
-                }).collect(),
-            }),
-        },
-        PlaceSetSelector::ExactDestination(place) => Selector {
-            family: Bytes::new(), membership: None, exact_destination: Some(Bytes::copy_from_slice(place)), interval_set: None,
-        },
-    }
+fn selector_to_wire(selector: &KeySource) -> proto::filter::key_in::Source {
+    use proto::filter::key_in::{Interval, Ranges, Scan, Source, source::Input};
+    let input = match selector {
+        KeySource::Literal(value) => Input::Value(Bytes::copy_from_slice(value)),
+        KeySource::Indexed { family, membership } => Input::Scan(Scan {
+            query: Some(index_scan_to_wire(membership)),
+            output_prefix: Bytes::copy_from_slice(family),
+        }),
+        KeySource::IndexedIntervals { registry, intervals } => Input::Ranges(Ranges {
+            query: Some(registry_to_wire(registry)),
+            intervals: intervals.iter().map(|interval| Interval {
+                output_prefix: Bytes::copy_from_slice(&interval.family),
+                range: Some(membership_range_to_wire(interval.lower.as_deref(), interval.upper.as_deref())),
+            }).collect(),
+        }),
+    };
+    Source { input: Some(input) }
 }
 
-fn place_set_to_wire(membership: &IndexedMembership, residual: Option<&Filter>) -> proto::filter::PlaceSet {
-    use proto::filter::place_set::OrderedSelector;
+fn index_scan_to_wire(membership: &IndexedMembership) -> proto::filter::IndexScan {
+    use proto::filter::index_scan::OrderedSelector;
 
     let mut set = registry_to_wire(&membership.registry);
-    set.residual = residual.map(|operand| filter_to_wire(operand).into());
     match &membership.selector {
         MembershipSelector::Group(group) => set.group = membership_tuple_to_wire(group).values,
         MembershipSelector::Prefix(prefix) => set.ordered_selector = Some(OrderedSelector::Prefix(membership_tuple_to_wire(prefix))),
@@ -175,27 +167,26 @@ fn place_set_to_wire(membership: &IndexedMembership, residual: Option<&Filter>) 
     set
 }
 
-fn membership_tuple_to_wire(values: &[Value]) -> proto::filter::place_set::Tuple {
-    proto::filter::place_set::Tuple { values: values.iter().map(value_to_wire).collect() }
+fn membership_tuple_to_wire(values: &[Value]) -> proto::filter::index_scan::Tuple {
+    proto::filter::index_scan::Tuple { values: values.iter().map(value_to_wire).collect() }
 }
 
-fn membership_range_to_wire(lower: Option<&[Value]>, upper: Option<&[Value]>) -> proto::filter::place_set::OrderedRange {
-    proto::filter::place_set::OrderedRange {
+fn membership_range_to_wire(lower: Option<&[Value]>, upper: Option<&[Value]>) -> proto::filter::index_scan::OrderedRange {
+    proto::filter::index_scan::OrderedRange {
         lower: lower.map(membership_tuple_to_wire),
         upper: upper.map(membership_tuple_to_wire),
     }
 }
 
-fn registry_to_wire(registry: &MembershipRegistry) -> proto::filter::PlaceSet {
-    proto::filter::PlaceSet {
+fn registry_to_wire(registry: &MembershipRegistry) -> proto::filter::IndexScan {
+    proto::filter::IndexScan {
         table: Some(table_to_wire(&registry.table)),
         index: registry.index.clone(),
-        place: Bytes::copy_from_slice(&registry.place),
+        partition_key: Bytes::copy_from_slice(&registry.place),
         group: Vec::new(),
-        residual: None,
         valid: registry.valid.map(valid_select_to_wire),
         ordered_selector: None,
-        member_column: registry.member_column.clone(),
+        project: registry.member_column.clone(),
     }
 }
 

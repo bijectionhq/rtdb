@@ -75,7 +75,7 @@ fn term_stays(term: &proto::filter::Filter) -> bool {
         Filter::Keyset(bound) => order_stays(&bound.order),
         Filter::And(filters) | Filter::Or(filters) => filters.filters.iter().all(filter_stays),
         Filter::Not(filter) => filter_stays(filter),
-        Filter::PlaceSet(_) | Filter::PlaceSetUnion(_) => step::place_operand(PlaceOperand::Registry),
+        Filter::KeyIn(_) => step::place_operand(PlaceOperand::Registry),
     }
 }
 
@@ -207,8 +207,7 @@ mod tests {
         let reaching = [
             is_null(Column::Units(proto::Empty {})),
             is_null(Column::Field("_span".into())),
-            filter::Filter::PlaceSet(Default::default()),
-            filter::Filter::PlaceSetUnion(Default::default()),
+            filter::Filter::KeyIn(Default::default()),
             filter::Filter::Spatial(filter::Spatial { column: "_span".into(), ..Default::default() }),
             filter::Filter::Keyset(filter::KeysetBound {
                 order: vec![proto::OrderKey {
