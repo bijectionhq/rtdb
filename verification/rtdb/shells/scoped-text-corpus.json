@@ -7,9 +7,15 @@
       }
     },
     {
-      "paths": ["rust/crates/host/tests/authz_noninterference.rs"],
+      "paths": ["rust/crates/host/tests/sql_search_visibility.rs"],
       "require": {
-        "two-world ranking includes a same-place hidden insert and unrestricted score controls": "(?s)async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical.*?right\\.append_ranked_row\\(5, b\"private-b\", b\"one\", [^\\n]+\\)\\.await;.*?native_query\\(world\\.grpc\\.clone\\(\\), CATALOG_READER, MAIN, control_sql\\).*?data_read\\(world\\.grpc\\.clone\\(\\), CATALOG_READER, MAIN, database_id\\(MAIN\\), vec!\\[control_query\\.clone\\(\\)\\]\\).*?assert_ne!\\(unrestricted_sql\\[0\\], unrestricted_sql\\[1\\],.*?assert_ne!\\(unrestricted_typed\\[0\\], unrestricted_typed\\[1\\],"
+        "SQL ranking excludes an expired document from exact scores and counts it before expiry": "(?s)async fn an_expired_document_changes_no_rank_and_no_corpus_statistic.*?let expected = query\\(&history\\(false\\)\\?, rank\\)\\.await\\?;.*?let expired = document\\(SYSTEM\\)\\?;\\s*assert_eq!\\(query\\(&expired, rank\\)\\.await\\?, expected\\);\\s*assert_eq!\\(query\\(&document\\(Timestamp\\(SYSTEM\\.0 \\+ 1\\)\\)\\?, rank\\)\\.await\\?\\.len\\(\\), 2\\);.*?open\\(&expired, rank, true\\)\\.await\\?;\\s*assert!\\(footprint\\.is_some_and\\(\\|footprint\\| footprint\\.exact_statistics\\)\\);.*?assert_eq!\\(rtdb_columnar::read_value\\([^\\n]+, expected\\[0\\]\\[1\\]\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/tests/engine_equivalence/mod.rs"],
+      "require": {
+        "typed ranking drops stale epochs and matches the live corpus across expiry": "(?s)fn a_text_read_past_an_expiry_leaves_the_published_epochs.*?document\\(2, \"fox fox owl\", Some\\(expiry\\.0\\)\\).*?assert!\\(published\\(Timestamp\\(expiry\\.0 - 1\\)\\)\\);\\s*assert!\\(!published\\(expiry\\)\\);.*?for live_at in \\[None, Some\\(expiry\\.0\\)\\].*?query\\.predicate\\.filter = live_at\\.map\\(Filter::live_at\\);.*?let embedded = ranked\\(pair\\.embedded\\.read\\(.*?pair\\.hosted\\.adapter_read_columnar_bounded\\(.*?assert_eq!\\(ranked\\(read\\.rows\\.answers\\.pop\\(\\)\\.unwrap\\(\\)\\.answer\\), embedded\\);\\s*scores\\.push\\(embedded\\);.*?assert!\\(scores\\[0\\]\\.iter\\(\\)\\.all\\(\\|hit\\| \\*hit != scores\\[1\\]\\[0\\]\\),"
       }
     },
     {

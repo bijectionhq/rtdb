@@ -53,7 +53,7 @@
         "rust/crates/host/tests/noninterference/open.rs"
       ],
       "require": {
-        "two worlds compare Native and Data feed refusals after one hidden commit": "(?s)async fn hidden_commit_does_not_change_observable_global_progress\\(\\).*?assert!\\(applied_position\\(&after\\)\\.await > before_cut,.*?let left_feeds = scoped_feed_refusals\\(&before\\)\\.await;.*?assert_eq!\\(left_feeds, right_feeds\\);.*?async fn scoped_feed_refusals.*?let native = native\\.changes\\(request\\).*?let data = Refusal::from\\(data\\.changes\\(request\\).*?data\\.assert_no_data_visibility\\(\\)"
+        "two worlds compare Native and Data feed refusals after one hidden commit": "(?s)async fn hidden_commit_does_not_change_observable_global_progress\\(\\).*?assert!\\(applied_position\\(&after\\)\\.await > before_cut,.*?let left_feeds = scoped_feed_refusals\\(&before\\)\\.await;.*?assert_eq!\\(left_feeds, right_feeds\\);.*?async fn scoped_feed_refusals.*?let native = native\\.changes\\(request\\.map\\(\\|scan\\| futures::stream::iter\\(\\[rtdb_adapter_api::v1::ChangesRequest \\{\\s*command: Some\\(rtdb_adapter_api::v1::changes_request::Command::Scan\\(scan\\)\\),\\s*\\}\\]\\)\\)\\)\\.await\\.unwrap_err\\(\\).*?let data = Refusal::from\\(data\\.changes\\(request\\).*?data\\.assert_no_data_visibility\\(\\)"
       }
     }
   ]

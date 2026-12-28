@@ -32,7 +32,7 @@
         "rust/crates/host/tests/flight/adapter.rs"
       ],
       "require": {
-        "only the original tag permits a committed Submit replay": "(?s)async fn a_submit_compares_its_admission_tag_and_replays_after_a_restore.*?let request = tagged\\(vec!\\[0xff, 0, 3\\]\\);.*?send\\(&mut client, tagged\\(vec!\\[0xff, 0, 4\\]\\)\\)\\.await;.*?Some\\(Reason::KeyConflict\\(_\\)\\).*?let submit_reply::Outcome::Applied\\(replayed\\) = send\\(&mut client, request\\)\\.await"
+        "only the original body replays a committed Submit after restore": "(?s)async fn a_submit_compares_its_body_and_replays_after_a_restore.*?let request = submit_row\\(b\"a\"\\);.*?Outcome::Applied\\(applied\\) = send\\(&mut client, request\\.clone\\(\\)\\)\\.await.*?let changed = send\\(&mut client, submit_row\\(b\"b\"\\)\\)\\.await;.*?Some\\(Reason::KeyConflict\\(_\\)\\).*?restore_to\\(Timestamp\\(cap\\)\\)\\.await\\.unwrap\\(\\);.*?Outcome::Applied\\(replayed\\) = send\\(&mut client, request\\)\\.await.*?assert_eq!\\(\\(replayed\\.cut, replayed\\.frame\\), \\(applied\\.cut, applied\\.frame\\)\\);"
       }
     }
   ]

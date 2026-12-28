@@ -121,11 +121,14 @@ class ControlPlaneShellTests(ShellCase):
     def test_scoped_text_corpus_mutants(self):
         rule = json.loads((RULES / "scoped-text-corpus.json").read_text())
         for law, original, mutant in (
-            ("two-world ranking includes a same-place hidden insert and unrestricted score controls",
-             'right.append_ranked_row(5, b"private-b", b"one", "report in the admitted place").await;', ''),
-            ("two-world ranking includes a same-place hidden insert and unrestricted score controls",
-             'assert_ne!(unrestricted_typed[0], unrestricted_typed[1],',
-             'assert_eq!(unrestricted_typed[0], unrestricted_typed[1],'),
+            ("SQL ranking excludes an expired document from exact scores and counts it before expiry",
+             "assert_eq!(query(&expired, rank).await?, expected);", "assert_eq!(expected, expected);"),
+            ("SQL ranking excludes an expired document from exact scores and counts it before expiry",
+             "document(Timestamp(SYSTEM.0 + 1))", "document(SYSTEM)"),
+            ("typed ranking drops stale epochs and matches the live corpus across expiry",
+             "assert!(!published(expiry));", "assert!(published(expiry));"),
+            ("typed ranking drops stale epochs and matches the live corpus across expiry",
+             "assert_eq!(ranked(read.rows.answers.pop().unwrap().answer), embedded);", "assert_eq!(embedded, embedded);"),
             ("a non-temporal text read selects physical slices at the pinned cut",
              "ValidSelect::At(cut.system_time.0)", "query.predicate.valid"),
             ("a non-temporal text read selects physical slices at the pinned cut",

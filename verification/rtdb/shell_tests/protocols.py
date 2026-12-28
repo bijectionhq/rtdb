@@ -396,8 +396,8 @@ class ProtocolsShellTests(ShellCase):
              "let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes, admitted.memory())?;", ""),
             ("Publish compares the client's tag commitment before any fresh effect",
              "client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),", "None,"),
-            ("only the original tag permits a committed Submit replay",
-             "send(&mut client, tagged(vec![0xff, 0, 4])).await;", "send(&mut client, request.clone()).await;"),
+            ("only the original body replays a committed Submit after restore",
+             'send(&mut client, submit_row(b"b")).await;', "send(&mut client, request.clone()).await;"),
         ):
             self.check_rejected_replacements("authz-client-admission-ingress", law, original, (mutant,))
 
