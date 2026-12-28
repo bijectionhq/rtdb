@@ -1605,7 +1605,7 @@ The table says what is registered. A run record says what passed.
 | [`section_status`](../verus/section_status/area.json) | 16 | 10 | `rust/crates/catalog/src/cold_manifest/recorded_sections.rs`, `rust/crates/fold-persisted/src/index/section_status.rs` |
 | [`seek_choices`](../verus/seek_choices/area.json) | 4 | 2 | `rust/crates/query/src/sections/index_seek/choices.rs` |
 | [`seek_window`](../verus/seek_window/area.json) | 7 | 5 | `rust/crates/query/src/sections/index_seek/window.rs`, `rust/crates/scalar/src/lex.rs` |
-| [`segment_boundary`](../verus/segment_boundary/area.json) | 119 | 141 | `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/persisted/basis_head.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut.rs`, `rust/crates/storage-encoding/src/position/key.rs`, `rust/crates/tx-contract/src/receipt_status/status.rs`, `rust/crates/tx/src/replay/cut.rs`, `rust/crates/tx/src/replay/replay_order.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/error/diagnostics.rs`, `rust/crates/value/src/outcome.rs`, `rust/crates/writer/src/pipeline/refresh.rs`, `rust/crates/writer/src/pipeline/writer/append/stamped.rs`, `rust/crates/writer/src/pipeline/writer/inquiry.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs`, `rust/crates/writer/src/speculation/durable.rs` |
+| [`segment_boundary`](../verus/segment_boundary/area.json) | 114 | 121 | `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/persisted/basis_head.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut.rs`, `rust/crates/storage-encoding/src/position/key.rs`, `rust/crates/tx-contract/src/receipt_status/status.rs`, `rust/crates/tx/src/replay/cut.rs`, `rust/crates/tx/src/replay/replay_order.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/error/diagnostics.rs`, `rust/crates/value/src/outcome.rs`, `rust/crates/writer/src/pipeline/refresh.rs`, `rust/crates/writer/src/pipeline/writer/append/stamped.rs`, `rust/crates/writer/src/pipeline/writer/inquiry.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs`, `rust/crates/writer/src/speculation/durable.rs` |
 | [`segment_chunks`](../verus/segment_chunks/area.json) | 40 | 24 | `rust/crates/format/src/segment_bitmap/chunks.rs`, `rust/crates/format/src/segment_bitmap/wire.rs` |
 | [`segment_steps`](../verus/segment_steps/area.json) | 3 | 2 | `rust/crates/tx/src/transact/candidate/segment_steps.rs` |
 | [`selection_step`](../verus/selection_step/area.json) | 1 | 3 | `rust/crates/plan/src/selection_step.rs` |
@@ -3127,12 +3127,9 @@ The new batch boundary names that version, replay returns the exact tail key and
 This proof uses the supplied logical frontier and time. Catalog I/O, projections from roots and receipts, and mapping refusals into session errors remain caller obligations.
 `cut::own` returns the complete local key exactly when the sampled version matches its position and no prior cut awaits publication.
 The wrong-head refusal precedes the pending-cut refusal.
-`SegmentStart::own_tip` checks the segment already has a record and the applied head leaves room for its cut.
-`OwnTip::section` and pending replay both call `FrameSegment::sealed`.
-The seal must name a nonempty batch ending at the physical predecessor, carry a commitment at least that high and start at or above the segment base when known.
-Both roles check the entire span against the keeper limit for a single append.
-`emitted_own` carries a writer's sampled logical version, physical end and seal bytes through emission, placement, classification and restoration of the reader's matching clock.
-`own_evidence` excludes an empty beacon, an uncommitted end and any different end even without the segment map.
+`own_evidence` projects the version from `FlushCut::Own` and compares it with the local key's version, including a missing key and a negative transaction id.
+The section carries no batch seal.
+The writer still calls the removed `SegmentStart::own_tip`, so its sampling and commitment obligations remain open.
 The [own cut proof](dependencies/own_cut/proof.rs) also imports Logkeeper's batch wire codec, positions and append bound at the common production and proof revision.
 The [read basis proof](dependencies/own_cut/basis.rs) checks the production `BasisHead` against a reference retaining the version and the time of the journal's recorded cut.
 The journal hands over no other part of the cut, so its digest and preparation cannot reach a read.
@@ -3204,19 +3201,12 @@ The Rust clock invariant permits a negative initial marker only when already abs
 Opening, advancing and absorbing preserve this invariant, so selection is total and needs no error branch.
 An accepted empty boundary returns `Some(None)` and a mismatched version returns `None`.
 A type invariant on `Boundary` proves that every key it contains has a version, so projecting it cannot silently erase a selected transaction.
-`SegmentStart::of` projects the segment base and predecessor kind from Logkeeper genesis for both the writer and seated replay.
-`SegmentStart::opening` distinguishes a gap, a segment with prior records, a continuing segment and a cold start.
-`SegmentStart::boundary` checks the current seat and live prefix against the promised end before it calls `Boundary::section`.
-It keeps the physical `Lsn` independent of the optional logical `Version`.
-`SegmentStart::locate` derives the first record and predecessor end from the same two facts on replay.
-`emitted_boundary` proves that a boundary can be emitted exactly when the promise matches the live prefix and seated replay would accept its placement.
-The proof passes the emitted section itself to replay, recovers the local frozen key when compatible, retains the empty boundary above the frontier and rejects another emission once the prefix has advanced to the base.
+Writer admission, refresh and emission still depend on the removed `SegmentStart` and `SegmentOpening` types.
+The open `emitted_boundary` obligation requires a continuing segment and a promise matching the live prefix in addition to replay's placement check.
 The recovery code uses `cut::covered` for both transaction and control records at or below the opened version frontier.
-`FrameSegment::required` and `cut::opens` demand the named predecessor when a continuing segment starts outside the birth cases.
-`FrameSegment::replay` checks the physical successor before choosing a logical replay action.
-`continuation` proves that these checks together admit precisely the matching adjacent boundary at a required opening, for every logical frontier.
-An unseated read still rejects a gap or exhausted predecessor.
-The callers still supply and project the actual Logkeeper genesis, select the newest covering segment, encode and decode the section and hold the writer authority across the append.
+`cut::replay` checks the physical successor before choosing a logical replay action.
+`continuation` distinguishes exhaustion at the largest predecessor from a gap at any smaller predecessor, even when the root covers the frame.
+An adjacent boundary and every own cut receive the same decision as `cut::classify`.
 `cut::classify` recognizes an opening cut only at the next logical version, when the root was opened before its publication and the cut froze a transaction.
 The `opening` proof compares a completed transaction with an empty boundary at that same offset.
 Only the latter still requires a pending cut when opened from that root.

@@ -1,6 +1,6 @@
 use crate::boundary::{AdvanceError, BatchClock, BatchOrder, stage};
 use crate::coord::{Lsn, Version};
-use crate::cut::{classify, opens, BoundaryError, CutReplay, FrameSegment, Misplaced, SegmentOpening};
+use crate::cut::{classify, own, replay, BoundaryError, CutReplay, Misplaced, OwnError, SegmentOpening};
 use crate::diagnostics::Diagnostics;
 use crate::outcome::{Fate, Outcome, Recourse, Standing, cause_of, fate_of};
 use crate::position::{TransactionKey, TxId, rises};
@@ -38,32 +38,35 @@ pub fn opening_at_prefix(
 ) {
     let start = crate::cut::segment_start(base, true);
     let empty = matches!(start.opening(applied), Some(SegmentOpening::Boundary(_)));
-    let first = start.locate(base);
     let cut = FlushCut::Boundary { end: applied, through_tx };
-    let opened = first.replay(&cut, base, position, root, before);
+    let opened = replay(&cut, base, position, root, before);
     assert(empty == (opened is Ok));
     assert(empty == (applied.0 + 1 == base.0));
     assert(empty ==> 0 < base.0 && applied.0 < u64::MAX);
 }
 
-/// A writer refuses the first record of a segment exactly if replay would. A record anywhere else, and a fork's genesis,
-/// passes, so this rule closes no database that still can write.
-pub fn admitted_opening(base: Lsn, continues: bool, at: Lsn, fork: bool, cut: Option<FlushCut>) {
+/// When the writer owes a boundary, only a boundary that passes replay's placement check can open the segment.
+pub fn admitted_opening(
+    base: Lsn, continues: bool, at: Lsn, fork: bool, cut: Option<FlushCut>,
+    position: Version, root: Option<Version>, before: bool,
+) {
     let start = crate::cut::segment_start(base, continues);
     let admitted = start.admits(at, fork, cut);
-    match start.locate(at).required(at, fork) {
-        Some(end) => {
-            let read = opens(end, cut);
-            assert(admitted == read);
-        },
-        None => { assert(admitted); },
+    if !fork && at.0 > 1 && at.0 == base.0 && continues {
+        match cut {
+            Some(section) if matches!(section, FlushCut::Boundary { .. }) => {
+                let placement = replay(&section, at, position, root, before);
+                assert(admitted == (placement is Ok));
+            },
+            _ => { assert(!admitted); },
+        }
+    } else {
+        assert(admitted);
     }
-    assert(fork || at.0 != base.0 || !continues ==> admitted);
-    assert(!fork && at.0 == base.0 && continues && at.0 > 1 && cut is None ==> !admitted);
 }
 
 // The writer may emit a boundary precisely when its observed prefix,
-// current segment and promised end agree. The seated reader must then
+// current segment and promised end agree. The reader must then
 // parse this actual section and recover its local frozen key if compatible.
 pub fn emitted_boundary(
     applied: Lsn, base: Lsn, continues: bool, promised: Lsn, writer: BatchClock, reader: BatchClock,
@@ -78,16 +81,12 @@ pub fn emitted_boundary(
     let result = start.boundary(applied, promised, selected);
     assert((result is Ok) == (adjacent && continues && promised == applied));
     assert((result == Err(BoundaryError::Exhausted)) == (applied == promised && applied.0 == u64::MAX));
-    let first = start.locate(base);
     let trial = FlushCut::Boundary { end: promised, through_tx: None };
-    let placement = first.replay(&trial, base, position, root, before);
-    assert((result is Ok) == (promised == applied && placement is Ok));
+    let placement = replay(&trial, base, position, root, before);
+    assert((result is Ok) == (continues && promised == applied && placement is Ok));
     if let Ok(cut) = result {
-        let required = first.required(base, false);
-        assert(required == if base.0 == 1 { None } else { Some(promised) });
-        let named = opens(promised, Some(cut));
-        assert(named);
-        let action = first.replay(&cut, base, position, root, before);
+        assert(cut matches FlushCut::Boundary { end, .. } && end == promised);
+        let action = replay(&cut, base, position, root, before);
         let decision = classify(&cut, position, root, before);
         assert(action == Ok(decision));
         let through = cut.through_tx();
@@ -137,9 +136,8 @@ pub fn failed_refresh<E, S: Copy>(
         Some((base, seat)) => {
             let start = crate::cut::segment_start(Lsn(base), continues);
             if continues {
-                let first = start.locate(Lsn(base));
                 let cut = FlushCut::Boundary { end, through_tx: None };
-                let trial = first.replay(&cut, Lsn(base), position, None, false);
+                let trial = replay(&cut, Lsn(base), position, None, false);
                 if trial.is_ok() { Some(seat) } else { None }
             } else if matches!(start.opening(end), Some(SegmentOpening::Beacon)) {
                 Some(seat)
@@ -647,57 +645,33 @@ pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, write
     }
 }
 
-// For a fresh own cut, changing a physical seal coordinate can never
-// substitute an adjacent logical version for the committed end.
-fn own_evidence(base: Lsn, at: Lsn, previous: Lsn, last: Lsn, commit: Lsn, other: Lsn, bound: usize) {
-    let unknown = FrameSegment::Unknown;
-    let place = FrameSegment::Interior { base };
-    let original = unknown.sealed(at, previous, last, commit, bound);
-    let seated = place.sealed(at, previous, last, commit, bound);
-    let changed = unknown.sealed(at, previous, other, commit, bound);
-    assert((original is Ok) == (last.0 + 1 == at.0 && previous.0 < last.0 <= commit.0
-        && last.0 <= previous.0 + bound));
-    assert((seated is Ok) == (original is Ok && base.0 <= previous.0 + 1));
-    assert(original is Ok && changed is Ok ==> last == other);
-    let empty = unknown.sealed(at, last, last, commit, bound);
-    assert(empty is Err);
-    let missing = unknown.sealed(at, previous, last, Lsn(0), bound);
-    assert(missing is Err);
+/// An own cut records a version. Replay keeps the reader's entire key and judges the head before any pending cut.
+fn own_evidence(latest: Option<TransactionKey>, through_tx: Version, pending: bool) {
+    let cut = FlushCut::Own { through_tx };
+    let recorded = cut.through_tx().unwrap();
+    let result = own(latest, recorded, pending);
+    let Some(key) = latest else {
+        assert(result == Err(OwnError::WrongHead));
+        return;
+    };
+    let local = key.version();
+    assert((result == Err(OwnError::WrongHead)) == (local != Some(through_tx)));
+    assert((result == Err(OwnError::Pending)) == (local == Some(through_tx) && pending));
+    assert((result == Ok(key)) == (local == Some(through_tx) && !pending));
 }
 
-// A seated opening demands the exact physical predecessor before consulting
-// the database frontier. An unseated read still requires adjacency.
-pub fn continuation(
-    end: Lsn, at: Lsn, cut: FlushCut, frame: Version, root: Option<Version>, before: bool,
-) {
-    let first = FrameSegment::First { boundary: Some(end) };
-    let required = first.required(at, false);
-    let birth = first.required(at, true);
-    assert(birth == None);
-    assert(required == if at.0 == 1 { None } else { Some(end) });
-    let missing = opens(end, None);
-    assert(!missing);
-    let names = opens(end, Some(cut));
-    let seated = first.replay(&cut, at, frame, root, before);
-    let unknown = FrameSegment::Unknown.replay(&cut, at, frame, root, before);
-    let interior = FrameSegment::Interior { base: Lsn(1) }.replay(&cut, at, frame, root, before);
-    let initial = FrameSegment::First { boundary: None }.replay(&cut, at, frame, root, before);
+/// Even a covered boundary must immediately follow its named end.
+/// An own cut has no physical predecessor field, so its placement cannot change the logical decision.
+pub fn continuation(at: Lsn, cut: FlushCut, frame: Version, root: Option<Version>, before: bool) {
+    let action = replay(&cut, at, frame, root, before);
     let decision = classify(&cut, frame, root, before);
-    assert((names && (seated is Ok)) == (
-        cut matches FlushCut::Boundary { end: named, .. } && named == end && at.0 == end.0 + 1
-    ));
-    assert(names && (seated is Ok) ==> seated == Ok(decision));
     match cut {
-        FlushCut::Own { .. } => {
-            assert(!names && seated == Err(Misplaced::OwnFirst) && initial == seated);
-            assert(unknown == Ok(decision) && interior == unknown);
-        }
-        FlushCut::Boundary { end: named, .. } => {
-            assert((unknown is Ok) == (at.0 == named.0 + 1));
-            assert(unknown == seated);
-            assert(interior is Err && initial is Err);
-            assert(named.0 == u64::MAX ==> seated == Err(Misplaced::Exhausted));
-        }
+        FlushCut::Own { .. } => { assert(action == Ok(decision)); },
+        FlushCut::Boundary { end, .. } => {
+            assert((action == Err(Misplaced::Exhausted)) == (end.0 == u64::MAX));
+            assert((action == Err(Misplaced::NotAdjacent)) == (end.0 < u64::MAX && at.0 != end.0 + 1));
+            assert((action == Ok(decision)) == (at.0 == end.0 + 1));
+        },
     }
 }
 
