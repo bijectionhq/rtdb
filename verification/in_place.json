@@ -80847,6 +80847,7 @@
         "rtdb_query_operators::runtime_schema::schema_step::equality_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::keeps_declared": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::like_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::merge_declaration": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::node_shape": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::null_extend": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::operand_check": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -80854,6 +80855,7 @@
         "rtdb_query_operators::runtime_schema::schema_step::output_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::parameter_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::projection_fields": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::scans_null": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::source_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::unary_rule": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -84294,6 +84296,18 @@
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "find": "} else if !planned && null && !reads_null {",
           "replace": "} else if null && !reads_null {"
+        },
+        "runtime_forgets_previous_declaration": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::merge_declaration",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Some(prior) => join(prior, next),",
+          "replace": "Some(_) => next,"
+        },
+        "runtime_rejects_resolved_type": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::resolved_type",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "resolved matches Some(found) ==> out == found,",
+          "replace": "resolved matches Some(found) ==> out != found,"
         },
         "runtime_discards_nullable_declaration": {
           "function": "rtdb_query_operators::runtime_schema::schema_step::value_type_step",

@@ -212,6 +212,45 @@ pub(super) fn declares(local: bool, untyped: bool) -> bool {
     !local && !untyped
 }
 
+/// The first use supplies the type directly. Each later use joins against the accumulated declaration.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires previous matches Some(prior) ==> call_requires(join, (prior, next)),
+    ensures
+        previous is None ==> out == next,
+        previous matches Some(prior) ==> call_ensures(join, (prior, next), out),
+))]
+pub(super) fn merge_declaration<T, F: FnOnce(T, T) -> T>(previous: Option<T>, next: T, join: F) -> T {
+    match previous {
+        Some(prior) => join(prior, next),
+        None => next,
+    }
+}
+
+/// A resolved field type takes precedence over the caller's fallback.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires resolved is None ==> call_requires(fallback, ()),
+    ensures
+        resolved matches Some(found) ==> out == found,
+        resolved is None ==> call_ensures(fallback, (), out),
+))]
+pub(super) fn resolved_type<T, F: FnOnce() -> T>(resolved: Option<T>, fallback: F) -> T {
+    match resolved {
+        Some(found) => found,
+        None => fallback(),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn the_first_declaration_skips_the_join_and_a_resolved_field_skips_the_fallback() {
+    let first = merge_declaration(None, 3, |_, _| panic!());
+    assert_eq!(first, 3);
+    let joined = merge_declaration(Some(first), 7, |prior, next| prior * 10 + next);
+    assert_eq!(joined, 37);
+    assert_eq!(resolved_type(Some(joined), || panic!()), 37);
+    assert_eq!(resolved_type(None, || 9), 9);
+}
+
 /// A local or execution binding takes precedence over the type written on a parameter.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires bound is None && !untyped ==> call_requires(declared, ()),

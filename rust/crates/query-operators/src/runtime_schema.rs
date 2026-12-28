@@ -28,7 +28,7 @@ pub fn declared_value_types(declared: &[Option<L>], values: &[rtdb_value::value:
 /// Each bound field's type: the plan's `declared` parameter type, or the field's own in `mode`.
 pub fn declared_field_types(declared: &[Option<L>], fields: &[L], mode: EmissionMode) -> Vec<L> {
     declared.iter().zip(fields).map(|(declared, field)| {
-        declared.clone().unwrap_or_else(|| mode.field_type(field))
+        schema_step::resolved_type(declared.clone(), || mode.field_type(field))
     }).collect()
 }
 
@@ -61,7 +61,7 @@ pub(super) fn declared_parameter_types(relation: &Relation, width: usize, mode: 
 /// Adds one more use of the parameter at `index`, whose declared type then holds the values of every use.
 fn declare(declarations: &mut [Option<L>], index: usize, ty: L) {
     if let Some(declared) = declarations.get_mut(index) {
-        *declared = Some(match declared.take() { Some(previous) => L::join_all(&[previous, ty]), None => ty });
+        *declared = Some(schema_step::merge_declaration(declared.take(), ty, |prior, next| L::join_all(&[prior, next])));
     }
 }
 
@@ -360,8 +360,10 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             emitter.parameters.get(index).cloned(), *data_type == L::Nothing, L::Null,
             || emitter.mode.field_type(data_type),
         ),
-        Expr::Correlated { depth, id, data_type } => schema_step::outer_scope(emitter.outer, *depth)
-            .and_then(|schema| schema.get(*id)).map_or_else(|| data_type.clone(), |field| field.data_type.clone()),
+        Expr::Correlated { depth, id, data_type } => schema_step::resolved_type(
+            schema_step::outer_scope(emitter.outer, *depth).and_then(|schema| schema.get(*id)).map(|field| field.data_type.clone()),
+            || data_type.clone(),
+        ),
         Expr::DurationLiteral(_) | Expr::Cast { .. } | Expr::Unary { .. } | Expr::Binary { .. }
         | Expr::Call { .. } | Expr::Between { .. } | Expr::SimpleCase { .. } | Expr::Case { .. }
         | Expr::Coalesce(_) | Expr::List(_) | Expr::Struct(_) | Expr::RowCopy(_) | Expr::Field { .. }

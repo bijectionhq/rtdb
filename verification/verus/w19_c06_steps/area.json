@@ -71,7 +71,9 @@
     "proof::schema_step::aggregate_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::equality_pair_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
     "proof::schema_step::call_result_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
-    "proof::schema_step::value_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
+    "proof::schema_step::value_type_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::merge_declaration": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::resolved_type": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
     "dependent_scope_omits_input": {
@@ -785,6 +787,40 @@
         {
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "function": "value_type_step",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "discard_new_parameter_use": {
+      "defect": "A repeated parameter keeps the prior type without joining the next use.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Some(prior) => join(prior, next),",
+          "replace": "Some(prior) => prior,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "merge_declaration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "emit_fallback_for_resolved_field": {
+      "defect": "The fallback runs even when a field type was resolved.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "    match resolved {\n        Some(found) => found,\n        None => fallback(),\n    }",
+          "replace": "    let missing = fallback();\n    match resolved {\n        Some(found) => found,\n        None => missing,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "resolved_type",
           "category": "precondition not satisfied"
         }
       ]
