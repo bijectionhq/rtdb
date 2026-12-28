@@ -22417,22 +22417,18 @@ rust/crates/local-log/src/simulation.rs	stepped	shell	joins the memory with new 
 rust/crates/local-log/src/site.rs	acquire	shell	takes the creation lock and marks a new creation where site_w40_step::claiming finds the path free
 rust/crates/local-log/src/site.rs	begin	shell	Locks images, clears the claimed site, creates its image directory and syncs the parent.
 rust/crates/local-log/src/site.rs	clear	shell	removes the parts of an unfinished creation
-rust/crates/local-log/src/site.rs	create	shell	orders the steps of a creation; unless and present answer for them
+rust/crates/local-log/src/site.rs	create	shell	Acquires the standalone claim and session lock before beginning creation.
 rust/crates/local-log/src/site.rs	create_registered	shell	Acquires the claim for registered_profile and clones its cache lock into the session when site_w40_step::exclusive requires it.
-rust/crates/local-log/src/site.rs	created	shell	removes the mark of an unfinished creation and syncs the directory
+rust/crates/local-log/src/site.rs	created	shell	Finishes a directory or simulated creation and reports AlreadyExists for an existing site.
 rust/crates/local-log/src/site.rs	directory	shell	names the paths of a site
-rust/crates/local-log/src/site.rs	directory_named	shell	names what a directory of a site shows
-rust/crates/local-log/src/site.rs	file_named	shell	names what an empty file of a site shows
 rust/crates/local-log/src/site.rs	finish	shell	publishes a creation by a rename, if site_w40_step::claiming finds it still its own
 rust/crates/local-log/src/site.rs	get	shell	reads one named file
 rust/crates/local-log/src/site.rs	guard	shell	shares the mark of the live replies unless a writer holds the images
 rust/crates/local-log/src/site.rs	guard_images	shell	takes the shared lock of the images
-rust/crates/local-log/src/site.rs	is_unfinished	shell	Projects the Creating variant from the marker lookup for simulated publication.
 rust/crates/local-log/src/site.rs	layout	shell	lists a directory; site_w40_step::observe and layout_of decide what it is
 rust/crates/local-log/src/site.rs	lock	shell	gives the images to one holder while no mark of another one lives
 rust/crates/local-log/src/site.rs	lock_images	shell	takes the exclusive lock of the images
 rust/crates/local-log/src/site.rs	locked	shell	passes on what became of a lock
-rust/crates/local-log/src/site.rs	marker	shell	Tries marker_for for each storage profile and returns the first matching mark.
 rust/crates/local-log/src/site.rs	names	shell	lists the files of a site
 rust/crates/local-log/src/site.rs	open	shell	looks for both directories and takes the lock; site_step::missing_part decides
 rust/crates/local-log/src/site.rs	open_registered	shell	Opens the published profile and takes a shared or session-long exclusive cache lock as directed by site_w40_step::exclusive before calling take.
@@ -22444,7 +22440,7 @@ rust/crates/local-log/src/site.rs	published	shell	checks readiness and names the
 rust/crates/local-log/src/site.rs	put	shell	writes one file whole and passes on each failure
 rust/crates/local-log/src/site.rs	remove	shell	removes one file and syncs its directory
 rust/crates/local-log/src/site.rs	require_ready	shell	reads the layout and words the answer of site_w40_step::opening
-rust/crates/local-log/src/site.rs	sighted	shell	reads the name, the kind and the length of one directory entry
+rust/crates/local-log/src/site.rs	sighted	shell	Reads each entry’s type, name and file size and delegates directory and empty file names to directory_named and file_named.
 rust/crates/local-log/src/site.rs	take	shell	Rechecks readiness under the image lock and syncs the site and image directories.
 rust/crates/local-log/src/site.rs	unless	shell	reads the kind of a failure; site_step::must_stop decides
 rust/crates/log/src/append_capacity.rs	acknowledge	shell	records demand and passes one timestamp and the same claim to the totals, window and pacing steps under the state lock

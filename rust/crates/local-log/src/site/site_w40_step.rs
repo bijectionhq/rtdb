@@ -8,6 +8,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(super) const LOCK: &str = "session.lock";
+pub(super) const IMAGE_LOCK: &str = "images.lock";
+pub(super) const LOG: &str = "log";
+pub(super) const IMAGES: &str = "images";
+pub(super) const CACHE_LOCK: &str = "cache.lock";
+
 /// The cache and directory ownership of a registered store.
 #[derive(Clone, Copy)]
 pub enum Kind {
@@ -246,6 +252,18 @@ pub(super) open spec fn labels(profile: Profile) -> (Seq<char>, Seq<char>) {
     }
 }
 
+pub(super) open spec fn recognized(name: Seq<char>) -> Option<Mark> {
+    if name == labels(Profile::Standalone).0 { Some(Mark::Creating(Profile::Standalone)) }
+    else if name == labels(Profile::Standalone).1 { Some(Mark::Ready(Profile::Standalone)) }
+    else if name == labels(Profile::Family).0 { Some(Mark::Creating(Profile::Family)) }
+    else if name == labels(Profile::Family).1 { Some(Mark::Ready(Profile::Family)) }
+    else if name == labels(Profile::Installation).0 { Some(Mark::Creating(Profile::Installation)) }
+    else if name == labels(Profile::Installation).1 { Some(Mark::Ready(Profile::Installation)) }
+    else if name == labels(Profile::Attachment).0 { Some(Mark::Creating(Profile::Attachment)) }
+    else if name == labels(Profile::Attachment).1 { Some(Mark::Ready(Profile::Attachment)) }
+    else { None }
+}
+
 }
 
 /// The file renamed at publication and its destination.
@@ -267,9 +285,51 @@ pub(crate) fn markers(profile: Profile) -> (&'static str, &'static str) {
         else if name@ == labels(profile).1 { Some(Mark::Ready(profile)) }
         else { None },
 ))]
-pub(super) fn marker_for(profile: Profile, name: &str) -> Option<Mark> {
+fn marker_for(profile: Profile, name: &str) -> Option<Mark> {
     let (creating, ready) = markers(profile);
     if name == creating { return Some(Mark::Creating(profile)); }
     if name == ready { return Some(Mark::Ready(profile)); }
     None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == recognized(name@)))]
+pub(super) fn marker(name: &str) -> Option<Mark> {
+    if let Some(mark) = marker_for(Profile::Standalone, name) { return Some(mark); }
+    if let Some(mark) = marker_for(Profile::Family, name) { return Some(mark); }
+    if let Some(mark) = marker_for(Profile::Installation, name) { return Some(mark); }
+    marker_for(Profile::Attachment, name)
+}
+
+#[cfg(any(feature = "sim", verus_keep_ghost))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (recognized(name@) matches Some(Mark::Creating(_))),
+))]
+pub(crate) fn is_unfinished(name: &str) -> bool {
+    matches!(marker(name), Some(Mark::Creating(_)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "log"@ || name@ == "images"@ { Sighting::Contents } else { Sighting::Foreign },
+))]
+pub(super) fn directory_named(name: &str) -> Sighting {
+    if name == LOG || name == IMAGES { Sighting::Contents } else { Sighting::Foreign }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "cache.lock"@ { Sighting::Shared }
+        else if name@ == "session.lock"@ { Sighting::Standalone }
+        else if name@ == "images.lock"@ { Sighting::Contents }
+        else { match recognized(name@) {
+            Some(mark) => Sighting::Marker(mark),
+            None => Sighting::Foreign,
+        } },
+))]
+pub(super) fn file_named(name: &str) -> Sighting {
+    if name == CACHE_LOCK { return Sighting::Shared; }
+    if name == LOCK { return Sighting::Standalone; }
+    if name == IMAGE_LOCK { return Sighting::Contents; }
+    match marker(name) {
+        Some(mark) => Sighting::Marker(mark),
+        None => Sighting::Foreign,
+    }
 }

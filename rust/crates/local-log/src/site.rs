@@ -24,16 +24,13 @@ use logkeeper_local::LocalMemory;
 mod site_step;
 use site_step::Part;
 mod site_w40_step;
-use site_w40_step::{Claiming, Layout, Mark, Opening, Sighting};
+use site_w40_step::{CACHE_LOCK, Claiming, IMAGE_LOCK, IMAGES, LOCK, LOG, Layout, Opening, Sighting, directory_named, file_named};
+#[cfg(feature = "sim")]
+pub(crate) use site_w40_step::is_unfinished;
 pub use site_w40_step::Kind;
 pub(crate) use site_w40_step::{Profile, markers, registered_profile};
 
-const LOCK: &str = "session.lock";
-const IMAGE_LOCK: &str = "images.lock";
-const LOG: &str = "log";
-const IMAGES: &str = "images";
 const STAGED: &str = ".tmp";
-const CACHE_LOCK: &str = "cache.lock";
 
 /// Another process, or another handle of this one, has the database open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,29 +109,6 @@ impl Site {
     }
 }
 
-fn marker(name: &str) -> Option<Mark> {
-    for profile in [Profile::Standalone, Profile::Family, Profile::Installation, Profile::Attachment] {
-        if let Some(mark) = site_w40_step::marker_for(profile, name) { return Some(mark); }
-    }
-    None
-}
-
-fn directory_named(name: &str) -> Sighting {
-    match name {
-        LOG | IMAGES => Sighting::Contents,
-        _ => Sighting::Foreign,
-    }
-}
-
-fn file_named(name: &str) -> Sighting {
-    match name {
-        CACHE_LOCK => Sighting::Shared,
-        LOCK => Sighting::Standalone,
-        IMAGE_LOCK => Sighting::Contents,
-        _ => marker(name).map_or(Sighting::Foreign, Sighting::Marker),
-    }
-}
-
 /// Every file of a site but those in its directories is empty.
 fn sighted(entry: &DirEntry) -> io::Result<Sighting> {
     let Ok(name) = entry.file_name().into_string() else { return Ok(Sighting::Foreign) };
@@ -143,9 +117,6 @@ fn sighted(entry: &DirEntry) -> io::Result<Sighting> {
     if !kind.is_file() || entry.metadata()?.len() != 0 { return Ok(Sighting::Foreign); }
     Ok(file_named(&name))
 }
-
-#[cfg(feature = "sim")]
-pub(crate) fn is_unfinished(name: &str) -> bool { matches!(marker(name), Some(Mark::Creating(_))) }
 
 fn layout(path: &Path) -> io::Result<Layout> {
     let entries = match fs::read_dir(path) {
@@ -429,6 +400,7 @@ impl Files for Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::site_w40_step::{Mark, marker};
 
     #[test]
     fn image_turns_share_replies_and_give_one_writer_all() {
@@ -447,11 +419,36 @@ mod tests {
     }
 
     #[test]
+    fn directories_and_empty_files_have_distinct_site_names() {
+        for name in ["log", "images"] {
+            assert!(matches!(directory_named(name), Sighting::Contents));
+            assert!(matches!(file_named(name), Sighting::Foreign));
+        }
+        assert!(matches!(file_named("session.lock"), Sighting::Standalone));
+        assert!(matches!(file_named("images.lock"), Sighting::Contents));
+        assert!(matches!(file_named("cache.lock"), Sighting::Shared));
+        for name in ["session.lock", "images.lock", "cache.lock", "ready.family"] {
+            assert!(matches!(directory_named(name), Sighting::Foreign));
+        }
+        for name in ["", "images.tmp", "creating.unknown", "ready.family.tmp"] {
+            assert!(matches!(file_named(name), Sighting::Foreign));
+            assert!(matches!(directory_named(name), Sighting::Foreign));
+        }
+    }
+
+    #[test]
     fn each_marker_identifies_its_profile_and_publication_state() {
         for profile in [Profile::Standalone, Profile::Family, Profile::Installation, Profile::Attachment] {
             let (creating, ready) = markers(profile);
             assert!(matches!(marker(creating), Some(Mark::Creating(owner)) if owner == profile));
             assert!(matches!(marker(ready), Some(Mark::Ready(owner)) if owner == profile));
+            assert!(matches!(file_named(creating), Sighting::Marker(Mark::Creating(owner)) if owner == profile));
+            assert!(matches!(file_named(ready), Sighting::Marker(Mark::Ready(owner)) if owner == profile));
+            #[cfg(feature = "sim")]
+            {
+                assert!(is_unfinished(creating));
+                assert!(!is_unfinished(ready));
+            }
         }
         assert!(marker("creating.unknown").is_none());
     }

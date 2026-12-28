@@ -54,7 +54,11 @@
     "proof::laws::a_prior_probe_ends_before_the_window": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_followed_head_is_another": "verification/verus/w40_c03_steps/laws.rs",
     "proof::site_w40_step::markers": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::site_w40_step::marker_for": "rust/crates/local-log/src/site/site_w40_step.rs"
+    "proof::site_w40_step::marker_for": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::marker": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::is_unfinished": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::directory_named": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::file_named": "rust/crates/local-log/src/site/site_w40_step.rs"
   },
   "controls": {
     "adapter_visible_ties": {
@@ -597,6 +601,74 @@
         {
           "file": "rust/crates/local-log/src/site/site_w40_step.rs",
           "function": "marker_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c03_local_log_marker": {
+      "defect": "Fails to recognize attachment markers by looking for family markers again.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "marker_for(Profile::Attachment, name)",
+          "replace": "marker_for(Profile::Family, name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c03_local_log_is_unfinished": {
+      "defect": "Treats a ready marker as an unfinished creation.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "matches!(marker(name), Some(Mark::Creating(_)))",
+          "replace": "matches!(marker(name), Some(Mark::Ready(_)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "is_unfinished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c03_local_log_directory_named": {
+      "defect": "Rejects the image directory as foreign.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "name == LOG || name == IMAGES",
+          "replace": "name == LOG"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "directory_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c03_local_log_file_named": {
+      "defect": "Treats a session lock as a file shared by every profile.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "if name == LOCK { return Sighting::Standalone; }",
+          "replace": "if name == LOCK { return Sighting::Shared; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "file_named",
           "category": "postcondition not satisfied"
         }
       ]
