@@ -62,12 +62,12 @@ async fn a_mixed_directory_batch_releases_only_the_successful_entries() {
 #[tokio::test]
 async fn confirm_scopes_refuses_every_scope_of_a_cell_whose_region_no_longer_answers() {
     use rtdb_domain::region_answer::RegionAnswer;
-    use rtdb_log::database_scope::CellWriteFence;
+    use rtdb_domain::write_fence::CellWriteFence;
 
     struct Region(std::sync::Mutex<RegionAnswer>);
 
     impl CellWriteFence for Region {
-        fn check(&self, _: &rtdb_domain::names::CellName) -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::ReadResult<()>> {
+        fn check(&self, _: &rtdb_domain::names::CellName) -> futures::future::BoxFuture<'_, std::result::Result<(), rtdb_domain::write_fence::WriteRefusal>> {
             Box::pin(async { Ok(()) })
         }
 

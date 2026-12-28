@@ -1806,13 +1806,13 @@ pub(super) mod tests {
     /// A cell whose newest cut covers `covered` of every database and lets a loss cost at most `limit` commits.
     struct Shipped { covered: std::sync::Mutex<Option<u64>>, limit: u64 }
 
-    impl rtdb_log::database_scope::CellWriteFence for Shipped {
-        fn check(&self, _: &rtdb_domain::names::CellName) -> rtdb_log::physical::BoxFuture<'_, rtdb_log::physical::ReadResult<()>> {
+    impl rtdb_domain::write_fence::CellWriteFence for Shipped {
+        fn check(&self, _: &rtdb_domain::names::CellName) -> futures::future::BoxFuture<'_, std::result::Result<(), rtdb_domain::write_fence::WriteRefusal>> {
             Box::pin(async { Ok(()) })
         }
 
-        fn coverage(&self, _: Uuid) -> Option<rtdb_log::database_scope::RegionCoverage> {
-            Some(rtdb_log::database_scope::RegionCoverage {
+        fn coverage(&self, _: Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> {
+            Some(rtdb_domain::write_fence::RegionCoverage {
                 covered: *self.covered.lock().unwrap(), open_erase: None, census_us: None, limit: std::num::NonZeroU64::new(self.limit),
             })
         }

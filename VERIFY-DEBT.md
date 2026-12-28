@@ -12984,3 +12984,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The workspace lock entries were edited by inspection only.
   Qualify PEM loading and renewal, role and scope mismatch, configured endpoints, primary and replica access, and operator signature verification against a hosted cluster.
   Check the CLI and service launch documents, including a non-writer denial and retries after a missing acknowledgement.
+
+- refactor(cell): keep regional write admission in RTDB (unverified)
+  Exercise store admission, suspension, unknown time, regional replacement and the check immediately before each mutation and retry.
+  Reconcile the retired custody roster and settler proofs with the scoped directory, feed sweep and served-log owner.
+  Confirm failed listings never advance a cursor and owed work cannot cancel a read.

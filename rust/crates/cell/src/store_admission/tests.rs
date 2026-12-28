@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bijection_effects::{Pause, Tick};
 use rtdb_cell_registers::records::StoreAdmissionEdit;
 use rtdb_domain::revision::RevisionSet;
-use rtdb_log::memory::KeeperCell;
+use rtdb_domain::time::TimeWindow;
 use rtdb_store::register::RegisterStore;
 
 use super::*;
@@ -50,23 +50,27 @@ impl Monotonic for SuspendClock {
     }
 }
 
+struct Clock(AtomicU64);
+
+impl TimeOracle for Clock {
+    fn time_window(&self) -> BoxFuture<'_, Result<TimeWindow>> {
+        Box::pin(async { Ok(TimeWindow::from_bound(self.0.load(Ordering::SeqCst), 100).unwrap()) })
+    }
+}
+
 struct Fixture {
-    keepers: KeeperCell,
     records: ControlRecords,
-    time: KeeperTime,
+    time: Clock,
     cell: CellName,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
-        keepers.set_time(NOW);
-        let scope = keepers.scope();
-        let log = rtdb_log::DatabaseLog::over(
-            rtdb_effects::system::monotonic(), Arc::new(keepers.handle(1)),
-            keepers.segment_keys(), keepers.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, &scope, uuid::Uuid::nil(),
-        );
-        Self { keepers, records: ControlRecords::on(RegisterStore::in_memory()), time: KeeperTime::new(&log), cell: scope.cell }
+        Self {
+            records: ControlRecords::on(RegisterStore::in_memory()),
+            time: Clock(AtomicU64::new(NOW as u64)),
+            cell: CellName::try_from("cell".to_owned()).unwrap(),
+        }
     }
 
     fn build(&self, revision: &str, enrollment: Option<Arc<dyn CellWriteFence>>) -> StoreAdmission {
@@ -84,7 +88,7 @@ impl Fixture {
 async fn work_admitted_under_an_older_generation_meets_the_current_one_and_a_rollback_admits_again() {
     let fixture = Fixture::new();
     let (a, unstated) = (fixture.build(&commit('a'), None), fixture.build("", None));
-    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Unreachable));
+    assert_eq!(a.check(&fixture.cell).await, Err(WriteRefusal::Unwitnessed));
 
     for build in [&a, &unstated] {
         build.observe(&fixture.time).await.unwrap();
@@ -94,17 +98,17 @@ async fn work_admitted_under_an_older_generation_meets_the_current_one_and_a_rol
     a.observe(&fixture.time).await.unwrap();
     unstated.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
-    assert_eq!(unstated.check(&fixture.cell).await, Err(Cause::Fenced));
+    assert_eq!(unstated.check(&fixture.cell).await, Err(WriteRefusal::Fenced));
 
     fixture.admit(1, &['b']).await;
     a.observe(&fixture.time).await.unwrap();
     assert!(!*a.admitted().borrow());
-    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Fenced));
+    assert_eq!(a.check(&fixture.cell).await, Err(WriteRefusal::Fenced));
 
     fixture.admit(2, &['a']).await;
     a.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
-    assert_eq!(a.check(&CellName::try_from("other".to_owned()).unwrap()).await, Err(Cause::Fenced));
+    assert_eq!(a.check(&CellName::try_from("other".to_owned()).unwrap()).await, Err(WriteRefusal::Fenced));
 }
 
 #[tokio::test]
@@ -115,9 +119,9 @@ async fn an_observation_serves_no_check_past_its_term_even_across_a_suspend() {
     a.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
     clock.suspend(Duration::from_micros(STORE_ADMISSION_TERM_MICROS as u64));
-    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Unreachable));
+    assert_eq!(a.check(&fixture.cell).await, Err(WriteRefusal::Unwitnessed));
 
-    fixture.keepers.set_time(NOW + STORE_ADMISSION_TERM_MICROS);
+    fixture.time.0.store((NOW + STORE_ADMISSION_TERM_MICROS) as u64, Ordering::SeqCst);
     a.observe(&fixture.time).await.unwrap();
     assert_eq!(a.check(&fixture.cell).await, Ok(()));
 }
@@ -127,8 +131,8 @@ async fn the_width_of_the_keeper_round_shortens_the_life_of_an_observation() {
     let fixture = Fixture::new();
     let a = fixture.build(&commit('a'), None);
     a.observe(&fixture.time).await.unwrap();
-    let round = fixture.time.witness().await.unwrap();
-    assert!(round.lower() < round.upper());
+    let round = fixture.time.time_window().await.unwrap();
+    assert!(round.lower().timestamp() < round.upper());
     let lives = a.observed.borrow().as_ref().unwrap().lives_us;
     assert!(lives > 0 && lives < STORE_ADMISSION_TERM_MICROS as u64);
     assert_eq!(step::lives_us(5, 5 + STORE_ADMISSION_TERM_MICROS, STORE_ADMISSION_TERM_MICROS), 0);
@@ -140,19 +144,19 @@ async fn a_host_without_a_suspend_counting_clock_writes_nothing() {
     let clock = Arc::new(SuspendClock::blind());
     let a = StoreAdmission::new(fixture.records.clone(), Cell::new("cell"), commit('a'), clock as _, None);
     a.observe(&fixture.time).await.unwrap();
-    assert_eq!(a.check(&fixture.cell).await, Err(Cause::Unreachable));
+    assert_eq!(a.check(&fixture.cell).await, Err(WriteRefusal::Unwitnessed));
 }
 
 #[tokio::test]
 async fn the_region_loss_enrollment_must_hold_as_well() {
     use rtdb_domain::region_answer::RegionAnswer;
-    use rtdb_log::database_scope::RegionCoverage;
+    use rtdb_domain::write_fence::RegionCoverage;
 
     struct Lost;
 
     impl CellWriteFence for Lost {
-        fn check(&self, _: &CellName) -> BoxFuture<'_, ReadResult<()>> {
-            Box::pin(async { Err(Cause::Fenced) })
+        fn check(&self, _: &CellName) -> BoxFuture<'_, std::result::Result<(), WriteRefusal>> {
+            Box::pin(async { Err(WriteRefusal::Fenced) })
         }
 
         fn region(&self) -> Option<RegionAnswer> { Some(RegionAnswer::Replaced) }
@@ -165,7 +169,7 @@ async fn the_region_loss_enrollment_must_hold_as_well() {
     let fixture = Fixture::new();
     let (alone, enrolled) = (fixture.build(&commit('a'), None), fixture.build(&commit('a'), Some(Arc::new(Lost))));
     enrolled.observe(&fixture.time).await.unwrap();
-    assert_eq!(enrolled.check(&fixture.cell).await, Err(Cause::Fenced));
+    assert_eq!(enrolled.check(&fixture.cell).await, Err(WriteRefusal::Fenced));
     assert!(*enrolled.admitted().borrow(), "a lost region does not make the node drain as an excluded build");
     assert_eq!(enrolled.region(), Some(RegionAnswer::Replaced));
     assert_eq!(alone.region(), None);

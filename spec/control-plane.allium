@@ -3164,3 +3164,7 @@ entity ScopeDueAdvance {
 -- Transport validation checks interval and bounds consistency and relies on a faithful authenticated same-cell producer for online provenance.
 
 -- Cell lifecycle, drain, recovery, pool feed and demand waits use the supplied monotonic clock.
+
+-- A cell write requires a live local admission and, where enrolled, a positive regional observation.
+-- A stale or absent sample supplies no authority even when the last observed revision was admitted.
+-- The interval width and the elapsed time including suspension both consume the admission term.

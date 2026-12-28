@@ -736,7 +736,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let damaged_receipts = records.require_versioned_terminal_receipts(&pool).await?;
     let runtime = database_runtime::install();
     let region = region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.writer));
-    let enrollment = region.clone().map(|region| region as Arc<dyn rtdb_log::database_scope::CellWriteFence>);
+    let enrollment = region.clone().map(|region| region as Arc<dyn rtdb_domain::write_fence::CellWriteFence>);
     #[cfg(feature = "servers")]
     let revision = rtdb_adapter_services::verbs::capabilities().revision;
     #[cfg(not(feature = "servers"))]

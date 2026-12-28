@@ -18,13 +18,14 @@ use enrollment_step as step;
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc, time::Duration};
 
 use bijection_effects::{Monotonic, RelayAnchor, Tick};
-use logkeeper_proto::{BoxFuture, ReadResult, Cause};
+use futures::future::BoxFuture;
+use rtdb_domain::write_fence::WriteRefusal;
 use parking_lot::Mutex;
 use rtdb_domain::names::CellName;
 use rtdb_dr_recovery::family_head::recovery::{RecoveryActivation, cell::WriterJournal};
 use rtdb_recovery_proof::{cell::{CellCoverageRead, WriterGeneration}, verified::verify_latest_cell_cut};
 use rtdb_domain::region_answer::{RegionAnswer, region_answer};
-use rtdb_log::database_scope::RegionCoverage;
+use rtdb_domain::write_fence::RegionCoverage;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
@@ -89,8 +90,8 @@ impl CellWriterEnrollment {
     }
 }
 
-impl rtdb_log::database_scope::CellWriteFence for CellWriterEnrollment {
-    fn check(&self, cell: &CellName) -> BoxFuture<'_, ReadResult<()>> {
+impl rtdb_domain::write_fence::CellWriteFence for CellWriterEnrollment {
+    fn check(&self, cell: &CellName) -> BoxFuture<'_, std::result::Result<(), WriteRefusal>> {
         let matches = cell == &self.generation.cell;
         Box::pin(async move {
             let serving = if matches {
@@ -103,8 +104,8 @@ impl rtdb_log::database_scope::CellWriteFence for CellWriterEnrollment {
             };
             match step::write_answer(matches, serving) {
                 step::Answer::Allow => Ok(()),
-                step::Answer::Fenced => Err(Cause::Fenced),
-                step::Answer::Unreachable => Err(Cause::Unreachable),
+                step::Answer::Fenced => Err(WriteRefusal::Fenced),
+                step::Answer::Unreachable => Err(WriteRefusal::Unwitnessed),
             }
         })
     }

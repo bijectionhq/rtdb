@@ -464,10 +464,10 @@ mod attempt {
         /// A cell that admits this process until it is told otherwise.
         struct Admitting(std::sync::atomic::AtomicBool);
 
-        impl rtdb_log::database_scope::CellWriteFence for Admitting {
-            fn check(&self, _: &rtdb_domain::names::CellName) -> rtdb_log::physical::BoxFuture<'_, rtdb_log::physical::ReadResult<()>> {
+        impl rtdb_domain::write_fence::CellWriteFence for Admitting {
+            fn check(&self, _: &rtdb_domain::names::CellName) -> futures::future::BoxFuture<'_, std::result::Result<(), rtdb_domain::write_fence::WriteRefusal>> {
                 let admits = self.0.load(std::sync::atomic::Ordering::SeqCst);
-                Box::pin(std::future::ready(if admits { Ok(()) } else { Err(Cause::Fenced) }))
+                Box::pin(std::future::ready(if admits { Ok(()) } else { Err(rtdb_domain::write_fence::WriteRefusal::Fenced) }))
             }
         }
 

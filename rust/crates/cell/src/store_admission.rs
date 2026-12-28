@@ -17,11 +17,12 @@
 use std::{sync::Arc, time::Duration};
 
 use bijection_effects::{Monotonic, RelayAnchor};
-use {logkeeper_proto::{BoxFuture, Cause, ReadResult}, logkeeper_law::rate_max_elapsed_us};
+use futures::future::BoxFuture;
+use rtdb_domain::write_fence::WriteRefusal;
 use rtdb_cell_registers::records::{ControlRecords, STORE_ADMISSION_TERM_MICROS};
 use rtdb_domain::names::CellName;
 use rtdb_domain::time::TimeOracle;
-use rtdb_log::database_scope::CellWriteFence;
+use rtdb_domain::write_fence::CellWriteFence;
 use rtdb_store::register::Cell;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
@@ -46,8 +47,6 @@ struct Observation {
     begun: RelayAnchor,
     /// The true time after `begun` for which the observation serves checks.
     lives_us: u64,
-    /// The rate error that this host's clock may have.
-    rate_ppm: u32,
 }
 
 /// Monitor: the newest observation of the cell's admission record, shared by every seat of the node.
@@ -96,8 +95,7 @@ impl StoreAdmission {
         let generation = step::generation_of(record.as_ref().map(|record| record.generation));
         let admitted = step::is_admitted(record.map(|record| record.admits(&self.revision)));
         let lives_us = step::lives_us(witnessed.lower().bound_us(), witnessed.upper().0, STORE_ADMISSION_TERM_MICROS);
-        let rate_ppm = rtdb_domain::lapse::HOST_SLOWEST_RATE_PPM;
-        self.observed.send_replace(Some(Observation { generation, admitted, begun, lives_us, rate_ppm }));
+        self.observed.send_replace(Some(Observation { generation, admitted, begun, lives_us }));
         self.admitted.send_if_modified(|current| step::turns(std::mem::replace(current, admitted), admitted));
         Ok(())
     }
@@ -113,27 +111,28 @@ impl StoreAdmission {
     }
 
     /// A host without a clock that counts a suspend knows no age, so its observation serves nothing.
-    fn judge(&self) -> ReadResult<()> {
+    fn judge(&self) -> std::result::Result<(), WriteRefusal> {
         let observation = self.observed.borrow().clone();
         let aged = observation.as_ref().and_then(|observed| {
             let (_, _, elapsed) = observed.begun.observe(&self.monotonic)?;
-            let age_us = rate_max_elapsed_us(step::counted_us(elapsed.as_nanos())?, observed.rate_ppm)?;
+            let counted = Duration::from_micros(step::counted_us(elapsed.as_nanos())?);
+            let age_us = rtdb_domain::relay::elapsed_bound_us(counted)?;
             Some((observed.admitted, age_us, observed.lives_us))
         });
         match step::judged(aged) {
             Judgment::Admitted => Ok(()),
-            Judgment::Unobserved => Err(Cause::Unreachable),
+            Judgment::Unobserved => Err(WriteRefusal::Unwitnessed),
             Judgment::Fenced => {
                 let generation = step::generation_of(observation.map(|observed| observed.generation));
                 tracing::warn!(revision = %self.revision, generation, "This build may no longer write in its cell");
-                Err(Cause::Fenced)
+                Err(WriteRefusal::Fenced)
             }
         }
     }
 }
 
 impl CellWriteFence for StoreAdmission {
-    fn check(&self, cell: &CellName) -> BoxFuture<'_, ReadResult<()>> {
+    fn check(&self, cell: &CellName) -> BoxFuture<'_, std::result::Result<(), WriteRefusal>> {
         let enrollment = self.enrollment.as_ref().map(|enrollment| enrollment.check(cell));
         let own = cell.as_str() == self.cell.as_str();
         Box::pin(async move {
@@ -141,7 +140,7 @@ impl CellWriteFence for StoreAdmission {
                 enrollment.await?;
             }
             if !own {
-                return Err(Cause::Fenced);
+                return Err(WriteRefusal::Fenced);
             }
             self.judge()
         })
@@ -151,7 +150,7 @@ impl CellWriteFence for StoreAdmission {
         self.enrollment.as_ref().and_then(|enrollment| enrollment.region())
     }
 
-    fn coverage(&self, database: uuid::Uuid) -> Option<rtdb_log::database_scope::RegionCoverage> {
+    fn coverage(&self, database: uuid::Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> {
         self.enrollment.as_ref().and_then(|enrollment| enrollment.coverage(database))
     }
 }
