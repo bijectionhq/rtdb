@@ -142,6 +142,19 @@ async fn read_manifest(store: &UnitStore, key: &ObjectKey) -> Result<(Manifest, 
         }
     }
 
+/// Start a fresh test store after compaction retired an entire prefix.
+#[cfg(feature = "test-support")]
+pub async fn seed_retired_prefix(store: &UnitStore, domain: &str, database: Uuid, through: Lsn) -> Result<()> {
+    let key = receipt_seals::prefix(domain, database)?.object("manifest")?;
+    let compacted = Manifest { retired_through: through, packs: Vec::new() };
+    if !matches!(store.create(&key, compacted.encode()).await?, CreateOutcome::Created(_)) {
+        return Err(rtdb_value::error::Anomaly::from_code(
+            crate::errors::SEAL_INDEX_FORMAT, "An initial archive manifest must be created on an empty store",
+        ));
+    }
+    Ok(())
+}
+
 impl<'a> Archive<'a> {
     pub fn new(store: &'a UnitStore, domain: &'a str, database: Uuid, replication: Replication) -> Self {
         Self { store, domain, database, replication }

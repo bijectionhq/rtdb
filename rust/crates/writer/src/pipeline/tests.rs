@@ -5822,6 +5822,7 @@ mod erasure;
 mod floor_raise;
 mod log_pressure;
 pub(super) mod seated;
+mod trim;
 mod suspension;
 
 /// `db_id`'s root objects, oldest first, with the published position and top digest each names.
