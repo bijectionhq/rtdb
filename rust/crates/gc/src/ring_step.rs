@@ -183,16 +183,16 @@ pub fn catalog_name_budget_exceeded(len: usize, max_names: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (recorded && !named)))]
-pub(super) fn lost_inventory(named: bool, recorded: bool) -> bool {
+pub fn lost_inventory(named: bool, recorded: bool) -> bool {
     !named && recorded
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (named && late > 0)))]
-pub(super) fn withdraw_beside_claims(named: bool, late: usize) -> bool {
+pub fn withdraw_beside_claims(named: bool, late: usize) -> bool {
     named && late != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (absent && opens)))]
-pub(super) fn probe_lost_name(absent: bool, opens: bool) -> bool {
+pub fn probe_lost_name(absent: bool, opens: bool) -> bool {
     absent && opens
 }

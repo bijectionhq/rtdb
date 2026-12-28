@@ -240,7 +240,7 @@ impl Columns {
     }
 
     fn batch(self, metadata: BTreeMap<String, String>, unformed: &'static str) -> Result<RecordBatch, Status> {
-        let schema = Arc::new(Schema::new_with_metadata(self.fields, metadata.into_iter().collect()));
+        let schema = Arc::new(Schema::new_with_metadata(self.fields, metadata));
         RecordBatch::try_new(schema, self.arrays).map_err(|_| invalid(unformed))
     }
 }

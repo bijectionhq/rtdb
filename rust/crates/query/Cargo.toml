@@ -11,7 +11,7 @@ verify = true
 
 [features]
 # Statements whose delivery nothing judges, which only tests start.
-test-support = []
+test-support = ["dep:rtdb-keys"]
 verus = [
     "bijection-effects/verus",
     "rtdb-blob/verus",
@@ -49,6 +49,8 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-eval.workspace = true
 rtdb-query-operators.workspace = true
 rtdb-query-scan.workspace = true
+rtdb-ipc.workspace = true
+rtdb-keys = { workspace = true, features = ["test-support"], optional = true }
 rtdb-fold-core.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
@@ -84,7 +86,6 @@ tokio.workspace = true
 tempfile.workspace = true
 bytes.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
-rtdb-ipc.workspace = true
 
 [lints]
 workspace = true

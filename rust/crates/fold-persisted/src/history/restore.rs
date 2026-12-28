@@ -342,6 +342,13 @@ impl Lineage {
     /// The incarnation that every later version belongs to: the marker of the newest restore, or 0 at birth.
     pub fn newest_incarnation(&self) -> u64 { restore_step::incarnation(self.last_restore_marker()) }
 
+    pub fn check_feed_resume(&self, after: u64) -> Result<()> {
+        match self.undone_restore(after) {
+            Some(mark) => Err(feed_restored(mark)),
+            None => Ok(()),
+        }
+    }
+
     /// The restore that a change feed resuming after `after` reports before any page: the newest that undid the cursor, else
     /// the newest that the cursor is the cap of. A cursor at the cap resumes past the marker with no rebuild, unless an erase
     /// of the interval removed a row its reader may hold (`PastRestore`). One above it rebuilds from the cap.

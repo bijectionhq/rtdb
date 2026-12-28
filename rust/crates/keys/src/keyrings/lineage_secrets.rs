@@ -9,6 +9,7 @@ use rtdb_effects::plan::drive;
 use rtdb_domain::erasure_assurance::ErasureAssurance;
 use rtdb_value::{error::Anomaly, ordered_hex::hex_bytes};
 use tokio::sync::OnceCell;
+use uuid::Uuid;
 
 use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, LeaseUse, Leases, UNLEASED}, page};
 use crate::bucket::{self, Unfit, alone_drift, of_recovery, pair_drift};

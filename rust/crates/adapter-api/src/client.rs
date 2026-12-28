@@ -214,8 +214,8 @@ where
         &mut self,
         commands: impl IntoStreamingRequest<Message = data::ChangesCommand>,
     ) -> Result<Response<Streaming<data::ChangesReply>>, Status> {
+        let request = commands.into_streaming_request().map(|commands| commands.map(rpc::interest).boxed());
         self.ready().await?;
-        let request = commands.into_streaming_request().map(|commands| commands.map(rpc::interest));
         self.inner.streaming(request, PathAndQuery::from_static(rtdb_paths::CHANGES), Projection::new(rpc::changes)).await
     }
 

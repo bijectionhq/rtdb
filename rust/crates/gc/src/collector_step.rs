@@ -95,12 +95,12 @@ pub fn is_outstanding(regions: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!(!tombstone && !destroyed))))]
-pub(super) fn hold_released(tombstone: bool, destroyed: bool) -> bool {
+pub fn hold_released(tombstone: bool, destroyed: bool) -> bool {
     tombstone || destroyed
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (destroys && marked)))]
-pub(super) fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {
+pub fn check_unconfirmed_holds(destroys: bool, marked: bool) -> bool {
     destroys && marked
 }
 

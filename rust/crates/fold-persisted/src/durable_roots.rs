@@ -1048,7 +1048,11 @@ fn encode_empty_bare(
 ) -> Result<()> {
     bytes.put_u8(EMPTY);
     bytes.put_u64(crate::sections::FOLD_ENCODER);
-    bytes.put_slice(&image(&stored::EmptyBirth { window: window_micros(window)?, terms: stored_terms(terms), lost: lost.map(Uuid::into_bytes) }));
+    let lost = match lost {
+        None => stored::Predecessor::None,
+        Some(id) => stored::Predecessor::Lost { database: id.into_bytes() },
+    };
+    bytes.put_slice(&image(&stored::EmptyBirth { window: window_micros(window)?, terms: stored_terms(terms), lost }));
     Ok(())
 }
 
@@ -1088,7 +1092,10 @@ fn decode_empty_bare(bytes: &[u8]) -> Result<ColdRoot> {
         .map_err(|_| malformed("an empty birth root is truncated, or its lineage policy or loss predecessor is malformed"))?;
     let window = decoded_window(head.window)?;
     let terms = birth_terms(&head.terms)?;
-    let lost = head.lost.map(Uuid::from_bytes);
+    let lost = match head.lost {
+        stored::Predecessor::None => None,
+        stored::Predecessor::Lost { database } => Some(Uuid::from_bytes(database)),
+    };
     if !bytes.is_empty() { return Err(malformed("an empty birth root ends with its lineage policy")); }
     Ok(ColdRoot::Empty { window, terms, lost, custody_edep: None })
 }

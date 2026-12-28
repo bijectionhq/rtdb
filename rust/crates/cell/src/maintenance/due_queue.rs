@@ -1504,7 +1504,7 @@ impl DueRegisters<'_> {
 
     /// One attempt to take `marker` off its subject's index ([`unindex_run`]). `None`: somebody else changed the index after it
     /// was read.
-    async fn unindex(&self, marker: &DueMarker, wanted: Wanted<'_>) -> Result<Option<Cleared>> {
+    async fn unindex(&self, marker: &DueMarker, wanted: Wanted) -> Result<Option<Cleared>> {
         let disposing = matches!(wanted, Wanted::Generation(_, Clearing::Dispose));
         let key = &subject_key(&marker.pool, marker.subject())?;
         let port = |act| async move {
@@ -1520,7 +1520,7 @@ impl DueRegisters<'_> {
 
     /// Carries out one act of [`unindex_run`] on the index at `key`. An error says nothing of whether a write landed.
     async fn unindex_act(
-        &self, marker: &DueMarker, wanted: Wanted<'_>, key: &str, act: unindex_run::Act<(Tagged<MarkerIndex>, DueWork), DueWork>,
+        &self, marker: &DueMarker, wanted: Wanted, key: &str, act: unindex_run::Act<(Tagged<MarkerIndex>, DueWork), DueWork>,
     ) -> Result<unindex_run::Told<(Tagged<MarkerIndex>, DueWork), DueWork, Anomaly>> {
         use unindex_run::{Act, Told};
         Ok(match act {
@@ -1536,7 +1536,7 @@ impl DueRegisters<'_> {
     }
 
     async fn unindex_read(
-        &self, marker: &DueMarker, wanted: Wanted<'_>, key: &str,
+        &self, marker: &DueMarker, wanted: Wanted, key: &str,
     ) -> Result<unindex_run::Told<(Tagged<MarkerIndex>, DueWork), DueWork, Anomaly>> {
         use unindex_run::Told;
         let Some(mut index) = read_env::<MarkerIndex>(self.store, key, DUE_FORMAT).await? else { return Ok(Told::Gone) };
@@ -1546,7 +1546,7 @@ impl DueRegisters<'_> {
 
     /// What `wanted` says of `entry`, which was taken out of `index`.
     fn unindex_entry(
-        marker: &DueMarker, wanted: Wanted<'_>, index: Tagged<MarkerIndex>, entry: IndexedMarker,
+        marker: &DueMarker, wanted: Wanted, index: Tagged<MarkerIndex>, entry: IndexedMarker,
     ) -> Result<unindex_run::Told<(Tagged<MarkerIndex>, DueWork), DueWork, Anomaly>> {
         use unindex_run::Told;
         if let Wanted::Generation(generation, clearing) = wanted {
@@ -1623,7 +1623,7 @@ fn finish_unindex_end(end: unindex_run::End<DueWork, Anomaly>, key: &str) -> Res
 
 /// Which write of a marker is taken off the index.
 #[derive(Clone, Copy)]
-enum Wanted<'a> {
+enum Wanted {
     /// The marker of this generation, in whatever write of the index.
     Generation(uuid::Uuid, Clearing),
 }

@@ -584,7 +584,7 @@ impl DbHead {
     /// each capped file of unit index entries whole, since such a file carries no unit filter: behind compaction, which a busy
     /// database never finishes, that would have no end.
     pub fn uncaps_first(&self, table: &TableRef) -> bool {
-        self.declares_accelerators(table) || self.undid_versions() && rtdb_domain::typed_tables::is_units(table)
+        self.declares_accelerators(table) || self.index.lineage.undid_versions() && rtdb_domain::typed_tables::is_units(table)
     }
 
     pub fn ancestors(&self) -> &[Ancestor] { self.index.lineage.ancestors() }
@@ -715,6 +715,22 @@ impl DbHead {
 
     pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.index.lineage.check_feed_resume(after) }
 
+    pub fn receipt_undone(&self, position: u64) -> bool { self.index.lineage.receipt_undone(position) }
+
+    pub fn last_undo(&self) -> Option<rtdb_value::coord::Version> {
+        self.index.lineage.last_undo().map(rtdb_value::coord::Version)
+    }
+
+    pub fn undid_versions(&self) -> bool {
+        self.index.lineage.undid_versions()
+    }
+
+    pub fn may_hold_undone(&self, first: rtdb_value::coord::Version, through: rtdb_value::coord::Version) -> bool {
+        self.index.lineage.may_hold_undone(first.0, through.0)
+    }
+
+    pub fn restore_coverage(&self, floor: u64) -> crate::history::RestoreCoverage { self.index.lineage.restore_coverage(floor) }
+
     pub fn fork_edge(&self) -> Option<ForkEdge> { self.index.lineage.edge() }
 
     pub fn feed_bound(&self, after: u64, upper: u64) -> Result<crate::history::restore::FeedBound> {
@@ -811,7 +827,7 @@ impl DbHead {
 
     /// The latest restore marker at the cut, or birth for the first incarnation.
     pub fn incarnation_at(&self, position: u64) -> u64 {
-        match self.restore_coverage(position) {
+        match self.index.lineage.restore_coverage(position) {
             RestoreCoverage::Last(mark) => mark.at,
             RestoreCoverage::None => 0,
         }

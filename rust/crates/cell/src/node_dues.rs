@@ -159,6 +159,61 @@ pub trait PoolDueWork: Send + Sync {
     /// Until when the family of `db` can be imported, for a `db` that recorded its birth as an import from a lost region and
     /// was never admitted to disposal. `None` for any other database.
     async fn import_window(&self, db: Db) -> Result<Option<rtdb_reclaim::ImportWindow>>;
+
+    /// Whether the follow-up `after` of an erase of `issuer` is still owed by its owner, read from the erase's ledger
+    /// entry and progress records alone, waking no database (SHARD-v2 R52, R53): `false` once the owner's witness is
+    /// recorded, so a due fired again does nothing. Refused retryably while the erase has not reached what it waits on.
+    async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool>;
+    /// Runs the follow-up `after` of an erase of `issuer` on the writer of `issuer` this node holds, and records what it
+    /// witnessed among the erase's progress records (SHARD-v2 R52, R53). Refused retryably where no writer is held here,
+    /// and while the owner's witness is not recorded. Route a remote owner through its current seat.
+    async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
+    /// Reviews whether `member`'s log frames at or before the erase at `position` of `issuer`, and its stored images and
+    /// uploads from before it, are destroyed, and near the erase's deadline drives the drops and collection still owed.
+    /// `Done` only once the erase records the destruction of both.
+    async fn destroy_frames(&self, issuer: Db, position: u64, member: Db) -> Result<FireOutcome>;
+    /// Witnessed lower bound for judging when the next scope visit is due.
+    async fn hold_close_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp>;
+    /// Closes the issuer's legal-hold fences at its currently held writer.
+    async fn hold_fence_close(&self, issuer: HoldFenceClose) -> Result<HoldCloseOutcome>;
+    /// Runs an application-contributed [`AppDue`] entry.
+    async fn run_app_due(&self, db: Db, app: &AppDue) -> Result<FireOutcome>;
+    /// Gives the writer of `db` that a due seated here its serving region, or parks it where none can serve.
+    async fn serve_woken(&self, db: Db);
+}
+
+/// What the awake timer does with a `Open` head.
+#[derive(Debug, PartialEq, Eq)]
+enum AwakeAct {
+    /// Ask the live writer for what the due was armed for.
+    Ask,
+    /// Wake under this basis.
+    Wake(WakeBasis),
+    /// Seat over the exact `Open` revision whose segment a certified quorum fence confirmed.
+    Recover(ConfirmedSegmentFence),
+}
+
+/// What the exact standing read of another node's bound writer settles before any quorum-fence round.
+#[derive(Debug, PartialEq, Eq)]
+enum AwakeStanding {
+    /// The standing alone decides: a writer live at read start is asked, and a settled absence fences.
+    Act(AwakeAct),
+    /// Neither live nor settled absent: only a certified quorum fence of the head's own segment recovers it.
+    ProveFence,
+}
+
+/// The awake step the exact standing of the head's bound writer decides. A writer whose own advertisement lease was
+/// live at read start is asked to end the wait itself, without any quorum round. A settled absence fences over the exact
+/// predecessor it names. Anything else leaves recovery to a certified quorum fence.
+fn awake_standing(standing: NamedWriter) -> AwakeStanding {
+    match standing {
+        NamedWriter::Live => AwakeStanding::Act(AwakeAct::Ask),
+        NamedWriter::Absent(absence) => {
+            absence.trace_nomination();
+            AwakeStanding::Act(AwakeAct::Wake(WakeBasis::Absent(absence)))
+        }
+        NamedWriter::Unknown => AwakeStanding::ProveFence,
+    }
 }
 
 /// What the wake of an awake due leaves to do. `None`: this node writes the database now, and its writer is asked like a
@@ -505,7 +560,7 @@ impl NodePoolDueWork {
         use rtdb_erasure::HistoryWriter;
         let collection = self.databases.collection();
         let opener = self.databases.opener();
-        match (collection.history_writer_needed(&opener.domain_floor(), log, head, opener.destroyed_stores()).await?, &head.value) {
+        match (collection.history_writer_needed(&opener.domain_floor(), log, head).await?, &head.value) {
             (HistoryWriter::NotNeeded, _) => {}
             // The writer cannot know which root is damaged: only this pass read the object. It can sit on another node.
             (HistoryWriter::ReplaceRoot(root), Head::Open { .. }) => {
@@ -1384,6 +1439,10 @@ impl NodeDueExecutor {
             DuePurpose::ReceiptReclamation { .. } => self.maintain(db, &MaintenanceWork::Pass).await,
             DuePurpose::FinishErase => self.maintain(db, &MaintenanceWork::FinishErase).await,
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
+            _ => Err(Anomaly::from_code(
+                rtdb_cell_registers::errors::DUE_EXECUTOR,
+                format!("Unexpected maintenance due purpose for {db}"),
+            )),
         }
     }
     fn classify_maintenance(state: HeadFireState, work: &MaintenanceWork) -> MaintenanceAction {

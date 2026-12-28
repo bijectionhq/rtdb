@@ -58,7 +58,9 @@ mod query_cpu;
 pub use side_indexes::SideIndexes;
 pub use external::{ExternalComparison, ExternalCatalogs, ExternalFilter, ExternalPartition, ExternalScan, ExternalTableName, ExternalTableSource, ExternalTables};
 pub use scan_admission::{LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot, LanePermit, ScanAdmissionBudget, TrafficLane};
-pub use context::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, HeldJudgement, LostFile, MaterializedDelivery, MemoryDatabase, Observation, QueryAdmission, QueryBinding, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings, Unguarded};
+pub use context::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, HeldJudgement, LostFile, MaterializedDelivery, Observation, QueryAdmission, QueryBinding, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings, Unguarded};
+#[cfg(any(test, feature = "test-support"))]
+pub use context::MemoryDatabase;
 pub use rtdb_lang::Asker;
 pub use scan::evaluate_fragment;
 pub use cursor::{PreparedQuery, QueryCursor};

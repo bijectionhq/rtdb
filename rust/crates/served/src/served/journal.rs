@@ -118,7 +118,7 @@ impl ServedLog {
     ) -> Result<(Self, ServedLedger), ServedLogError> {
         let head = match reads.head(&log).await.map_err(ServedLogError::Read)? {
             Some(head) => head,
-            None => match heads.birth(&log, Birth::empty(log.log, root_digest(SERVED_ROOT))).await {
+            None => match heads.birth(&log, Birth::empty(root_digest(SERVED_ROOT))).await {
                 Ok(head) => head,
                 Err(error) if is_raced(error.definite()) => {
                     reads.head(&log).await.map_err(ServedLogError::Read)?.ok_or(ServedLogError::Read(Cause::Busy))?

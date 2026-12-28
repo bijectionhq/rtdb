@@ -91,7 +91,7 @@ pub struct FamilyIngress {
 /// Run the caller while the family members and the ingress are live, then drain the hosts.
 pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) -> T) -> T {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
-    use rtdb_adapter_api::admin::observation::v1::PoolEnvelopeRequest;
+    use rtdb_adapter_api::peer::directory::v1::PoolEnvelopeRequest;
     use rtdb_identity::ingress::ClientPoolTrust;
     use rtdb_net::Network;
     use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
@@ -171,7 +171,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     for pool in ["pool-a", "pool-b"] {
         let capabilities = tokio::time::timeout(within, async {
             loop {
-                let read = call(pool).map(|_| rtdb_adapter_api::v1::tables::Empty {});
+                let read = call(pool).map(|_| rtdb_adapter_api::v1::CapabilitiesRequest {});
                 match data.capabilities(read).await {
                     Err(status) if status.code() == tonic::Code::Unavailable => tokio::time::sleep(Duration::from_millis(100)).await,
                     result => break result.unwrap().into_inner(),
@@ -191,14 +191,14 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let local_id = Db(uuid::Uuid::new_v4());
     let local_name = rtdb_cell_registers::name::DatabaseName::parse("family-local").unwrap();
     let local = nodes[0].1.node_agent().acts().fork(
-        root_id, local_id, &local_name, 0, None, None, None,
+        root_id, local_id, &local_name, 0, None, None,
     ).await.unwrap();
     assert!(matches!(local, rtdb_cell_registers::records::LifecycleOutcome::Forked { child, pool, .. }
         if child == local_id && pool.as_str() == "pool-a"));
     let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
     let child_name = rtdb_cell_registers::name::DatabaseName::parse("family-child").unwrap();
     let fork = nodes[1].1.node_agent().acts().fork(
-        root_id, child_id, &child_name, 0, None, None, None,
+        root_id, child_id, &child_name, 0, None, None,
     ).await.unwrap();
     assert!(matches!(fork, rtdb_cell_registers::records::LifecycleOutcome::Forked { child, pool, .. }
         if child == child_id && pool.as_str() == "pool-b"));

@@ -32,7 +32,6 @@ pub struct Held {
     pub resolutions: usize,
     /// Erases that name their rows in several entries, and what is known of them.
     pub parts: usize,
-    /// Protections of which a generation was purged.
 }
 
 #[cfg(verus_keep_ghost)]

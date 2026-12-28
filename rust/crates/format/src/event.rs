@@ -24,7 +24,7 @@ pub use crate::batch::event_columns::{
 pub(crate) use crate::batch::event_columns::COMMIT_POSITION_FIELD;
 
 /// The columns that an erase empties in the rows that it leaves. A page keeps room for the nulls that they gain.
-pub const EVIDENCE_FIELDS: [&str; 2] = rtdb_ipc::canonical::PATCHED_COLUMNS;
+pub const EVIDENCE_FIELDS: [&str; 1] = rtdb_ipc::canonical::PATCHED_COLUMNS;
 
 pub fn entity_key_field() -> Field {
     Field::new(ENTITY_KEY_FIELD, DataType::Binary, false)

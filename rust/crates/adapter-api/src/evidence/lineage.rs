@@ -61,8 +61,8 @@ impl ReplyVerifier<'_> {
         let wire = required(&entry.opening)?;
         let salt: [u8; 32] = wire.salt.as_ref().try_into().map_err(|_| malformed())?;
         let opening = RestoredRecordOpening::from_plaintext(salt, &wire.plaintext)?;
-        // `admit_writer` has held both frames to this cell.
-        let same_feed = frame.genesis.feed_key == first.genesis.feed_key;
+        // `admit_writer` has held both frames to this cell and database.
+        let same_feed = frame.genesis.log_ref.same_log(&first.genesis.log_ref);
         if !lineage_w41_step::is_restore(opening.verifies_commitment(&commitment)?, anchor.admits(&opening.fields, true, same_feed)) {
             return Err(Invalid::Identity.anomaly());
         }

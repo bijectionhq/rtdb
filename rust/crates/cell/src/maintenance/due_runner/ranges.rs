@@ -194,7 +194,7 @@ impl Sources<Tenure<bijection_effects::Tick>, ShardNews> for ShardDesk<'_> {
         let Self { runner, family, subscription, review_range, seen, standby, .. } = self;
         let (family, seen) = (&*family, &*seen);
         vec![
-            (TenureSource::Repair, repair_due(self.runner.monotonic.as_ref(), repair_at).boxed()),
+            (TenureSource::Repair, repair_due(runner.monotonic.as_ref(), repair_at).boxed()),
             (TenureSource::Child, Standby::joined(standby).map(|()| ShardNews::ChildEnded).boxed()),
             (TenureSource::Dues, runner.until_wall(next).map(|()| ShardNews::Woke).boxed()),
             (TenureSource::Sweep, future::ready(ShardNews::Woke).boxed()),

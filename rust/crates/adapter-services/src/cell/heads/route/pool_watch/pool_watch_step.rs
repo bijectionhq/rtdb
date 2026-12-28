@@ -182,7 +182,6 @@ pub(super) fn seal_cut(
     Some(at)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
 /// An undelivered prior advance takes precedence even over a missing observation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if overdue { Err(incomplete) } else { Ok(change) },

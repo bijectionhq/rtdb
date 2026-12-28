@@ -385,8 +385,6 @@ pub(super) struct RetentionPlan {
     pin: Option<Timestamp>,
     log: rtdb_log::segment_log::SegmentLog,
     observed: Versioned<Head>,
-    /// [`WriterCore::loss_start`] when the plan was made. The root this plan prepares is not registered yet.
-    loss_start: Option<Version>,
     tip: CutTip,
     consumed: rtdb_log::segment_log::ImageEnd,
     memory: Arc<MemoryBudget>,
@@ -1652,9 +1650,8 @@ impl FlushWriter<'_> {
         let Some(tip) = image.basis.pending_tip(self.database.require_prefix()?) else { return Ok(None) };
         let Some(consumed) = self.database.require_prefix()?.cut.as_ref().map(|cut| cut.consumed) else { return Ok(None) };
         let observed = self.database.flush_read().policy_head(epoch).await?.into_head();
-        let loss_start = self.database.loss_start().await?;
         Ok(Some(RetentionPlan {
-            loss_start, pages: image, snapshot: self.database.fork_history().retention_snapshot()?,
+            pages: image, snapshot: self.database.fork_history().retention_snapshot()?,
             pin: self.database.pinned_floor_time(), log: self.database.db_log.clone(), observed, tip, consumed,
             memory: Arc::clone(&self.database.options.memory), clock: self.database.monotonic(),
             #[cfg(test)]

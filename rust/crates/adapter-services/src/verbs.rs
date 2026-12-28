@@ -155,8 +155,6 @@ impl SubmitSession {
 type ReadBasis = (
     proto::Cut,
     Option<proto::ReadCutEvidence>,
-    u32,
-    Bytes,
     Option<typed_wire::SpeculativeReadHeader>,
 );
 

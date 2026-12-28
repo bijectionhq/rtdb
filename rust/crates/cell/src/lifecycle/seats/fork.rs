@@ -262,8 +262,6 @@ impl Seats {
             .inspect_err(|refused| self.report_refused_fork(Db(registered.fork().parent), refused))
     }
 
-    }
-
     pub(crate) async fn verify_fork_log_cut(&self, parent: Db, cut: TerminalCut, seal: &[u8]) -> Result<()> {
         let observed = self.observe(parent).await?.ok_or_else(evidence_mismatch)?;
         self.verify_fork_log_cut_at(parent, &observed, cut, seal).await

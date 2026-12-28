@@ -19,7 +19,7 @@ impl DatabaseHandle {
         match local_admission(namespace, visibility, DecisionScope::unrestricted()) {
             Some((namespace, visibility)) => self.writes.transact_admitted(request, visibility, namespace).await,
             None => self.writes.transact(request).await,
-        }.map(Receipt::into_answer)
+        }
     }
 
     pub async fn transact_scoped(
@@ -29,17 +29,16 @@ impl DatabaseHandle {
             ScopedVisibility::Admitted(value) => value,
             ScopedVisibility::FromScope(scope) => ScopeFilter::scoped(scope.clone()).for_decision(),
         };
-        self.writes.transact_scoped(self.kernel_request(request), labels, receipt_namespace, visibility)
-            .await.map(Receipt::into_answer)
+        self.writes.transact_scoped(self.kernel_request(request), labels, receipt_namespace, visibility).await
     }
 
     pub async fn transact_at_epoch(&self, request: OrderedTransaction, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
         request.require_unrestricted_decision()?;
-        self.writes.transact_at_epoch(self.kernel_request(request), epoch, expiry).await.map(Receipt::into_answer)
+        self.writes.transact_at_epoch(self.kernel_request(request), epoch, expiry).await
     }
 
     pub async fn tx_status(&self, key: &rtdb_domain::retry_identity::RetryIdentity) -> Result<Receipt> {
-        self.writes.tx_status(key).await.map(Receipt::into_answer)
+        self.writes.tx_status(key).await
     }
 
     /// `TxStatus` for a receipt that its request anchored at `anchor`, in receipt `namespace`. The place is a part of the
@@ -47,7 +46,7 @@ impl DatabaseHandle {
     pub async fn tx_status_at(
         &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, anchor: Place,
     ) -> Result<Receipt> {
-        self.writes.anchored_receipt(key, namespace, anchor, rtdb_tx_contract::receipt::ReceiptMatch::Key).await.map(Receipt::into_answer)
+        self.writes.anchored_receipt(key, namespace, anchor, rtdb_tx_contract::receipt::ReceiptMatch::Key).await
     }
 
     /// [`Self::tx_status_at`] at the place that a client's `anchor` names in this database's lineage (SHARD-v1 §7, §11 F8).
@@ -71,6 +70,6 @@ impl DatabaseHandle {
     }
 
     pub async fn tx_status_scoped(&self, key: &rtdb_domain::retry_identity::RetryIdentity, labels: &ScopeGrant, receipt_namespace: [u8; 32]) -> Result<Receipt> {
-        self.writes.tx_status_scoped(key, labels, receipt_namespace).await.map(Receipt::into_answer)
+        self.writes.tx_status_scoped(key, labels, receipt_namespace).await
     }
 }

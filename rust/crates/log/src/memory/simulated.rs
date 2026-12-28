@@ -115,7 +115,7 @@ impl KeeperSet {
         }
         let clean = Arc::new(disk.clone_snapshot());
         drop(SimKeeperStore::open(clean, cfg.clone(), now, wall_us).map_err(open_error)?);
-        SimKeeperStore::verify_corrupt_controls(&disk, &cfg, now, wall_us, None)
+        SimKeeperStore::verify_corrupt_controls(&disk, &cfg, now, wall_us)
             .map_err(|error| Anomaly::from_code(crate::errors::KEEPER_MEDIA, error))
     }
 

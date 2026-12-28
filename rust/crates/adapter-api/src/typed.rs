@@ -161,18 +161,6 @@ fn table_reference(table: &rtdb_value::id::TableRef) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.table.clone() }
 }
 
-fn place_selector(selector: &rtdb_value::place::Selector) -> crate::admin::observation::v1::Selector {
-    use crate::admin::observation::v1::{Selector, selector::{Kind, Places}};
-    use rtdb_value::place::Selector as ValueSelector;
-    let kind = match selector {
-        ValueSelector::Places(places) => Kind::Places(Places {
-            places: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
-        }),
-        ValueSelector::Family(family) => Kind::Family(Bytes::copy_from_slice(family)),
-    };
-    Selector { kind: Some(kind) }
-}
-
 pub fn coverage_to_wire(coverage: SectionCoverage) -> proto::SectionCoverage {
     proto::SectionCoverage { held: Some(coverage.held), missing: Some(coverage.missing), owners: Some(coverage.owners) }
 }

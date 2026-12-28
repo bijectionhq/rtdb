@@ -1874,7 +1874,7 @@ impl DatabaseLog {
     pub async fn retire_unborn(
         &self, order: RetireUnborn,
     ) -> std::result::Result<RetireUnbornOutcome, HeadWriteFailure> {
-        let refused = |cause: Cause| WriteFailure::Definite(HeadRefusal::from(cause));
+        let refused = |cause: Cause| HeadWriteFailure::Definite(HeadRefusal::from(cause));
         if !order.child.same_database(&self.db) { return Err(refused(Cause::NotInScope)); }
         self.scoped_heads().ok_or_else(|| refused(Cause::InvalidBasis))?.retire_unborn(order).await
     }

@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, ForbiddenKind, Kind, UnavailableKind};
+use rtdb_value::error::{Code, ForbiddenKind, Kind, UnavailableKind, public};
 
 pub const WORKLOAD_GRANT: Code = Code::new(
     "rtdb.auth/workload-grant",

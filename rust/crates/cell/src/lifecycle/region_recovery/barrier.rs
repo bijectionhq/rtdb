@@ -264,7 +264,7 @@ fn park_binding(db: Db, head: &HeadObservation) -> Option<ParkBinding> {
     Some(ParkBinding {
         database: db.0,
         segment: genesis.id().0,
-        root: checkpoint.root,
+        root: checkpoint.opaque_root_digest,
         through: checkpoint.through.0,
     })
 }

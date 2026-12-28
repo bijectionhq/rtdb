@@ -255,7 +255,7 @@ impl SubmitTransaction {
         let ops = || self.ops.iter();
         RightSet::of_write(WritePath::Typed, WriteUse {
             erases: ops().any(|op| matches!(op, tx::Mutation::Erase(_))),
-            writes: !tx::erases_only(&self.ops),
+            writes: !rtdb_typed_engine::submit::erases_only(&self.ops),
             reads: !self.guards.is_empty() || tx::reads_rows(&self.ops),
         })
     }

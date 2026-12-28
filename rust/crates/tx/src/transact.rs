@@ -18,7 +18,7 @@ use rtdb_schema_vocab::SystemColumn;
 
 pub use crate::model::{AnswerFloor, AdapterSubmission, CatalogEffect, Cell, Decision, Declaration,
     Effects, FenceAdmission, FenceEnrollment, FenceGate, Frame, GrantedTime, Guard, GuardedWrite,
-    PlacedEntity, Row, RowEffect, SideIndexDeclaration, Version, When, Window, recorded_admission};
+    PlacedEntity, Row, RowEffect, SideIndexDeclaration, Version, When, Window};
 use rtdb_tx_contract::{premises::FencePremises, receipt::Receipt};
 pub(crate) use crate::model::{AssignedTime, Ungranted};
 pub use crate::family::request::{CanonicalRequest, Recorded, RecordedRequest, RecordedSubmission, SubmissionKind};

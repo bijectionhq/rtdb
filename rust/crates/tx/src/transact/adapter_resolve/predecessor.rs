@@ -109,7 +109,8 @@ impl GuardSeek {
     pub(super) fn of(predicate: &Predicate, visibility: Option<&ScopeTagColumn>) -> Self {
         let filter = predicate.row_filter();
         let posting = filter.and_then(index::sought_posting).map(|posting| posting.digest());
-        seek_of(visibility.is_some(), posting, filter.and_then(index::expiry_range), predicate.every_place())
+        let ends = filter.and_then(index::expiry_range).and_then(|(from, to)| to.map(|to| (from, to)));
+        seek_of(visibility.is_some(), posting, ends, predicate.every_place())
     }
 }
 

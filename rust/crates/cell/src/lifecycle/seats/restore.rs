@@ -12,7 +12,7 @@ mod restore_step;
 mod settle_run;
 
 use restore_step::{Settling, Source, TimeStand};
-use settle_run::{Ask, Job, Cause as Unsettled, Told};
+use settle_run::{Ask, Job, Refusal as Unsettled, Told};
 
 /// An admitted order over the head at `version`.
 struct Ordered {
@@ -361,7 +361,7 @@ impl Seats {
             Ok(answer_run::Shown::Nothing) => return Ok(None),
             Ok(answer_run::Shown::Stamp) => {
                 let recorded = port.stamp.ok_or_else(astray)?;
-                return Ok(Some((None, self.stamped_receipt(db, &recorded))));
+                return Ok(Some(self.stamped_receipt(db, &recorded)));
             }
             Ok(answer_run::Shown::Rewind) => port.rewind.ok_or_else(astray)?,
             Err(answer_run::Refusal::Failed(error)) => return Err(error),

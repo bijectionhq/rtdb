@@ -261,7 +261,7 @@ pub fn indeterminate_submit(reason: Reason) -> super::SubmitResult { unsettled_s
 /// The answer to a submit whose key stays open. `appended_nothing`: this call never reached an append.
 pub(crate) fn unsettled_submit(reason: Reason, appended_nothing: bool) -> super::SubmitResult {
     super::SubmitResult::Refused {
-        recorded_at: None, reason, site: None, effect: RefusalEffect::MayHaveApplied, evidence: None, appended_nothing,
+        recorded_at: None, reason, effect: RefusalEffect::MayHaveApplied, evidence: None, appended_nothing,
     }
 }
 

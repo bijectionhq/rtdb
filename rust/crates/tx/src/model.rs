@@ -19,6 +19,7 @@ use {rtdb_value::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as 
 use sha2::{Digest as _, Sha256};
 
 use crate::errors::invalid_record;
+pub use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx_contract::valid_time::ValidTime;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

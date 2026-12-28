@@ -287,8 +287,7 @@ impl ControlDispatcher {
             records.open_founder_birth(&cell, db, pool).await?;
             return Ok(());
         }
-        let reference = self.head_reference(&cell, pool, db).await?;
-        match self.heads.read(&reference).await {
+        match self.head(pool, db).await? {
             Err(logkeeper_proto::Cause::NotFound) => {
                 records.create_founder_authority(&cell, db, pool, initial_bound, control).await?;
             }
@@ -1496,8 +1495,6 @@ impl ControlHandler {
         crate::disposal::RegisterDisposer(registers)
             .fire_register_disposal(&self.plane.control.cell, &requester, membership.as_ref(), &heads, now, &key)
             .await
-    }
-
     }
 
     async fn claim_route(&self, peer: Certified, name: Option<String>, db: Db, vacant: bool) -> Result<()> {

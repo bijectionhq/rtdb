@@ -25,7 +25,6 @@ use rtdb_cell_registers::standing::{Standing, StandingEvent, TerminalDecision};
 use rtdb_head_look::told_end::{EndKind, read_end};
 use super::bind_run::{self, Unborn};
 use super::create_run;
-use super::discard_run::{self, Undone};
 use super::verbs::{ended, quarantined_during};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

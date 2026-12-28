@@ -85,7 +85,7 @@ use rtdb_keys::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
 use {rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
-use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
+use rtdb_log::{DeadlineVerdict, KeeperTime};
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};

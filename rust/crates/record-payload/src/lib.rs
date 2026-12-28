@@ -9,7 +9,7 @@ use bytes::Bytes;
 use rtdb_keys::keyrings::Keyring;
 use rtdb_frame_evidence::frame_header::{FrameAddress, FrameHeader, RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf, restore_digest, restore_open_salt};
 use rtdb_keys::names::UnitSeal;
-use rtdb_value::page_layout::{Chunk, ChunkOf, PageLayout};
+use rtdb_value::{error::{Anomaly, Result}, page_layout::{Chunk, ChunkOf, PageLayout}};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use zeroize::Zeroizing;
 

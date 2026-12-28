@@ -21,10 +21,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::invalid;
 
+use rtdb_query_operators::expression_execution::cancelled;
 #[cfg(test)]
 use rtdb_fold_persisted::{read::partition_share::PartitionShare, snapshot::Snapshot};
 #[cfg(test)]
-use rtdb_query_operators::expression_execution::{cancelled, outer_bindings_size};
+use rtdb_query_operators::expression_execution::outer_bindings_size;
 
 /// Non-capture system-relation providers wired at host assembly.
 #[derive(Clone, Default)]
@@ -956,8 +957,10 @@ impl rtdb_query_operators::materialized::MaterializedWork for QueryContext {
 }
 
 /// An in-memory database of committed writes with no persistent store behind it.
+#[cfg(any(test, feature = "test-support"))]
 pub struct MemoryDatabase(rtdb_fold_persisted::PartitionState);
 
+#[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::unwrap_used, reason = "Only tests open this database.")]
 impl Default for MemoryDatabase {
     fn default() -> Self {
@@ -965,6 +968,7 @@ impl Default for MemoryDatabase {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::unwrap_used, reason = "Only tests write to this database, and a write it refuses must fail them.")]
 impl MemoryDatabase {
     /// Commits a put of `document` into `table` over `valid`, as the transaction `key`.

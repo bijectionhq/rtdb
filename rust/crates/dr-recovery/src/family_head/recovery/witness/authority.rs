@@ -11,7 +11,6 @@ use logkeeper_law::OnlineBounds;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_keys::errors::KEY_HOME;
 use rtdb_recovery_proof::cell::cell_step;
-use crate::family_head::recovery::cell::admit_reader;
 
 use super::{ExposureRecord, RecoveryWitness, authority_step};
 

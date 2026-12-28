@@ -2482,14 +2482,14 @@ fn attach_appended_sections(tx: &mut ResolvedTransact, sections: &super::Metadat
 /// Both encode the document of a put from the cells that the record carries. An author's publication intent is the one its
 /// canonical request retains, and a replay derives it from the record. The text evidence and the row addresses reach the owner sections
 /// and the index, and no row of a table: an author builds them and a replay takes the ones the entry carries.
-pub(super) enum Route<'a> {
+pub(super) enum Route {
     Author { publication_intent: Option<[u8; 32]>, author: super::decide::author::Author },
     Replay,
 }
 
 /// The rows, metadata and owner sections `tx` writes over `base`. A decision and the replay of its record both stage here.
 pub(super) fn stage_record(
-    base: &HeadState, tx: &ResolvedTransact, route: Route<'_>, memory: &Arc<MemoryBudget>, histories: &dyn RowHistories,
+    base: &HeadState, tx: &ResolvedTransact, route: Route, memory: &Arc<MemoryBudget>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
     let appended = tx.appended.as_ref();
     let floor = || base.catalog().fold().read_floor();

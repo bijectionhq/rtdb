@@ -147,9 +147,9 @@ impl Forks<'_> {
             if !pin.holds(pending) {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"));
             }
-            return Ok(CursorPinGrant {
+            return Ok(CursorStep::Granted(CursorPinGrant {
                 enrollment, window: CursorPinWindow::from_expiry(pin.expires), witnessed_upper: witnessed.upper(),
-            });
+            }));
         }
         let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
         let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;

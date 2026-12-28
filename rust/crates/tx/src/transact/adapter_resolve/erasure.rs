@@ -135,9 +135,8 @@ fn fill_part(view: &View<'_>, rows: &[PostedRow<'_>], sought: &Sought, budget: u
         for ((name, key, found), carriers) in read {
             bytes = bytes.saturating_add(carriers.read);
             if carriers.versions.is_empty() { continue; }
-            let Some((named, mut postings, whole)) = left.take(key.len(), carriers, found) else { return Ok((part, true)) };
+            let Some((named, postings, whole)) = left.take(key.len(), carriers, found) else { return Ok((part, true)) };
             let expiries = carriers.ends.taken(named.iter().copied(), []);
-            postings.extend(carriers.ends.spans.taken(named.iter().copied(), []));
             part.insert(((*name).clone(), key.clone()), (named, postings, expiries));
             if !whole { return Ok((part, true)); }
         }

@@ -27,6 +27,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
+use crate::erasure::hold::hold_step::CutPair;
 use crate::pipeline::{AppendAuthority, WriterCore};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -336,7 +337,8 @@ impl FamilyCapture {
 async fn family_member_address(log: DatabaseLog) -> Result<DatabaseLog> {
     let observed = log.head().await.map_err(rtdb_log::log_error)?;
     log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-    log.routed_to(observed.pool).map_err(rtdb_log::log_error)
+    let pool = rtdb_log::log_address::pool_id(&observed.owner)?;
+    log.routed_to(pool).map_err(rtdb_log::log_error)
 }
 
 /// Each strict ancestor's published masking mark and, once it moved, its ledger's closures (H.19 G8).

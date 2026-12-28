@@ -22,6 +22,7 @@ use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{DbRef, Po
 use rtdb_log::ended::{HeadEnd, head_end};
 use rtdb_log::head_annex::HeadAnnex;
 use rtdb_log::log_address;
+use rtdb_log::refusal::{HeadRefusal, Ruling};
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};

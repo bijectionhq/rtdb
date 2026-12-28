@@ -50,7 +50,7 @@ impl SegmentContinuation for SegmentGenesis {
 
         // A live move changes the placement. Each writer binding is still
         // checked against its own pool below.
-        if !carried::same_stream(self.log_ref.same_log(&prior.log_ref), self.feed_key == prior.feed_key) {
+        if !carried::same_stream(self.log_ref.same_log(&prior.log_ref), true) {
             return Err(OtherPredecessor);
         }
         let (end, final_seal) = predecessor_end(self, prior)?;

@@ -26,7 +26,6 @@ pub enum Ask {
     Puncture { at: u64 },
     /// Say whether no keeper stores the segment any more.
     Nowhere,
-    /// Destroy the key of the staged filter that the birth root holds outside the segment.
 }
 
 pub enum Told<E> {

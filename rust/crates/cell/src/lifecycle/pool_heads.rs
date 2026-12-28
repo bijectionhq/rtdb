@@ -155,6 +155,10 @@ fn head_moved(db: Db, detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved: {detail}"))
 }
 
+fn fork_conflict() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")
+}
+
 fn not_parked(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_history::attachment::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it before it ends"))
 }
@@ -1681,7 +1685,7 @@ impl PoolHeads {
 }
 
 /// Another decision may have fenced the slot since the initial head read.
-async fn reconcile_unborn_retirement(log: &DatabaseLog, error: WriteFailure) -> Result<super::acts::AbandonedUnborn> {
+async fn reconcile_unborn_retirement(log: &DatabaseLog, error: rtdb_log::refusal::HeadWriteFailure) -> Result<super::acts::AbandonedUnborn> {
     match log.unborn_receipt().await {
         Ok(Some(_)) => Ok(super::acts::AbandonedUnborn::Retired),
         Ok(None) | Err(_) => Err(rtdb_log::write_error(error)),

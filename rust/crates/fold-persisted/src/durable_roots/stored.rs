@@ -24,7 +24,7 @@ pub struct Terms {
 pub struct EmptyBirth {
     pub window: u64,
     pub terms: Terms,
-    pub lost: Option<[u8; 16]>,
+    pub lost: Predecessor,
 }
 
 /// An immutable lineage succeeds no lost one.
@@ -100,7 +100,6 @@ pub enum Cap {
 pub enum BirthImage {
     #[codec(tag = 0)]
     Parent,
-    #[codec(tag = 1)]
     #[codec(tag = 2)]
     Shared { owner: [u8; 16], digest: [u8; 32], time: i64 },
 }

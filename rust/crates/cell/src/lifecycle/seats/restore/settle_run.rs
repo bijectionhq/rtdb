@@ -21,7 +21,6 @@ pub enum Job {
         ends: bool,
         /// The order names the time of its cut.
         timed: bool,
-        /// The version at which the state that is undone was forked, if the order keeps it.
     },
     /// What another caller left pending, if anything.
     Left,

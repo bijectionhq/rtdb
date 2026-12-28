@@ -511,7 +511,7 @@ impl FamilyMaterial for RegionalFamilyMaterial {
         let prefix = rtdb_recovery_proof::REGISTRATION_PREFIX;
         let keys = self.medium.bucket.list(prefix).await.map_err(|error| unavailable(self.region(), prefix, &error))?;
         let mut records = Vec::with_capacity(keys.len());
-        for key in keys {
+        for (key, _) in keys {
             let bytes = self.medium.require(&key).await?;
             records.push(super::custody::open_registration(&key, &bytes)?);
         }

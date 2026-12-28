@@ -49,9 +49,9 @@ pub(crate) struct Opening<'a> {
 
 impl Opening<'_> {
     /// Opens a feed under one authority, which has the first number, and sends `rest` after that.
-    pub(crate) async fn send(
-        &self, mut client: rtdb_adapter_api::RtdbClient<Channel>, token: Option<BearerToken>, address: impl Fn(&mut Request<Commands>), rest: Commands,
-    ) -> Result<Streaming<proto::ChangesReply>, Anomaly> {
+    pub(crate) fn send(
+        self, mut client: rtdb_adapter_api::RtdbClient<Channel>, token: Option<BearerToken>, address: impl FnOnce(&mut Request<Commands>), rest: Commands,
+    ) -> futures::future::BoxFuture<'static, Result<Streaming<proto::ChangesReply>, Anomaly>> {
         let open = proto::ChangesCommand { command: Some(proto::changes_command::Command::Open(proto::ChangesOpen {
             database_id: Bytes::copy_from_slice(&self.id.0), database: self.database.to_owned(), after: self.after.0,
             limit_groups: self.limit_commits, until: Some(proto::changes_open::Until::of(None)), ..Default::default()
@@ -60,7 +60,9 @@ impl Opening<'_> {
         let mut request = Request::new(stream::iter([open, authority]).chain(rest).boxed());
         credentials::admit(&mut request, token.as_ref());
         address(&mut request);
-        Ok(client.changes(request).await.map_err(answers::failed)?.into_inner())
+        Box::pin(async move {
+            Ok(client.changes(request).await.map_err(answers::failed)?.into_inner())
+        })
     }
 }
 
@@ -84,15 +86,19 @@ pub(crate) struct LiveFeed {
 }
 
 impl LiveFeed {
-    pub(crate) async fn open(
+    pub(crate) fn open(
         client: rtdb_adapter_api::RtdbClient<Channel>, id: DatabaseId, follow: &Follow, token: Option<BearerToken>,
-        address: impl Fn(&mut Request<Commands>), database: &str,
-    ) -> Result<Self, Anomaly> {
+        address: impl FnOnce(&mut Request<Commands>), database: &str,
+    ) -> futures::future::BoxFuture<'static, Result<Self, Anomaly>> {
         let opening = Opening { id, database, after: follow.after, limit_commits: follow.limit_commits };
         // The feed lives for as long as its commands do not end.
         let rest = stream::iter([registration(ONLY, &follow.selection)]).chain(stream::pending()).boxed();
-        let replies = opening.send(client, token, address, rest).await?;
-        Ok(Self { cursor: Cursor { id, follow: follow.clone(), window: FeedWindow::new(follow.after.0, std::num::NonZeroUsize::MIN) }, replies })
+        let sent = opening.send(client, token, address, rest);
+        let follow = follow.clone();
+        Box::pin(async move {
+            let replies = sent.await?;
+            Ok(Self { cursor: Cursor { id, follow: follow.clone(), window: FeedWindow::new(follow.after.0, std::num::NonZeroUsize::MIN) }, replies })
+        })
     }
 
     /// Whether the feed goes on where `follow` does.

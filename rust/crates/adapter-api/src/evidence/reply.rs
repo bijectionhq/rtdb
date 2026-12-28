@@ -20,8 +20,8 @@ use crate::admin::observation::v1 as cell;
 use crate::v1::tables as proto;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(dead_code)]
 mod reply_w45_step;
-use reply_w45_step::Terminal;
 
 const _: () = assert!(
     proto::refusal::Effect::NotApplied as i32 == step::NOT_APPLIED
@@ -255,7 +255,7 @@ impl<'a> ReplyVerifier<'a> {
                 position: position(&validated.cut)?,
             }),
             // An applied batch always carries its digest and its proof.
-            Wire::Applied(_) | Wire::Decided(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_) => Err(malformed()),
+            Wire::Applied(_) | Wire::AnswerErased(_) | Wire::ErasedLate(_) => Err(malformed()),
         }
     }
 
@@ -338,26 +338,6 @@ impl<'a> ReplyVerifier<'a> {
         let (frame, base) = super::certificate::registry_comparison_frame(evidence, self.database, after)?;
         self.admit_writer(&frame)?;
         Ok(base)
-    }
-
-    /// Requires `frame`'s segment to be this database's, in this cell, written by a writer the cell certified.
-    /// A terminal receipt for a nonempty database must open the named version under a certified writer.
-    pub fn terminal_version(&self, receipt: &cell::TerminalSealed) -> Result<()> {
-        use rtdb_frame_evidence::frame_facts::FrameFacts;
-        let cut = required(&receipt.r#final)?;
-        match reply_w45_step::terminal_form(
-            step::same_database(&cut.database_id, &self.database), step::same_database(&receipt.database_id, &self.database),
-            cut.position, receipt.sealed.is_some(), receipt.frame.is_some(),
-        ) {
-            Terminal::Foreign => return Err(Invalid::Identity.anomaly()),
-            Terminal::Empty => return Ok(()),
-            Terminal::Signed => {}
-        }
-        let frame = super::certificate::sealed_frame(required(&receipt.sealed)?, required(&receipt.frame)?)?;
-        self.admit_writer(&frame)?;
-        let opened = frame.verified_opening().map_err(Invalid::anomaly)?;
-        reply_w45_step::opens_named(AlignedFacts.home_version(&opened)?.0, cut.position)
-            .then_some(()).ok_or_else(|| Invalid::Identity.anomaly())
     }
 
     pub(super) fn admit_writer(&self, frame: &SealedFrame) -> Result<()> {

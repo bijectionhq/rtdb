@@ -34,7 +34,7 @@ impl FeedPort {
 
     pub(crate) fn database_id(&self) -> DatabaseId { self.opened.database_id() }
 
-    async fn clear_feed_family<T>(&self, read: T) -> Outcome<Cleared<T>> {
+    async fn clear_feed_family<T>(&self, read: T) -> Outcome<rtdb_database::delivery::cleared::Cleared<T>> {
         let attachment = self.opened.attachment();
         let basis = self.family_basis.get_or_try_init(|| attachment.adapter_feed_family_basis()).await
             .map_err(|error| refusal_of(&error))?;
@@ -259,6 +259,8 @@ impl ReadCall {
 
 #[async_trait::async_trait]
 impl ChangeFeedPort for FeedPort {
+    type Authority = ReadCall;
+
     async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<ReadCall>> {
         let opened = &self.opened;
         let principal = Arc::clone(&self.opened.principal);

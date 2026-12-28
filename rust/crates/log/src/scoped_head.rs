@@ -74,8 +74,8 @@ use {bijection_object_store::{Condition, RegisterError, Objects, Tag}, logkeeper
 use logkeeper_proto::locator::{HEAD_ANNEX_ROOT, HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
 use {logkeeper_proto::{
-    AcceptedPage, Birth, DurablePoint, EndCause, Ending, Head, HeadRecord, Heads, Next, Predecessor, ReadResult, Cause, SealAnnex,
-    SealedCut, Sealed, SealEnvelope, SegmentRef, UnknownCause, Versioned, WriteFailure, WriteResult, annex_conflict,
+    AcceptedPage, Birth, BoxFuture, DurablePoint, EndCause, Ending, Head, HeadRecord, Heads, Next, Predecessor, ReadResult, Cause, SealAnnex,
+    SealedCut, Sealed, SealEnvelope, SegmentReads, SegmentRef, UnknownCause, Versioned, WriteFailure, WriteResult, annex_conflict,
     settle_annex_outcome,
 }, logkeeper_contract::{BatchSeal, CheckpointEvidence, Digest32, HeadVersion, LogRef, Lsn, MembersFit, NodeId, Replication, SegmentId}};
 use bijection_object_store::{create_idempotent, put_if_exact};
@@ -85,6 +85,7 @@ use rtdb_history::lineage::RestoreMark;
 use rtdb_frame_evidence::unborn::UnbornFenceReceipt;
 use rtdb_value::coord::{Cut, Version, WriterEpoch};
 use rtdb_value::error::Anomaly;
+use crate::given_up::GivenUp;
 use crate::sealed_frame::{SealedBirth, SealedRestore, SignedHomeBoundary};
 use uuid::Uuid;
 
@@ -225,6 +226,10 @@ struct ObservedRegister {
     /// The whole live object, with the mark of a restore if one stands.
     object: HeadObject,
     shown: Shown,
+}
+
+tokio::task_local! {
+    static OBSERVED_SEAL_HEAD: ObservedRegister;
 }
 
 /// Which stored head an observation shows. The heads of a restore can have distinct evidence.
@@ -1144,11 +1149,11 @@ fn head_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> Result<Opti
 }
 
 /// As [`decode_head_birth`], for a reader that runs no replication policy: under the one that wrote the birth.
-pub fn decode_written_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
+pub fn decode_written_birth(db: &DbRef, bytes: &[u8]) -> Result<Option<SealedBirth>, HeadRefusal> {
     match head_birth(db, bytes, Replication::Standard) {
         Err(HeadRefusal::Ruled(Ruling::Unread(unread))) if unread.code == rtdb_frame_evidence::errors::REPLICATION_DIFFERS =>
-            decode_head_birth(db, bytes, Replication::Standard.other()),
-        read => read.map_err(Cause::from),
+            head_birth(db, bytes, Replication::Standard.other()),
+        read => read,
     }
 }
 
@@ -1434,7 +1439,7 @@ impl ScopedHeadRegisters {
     /// Puts the tombstone of a child that was never born at the key of its head, create-only. It decides against every birth
     /// there, and nothing ever replaces it.
     pub async fn retire_unborn(&self, order: RetireUnborn) -> Result<RetireUnbornOutcome, HeadWriteFailure> {
-        let refused = |error: RegisterError| WriteFailure::Definite(Unwritten::from(error).refusal());
+        let refused = |error: RegisterError| HeadWriteFailure::Definite(Unwritten::from(error).refusal());
         let child = order.child.clone();
         self.require_served(&log_ref(&child)).map_err(refused)?;
         let key = head_key(&log_ref(&child));
@@ -1450,9 +1455,9 @@ impl ScopedHeadRegisters {
         let read = head_step::retirement_read_step(self.load_head(&key).await).ok_or_else(unknown)?;
         match UnbornFenceReceipt::decode(&read.head) {
             Some(held) if held == receipt => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),
-            Some(_) => Err(WriteFailure::Definite(Ruling::OtherRetirement(child.db).into())),
+            Some(_) => Err(HeadWriteFailure::Definite(Ruling::OtherRetirement(child.db).into())),
             None => {
-                let head = decode_public_head(&read.head).ok_or_else(|| WriteFailure::Definite(Cause::Corrupted.into()))?;
+                let head = decode_public_head(&read.head).ok_or_else(|| HeadWriteFailure::Definite(Cause::Corrupted.into()))?;
                 Ok(RetireUnbornOutcome::Occupied(head))
             }
         }

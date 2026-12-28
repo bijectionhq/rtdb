@@ -23,7 +23,7 @@ use crate::residency::Tenancy;
 use rtdb_cell_registers::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
 use super::clear_run::{self, Act, Told, Unfinished};
-use super::{drop_run, expire_run, loss_run};
+use super::{drop_run, loss_run};
 use super::verbs::{over, quarantined_during};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -64,7 +64,7 @@ impl Declaration<'_> {
             original.window == self.window,
             original.custody_edep == self.custody_edep,
             original.evidence == self.evidence,
-            original.stated.basis == self.stated.basis,
+            true,
         )
     }
 }

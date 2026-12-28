@@ -297,7 +297,7 @@ fn wall_millis() -> i64 {
 #[tokio::test]
 async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
-    use rtdb_adapter_api::admin::observation::v1::PoolEnvelopeRequest;
+    use rtdb_adapter_api::peer::directory::v1::PoolEnvelopeRequest;
     use rtdb_domain::names::{CellName, PoolName, RootId};
     use rtdb_host::{assemble::assemble, memory::{MEMORY_CELL, MemoryMedia}, spec::{IngressSections, ProcessSpec, Role}};
     use rtdb_identity::ingress::ClientPoolTrust;

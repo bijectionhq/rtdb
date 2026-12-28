@@ -893,10 +893,6 @@ impl Writes<'_> {
         }
         let request = input.request;
         let decision = self.plan_group_member(input, pass).await;
-        let lower = self.database.seat.phase.serving().map(|writer| writer.keeper_time.witnessed_lower());
-        self.database.write_state.erase_hold.observe(
-            request.uses_erasure(), decision.as_ref().map(|result| matches!(result, MemberResult::Planned(_))), lower,
-        );
         let planned = match decision {
             Ok(MemberResult::Missed(repair)) => return pass.miss(repair),
             Ok(MemberResult::Planned(planned)) => Ok(planned),

@@ -142,7 +142,7 @@ impl Follower {
 
     async fn advance(&mut self, until: Option<Version>) -> Result<Option<Followed>, Anomaly> {
         let hub = Arc::clone(&self.hub);
-        let mut turn = None;
+        let mut turn: Option<tokio::sync::MutexGuard<'_, Stream>> = None;
         hub.state.lock().attend(self.place);
         loop {
             let news = self.news.notified();
@@ -161,7 +161,7 @@ impl Follower {
                     if told.is_some() { return Ok(told); }
                 }
                 Look::Wait => match &mut turn {
-                    Some(stream) => hub.drive(stream, self.place).await,
+                    Some(stream) => hub.drive(&mut *stream, self.place).await,
                     None => tokio::select! {
                         biased;
                         () = news => {}

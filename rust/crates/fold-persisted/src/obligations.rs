@@ -104,7 +104,7 @@ pub fn derive_from_reclaim(
 }
 
 /// Reports database maintenance obligations at an ordered head.
-pub trait DueReporter {
+pub trait DueReporter: Send + Sync {
     fn report<'a>(
         &'a self,
         database: Uuid,

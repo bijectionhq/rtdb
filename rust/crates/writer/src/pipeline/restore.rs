@@ -2828,7 +2828,7 @@ enum GivenUpBy<'r> {
     /// Its own segment lost its keepers, under the operator's evidence.
     Loss(&'r rtdb_log::physical::LossEvidence),
     /// The order under this key was refused for good.
-    Cause([u8; 32]),
+    Refusal([u8; 32]),
 }
 
 /// The calls of [`give_up_run`].

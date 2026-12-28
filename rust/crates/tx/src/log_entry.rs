@@ -208,7 +208,7 @@ impl RecordLog for SegmentLog {
         } else {
             let body = decode_admitted_continuing(&framed.record, coordinates)?;
             let (record, sections) = continuing_parts(self, body, &header, at)?;
-            (record, None, sections)
+            (record, None, sections, None)
         };
         check_idle_witness(&header, at, &framed.witnessed, &record, &sections)?;
         let observed = match &record {
@@ -225,7 +225,7 @@ impl RecordLog for SegmentLog {
 
 fn genesis_parts(body: OpenedBody) -> Result<(Option<ForkGenesis>, HistoryEntry, Option<Box<rtdb_history::lineage::Imported>>)> {
     match body {
-        OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => Ok((None, sections)),
+        OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => Ok((None, sections, None)),
         OpenedBody::Imported(cut, sections) => Ok((None, sections, Some(Box::new(cut)))),
         OpenedBody::Forked { genesis, sections, .. } => Ok((Some(genesis), sections, None)),
         OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => Err(invalid_genesis()),
@@ -356,7 +356,7 @@ async fn encode_captured_with_hints(
 struct ContinuingPayload {
     payload: Vec<u8>,
     masks: bool,
-    header: HeaderInput<'static>,
+    header: HeaderInput,
 }
 
 fn continuing_body(

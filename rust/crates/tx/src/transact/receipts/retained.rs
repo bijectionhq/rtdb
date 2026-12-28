@@ -11,6 +11,7 @@ use rtdb_value::timestamp::Timestamp;
 
 #[cfg(verus_keep_ghost)]
 use rtdb_typed_model::judge::judge_step::agrees;
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// A retained receipt row as a reader finds it. A redacted row still

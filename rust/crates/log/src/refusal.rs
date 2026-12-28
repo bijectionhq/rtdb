@@ -8,7 +8,7 @@
 //! Nothing is reduced to damage or to a loss there that was not proven before.
 
 use bijection_object_store::RegisterError;
-use {logkeeper_proto::{Cause, EndCause, Head, Versioned, WriteFailure}, logkeeper_contract::{EvidenceVerifier, Lsn, Member, Precondition, Refusal}, bijection_object_store::ObjectOperation};
+use {logkeeper_proto::{Cause, EndCause, Head, Unknown, UnknownCause, Versioned, WriteFailure}, logkeeper_contract::{EvidenceVerifier, Lsn, Member, Precondition, Refusal}, bijection_object_store::ObjectOperation};
 use rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Code, Result};
 
@@ -98,7 +98,7 @@ impl From<HeadRefusal> for Cause {
     }
 }
 
-impl From<HeadRefusal> for WriteFailure<Cause> {
+impl From<HeadRefusal> for WriteFailure {
     fn from(refusal: HeadRefusal) -> Self { Self::Definite(refusal.into()) }
 }
 
@@ -106,7 +106,7 @@ impl HeadRefusal {
     /// What a caller of a request about position `at` can do now.
     pub fn told(&self, at: Lsn) -> Refusal {
         match self {
-            Self::Log(cause) => Refusal::about(cause, at),
+            Self::Log(cause) => cause.refusal(at),
             Self::Ruled(ruling) => match ruling {
                 Ruling::Moving(_) | Ruling::Resuming => Refusal::Transient,
                 Ruling::Quarantined => Precondition::Fenced.into(),
@@ -123,21 +123,71 @@ impl HeadRefusal {
 }
 
 /// A write of a head that did not take effect, or that may have.
-pub type HeadWriteFailure = WriteFailure<HeadRefusal>;
+#[derive(Clone, Debug, PartialEq)]
+pub enum HeadWriteFailure {
+    Definite(HeadRefusal),
+    Unknown(Unknown),
+}
+
+impl HeadWriteFailure {
+    pub fn definite(&self) -> Option<&HeadRefusal> {
+        match self {
+            Self::Definite(refusal) => Some(refusal),
+            Self::Unknown(_) => None,
+        }
+    }
+
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, Self::Unknown(_))
+    }
+
+    pub fn unknown(cause: UnknownCause) -> Self {
+        Self::Unknown(Unknown { cause })
+    }
+}
+
+impl From<HeadRefusal> for HeadWriteFailure {
+    fn from(refusal: HeadRefusal) -> Self { Self::Definite(refusal) }
+}
+
+impl From<Cause> for HeadWriteFailure {
+    fn from(cause: Cause) -> Self { Self::Definite(cause.into()) }
+}
+
+impl From<WriteFailure> for HeadWriteFailure {
+    fn from(error: WriteFailure) -> Self { head_failure(error) }
+}
+
+impl From<HeadWriteFailure> for WriteFailure {
+    fn from(error: HeadWriteFailure) -> Self { log_failure(error) }
+}
+
+/// Either a Logkeeper [`WriteFailure`] or an RTDB [`HeadWriteFailure`].
+pub trait IntoHeadWriteFailure {
+    fn into_head_write_failure(self) -> HeadWriteFailure;
+}
+
+impl IntoHeadWriteFailure for WriteFailure {
+    fn into_head_write_failure(self) -> HeadWriteFailure { head_failure(self) }
+}
+
+impl IntoHeadWriteFailure for HeadWriteFailure {
+    fn into_head_write_failure(self) -> HeadWriteFailure { self }
+}
 
 /// The same failure of a write of Logkeeper's own, as RTDB reports it.
 pub fn head_failure(error: WriteFailure) -> HeadWriteFailure {
     match error {
-        WriteFailure::Definite(cause) => WriteFailure::Definite(cause.into()),
-        WriteFailure::Unknown(unknown) => WriteFailure::Unknown(unknown),
+        WriteFailure::Definite(cause) => HeadWriteFailure::Definite(cause.into()),
+        WriteFailure::Unknown(unknown) => HeadWriteFailure::Unknown(unknown),
     }
 }
 
 /// [`head_failure`] back, for a caller that knows only Logkeeper's causes.
 pub fn log_failure(error: HeadWriteFailure) -> WriteFailure {
     match error {
-        WriteFailure::Definite(refusal) => refusal.into(),
-        WriteFailure::Unknown(unknown) => WriteFailure::Unknown(unknown),
+        HeadWriteFailure::Definite(refusal) => refusal.into(),
+        HeadWriteFailure::Unknown(unknown) => WriteFailure::Unknown(unknown),
     }
 }
 
@@ -235,14 +285,14 @@ pub(crate) fn read_end(error: Cause) -> Cause {
 
 /// RTDB refused a seal because its predecessor is quarantined. It is final: the head waits for its resolution. A caller that
 /// knows only Logkeeper's causes sees [`Cause::NotWriter`] there, and that writer can't go on either.
-pub fn refused_by_quarantine<E: Clone + Into<HeadRefusal>>(error: &WriteFailure<E>) -> bool {
-    let reply = match error {
-        WriteFailure::Definite(refusal) => match refusal.clone().into() {
+pub fn refused_by_quarantine<E: Clone + IntoHeadWriteFailure>(error: &E) -> bool {
+    let reply = match error.clone().into_head_write_failure() {
+        HeadWriteFailure::Definite(refusal) => match refusal {
             HeadRefusal::Ruled(Ruling::Quarantined) => WriteReply::Quarantined,
             HeadRefusal::Log(Cause::NotWriter) => WriteReply::NotWriter,
             HeadRefusal::Ruled(_) | HeadRefusal::Log(_) => WriteReply::OtherRefusal,
         },
-        WriteFailure::Unknown(_) => WriteReply::Unknown,
+        HeadWriteFailure::Unknown(_) => WriteReply::Unknown,
     };
     step::quarantine(reply)
 }
@@ -498,10 +548,10 @@ fn evidence_code(code: EvidenceCode) -> Code {
 
 /// A write's failure: a definite refusal as [`log_error`] maps it, or an outcome nobody settled, which the caller resolves
 /// by re-reading the head (a seal, create or adopt) or by its writer's reseal (an append) before it acts again.
-pub fn write_error<E: Into<HeadRefusal>>(error: WriteFailure<E>) -> Anomaly {
-    match error {
-        WriteFailure::Definite(refusal) => log_error(refusal),
-        WriteFailure::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
+pub fn write_error(error: impl IntoHeadWriteFailure) -> Anomaly {
+    match error.into_head_write_failure() {
+        HeadWriteFailure::Definite(refusal) => log_error(refusal),
+        HeadWriteFailure::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
     }
 }
 
@@ -597,10 +647,10 @@ fn segment_anomaly(report: SegmentReport) -> Anomaly {
 /// A log write's failure as the anomaly a caller of the writer's entry points sees: a definite refusal as
 /// [`log_anomaly`] maps it, and an outcome nobody settled as [`crate::errors::LOG_UNKNOWN`], which the caller settles by re-reading
 /// the head before it acts on the write.
-pub fn write_anomaly<E: Into<HeadRefusal>>(error: WriteFailure<E>) -> Anomaly {
-    match error {
-        WriteFailure::Definite(refusal) => log_anomaly(refusal),
-        WriteFailure::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
+pub fn write_anomaly(error: impl IntoHeadWriteFailure) -> Anomaly {
+    match error.into_head_write_failure() {
+        HeadWriteFailure::Definite(refusal) => log_anomaly(refusal),
+        HeadWriteFailure::Unknown(unknown) => Anomaly::from_code(crate::errors::LOG_UNKNOWN, format!("The log may or may not have applied the write ({:?})", unknown.cause)),
     }
 }
 

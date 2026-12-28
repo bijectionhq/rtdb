@@ -665,7 +665,8 @@ impl<'a> Reader<'a> {
         let mut keys = BTreeMap::new();
         self.visit_selected(table, EventSelection::Selected(iids), Some(&["_id".to_owned()]), &mut |event| {
             if keys.contains_key(&event.iid) { return Ok(()); }
-            let Some(key) = stored_row_key([&event]) else { return Ok(()); };
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()); };
+            let Some(key) = binary_cell(cells.get("_id")).map(<[u8]>::to_vec) else { return Ok(()); };
             held = held.saturating_add(key.len() + size_of::<(Iid, Vec<u8>)>());
             grow(&mut scratch, held)?;
             keys.insert(event.iid, key);

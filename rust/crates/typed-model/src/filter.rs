@@ -34,7 +34,7 @@ mod named;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod needs;
 mod operand;
-pub use operand::Unmet;
+pub use operand::{MistypedOperand, Unmet};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod shape;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

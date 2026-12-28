@@ -276,7 +276,7 @@ impl KeyBirths for ControlKeyBirths {
         };
         self.require_unchanged(principal, key, &birth, lost.as_ref().map(|chain| Db(chain.successor())), &scope).await?;
         Ok(match found {
-            Some(receipt) => OriginalReceipt::Recorded(receipt.into_answer()),
+            Some(receipt) => OriginalReceipt::Recorded(receipt),
             None => OriginalReceipt::Missed(history),
         })
     }

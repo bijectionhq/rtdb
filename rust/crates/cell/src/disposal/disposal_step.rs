@@ -179,6 +179,14 @@ pub(super) fn clear_before_disposal(same: bool, disposal: bool, survives: bool) 
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!ended && reserved_elsewhere),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.foreignReservation
+pub(crate) fn foreign_reservation(ended: bool, reserved_elsewhere: bool) -> bool {
+    !ended && reserved_elsewhere
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!same_pool && names_database),
 ))]
 // lean-link: fork_disposal = RTDB.Cell.ForkList.keepBinding
