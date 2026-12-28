@@ -35821,7 +35821,7 @@ rust/crates/query/src/sections/read.rs	spatial_binding	shell	Checks the spatial 
 rust/crates/query/src/sections/read.rs	spatial_entries	shell	Opens the sections and dispatches the traversal selected by spatial_scan.
 rust/crates/query/src/sections/read.rs	spatial_meta	shell	Constructs the spatial index version only when ranked_meta_admitted permits it.
 rust/crates/query/src/sections/read.rs	spatial_misses	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/query/src/sections/read.rs	spatial_plan	shell	Records the receipt from plan_rank for the probe kind and table properties.
+rust/crates/query/src/sections/read.rs	spatial_plan	shell	When work reporting is enabled, records the receipt from plan_rank for the probe kind and table properties.
 rust/crates/query/src/sections/read.rs	spatial_ranges	shell	Charges the supplied key ranges and sorts them for the section reader.
 rust/crates/query/src/sections/read.rs	spatial_right_page	shell	takes the ranked page of a right side
 rust/crates/query/src/sections/read.rs	spatial_right_read	shell	reads the right side of one probe, or answers the empty page of a fact that has none

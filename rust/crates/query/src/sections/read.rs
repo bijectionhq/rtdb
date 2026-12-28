@@ -2066,9 +2066,7 @@ async fn spatial_answer<S: RankedPageSource>(
     let now = boundary.cut().system_time.0;
     let mut window = spatial_window_at(boundary, query, &defined.def, &key)?.with_max_page_bytes(max_page_bytes);
     let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
-    if let Some(work) = &mut work {
-        spatial_plan(work, defined, access, probe.is_region(), places.is_empty());
-    }
+    spatial_plan(work.as_deref_mut(), defined, access, probe.is_region(), places.is_empty());
     probe.cover();
     let spans = spatial_ranges(places.iter().flat_map(|place| probe.span(place)), budget)?;
     rank_spatial_additions(additions, &probe, &mut window, &mut work, budget)?;
@@ -2118,7 +2116,8 @@ fn spatial_window_at<'q>(
     }
 }
 
-fn spatial_plan(work: &mut QueryWork, defined: &Defined, access: RankedAccess, region: bool, empty_places: bool) {
+fn spatial_plan(work: Option<&mut QueryWork>, defined: &Defined, access: RankedAccess, region: bool, empty_places: bool) {
+    let Some(work) = work else { return; };
     let allow_cost = table_allow_cost_alternatives(&defined.def, access.rows());
     let props = table_scan_properties(&defined.def, access.rows(), false);
     let rank_plan = plan_rank(RankPlanInputs {
