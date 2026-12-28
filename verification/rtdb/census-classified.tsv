@@ -8071,7 +8071,6 @@ rust/crates/client/src/admin/messages.rs	statement	shell	gives each coverage its
 rust/crates/client/src/admin/messages.rs	suspend	shell	projects the order into its request
 rust/crates/client/src/admin/messages.rs	suspended	shell	is_same decides over the key, then reads the scope and the fence
 rust/crates/client/src/admin/messages.rs	suspension	shell	projects a suspension as it was answered
-rust/crates/client/src/answers.rs	answered	shell	finds the definition of the table; answers_step::observed decides what is kept
 rust/crates/client/src/answers.rs	applied_at	shell	decodes the evidence and marks a late one
 rust/crates/client/src/answers.rs	asked_at	shell	maps each way to name a cut
 rust/crates/client/src/answers.rs	cut	shell	checks the database and decodes the cut
@@ -8137,12 +8136,11 @@ rust/crates/client/src/capabilities.rs	missing	shell	keeps the required names th
 rust/crates/client/src/capabilities.rs	new	shell	gathers the names and refuses a malformed one; capabilities_step::has_header decides whether they have a header
 rust/crates/client/src/connections.rs	admin	shell	hands the lane to the calls of the administration
 rust/crates/client/src/connections.rs	call	shell	hands the lane to the calls
-rust/crates/client/src/connections.rs	cell	shell	Builds the cell client over the channel selected for the supplied call lane.
 rust/crates/client/src/connections.rs	channel	shell	takes the connection that place names, or the first one
 rust/crates/client/src/connections.rs	connect	shell	Wires host effects, TCP and authenticated TLS into the shared connection pools.
 rust/crates/client/src/connections.rs	draw	shell	fills one draw from the entropy of the host
 rust/crates/client/src/connections.rs	feed	shell	takes the next lane of the feeds
-rust/crates/client/src/connections.rs	loopback	shell	asks the address whether it is of this machine
+rust/crates/client/src/connections.rs	loopback	shell	Delegates local address admission to GrpcOrigin::loopback and wraps the returned origin.
 rust/crates/client/src/connections.rs	new	shell	opens the two sets with their counts
 rust/crates/client/src/connections.rs	open	shell	connects lazily; further counts the connections beside the first
 rust/crates/client/src/connections.rs	operator	shell	Builds the operator client on the next call lane of the shared pool.
@@ -8151,11 +8149,9 @@ rust/crates/client/src/connections.rs	refused	shell	names an invalid origin
 rust/crates/client/src/connections.rs	region_admin	shell	hands the lane to the calls of the region
 rust/crates/client/src/connections.rs	system	shell	Borrows the host clock and entropy source from the system effects.
 rust/crates/client/src/connections.rs	tls	shell	opens the endpoint and sets its TLS; is_https decides
+rust/crates/client/src/connections.rs	tls_at	shell	Forwards the network, address, server name, TLS settings and injected clock to GrpcOrigin::tls_at and wraps the returned origin.
 rust/crates/client/src/connections.rs	turn	shell	draws the next number
 rust/crates/client/src/credentials.rs	admit	shell	puts the chain, if there is one, into its header
-rust/crates/client/src/credentials.rs	capability_expiry	shell	the least deadline among the decoded delegations
-rust/crates/client/src/credentials.rs	expose_text	shell	one conversion of the header value
-rust/crates/client/src/credentials.rs	narrow_read_token	shell	Decodes the parent, asks it to sign the narrowed grant and packages the encoded chain.
 rust/crates/client/src/credentials.rs	new	shell	refuses the length that measured refuses, then marks the header value as sensitive
 rust/crates/client/src/database.rs	address	shell	routes a request and names the features that it requires
 rust/crates/client/src/database.rs	admitted	shell	attaches the credential chain and the address to a message
@@ -8180,7 +8176,6 @@ rust/crates/client/src/database.rs	only	shell	reads one reply and the end of its
 rust/crates/client/src/database.rs	open	shell	assembles a shared feed over the connections of the database
 rust/crates/client/src/database.rs	open_feed	shell	hears a new feed until it is registered or ends
 rust/crates/client/src/database.rs	page_evidence	shell	judge decides; hands out the authority or names the refusal
-rust/crates/client/src/database.rs	pin	shell	one repeated call; names both outcomes
 rust/crates/client/src/database.rs	query_join	shell	assembles the message of a join; answers::joined judges its page
 rust/crates/client/src/database.rs	raise_floor	shell	one repeated call; verify_raise and raised judge its floor
 rust/crates/client/src/database.rs	raised	shell	admit_raise judges the floor; converts its fields
@@ -8202,7 +8197,6 @@ rust/crates/client/src/database.rs	take	shell	finds and takes the idle feed that
 rust/crates/client/src/database.rs	told_decision	shell	has the evidence judge a reply and attaches its receipt to the decision
 rust/crates/client/src/database.rs	undecided	shell	reads the effect that the refusal states
 rust/crates/client/src/database.rs	unopened	shell	retry::may_repeat decides which end it is
-rust/crates/client/src/database.rs	unpin	shell	one repeated call; names both outcomes
 rust/crates/client/src/database.rs	verify_commit	shell	passes the certified handle anchors, database and version to EvidenceVerifier
 rust/crates/client/src/database.rs	witnessed_time	shell	one repeated read of the head; answers::witnessed reads its time
 rust/crates/client/src/database/evidenced.rs	anchors	shell	lends the trust anchors, or says that the client holds none
@@ -8222,12 +8216,10 @@ rust/crates/client/src/evidence.rs	commitment	shell	passes each recorded outcome
 rust/crates/client/src/evidence.rs	decision	shell	makes the receipt of a verified commitment
 rust/crates/client/src/evidence.rs	fmt	shell	formats the names and the keys of the anchors
 rust/crates/client/src/evidence.rs	from_bytes	shell	reads the fields in order; evidence_w40_step::has_fields decides the frame
-rust/crates/client/src/evidence.rs	from_operator	shell	reads the signer from the supplied operator answer and binds it to the requested cell and pool
 rust/crates/client/src/evidence.rs	from_pem	shell	Passes the two PEM bundles to CellAuthority and the connection bundle to TrustAnchors before constructing the cell trust set.
 rust/crates/client/src/evidence.rs	member	shell	Uses capability_member to derive the receipt namespace from the anchored cell and stable member digest and pairs its owner ID with the anchors.
 rust/crates/client/src/evidence.rs	page	shell	verifies the record and the signature that is there; evidence_w40_step::shows_committed decides
 rust/crates/client/src/evidence.rs	receipt	shell	Builds the timed cut from the verified opening and wraps the encoded reply as a DECISION_V1 proof alongside the commitment evidence.
-rust/crates/client/src/evidence.rs	record_of	shell	names the record of a page, one for one
 rust/crates/client/src/evidence.rs	with_control_key	shell	keeps a key that is not there yet
 rust/crates/client/src/evidence.rs	with_pool_key	shell	evidence_w40_step::joins decides; keeps the key
 rust/crates/client/src/evidence/verifier.rs	ancestry	shell	names the ancestry of a birth, one for one
@@ -8286,7 +8278,6 @@ rust/crates/client/src/feed/shared.rs	send	shell	closes the channel where a comm
 rust/crates/client/src/feed/shared.rs	told	shell	maps each end of a feed to its notice
 rust/crates/client/src/feed/shared.rs	unregister	shell	sends the command that ends an interest
 rust/crates/client/src/footprint.rs	barrier	shell	forgets the tables of a footprint, so that it takes a database-wide turn
-rust/crates/client/src/footprint.rs	condition	shell	hands what selects an alternative to the guards, the rows or the tables that it names
 rust/crates/client/src/footprint.rs	guard	shell	reads the predicate of a guard, or takes a database-wide turn where it has none
 rust/crates/client/src/footprint.rs	meets	shell	submission_step::serial and reach_step::rows_meet decide; looks for a row that both name
 rust/crates/client/src/footprint.rs	observe	shell	takes each table that a predicate depends on
@@ -8310,12 +8301,11 @@ rust/crates/client/src/hedge.rs	settled	shell	waits for the copy that other_copy
 rust/crates/client/src/hedge.rs	submission_reply	shell	projects each submit outcome and the decision’s key settlement into Reply
 rust/crates/client/src/hedge.rs	submit	shell	races the first send against the delay and credits a settlement judged by hedge_w45_step
 rust/crates/client/src/hedge.rs	submit_copy	shell	holds the permit while racing both sends and asks settles whether to await the other
-rust/crates/client/src/interests.rs	apart	shell	names a hub without a source
 rust/crates/client/src/interests.rs	covered_through	shell	interests_step::known_through decides; reads the seat under the lock
+rust/crates/client/src/interests.rs	database_id	shell	Returns the database ID from the same interest source used for replay and live delivery.
 rust/crates/client/src/interests.rs	drop	shell	State::leave decides whether the stream ends; frees the turn if nobody holds it
 rust/crates/client/src/interests.rs	follow	shell	State::join decides the seat; tells the driver of the new order
 rust/crates/client/src/interests.rs	hear	shell	gives each notice to the method of the state that answers it
-rust/crates/client/src/interests.rs	hosted	shell	names the two ports of one database and its effects
 rust/crates/client/src/interests.rs	lose	shell	empties the stream and tells the state why
 rust/crates/client/src/interests.rs	new	shell	puts its arguments in the fields of a hub
 rust/crates/client/src/interests.rs	next	shell	repeats advance until it tells something
@@ -8376,6 +8366,7 @@ rust/crates/client/src/interests/subscription.rs	merge	shell	move_to decides the
 rust/crates/client/src/interests/subscription.rs	move_to	shell	subscription_step::moves_cut decides; stores the cut
 rust/crates/client/src/interests/subscription.rs	rearm	shell	drops the held wake and resumes each follower
 rust/crates/client/src/interests/subscription.rs	through	shell	asks each follower in order and hands on the first that tells something
+rust/crates/client/src/interests/subscription.rs	wake	shell	Returns the held wake left by a cancelled coalescing wait or awaits the next selection through wait.
 rust/crates/client/src/interests/subscription.rs	woken	shell	takes the first page or end that was told and adds the pages that are ready
 rust/crates/client/src/pipeline.rs	default	shell	makes a queue with the bound of a handle
 rust/crates/client/src/pipeline.rs	drop	shell	takes the place out of the queue under the lock and starts those behind it

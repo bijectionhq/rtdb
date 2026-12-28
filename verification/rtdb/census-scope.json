@@ -740,7 +740,7 @@
     "rust/crates/client/src/interests.rs::drive": {
       "test": "rust/crates/client/src/interests/tests.rs::a_new_selection_reaches_a_stream_that_another_follower_drives"
     },
-    "rust/crates/client/src/interests/subscription.rs::wake": {
+    "rust/crates/client/src/interests/subscription.rs::wait": {
       "test": "rust/crates/client/src/interests/tests.rs::one_wake_names_every_selection_that_one_page_touches"
     },
     "rust/crates/client/src/interests/subscription.rs::wake_within": {
