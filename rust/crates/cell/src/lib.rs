@@ -62,6 +62,7 @@ mod passes;
 pub mod pool_reads;
 pub mod peer;
 pub mod residency;
+pub mod standings;
 pub mod store_admission;
 pub mod zone_peers;
 

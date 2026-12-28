@@ -66,6 +66,7 @@ verus = [
     "rtdb-typed-model?/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
+    "rtdb-writer-retention/verus",
     "rtdb-writer/verus",
 ]
 
@@ -113,6 +114,7 @@ rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-unit-store = { workspace = true, features = ["key-home"] }
 rtdb-writer.workspace = true
+rtdb-writer-retention = { workspace = true, features = ["standing"] }
 rtdb-erasure.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx-contract.workspace = true

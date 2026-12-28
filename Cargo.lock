@@ -4121,6 +4121,7 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
+ "rtdb-writer-retention",
  "rustls",
  "serde",
  "serde_json",
