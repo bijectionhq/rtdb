@@ -11733,7 +11733,6 @@ rust/crates/erasure/src/passes/collection.rs	include	shell	Tests the target imag
 rust/crates/erasure/src/passes/collection.rs	incoming	shell	passes the call to the probes, which read the birth catalog once; open callees: incoming_birth_catalog (lineage/src/lineage.rs)
 rust/crates/erasure/src/passes/collection.rs	inventory_evidence	shell	gather ring evidence and apply the inventory judgement under leases
 rust/crates/erasure/src/passes/collection.rs	is_damaged	shell	thin collection projection or adapter over verified steps
-rust/crates/erasure/src/passes/collection.rs	is_owed	shell	read the outstanding retirement obligation
 rust/crates/erasure/src/passes/collection.rs	judge_inventory	shell	gather ring evidence and apply the inventory judgement under leases
 rust/crates/erasure/src/passes/collection.rs	last_root	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	leaf_objects	shell	Walks the successors of every object that the records of a leaf name.
@@ -11820,9 +11819,7 @@ rust/crates/erasure/src/passes/collection.rs	reserve_swap_discard	shell	thin asy
 rust/crates/erasure/src/passes/collection.rs	reset_graph	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	retained_candidate_bytes	shell	thin collection shell; ring_step::probe_bytes_within_limit decides
 rust/crates/erasure/src/passes/collection.rs	retained_cut	shell	thin collection projection or adapter over verified steps
-rust/crates/erasure/src/passes/collection.rs	retire_below	shell	coordinate the witnessed retirement floor with log and catalog storage
 rust/crates/erasure/src/passes/collection.rs	retire_disposed_log	shell	sequence log retirement, the disposal cut and ancestor collection
-rust/crates/erasure/src/passes/collection.rs	retire_lost_log	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	retire_one_lost_payload	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	retire_parked_log	shell	coordinate the witnessed retirement floor with log and catalog storage
 rust/crates/erasure/src/passes/collection.rs	retire_ring	shell	gather ring evidence and apply the inventory judgement under leases
@@ -11903,7 +11900,6 @@ rust/crates/erasure/src/passes/collection/disposal_evidence.rs	admitted_unread	s
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	check_ending	shell	ending_differs and retirement_agrees decide
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	checked_ending	shell	CheckedEnding decides over the end that was selected
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	covered	shell	StoredGenerations decides the coverage of each kind of ending
-rust/crates/erasure/src/passes/collection/disposal_evidence.rs	dropped_original	shell	reads the drop of the original and where it came from
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	erase_is_flagged	shell	asks the owed record where a relative is left
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fmt	shell	Renders the recorded UnreadWait variant and its exact keeper, hold or successor evidence without changing the disposal verdict
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	fmt_loss_start	shell	Writes the loss-start diagnostic with the recorded read error or the absence of a record.
@@ -11917,13 +11913,11 @@ rust/crates/erasure/src/passes/collection/disposal_evidence.rs	is_empty	shell	as
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	is_recorded	shell	incident_stands decides
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	issued_instance	shell	declared_lost decides whether the slot is asked
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	judged_unread	shell	accounted_before decides whether the log is asked
-rust/crates/erasure/src/passes/collection/disposal_evidence.rs	later_holds	shell	later_holds_step decides over the origin that is read
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	list	shell	enters the admitted and the stored names of each directory
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	named_relatives	shell	names the wait of each answer about the relatives
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	object_directory	shell	map key families to storage prefixes in their verified sweep phase
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	observe_disposal	shell	reads the records of the admission in order and hands them on
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	observed	shell	reads the facts of the observation in order and copies them
-rust/crates/erasure/src/passes/collection/disposal_evidence.rs	ordered_holds	shell	takes a clear drop statement and asks later_holds about it
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	ordered_unread	shell	names the wait of each fact that the order lacks; later_holds decides
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	ordered_verdict	shell	disposal_verdict decides over the evidence that is read
 rust/crates/erasure/src/passes/collection/disposal_evidence.rs	patches	shell	lists the directories of the patches
@@ -12059,7 +12053,6 @@ rust/crates/erasure/src/passes/collector.rs	found	shell	names a finding for coll
 rust/crates/erasure/src/passes/collector.rs	hold_evidence	shell	Collects only confirmed key destruction or a keeper witness, retaining absence on either error for retention_hold_active under terminal-disposal
 rust/crates/erasure/src/passes/collector.rs	keeps_uncertified	shell	raises the incident of a wait and words the refusal
 rust/crates/erasure/src/passes/collector.rs	name_lost_regions	shell	is_outstanding decides; raises the incident
-rust/crates/erasure/src/passes/collector.rs	of	shell	answers that no drop was read
 rust/crates/erasure/src/passes/collector.rs	page_unfinished_drop	shell	within_margin decides; raises the incident
 rust/crates/erasure/src/passes/collector.rs	release_holds	shell	HoldRelease::decide and needs_custodian decide; writes the release
 rust/crates/erasure/src/passes/collector.rs	require_birth_admission	shell	check birth admission before settling the issuer slot
@@ -12070,6 +12063,7 @@ rust/crates/erasure/src/passes/collector.rs	settle_issuer	shell	check birth admi
 rust/crates/erasure/src/passes/collector.rs	unknown	shell	builds the order that counts as a hold
 rust/crates/erasure/src/passes/collector.rs	wait_of	shell	wait_told decides; hands on the wait
 rust/crates/erasure/src/passes/erasure.rs	accounts_for	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	active_erases	shell	Read admission and lineage in order and report short ledgers outside disposal sweeps
 rust/crates/erasure/src/passes/erasure.rs	archive_stands	shell	Projects both evidence readings and the member checks into archive_barrier.
 rust/crates/erasure/src/passes/erasure.rs	arm_reviews	shell	Arms frame reviews for reached and lost members and rewrite dues for readers of condemned files.
 rust/crates/erasure/src/passes/erasure.rs	audit_work	shell	Audits reached members and records failed, unfinished and unread positions before returning the judged roots.
@@ -12142,6 +12136,8 @@ rust/crates/erasure/src/passes/erasure.rs	publish_archive	shell	withdraws or pub
 rust/crates/erasure/src/passes/erasure.rs	publish_window	shell	Publishes the family claim before rebuilding and records held staging and retired members.
 rust/crates/erasure/src/passes/erasure.rs	raise	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	raise_if_suspended_segment_late	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	raise_ledger_short	shell	Forwards the issuer, anomaly code and operator detail to the incident sink
+rust/crates/erasure/src/passes/erasure.rs	raise_silent_ledger	shell	Deliver unresolved ledger incidents selected by storage_step
 rust/crates/erasure/src/passes/erasure.rs	read_audit	shell	Checkpoints content on both audit paths and preserves an audit failure over a checkpoint failure.
 rust/crates/erasure/src/passes/erasure.rs	record_search	shell	Writes search_credit and uses search_owed and waits_for_search to retain incomplete work.
 rust/crates/erasure/src/passes/erasure.rs	recorded_seal	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
@@ -12171,6 +12167,7 @@ rust/crates/erasure/src/passes/erasure.rs	successor	shell	thin erasure pass wrap
 rust/crates/erasure/src/passes/erasure.rs	successor_objects	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	swept	shell	Projects all four work counters, the claim and lost pages through record_sweep and preserves the same pass and loss in the progress record
 rust/crates/erasure/src/passes/erasure.rs	tell_unread	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	told_of_ledger	shell	Deliver unresolved ledger incidents selected by storage_step
 rust/crates/erasure/src/passes/erasure.rs	unsealed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	wait_on_postings	shell	Reports late waits, preserves existing blockers and records the waiting members and their count.
 rust/crates/erasure/src/passes/erasure.rs	wake_instant	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
@@ -12279,7 +12276,6 @@ rust/crates/erasure/src/passes/erasure/frames.rs	held_by	shell	gives each findin
 rust/crates/erasure/src/passes/erasure/frames.rs	issuer_marks	shell	reads the lineage of the issuer and opens its keyring
 rust/crates/erasure/src/passes/erasure/frames.rs	log_state	shell	names the state of a head; ended_empty of the verified frames_step decides of an ended log
 rust/crates/erasure/src/passes/erasure/frames.rs	loss_held	shell	lost_hold of the verified frames_step decides once the release is admitted
-rust/crates/erasure/src/passes/erasure/frames.rs	lost_databases	shell	reads the recorded links and keeps the lost databases
 rust/crates/erasure/src/passes/erasure/frames.rs	mark_punctured	shell	writes one marker and publishes the keyring
 rust/crates/erasure/src/passes/erasure/frames.rs	owed	shell	review of the verified member_due decides; the clock gives the regular review
 rust/crates/erasure/src/passes/erasure/frames.rs	owes_puncture_record	shell	compares the answer of puncture_left with one constant; open callees: puncture_left (this file)
@@ -12359,6 +12355,7 @@ rust/crates/erasure/src/passes/erasure/patch.rs	all_objects	shell	Chains whole o
 rust/crates/erasure/src/passes/erasure/patch.rs	decode	shell	reads the parts of a stored patch, and refuses one without a metadata object
 rust/crates/erasure/src/passes/erasure/patch.rs	derived_objects	shell	gathers the keys and seals of a file, and refuses an unsealed one
 rust/crates/erasure/src/passes/erasure/patch.rs	encode	shell	writes the parts of a patch
+rust/crates/erasure/src/passes/erasure/patch.rs	fresh	shell	draws one identity and maps failed entropy to its anomaly
 rust/crates/erasure/src/passes/erasure/patch.rs	from_bytes	shell	Retains the written key with the store digest of the entire encoded descriptor
 rust/crates/erasure/src/passes/erasure/patch.rs	leaf_seal	shell	Returns the original seal for the base file or reads the seal of the resolved patch object.
 rust/crates/erasure/src/passes/erasure/patch.rs	of	shell	gathers keys, a kind or named rows; patch_step::place_bytes, with_row and named_bytes size the reservation
@@ -12658,6 +12655,19 @@ rust/crates/erasure/src/progress.rs	write	shell	one put of the record under its 
 rust/crates/erasure/src/progress.rs	writers	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	wrote	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	confirm_keyrings	shell	Confirms every followed receipt against the primary and folds each result through closing_step::with
+rust/crates/erasure/src/purge.rs	attestation	shell	gives the cut of the state, and asks attests_destruction only for a purged receipt
+rust/crates/erasure/src/purge.rs	digest	shell	frames the ordered fields with the issuer and position for SHA-256
+rust/crates/erasure/src/purge.rs	durable_lines	shell	purge_step decides each state over the reviews of the logs
+rust/crates/erasure/src/purge.rs	evidence	shell	requests the surface projections without a local file publication
+rust/crates/erasure/src/purge.rs	evidence_at_local_barrier	shell	puts the lines of a purge together; purge_w31_step::physical_time dates the live files
+rust/crates/erasure/src/purge.rs	key_posture	shell	encodes ordered review counts, timestamps and keyrings for the key digest
+rust/crates/erasure/src/purge.rs	local_lines	shell	dates the lines of a purge without a durable log by purge_step::local_file_time
+rust/crates/erasure/src/purge.rs	names	shell	encodes ordered names as digest fields
+rust/crates/erasure/src/purge.rs	puncture_state	shell	maps the puncture verdict to its surface state
+rust/crates/erasure/src/purge.rs	replica	shell	builds the recovery line and its digest from replica_punctured
+rust/crates/erasure/src/purge.rs	reviews_complete	shell	projects database and member coverage into complete_reviews
+rust/crates/erasure/src/purge.rs	storage_lines	shell	sends a purge to the lines of its kind of log
+rust/crates/erasure/src/purge.rs	surface	shell	hashes the counts and nonpending settlement time of a surface
 rust/crates/erasure/src/receipt.rs	at	shell	Projects the source position from each discharge variant without changing its coordinates
 rust/crates/erasure/src/receipt.rs	completed_claim	shell	Applies window::claim_ready to sweep and staging evidence for each pass, looking up rewrites before clear claims
 rust/crates/erasure/src/receipt.rs	settle	shell	Collects positions under attributed and returns the paid receipt only after settled_work checks all contributing positions
@@ -12681,6 +12691,7 @@ rust/crates/erasure/src/settlement.rs	kept	shell	asks the last word, the ledger 
 rust/crates/erasure/src/settlement.rs	last_word	shell	reads the receipt, then the unproven record, and wraps the one there is
 rust/crates/erasure/src/settlement.rs	leaves_a_member	shell	looks each claimed or retired member up in the archived settlement
 rust/crates/erasure/src/settlement.rs	lines	shell	reads the positions that name the table and asks coverage_proof for each; a missing name is one open line
+rust/crates/erasure/src/settlement.rs	lost_databases	shell	reads the recorded links and keeps the lost databases
 rust/crates/erasure/src/settlement.rs	publish_prepared	shell	Rereads audit_owed after arming and issues the action from prepared_action. The erase-retirement shell pins both archive calls.
 rust/crates/erasure/src/settlement.rs	published	shell	reads the published receipt of the archive and wraps it
 rust/crates/erasure/src/settlement.rs	puncture_left	shell	erase_ledger::puncture_left decides; a settled disposal leaves nothing to write
@@ -12718,7 +12729,6 @@ rust/crates/erasure/src/settlement/missing.rs	publish_settled	shell	Reads public
 rust/crates/erasure/src/settlement/missing.rs	receipt_given_up	shell	Asks the archive for GivenUp at the committed basis and returns false without an archive
 rust/crates/erasure/src/settlement/missing.rs	record_unproven	shell	Passes the judged count to give_up and writes the entry and missing lines only on GivenUp. Returns Published or OwedSince unchanged. The purge-receipt shell pins the register and mark arguments.
 rust/crates/erasure/src/settlement/missing.rs	subject_lines	shell	Reads subjects and projects audit and router evidence into missing lines.
-rust/crates/erasure/src/storage.rs	active_erases	shell	Read admission and lineage in order and report short ledgers outside disposal sweeps
 rust/crates/erasure/src/storage.rs	disposed	shell	passes the call to is_disposed; open callees: is_disposed (reclaim-ledger/src/collection.rs)
 rust/crates/erasure/src/storage.rs	ledger_sweep_begun	shell	Reads admission before lineage and passes both observations to overlooked::sweep_begun, propagating either failure
 rust/crates/erasure/src/storage.rs	lineage_keys	shell	reads the keys of the database
@@ -12728,11 +12738,8 @@ rust/crates/erasure/src/storage.rs	page_cache	shell	Fund and age the bounded cac
 rust/crates/erasure/src/storage.rs	parked_retention_floor	shell	passes the call to the parked floor, which decides
 rust/crates/erasure/src/storage.rs	purge_archive	shell	Obtains the archive from the configured masking marks and store
 rust/crates/erasure/src/storage.rs	purge_positions	shell	Read the marked or unmarked source selected by storage_step
-rust/crates/erasure/src/storage.rs	raise_ledger_short	shell	Forwards the issuer, anomaly code and operator detail to the incident sink
-rust/crates/erasure/src/storage.rs	raise_silent_ledger	shell	Deliver unresolved ledger incidents selected by storage_step
 rust/crates/erasure/src/storage.rs	retains_terminal_root	shell	passes the call to the parked floor, which decides
 rust/crates/erasure/src/storage.rs	shipping_to	shell	Construct or lend the supplied storage handles and capabilities
-rust/crates/erasure/src/storage.rs	told_of_ledger	shell	Deliver unresolved ledger incidents selected by storage_step
 rust/crates/erasure/src/storage.rs	unshared_buffers	shell	Constructs the buffer pool with the supplied byte limit and configured store and clock
 rust/crates/eval/src/fold.rs	eval_closed_literal	shell	binds the closed expression over the empty schema and runs it once
 rust/crates/eval/src/fold.rs	fold_binary	shell	keeps the operators that selects names, folds both operands and asks evaluates_pair before the catalog
@@ -36652,27 +36659,17 @@ rust/crates/erase-ledger/src/purge.rs	decode_kept_totals	shell	decodes ordered i
 rust/crates/erase-ledger/src/purge.rs	decode_shredded_positions	shell	decodes ordered positions and forwards to shredded_positions
 rust/crates/erase-ledger/src/purge.rs	deserialize	shell	checks strict database order before collection
 rust/crates/erase-ledger/src/purge.rs	destroyed_log_line	shell	hashes ordered database identities into the destroyed log line
-rust/crates/erase-ledger/src/purge.rs	digest	shell	frames the ordered fields with the issuer and position for SHA-256
 rust/crates/erase-ledger/src/purge.rs	durable_line	shell	maps each surface to its required terminal state and checks replica_matches
-rust/crates/erase-ledger/src/purge.rs	durable_lines	shell	purge_step decides each state over the reviews of the logs
 rust/crates/erase-ledger/src/purge.rs	durable_shape	shell	checks membership and surface projections through family, backup_matches and durable_line
-rust/crates/erase-ledger/src/purge.rs	evidence	shell	requests the surface projections without a local file publication
-rust/crates/erase-ledger/src/purge.rs	evidence_at_local_barrier	shell	puts the lines of a purge together; purge_w31_step::physical_time dates the live files
 rust/crates/erase-ledger/src/purge.rs	has_destroyed_log_line	shell	compares the settled Log line with the one that destroyed_log_line makes
 rust/crates/erase-ledger/src/purge.rs	holds_stand	shell	purge_w31_step::hold_stands decides over each hold, in database order
 rust/crates/erase-ledger/src/purge.rs	kept_totals	shell	requires strict identity order and validates each identity before collection
-rust/crates/erase-ledger/src/purge.rs	key_posture	shell	encodes ordered review counts, timestamps and keyrings for the key digest
 rust/crates/erase-ledger/src/purge.rs	line_stamp	shell	gives the counted time of each line to record_at
 rust/crates/erase-ledger/src/purge.rs	lines_well_formed	shell	presents line dates and prior loss identities to dated_pending and valid_loss
-rust/crates/erase-ledger/src/purge.rs	local_lines	shell	dates the lines of a purge without a durable log by purge_step::local_file_time
 rust/crates/erase-ledger/src/purge.rs	log_stands	shell	looks for an owed Log line, else for the destroyed one
-rust/crates/erase-ledger/src/purge.rs	names	shell	encodes ordered names as digest fields
-rust/crates/erase-ledger/src/purge.rs	puncture_state	shell	maps the puncture verdict to its surface state
 rust/crates/erase-ledger/src/purge.rs	receipt_stands	shell	reads the lines for purge_step::receipt_stands and purge_w31_step::line_dated
 rust/crates/erase-ledger/src/purge.rs	record_at	shell	passes unheld well-formed line dates to the settlement fold
-rust/crates/erase-ledger/src/purge.rs	replica	shell	builds the recovery line and its digest from replica_punctured
 rust/crates/erase-ledger/src/purge.rs	report_at	shell	applies receipt_stands, times_in_order and is_retired before the native evidence fold
-rust/crates/erase-ledger/src/purge.rs	reviews_complete	shell	projects database and member coverage into complete_reviews
 rust/crates/erase-ledger/src/purge.rs	router_line	shell	hashes retired model identities and counts them for the router line
 rust/crates/erase-ledger/src/purge.rs	serialize	shell	writes the ordered member map through the selected serializer
 rust/crates/erase-ledger/src/purge.rs	settlement_stands	shell	compares the databases with the settlement; purge_w31_step::local_settled decides without one
@@ -36681,8 +36678,6 @@ rust/crates/erase-ledger/src/purge.rs	settles	shell	collects current sources and
 rust/crates/erase-ledger/src/purge.rs	shredded_positions	shell	checks positions_rise before collection
 rust/crates/erase-ledger/src/purge.rs	source	shell	projects each discharge into issuer coordinates with issuer_position
 rust/crates/erase-ledger/src/purge.rs	standing	shell	names the report by the time of its record and the kind of its log
-rust/crates/erase-ledger/src/purge.rs	storage_lines	shell	sends a purge to the lines of its kind of log
-rust/crates/erase-ledger/src/purge.rs	surface	shell	hashes the counts and nonpending settlement time of a surface
 rust/crates/erase-ledger/src/purge.rs	valid_total	shell	combines kept_total_valid with typed table and index name admission
 rust/crates/erase-ledger/src/purge.rs	well_formed	shell	indexes receipt lines and dispatches inventory, volatile and durable shape checks
 rust/crates/typed-model/src/query.rs	admit_group	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
