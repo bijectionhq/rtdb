@@ -11518,6 +11518,7 @@
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::terminal_outcome_kind": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_step::terminal_winner_digest_matches": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_w29_step::owes_loss_finish": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
+        "rtdb_cell::lifecycle::acts::terminal::terminal_w29_step::selects_head": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_w29_step::timer_end": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_w31_step::asks_the_head": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
         "rtdb_cell::lifecycle::acts::terminal::terminal_w31_step::drop_found": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w31_step.rs",
@@ -18489,6 +18490,12 @@
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
           "find": "    accepted && recorded\n",
           "replace": "    accepted\n"
+        },
+        "w29_c04_terminal_w29_selects_head": {
+          "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w29_step::selects_head",
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_w29_step.rs",
+          "find": "    expected == current\n",
+          "replace": "    expected <= current\n"
         },
         "w29_c04_terminal_w29_timer_end": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w29_step::timer_end",
