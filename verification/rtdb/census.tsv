@@ -1806,7 +1806,7 @@ rust/crates/file-rewrite/src/held_units.rs	rust/crates/file-rewrite	kernel+test	
 rust/crates/file-rewrite/src/held_units_step.rs	rust/crates/file-rewrite	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w25_c16_steps
 rust/crates/file-rewrite/src/page_values.rs	rust/crates/file-rewrite	kernel+test	50	0	0	0	0	0	0	21	29	0	0	0	-
 rust/crates/file-rewrite/src/page_values/page_step.rs	rust/crates/file-rewrite	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w18_c04_steps
-rust/crates/file-rewrite/src/page_values/slot_step.rs	rust/crates/file-rewrite	kernel+test	7	5	0	0	0	0	0	0	2	0	5	0	page_slots
+rust/crates/file-rewrite/src/page_values/slot_step.rs	rust/crates/file-rewrite	kernel+test	9	6	0	0	0	0	0	0	3	0	6	0	page_slots
 rust/crates/file-rewrite/src/unit_search.rs	rust/crates/file-rewrite	kernel+test	11	0	0	0	0	0	0	3	8	0	0	0	-
 rust/crates/file-rewrite/src/unit_search/held_step.rs	rust/crates/file-rewrite	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	due_units
 rust/crates/flight-sql/src/action_step.rs	rust/crates/flight-sql	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w28_c05_steps
