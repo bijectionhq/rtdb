@@ -93,8 +93,8 @@
       "mutate": [
         {
           "file": "verification/verus/due_director/laws.rs",
-          "find": "tally(out.1@, reads()) <= 1",
-          "replace": "tally(out.1@, reads()) <= 0"
+          "find": "tally(lives[count as int], reads()) <= 1",
+          "replace": "tally(lives[count as int], reads()) <= 0"
         }
       ],
       "expect": [

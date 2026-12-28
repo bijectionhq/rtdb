@@ -50,39 +50,55 @@ pub trait ActorCore<M, E>: Law<M, E> + Sized {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// Any schedule of the loop: what comes next, and which running effect it answers, if it answers one.
-    pub trait Schedule<M, E, C: Law<M, E>> {
-        fn next(&mut self, running: Ghost<Multiset<E>>) -> (out: (M, Ghost<Option<E>>))
-            ensures
-                out.1@ is None ==> C::arrives(out.0),
-                out.1@ matches Some(done) ==> running@.count(done) > 0 && C::answers(done, out.0);
+    /// One turn of the loop: what the core is told, which running effect that answers, if it answers one, and what the
+    /// step starts.
+    pub ghost struct Turn<M, E> {
+        pub message: M,
+        pub answered: Option<E>,
+        pub started: Vec<E>,
     }
 
-    /// The loop of `drive`, for any core, any schedule and any number of turns.
-    pub fn every_run_keeps_the_invariant<M, E, C: ActorCore<M, E>, T: Schedule<M, E, C>>(
-        core: C, running: Ghost<Multiset<E>>, schedule: &mut T, turns: usize,
-    ) -> (out: (C, Ghost<Multiset<E>>))
-        requires core.holds(running@),
-        ensures out.0.holds(out.1@),
-    {
-        let mut core = core;
-        let ghost mut live = running@;
-        let mut left = turns;
-        while left > 0
-            invariant core.holds(live),
-            decreases left,
-        {
-            let (message, answered) = schedule.next(Ghost(live));
-            let (next, started) = core.step(message);
-            proof {
-                live = match answered@ {
-                    None => live.add(started@.to_multiset()),
-                    Some(done) => live.remove(done).add(started@.to_multiset()),
-                };
-            }
-            core = next;
-            left -= 1;
+    /// The effects that run after `turn`, where `live` ran before it.
+    pub open spec fn running_after<M, E>(live: Multiset<E>, turn: Turn<M, E>) -> Multiset<E> {
+        match turn.answered {
+            None => live.add(turn.started@.to_multiset()),
+            Some(done) => live.remove(done).add(turn.started@.to_multiset()),
         }
-        (core, Ghost(live))
+    }
+
+    /// Whether the turn at `at` hears an arrival or the answer of a running effect, and takes it through the shipped step.
+    pub open spec fn turned<M, E, C: ActorCore<M, E>>(
+        cores: Seq<C>, lives: Seq<Multiset<E>>, turns: Seq<Turn<M, E>>, at: int,
+    ) -> bool {
+        &&& turns[at].answered is None ==> C::arrives(turns[at].message)
+        &&& turns[at].answered matches Some(done) ==> lives[at].count(done) > 0 && C::answers(done, turns[at].message)
+        &&& call_ensures(C::step, (cores[at], turns[at].message), (cores[at + 1], turns[at].started))
+        &&& lives[at + 1] == running_after(lives[at], turns[at])
+    }
+
+    /// Whether `turns` lead through the states `cores`, beside which the effects `lives` run.
+    pub open spec fn runs<M, E, C: ActorCore<M, E>>(
+        cores: Seq<C>, lives: Seq<Multiset<E>>, turns: Seq<Turn<M, E>>,
+    ) -> bool {
+        &&& cores.len() == turns.len() + 1
+        &&& lives.len() == turns.len() + 1
+        &&& forall|at: int| 0 <= at < turns.len() ==> #[trigger] turned(cores, lives, turns, at)
+    }
+
+    /// The loop of `drive`, for any core, any schedule and any number of turns. That the async loop takes such turns is
+    /// read, not proved.
+    pub proof fn every_run_keeps_the_invariant<M, E, C: ActorCore<M, E>>(
+        cores: Seq<C>, lives: Seq<Multiset<E>>, turns: Seq<Turn<M, E>>, count: nat,
+    )
+        requires runs(cores, lives, turns), cores[0].holds(lives[0]), count <= turns.len(),
+        ensures cores[count as int].holds(lives[count as int]),
+        decreases count,
+    {
+        if count > 0 {
+            let last = count - 1;
+            every_run_keeps_the_invariant(cores, lives, turns, last as nat);
+            assert(cores[last].holds(lives[last]));
+            assert(turned(cores, lives, turns, last));
+        }
     }
 }

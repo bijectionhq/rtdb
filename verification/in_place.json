@@ -39481,8 +39481,8 @@
         "every_turn_negates_invariant": {
           "function": "rtdb_effects::actor::exclusive::every_turn_keeps_the_invariant",
           "file": "rust/crates/effects/src/actor/exclusive.rs",
-          "find": "        ensures out.holds(),\n",
-          "replace": "        ensures !out.holds(),\n"
+          "find": "        ensures states[count as int].holds(),\n",
+          "replace": "        ensures !states[count as int].holds(),\n"
         },
         "nonempty_bucket_keeps_every_key_on_a_miss": {
           "function": "rtdb_effects::recent_counts::window::victim",
@@ -39517,8 +39517,8 @@
         "the_started_effects_are_forgotten": {
           "function": "rtdb_effects::actor::contract::every_run_keeps_the_invariant",
           "file": "rust/crates/effects/src/actor/contract.rs",
-          "find": "    (core, Ghost(live))",
-          "replace": "    (core, Ghost(running@))"
+          "find": "ensures cores[count as int].holds(lives[count as int]),",
+          "replace": "ensures cores[count as int].holds(lives[0]),"
         },
         "two_live_seconds_collide": {
           "function": "rtdb_effects::recent_counts::window::slot",

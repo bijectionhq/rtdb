@@ -63,28 +63,31 @@ pub trait ExclusiveCore: ExclusiveLaw + Sized {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// Any world around the actor: which message ends its rest or its act.
-    pub trait World<C: ExclusiveCore> {
-        fn next(&mut self, core: &C) -> C::Message;
+    /// Whether the turn at `at` takes its message through the shipped step.
+    pub open spec fn turned<C: ExclusiveCore>(states: Seq<C>, messages: Seq<C::Message>, at: int) -> bool {
+        call_ensures(C::step, (states[at], messages[at]), states[at + 1])
     }
 
-    /// The loop of `drive_exclusive`, for any core, any world and any number of turns.
-    pub fn every_turn_keeps_the_invariant<C: ExclusiveCore, W: World<C>>(
-        core: C, world: &mut W, turns: usize,
-    ) -> (out: C)
-        requires core.holds(),
-        ensures out.holds(),
+    /// Whether `messages` lead through `states`. Any message may end a rest or an act.
+    pub open spec fn runs<C: ExclusiveCore>(states: Seq<C>, messages: Seq<C::Message>) -> bool {
+        &&& states.len() == messages.len() + 1
+        &&& forall|at: int| 0 <= at < messages.len() ==> #[trigger] turned(states, messages, at)
+    }
+
+    /// The loop of `drive_exclusive`, for any core, any messages and any number of turns. That the async loop takes such
+    /// turns is read, not proved.
+    pub proof fn every_turn_keeps_the_invariant<C: ExclusiveCore>(
+        states: Seq<C>, messages: Seq<C::Message>, count: nat,
+    )
+        requires runs(states, messages), states[0].holds(), count <= messages.len(),
+        ensures states[count as int].holds(),
+        decreases count,
     {
-        let mut core = core;
-        let mut left = turns;
-        while left > 0
-            invariant core.holds(),
-            decreases left,
-        {
-            let message = world.next(&core);
-            core = core.step(message);
-            left -= 1;
+        if count > 0 {
+            let last = count - 1;
+            every_turn_keeps_the_invariant(states, messages, last as nat);
+            assert(states[last].holds());
+            assert(turned(states, messages, last));
         }
-        core
     }
 }

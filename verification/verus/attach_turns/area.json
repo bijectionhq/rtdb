@@ -20,15 +20,15 @@
       "mutate": [
         {
           "file": "rust/crates/effects/src/actor/contract.rs",
-          "find": "Some(done) => live.remove(done).add(started@.to_multiset()),",
-          "replace": "Some(_) => live.add(started@.to_multiset()),"
+          "find": "Some(done) => live.remove(done).add(turn.started@.to_multiset()),",
+          "replace": "Some(_) => live.add(turn.started@.to_multiset()),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/effects/src/actor/contract.rs",
           "function": "every_run_keeps_the_invariant",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "postcondition not satisfied"
         }
       ]
     }

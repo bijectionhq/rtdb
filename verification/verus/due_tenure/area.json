@@ -30,15 +30,15 @@
       "mutate": [
         {
           "file": "rust/crates/effects/src/actor/exclusive.rs",
-          "find": "requires core.holds(),",
-          "replace": "requires true,"
+          "find": "requires runs(states, messages), states[0].holds(),",
+          "replace": "requires runs(states, messages),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/effects/src/actor/exclusive.rs",
           "function": "every_turn_keeps_the_invariant",
-          "category": "invariant not satisfied before loop"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -47,8 +47,8 @@
       "mutate": [
         {
           "file": "verification/verus/due_tenure/laws.rs",
-          "find": "ensures out.holds()",
-          "replace": "ensures !out.holds()"
+          "find": "ensures states[count as int].holds()",
+          "replace": "ensures !states[count as int].holds()"
         }
       ],
       "expect": [

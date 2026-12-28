@@ -22,8 +22,8 @@
       "mutate": [
         {
           "file": "rust/crates/effects/src/actor/contract.rs",
-          "find": "    (core, Ghost(live))",
-          "replace": "    (core, Ghost(running@))"
+          "find": "ensures cores[count as int].holds(lives[count as int]),",
+          "replace": "ensures cores[count as int].holds(lives[0]),"
         }
       ],
       "expect": [
@@ -39,8 +39,8 @@
       "mutate": [
         {
           "file": "verification/verus/cell_rounds/laws.rs",
-          "find": "out.1@.len() <= 1",
-          "replace": "out.1@.len() <= 0"
+          "find": "lives[count as int].len() <= 1",
+          "replace": "lives[count as int].len() <= 0"
         }
       ],
       "expect": [

@@ -38,8 +38,8 @@
       "mutate": [
         {
           "file": "verification/verus/feed_following/laws.rs",
-          "find": "ensures out.holds()",
-          "replace": "ensures !out.holds()"
+          "find": "ensures states[count as int].holds()",
+          "replace": "ensures !states[count as int].holds()"
         }
       ],
       "expect": [

@@ -90,8 +90,8 @@
       "mutate": [
         {
           "file": "verification/verus/actor_passes/laws.rs",
-          "find": "out.1@.len() <= 1",
-          "replace": "out.1@.len() <= 0"
+          "find": "lives[count as int].len() <= 1",
+          "replace": "lives[count as int].len() <= 0"
         }
       ],
       "expect": [
