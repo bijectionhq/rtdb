@@ -12592,3 +12592,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Exercise both query forms under a full lane, cancellation through the last page, unknown required features, malformed mixed programs, peer changes, history pins and keyed write errors before and after handoff.
   - [ ] Run `dev/check-static.sh` and `python3 verification/verify_queue.py --emit-commands`.
     Include deferred build, type, lint, protocol code generation, admission proofs, shell census, mutation controls and end-to-end wire checks.
+
+- [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
+  - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
+    Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.
+    Align the architecture record with the workspace-wide rule and review remaining cross-lane violations.

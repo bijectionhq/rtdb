@@ -61,14 +61,15 @@ EMBEDDED_USES = {
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
     'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-journal', 'rtdb-storage-encoding', 'rtdb-value',
-    'bijection-effects', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
-    'logkeeper-primitives', 'logkeeper-proto',
+    'bijection-effects',
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
 # its database in memory, the session and the owner principal of its ephemeral database.
 FFI_USES = {'adapter-api', 'client-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust'}
-# Crates of the Logkeeper repository that do not carry its name.
-LOGKEEPER_REPOSITORY = {'bijection-effects', 'logkeeper-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
+# A git source identifies a repository, not a package boundary.
+SHARED_FOUNDATION = {
+    'bijection-effects', 'bijection-outbound', 'bijection-object-store', 'bijection-sim-wire', 'dst-engine', 'fault-sites',
+}
 LOWER_LAYERS = {
     'Foundation': {'Foundation'},
     'Data models and wire contracts': {'Foundation'},
@@ -333,22 +334,38 @@ FORBIDDEN = {
 # workspace and any feature that such a crate enables, and not only the edges of their own manifests.
 EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi', 'rtdb-ffi-ephemeral', 'rtdb-ffi-sql')
 
-# Logkeeper's log, keeper, network and key interfaces, which no production code of these crates may take by an edge of its own. `rtdb_log` is
-# their one way to it: `rtdb_log::physical` lists the contract types that they still read. A test may build the evidence it
-# checks, so a dev edge stays.
-LOGKEEPER_INTERFACE = {
-    'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-proto', 'logkeeper-net', 'logkeeper-keeper', 'keyhome',
+# Band 2. Every other engine edge, including a build script or fixture, is forbidden.
+LOGKEEPER_PORTS = {
+    'rtdb-log': {'logkeeper'},
+    'rtdb-local-log': {'logkeeper', 'logkeeper-local'},
+    'rtdb-testkit': {'logkeeper-testkit'},
+    'rtdb-sim': {'logkeeper-testkit'},
+    'rtdb-acceptance': {'logkeeper-testkit'},
 }
-LOGKEEPER_QUARANTINE = {
+# The named crates in the architecture record also exclude the independent key home.
+KEYHOME_QUARANTINE = {
     name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Write resolution', 'Database serving', 'Data plane', 'Protocols'}
 } | {'rtdb-auth', 'rtdb-cell-membership', 'rtdb-client-api', 'rtdb-history', 'rtdb-pool-feed', 'rtdb-trust'}
-QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
+QUARANTINE_REASON = 'Only log adapters and test assemblies may use their designated Logkeeper ports.'
+
+
+def engine_package(name):
+    return name == 'logkeeper' or name.startswith('logkeeper-')
+
+
+def quarantined(src, dst, kind):
+    if dst == 'keyhome':
+        return src in KEYHOME_QUARANTINE and kind != 'dev'
+    return engine_package(dst) and (kind == 'build' or dst not in LOGKEEPER_PORTS.get(src, ()))
+
 
 def points_upward(src, dst):
     return BAND_RANK[MAP[src]] < BAND_RANK[MAP[dst]]
 
 
 def permits(src_crate, dst_crate, kind):
+    if engine_package(dst_crate):
+        return not quarantined(src_crate, dst_crate, kind)
     if src_crate == 'rtdb-conformance':
         return kind == 'normal' and dst_crate in {'rtdb-client-api', 'rtdb-value'}
     if dst_crate == 'rtdb-conformance':
@@ -361,9 +378,7 @@ def permits(src_crate, dst_crate, kind):
         return kind == 'normal' and dst_crate in LOCAL_LOG_USES
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'logkeeper-contract', 'logkeeper-proto', 'rtdb-index'})
-    if dst_crate == 'logkeeper-local':
-        return False
+                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'rtdb-index'})
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if src == 'client-api':
@@ -449,7 +464,7 @@ def own_feature_toggle(src, dep):
 
 
 def from_logkeeper(dep):
-    return (dep['name'] in LOGKEEPER_REPOSITORY or dep['name'] == 'logkeeper' or dep['name'].startswith('logkeeper-')
+    return (dep['name'] in SHARED_FOUNDATION or dep['name'] == 'keyhome' or engine_package(dep['name'])
             or '/bijectionhq/logkeeper' in (dep.get('source') or ''))
 
 
@@ -474,7 +489,7 @@ def inversions(packages):
             for src, package in packages.items() if src in MAP
             for dep in package['dependencies']
             if (dep['name'] in packages and dep['name'] in MAP
-                or dep['name'] == 'logkeeper-local'
+                or engine_package(dep['name'])
                 or src in {'rtdb-embedded', 'rtdb-local-log'} and from_logkeeper(dep))
             if not own_feature_toggle(src, dep) and not permits(src, dep['name'], dep['kind'] or 'normal')}
 
@@ -609,8 +624,8 @@ def forbidden_edges(packages, meta=None):
 
 def quarantined_edges(packages):
     return {(dep['kind'] or 'normal', src, dep['name'])
-            for src, package in packages.items() if src in LOGKEEPER_QUARANTINE
-            for dep in package['dependencies'] if dep['name'] in LOGKEEPER_INTERFACE and dep['kind'] != 'dev'}
+            for src, package in packages.items()
+            for dep in package['dependencies'] if quarantined(src, dep['name'], dep['kind'] or 'normal')}
 
 
 def module_uses(packages, repo):
@@ -636,10 +651,10 @@ def outright_reason(entry):
     kind, src, dst = entry
     if kind == 'module':
         return CLIENT_MODULE_REASON if dst.startswith('rtdb-typed-model::') else MODULE_REASON
+    if quarantined(src, dst, kind):
+        return QUARANTINE_REASON
     if 'rtdb-conformance' in (src, dst) and not permits(src, dst, kind):
         return 'Only RTDB tests may drive the public database contract through rtdb-conformance.'
-    if src in LOGKEEPER_QUARANTINE and dst in LOGKEEPER_INTERFACE and kind != 'dev':
-        return QUARANTINE_REASON
     return FORBIDDEN.get((src, dst))
 
 
@@ -819,7 +834,7 @@ def check_doc(target, allowed):
     for src, dst in sorted(FORBIDDEN.keys() | forbidden.keys()):
         if FORBIDDEN.get((src, dst)) != forbidden.get((src, dst)):
             problems.append(f'forbidden {src} -> {dst} differs between {TARGET.name} and ideal.py')
-    for name in sorted(LOGKEEPER_QUARANTINE ^ quarantined):
+    for name in sorted(KEYHOME_QUARANTINE ^ quarantined):
         problems.append(f'the Logkeeper quarantine of {name} differs between {TARGET.name} and ideal.py')
     for name in sorted(MAP.keys() | listed.keys()):
         if MAP.get(name) != listed.get(name):

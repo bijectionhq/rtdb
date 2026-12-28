@@ -31,7 +31,7 @@ def resolved_graph(dependencies):
     return workspace, meta
 
 
-QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.LOGKEEPER_QUARANTINE)) + '.'
+QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.KEYHOME_QUARANTINE)) + '.'
 
 
 class Architecture(unittest.TestCase):
@@ -134,7 +134,7 @@ class Architecture(unittest.TestCase):
         feeds = 'rtdb-adapter-feeds'
         self.assertEqual(ideal.MAP[feeds], 'Database serving')
         self.assertIn(feeds, third_party.purity.DECIDING)
-        self.assertIn(feeds, ideal.LOGKEEPER_QUARANTINE)
+        self.assertIn(feeds, ideal.KEYHOME_QUARANTINE)
         self.assertTrue(ideal.permits(feeds, 'rtdb-typed-engine', 'normal'))
         self.assertFalse(ideal.permits(feeds, 'rtdb-database', 'normal'))
         self.assertTrue(ideal.permits('rtdb-database', 'rtdb-query', 'normal'))
@@ -307,6 +307,9 @@ class Architecture(unittest.TestCase):
             ('dev', 'rtdb-embedded', 'rtdb-typed-memory'),
             ('normal', 'rtdb-embedded', 'logkeeper-local'),
             ('normal', 'rtdb-local-log', 'rtdb-typed-memory'),
+            ('normal', 'rtdb-local-log', 'logkeeper-contract'),
+            ('normal', 'rtdb-local-log', 'logkeeper-durable'),
+            ('normal', 'rtdb-local-log', 'logkeeper-primitives'),
             ('normal', 'rtdb-local-log', 'logkeeper-keeper'),
             ('dev', 'rtdb-local-log', 'logkeeper-keeper'),
             ('dev', 'rtdb-embedded', 'logkeeper-keeper'),
@@ -662,7 +665,7 @@ class Architecture(unittest.TestCase):
                 edge = (kind or 'normal', src, dst)
                 self.assertEqual(ideal.forbidden_edges(packages), {edge})
                 reason = ideal.FORBIDDEN[(src, dst)]
-                if kind != 'dev' and (src, dst) == ('rtdb-query', 'logkeeper-net'):
+                if dst.startswith('logkeeper-'):
                     reason = ideal.QUARANTINE_REASON
                 self.assertEqual(ideal.check(packages, found, {}), [
                     f'forbidden {kind or "normal"} {src} -> {dst}: {reason}',
@@ -694,29 +697,36 @@ class Architecture(unittest.TestCase):
         packages['rtdb-query'] = {'dependencies': [dict(name='rtdb-store', kind=None), dict(name='tokio', kind=None)]}
         self.assertEqual(ideal.forbidden_edges(packages), set())
 
-    def test_crates_above_the_log_take_no_production_edge_to_logkeeper(self):
-        for src in ('rtdb-writer', 'rtdb-pool-feed', 'rtdb-tx', 'rtdb-query', 'rtdb-database', 'rtdb-session', 'rtdb-adapter-server'):
-            for dst in ('logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-net', 'logkeeper-keeper', 'logkeeper-proto', 'keyhome'):
-                for kind in (None, 'build', 'dev'):
-                    with self.subTest(src=src, dst=dst, kind=kind):
-                        packages = {name: package() for name in ideal.MAP}
-                        packages[src]['dependencies'].append(dict(name=dst, kind=kind))
-                        edge = (kind or 'normal', src, dst)
-                        found = ideal.quarantined_edges(packages)
-                        self.assertEqual(found, set() if kind == 'dev' else {edge})
-                        self.assertEqual(ideal.check(packages, found, {}), [
-                            f'forbidden {edge[0]} {src} -> {dst}: {ideal.QUARANTINE_REASON}',
-                        ] if found else [])
-                        if found:
-                            self.assertEqual(ideal.check(packages, found, {edge: ('cut-log', 'Keep it.')}), [
-                                f'{edge[0]} {src} -> {dst} is forbidden outright: remove it from inversions.allow',
-                            ])
+    def test_every_engine_edge_requires_a_designated_port_even_in_tests(self):
+        for dst in ('logkeeper', 'logkeeper-local', 'logkeeper-testkit', 'logkeeper-contract', 'logkeeper-durable',
+                    'logkeeper-net', 'logkeeper-keeper', 'logkeeper-proto', 'logkeeper-law', 'logkeeper-pki',
+                    'logkeeper-primitives', 'logkeeper-segment-keys', 'logkeeper-objects', 'logkeeper-objects-fs',
+                    'logkeeper-wire-sim', 'logkeeper-future'):
+            for kind in (None, 'build', 'dev'):
+                with self.subTest(dst=dst, kind=kind):
+                    packages = {src: dict(dependencies=[dict(name=dst, rename='renamed', kind=kind)]) for src in ideal.MAP}
+                    permitted = {
+                        'logkeeper': {'rtdb-log', 'rtdb-local-log'},
+                        'logkeeper-local': {'rtdb-local-log'},
+                        'logkeeper-testkit': {'rtdb-testkit', 'rtdb-sim', 'rtdb-acceptance'},
+                    }.get(dst, set()) if kind != 'build' else set()
+                    expected = {(kind or 'normal', src, dst) for src in packages.keys() - permitted}
+                    self.assertEqual(ideal.quarantined_edges(packages), expected)
+                    self.assertEqual(ideal.inversions(packages), expected)
+                    for edge in expected:
+                        self.assertEqual(ideal.outright_reason(edge), ideal.QUARANTINE_REASON)
 
-    def test_the_log_and_its_drivers_are_outside_the_quarantine(self):
-        packages = {name: package() for name in ideal.MAP}
-        for src in ('rtdb-frame-evidence', 'rtdb-log', 'rtdb-reclaim-ledger', 'rtdb-local-log', 'rtdb-cell', 'rtdb-host'):
-            packages[src]['dependencies'].append(dict(name='logkeeper-contract', kind=None))
-        self.assertEqual(ideal.quarantined_edges(packages), set())
+    def test_shared_libraries_do_not_inherit_the_engine_quarantine_from_the_git_url(self):
+        packages = {src: dict(dependencies=[
+            dict(name=dst, kind=None, source='git+https://github.com/bijectionhq/logkeeper.git?rev=0')
+            for dst in ('bijection-effects', 'bijection-outbound', 'bijection-object-store', 'bijection-sim-wire',
+                        'dst-engine', 'fault-sites')
+        ]) for src in ('rtdb-domain', 'rtdb-net', 'rtdb-testkit')}
+        self.assertEqual(ideal.quarantined_edges(packages) | ideal.inversions(packages), set())
+
+    def test_key_custody_stays_out_of_query(self):
+        packages = {'rtdb-query': dict(dependencies=[dict(name='keyhome', kind=None)])}
+        self.assertEqual(ideal.quarantined_edges(packages), {('normal', 'rtdb-query', 'keyhome')})
 
     def test_the_document_names_every_quarantined_crate(self):
         text = ideal.TARGET.read_text()
