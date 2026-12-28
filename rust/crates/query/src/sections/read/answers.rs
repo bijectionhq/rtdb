@@ -830,16 +830,15 @@ fn empty_total(def: &TableDef, index: &str) -> Result<Answer<AdapterRow>> {
 }
 
 fn empty_ranking(query: &Query, def: &TableDef, cut: Cut, limit: Option<u64>) -> Result<Answer<AdapterRow>> {
-    let page = match &query.shape {
-        Shape::Text { .. } => query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?
-            .with_max_page_bytes(limit).finish_bounded(None, None, None, 0)?,
-        Shape::Spatial { .. } => query.spatial_window::<AdapterOrigin>(cut, [0; 32])?
-            .with_max_page_bytes(limit).finish_bounded(None, None, None, 0)?,
+    match &query.shape {
+        Shape::Text { .. } => Ok(Answer::Ranked(query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?
+            .with_max_page_bytes(limit).finish_bounded(None, None, None, 0)?)),
+        Shape::Spatial { .. } => Ok(Answer::Ranked(query.spatial_window::<AdapterOrigin>(cut, [0; 32])?
+            .with_max_page_bytes(limit).finish_bounded(None, None, None, 0)?)),
         Shape::Vector { .. } => query.vector_rank::<AdapterOrigin>(def, cut, [0; 32])?.1
-            .with_max_page_bytes(limit).finish_bounded(None, None, 0)?,
-        _ => return Err(rtdb_typed_model::query::other_shape()),
-    };
-    Ok(Answer::Ranked(page))
+            .with_max_page_bytes(limit).finish_bounded(None, None, 0),
+        _ => Err(rtdb_typed_model::query::other_shape()),
+    }
 }
 
 #[allow(clippy::indexing_slicing, reason = "Each selection retains its position in the batch that supplied both slices.")]
