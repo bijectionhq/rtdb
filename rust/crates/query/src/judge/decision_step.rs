@@ -95,20 +95,22 @@ pub fn guard_table_admitted(is_instant_series: bool, is_bound_table: bool) -> bo
     !is_instant_series && !is_bound_table
 }
 
-/// Column type admission rule for `int64_column`.
+/// A counter may change only a declared Int64 column outside the primary key.
+/// A missing declaration or a key column takes precedence over a type error.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Ok <==> (column_exists && is_int64),
-        out is CounterType <==> (column_exists && !is_int64),
-        out is InvalidMutation <==> !column_exists,
+        out is Ok <==> (!primary_key && declared_int64 == Some(true)),
+        out is CounterType <==> (!primary_key && declared_int64 == Some(false)),
+        out is InvalidMutation <==> (primary_key || declared_int64 is None),
 ))]
-pub fn int64_column_verdict(column_exists: bool, is_int64: bool) -> ColumnTypeVerdict {
-    if !column_exists {
-        ColumnTypeVerdict::InvalidMutation
-    } else if is_int64 {
-        ColumnTypeVerdict::Ok
-    } else {
-        ColumnTypeVerdict::CounterType
+pub fn int64_column_verdict(primary_key: bool, declared_int64: Option<bool>) -> ColumnTypeVerdict {
+    if primary_key {
+        return ColumnTypeVerdict::InvalidMutation;
+    }
+    match declared_int64 {
+        None => ColumnTypeVerdict::InvalidMutation,
+        Some(true) => ColumnTypeVerdict::Ok,
+        Some(false) => ColumnTypeVerdict::CounterType,
     }
 }
 

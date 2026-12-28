@@ -35479,7 +35479,7 @@ rust/crates/query/src/judge.rs	has_invalid_unit_len	shell	thin judge shell over 
 rust/crates/query/src/judge.rs	held_tuple_keys	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/query/src/judge.rs	indexed_guard	shell	Forwards a registry lookup and translates its history and predicate errors into indexed refusals.
 rust/crates/query/src/judge.rs	initial_writes	shell	Checks units and labels of initial writes and appends them in order.
-rust/crates/query/src/judge.rs	int64_column	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/query/src/judge.rs	int64_column	shell	Passes primary-key membership and the declared type to int64_column_verdict and attaches the mutation ordinal to either refusal.
 rust/crates/query/src/judge.rs	judge_at	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/query/src/judge.rs	judge_at_reporting	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/query/src/judge.rs	judge_admitted	shell	Replays a retained receipt or assigns position and time, calls guarded_outcome only after check_window and assembles the resolution selected by publication.
@@ -35567,6 +35567,7 @@ rust/crates/query/src/judge/bounds.rs	record_timed_steps	shell	thin bounds judge
 rust/crates/query/src/judge/bounds.rs	refusal	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	removed	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	replace	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/query/src/judge/bounds.rs	rises	shell	Copies the timeline map in key order and passes the resulting slice to movement::rises for range selection and checked accumulation.
 rust/crates/query/src/judge/bounds.rs	seed	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	seed_if_nonempty	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/query/src/judge/bounds.rs	seed_row	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step

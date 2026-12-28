@@ -770,8 +770,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/judge/decision_step.rs",
-          "find": "} else {\n        ColumnTypeVerdict::CounterType",
-          "replace": "} else {\n        ColumnTypeVerdict::Ok"
+          "find": "Some(false) => ColumnTypeVerdict::CounterType,",
+          "replace": "Some(false) => ColumnTypeVerdict::Ok,"
         }
       ],
       "expect": [

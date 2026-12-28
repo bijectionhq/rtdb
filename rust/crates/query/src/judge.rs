@@ -417,16 +417,34 @@ fn judge_changes<V: Predecessor>(
 }
 
 fn int64_column(def: &TableDef, column: &str, mutation: usize) -> Result<(), Refusal> {
-    if def.primary_key.iter().any(|name| name == column) {
-        return Err(Refusal::InvalidMutation { mutation });
-    }
-    let declared = def.column(column);
-    let is_int64 = declared.is_some_and(|c| c.ty == ColumnType::Int64);
-    match decision_step::int64_column_verdict(declared.is_some(), is_int64) {
+    let primary_key = def.primary_key.iter().any(|name| name == column);
+    let declared_int64 = def.column(column).map(|c| c.ty == ColumnType::Int64);
+    match decision_step::int64_column_verdict(primary_key, declared_int64) {
         decision_step::ColumnTypeVerdict::Ok => Ok(()),
         decision_step::ColumnTypeVerdict::CounterType => Err(Refusal::CounterType { mutation }),
         decision_step::ColumnTypeVerdict::InvalidMutation => Err(Refusal::InvalidMutation { mutation }),
     }
+}
+
+#[test]
+fn atomic_add_rejects_each_key_column_before_checking_its_type() {
+    use rtdb_typed_model::model::ColumnDef;
+
+    let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: false, backfill: None };
+    let def = TableDef {
+        table: TableName::new("app", "counts").unwrap(),
+        columns: vec![
+            column("region", ColumnType::Utf8), column("id", ColumnType::Int64),
+            column("name", ColumnType::Utf8), column("total", ColumnType::Int64),
+        ],
+        primary_key: vec!["region".into(), "id".into()],
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, partition_by: None,
+    };
+    for name in ["region", "id", "missing"] {
+        assert_eq!(int64_column(&def, name, 7), Err(Refusal::InvalidMutation { mutation: 7 }));
+    }
+    assert_eq!(int64_column(&def, "name", 7), Err(Refusal::CounterType { mutation: 7 }));
+    assert_eq!(int64_column(&def, "total", 7), Ok(()));
 }
 
 fn required_sum(before: i64, delta: i64, min: i64, max: i64, mutation: usize) -> Result<i64, Refusal> {

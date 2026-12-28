@@ -82870,6 +82870,12 @@
           "find": "    if deadlines.len() == 1 { Some(deadlines[0]) } else { None }\n}",
           "replace": "    None\n}"
         },
+        "counter_accepts_primary_key": {
+          "function": "rtdb_query::judge::decision_step::int64_column_verdict",
+          "file": "rust/crates/query/src/judge/decision_step.rs",
+          "find": "if primary_key {",
+          "replace": "if primary_key && declared_int64.is_none() {"
+        },
         "w29_c03_judge_w29_step_moves_unnamed": {
           "function": "rtdb_query::judge::judge_w29_step::moves_unnamed",
           "file": "rust/crates/query/src/judge/judge_w29_step.rs",
