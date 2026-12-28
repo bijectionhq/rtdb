@@ -18,6 +18,7 @@ pub(crate) fn a_step_leaves_no_punctured_leaf(prefix: u64, depth: u8, above: u8,
     let left = holds(above + 1, step.left, 32, leaf);
     proof {
         a_puncture_keeps_every_other_leaf(prefix as nat, depth as nat, above as nat, leaf as nat);
+        reveal(kept);
         assert(left ==> kept(prefix as nat, depth as nat, above as nat, leaf as nat));
     }
     assert(!(gone && left));

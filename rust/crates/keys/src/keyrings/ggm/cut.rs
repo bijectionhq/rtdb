@@ -49,6 +49,7 @@ verus! {
 pub(super) open spec fn derives(depth: nat, prefix: nat, leaf: nat) -> bool { leaf / width(depth) == prefix }
 
 /// `leaf` lies in a half that the path to the subtree of `prefix` at `depth` leaves below `above`.
+#[verifier::opaque]
 pub(super) open spec fn kept(prefix: nat, depth: nat, above: nat, leaf: nat) -> bool
     decreases depth - above,
 {
@@ -106,6 +107,7 @@ pub(super) proof fn a_puncture_keeps_every_other_leaf(prefix: nat, depth: nat, a
         !(derives(depth, prefix, leaf) && kept(prefix, depth, above, leaf)),
     decreases depth - above,
 {
+    reveal(kept);
     if above == depth {
         lemma2_to64();
         assert(prefix / 1 == prefix);
@@ -217,6 +219,7 @@ fn steps(gone: Subtree, above: u8) -> Vec<Step> {
             assert forall|leaf: nat| #[trigger] kept(prefix, end, above as nat, leaf)
                 <==> left_by(out@, leaf) || kept(prefix, end, (depth + 1) as nat, leaf) by {
                 one_more_step(before, step, leaf);
+                reveal(kept);
                 assert(kept(prefix, end, depth as nat, leaf)
                     <==> reaches(step.left, leaf) || kept(prefix, end, (depth + 1) as nat, leaf));
             }
@@ -227,6 +230,7 @@ fn steps(gone: Subtree, above: u8) -> Vec<Step> {
     proof! {
         assert forall|leaf: nat| #[trigger] left_by(out@, leaf)
             <==> kept(gone.prefix as nat, gone.depth as nat, above as nat, leaf) by {
+            reveal(kept);
             assert(!kept(gone.prefix as nat, gone.depth as nat, depth as nat, leaf));
         }
     }
