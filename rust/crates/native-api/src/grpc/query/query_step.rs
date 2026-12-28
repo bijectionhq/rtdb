@@ -30,6 +30,37 @@ pub enum ClaimSource {
     Issuer,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum StatementIdentity {
+    Missing,
+    ByName,
+    DatabaseId(usize),
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ReadPoint {
+    Current,
+    AsOf,
+    Position,
+    Speculative,
+}
+
+/// A position belongs to a single database.
+/// Current and as-of reads resolve a name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> ((point is Position && identity == StatementIdentity::DatabaseId(16))
+        || ((point is Current || point is AsOf) && identity is ByName)),
+))]
+pub(super) fn admits_selection(identity: StatementIdentity, point: ReadPoint) -> bool {
+    match identity {
+        StatementIdentity::Missing => false,
+        StatementIdentity::ByName => matches!(point, ReadPoint::Current | ReadPoint::AsOf),
+        StatementIdentity::DatabaseId(bytes) => bytes == 16 && matches!(point, ReadPoint::Position),
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

@@ -649,12 +649,24 @@ fn catalog_trailer(progress: query_step::Progress, view_cut: ReadCut, claim: Opt
 }
 
 fn stated_selection(request: &rtdb_adapter_api::v1::QueryRequest) -> Result<Option<&Selector>, Status> {
+    use query_step::{ReadPoint, StatementIdentity};
+
+    let identity = match &request.identity {
+        None => StatementIdentity::Missing,
+        Some(Identity::ByName(_)) => StatementIdentity::ByName,
+        Some(Identity::DatabaseId(id)) => StatementIdentity::DatabaseId(id.len()),
+    };
     let selection = request.selector.as_ref();
-    match (request.identity.as_ref(), selection) {
-        (Some(Identity::DatabaseId(id)), Some(Selector::At(_) | Selector::MinCut(_))) if id.len() == 16 => Ok(selection),
-        (Some(Identity::ByName(_)), None | Some(Selector::Latest(_) | Selector::AsOfMicros(_))) => Ok(selection),
-        _ => Err(status::incorrect("A statement names its database id for a position and reads by name otherwise")),
+    let point = match selection {
+        None | Some(Selector::Latest(_)) => ReadPoint::Current,
+        Some(Selector::AsOfMicros(_)) => ReadPoint::AsOf,
+        Some(Selector::At(_) | Selector::MinCut(_)) => ReadPoint::Position,
+        Some(Selector::Speculative(_)) => ReadPoint::Speculative,
+    };
+    if !query_step::admits_selection(identity, point) {
+        return Err(status::incorrect("A statement names its database id for a position and reads by name otherwise"));
     }
+    Ok(selection)
 }
 
 /// What a query selects on an exact replica. Refused where it asks for more than a read at a stated basis.
@@ -739,6 +751,27 @@ fn applied_at(
 mod tests {
     use super::*;
     use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch};
+
+    #[test]
+    fn only_a_full_database_id_can_name_a_statement_position() {
+        for (selector, named, positioned) in [
+            (None, true, false),
+            (Some(Selector::Latest(proto::tables::Empty {})), true, false),
+            (Some(Selector::AsOfMicros(-1)), true, false),
+            (Some(Selector::At(0)), false, true),
+            (Some(Selector::MinCut(1)), false, true),
+            (Some(Selector::Speculative(proto::tables::Empty {})), false, false),
+        ] {
+            let mut request = proto::QueryRequest { selector, ..Default::default() };
+            assert!(stated_selection(&request).is_err());
+            request.identity = Some(Identity::ByName(proto::tables::Empty {}));
+            assert_eq!(stated_selection(&request).is_ok(), named);
+            for bytes in [15, 16, 17] {
+                request.identity = Some(Identity::DatabaseId(vec![7; bytes].into()));
+                assert_eq!(stated_selection(&request).is_ok(), positioned && bytes == 16);
+            }
+        }
+    }
 
     #[test]
     fn restricted_latest_reads_hide_all_progress_and_refuse_progress_requests() {

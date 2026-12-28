@@ -24312,7 +24312,7 @@ rust/crates/native-api/src/grpc/changes.rs	change_trailer	shell	Encodes the thro
 rust/crates/native-api/src/grpc/changes.rs	decode_changes	shell	Parses table names and database cuts and applies admits_interval and deliver_rows before opening the feed.
 rust/crates/native-api/src/grpc/changes.rs	image_allocation	shell	maps a refused image charge to the wire allocation error
 rust/crates/native-api/src/grpc/changes.rs	open_changes	shell	Checks reader authority, opens the admitted page and obtains the initial delivery headers.
-rust/crates/native-api/src/grpc/changes.rs	restored_frame	shell	constructs the restore frame from the mark and the database
+rust/crates/native-api/src/grpc/changes.rs	restored_frame	shell	Encodes the database and restore marker with the cap time selected by restore_time.
 rust/crates/native-api/src/grpc/changes.rs	schema	shell	declares the fixed Arrow fields of the change stream
 rust/crates/native-api/src/grpc/changes.rs	singleton_binary_array	shell	passes the offset checked by binary_end to the Arrow constructor
 rust/crates/native-api/src/grpc/changes.rs	tables	shell	parses table names under the count, length and distinctness checks
@@ -24330,7 +24330,7 @@ rust/crates/native-api/src/grpc/query.rs	catalog_statement	shell	Captures the ad
 rust/crates/native-api/src/grpc/query.rs	catalog_trailer	shell	Encodes the claim and progress fields returned by trailer_progress.
 rust/crates/native-api/src/grpc/query.rs	check_erased_since	shell	asks the database or the exact replica whether an erase met the held rows
 rust/crates/native-api/src/grpc/query.rs	check_issuer	shell	Forwards the readability check to the token issuer when present.
-rust/crates/native-api/src/grpc/query.rs	check_query_delivery	shell	admits the attachment through admit_attached and passes the basis to check_query_delivery of rtdb-session; both decide
+rust/crates/native-api/src/grpc/query.rs	check_query_delivery	shell	Obtains the current read admission and maps its check_page refusal to gRPC.
 rust/crates/native-api/src/grpc/query.rs	check_target_attachment	shell	refuses a target whose attachment changed
 rust/crates/native-api/src/grpc/query.rs	check_target_delivery	shell	Checks erasure clearance, renews the caller and obtains the target-specific release.
 rust/crates/native-api/src/grpc/query.rs	continuation	shell	Seals the next offset and digest after page_cut reports a full page with a following row.
@@ -24358,7 +24358,7 @@ rust/crates/native-api/src/grpc/query.rs	replica_selection	shell	reads what a re
 rust/crates/native-api/src/grpc/query.rs	require_rank_proof	shell	names the refused capability of each RankRefusal
 rust/crates/native-api/src/grpc/query.rs	resources	shell	Borrows the catalog witness and selects the memory owner of the opened target.
 rust/crates/native-api/src/grpc/query.rs	start	shell	Initializes the response encoder and the digest for a paged answer.
-rust/crates/native-api/src/grpc/query.rs	stated_selection	shell	checks the shared database identity and read selector
+rust/crates/native-api/src/grpc/query.rs	stated_selection	shell	Projects the protobuf identity and selector into admits_selection and returns the original selector or a wire refusal.
 rust/crates/native-api/src/grpc/query.rs	statement_text	shell	Maps the absence of a single SQL statement from Query::statement_text to an incorrect-request status.
 rust/crates/native-api/src/grpc/query.rs	still_reads	shell	asks the newest root of a database; an exact replica knows no newer one
 rust/crates/native-api/src/grpc/query.rs	v1_query	shell	Streams the schema, encoded batches and trailer under check_target_delivery for each frame.

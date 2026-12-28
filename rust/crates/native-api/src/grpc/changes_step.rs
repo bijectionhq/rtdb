@@ -79,6 +79,15 @@ pub(crate) fn stream_charge(arrays: usize, schema: usize) -> Option<usize> {
     if schema <= usize::MAX - arrays { Some(arrays + schema) } else { None }
 }
 
+/// A restore to the initial position has no recorded cap time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> position == 0,
+    position > 0 ==> out == Some(micros),
+))]
+pub(super) fn restore_time(position: u64, micros: i64) -> Option<i64> {
+    if position == 0 { None } else { Some(micros) }
+}
+
 /// An open end needs no comparison. Two stated cuts must be comparable and in order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (wait <= max_wait && 1 <= limit <= most &&

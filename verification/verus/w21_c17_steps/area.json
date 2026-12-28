@@ -38,6 +38,7 @@
     "proof::text_erase_step::wire_revision": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
     "proof::text_erase_step::accept_revision": "rust/crates/fold-persisted/src/sections/text_erase_step.rs",
     "proof::changes_step::key_image": "rust/crates/native-api/src/grpc/changes_step.rs",
+    "proof::changes_step::restore_time": "rust/crates/native-api/src/grpc/changes_step.rs",
     "proof::changes_step::row_images": "rust/crates/native-api/src/grpc/changes_step.rs",
     "proof::changes_step::deliver_rows": "rust/crates/native-api/src/grpc/changes_step.rs",
     "proof::changes_step::admits_interval": "rust/crates/native-api/src/grpc/changes_step.rs",
@@ -90,6 +91,23 @@
         {
           "file": "rust/crates/native-api/src/grpc/changes_step.rs",
           "function": "key_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_restore_time": {
+      "defect": "Drops the recorded cap time of the first nonzero restore position.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "find": "if position == 0 { None } else { Some(micros) }",
+          "replace": "if position <= 1 { None } else { Some(micros) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/changes_step.rs",
+          "function": "restore_time",
           "category": "postcondition not satisfied"
         }
       ]

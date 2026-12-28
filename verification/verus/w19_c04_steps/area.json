@@ -34,6 +34,7 @@
     "proof::query_step::order_changed": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::is_paged": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::ends_early": "rust/crates/native-api/src/grpc/query/query_step.rs",
+    "proof::query_step::admits_selection": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::query_step::claim_source": "rust/crates/native-api/src/grpc/query/query_step.rs",
     "proof::conform_step::keeps_leaf": "rust/crates/columnar/src/conform/conform_step.rs",
     "proof::conform_step::may_be_null": "rust/crates/columnar/src/conform/conform_step.rs",
@@ -117,6 +118,23 @@
         {
           "file": "rust/crates/query/src/sections/read/bound_step.rs",
           "function": "add_mass",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "native_admits_selection": {
+      "defect": "Allows a position bound to an oversized database ID.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "find": "bytes == 16 && matches!(point, ReadPoint::Position)",
+          "replace": "bytes >= 16 && matches!(point, ReadPoint::Position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/query_step.rs",
+          "function": "admits_selection",
           "category": "postcondition not satisfied"
         }
       ]

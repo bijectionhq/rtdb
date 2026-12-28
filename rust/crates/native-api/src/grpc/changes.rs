@@ -220,7 +220,7 @@ fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> rtdb_adapter_api:
     let RestoreMark { position, cap, at } = mark;
     rtdb_adapter_api::v1::ChangesFrame {
         database_id: database_id.to_vec().into(), outcome: Some(rtdb_adapter_api::v1::changes_frame::Outcome::Restored(restored_message(RestoredForm {
-            cap: position, at, cap_time: (position != 0).then_some(cap.0),
+            cap: position, at, cap_time: step::restore_time(position, cap.0),
         }))),
     }
 }
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn scan_and_subscription_report_the_same_restore_fields() {
-        for (position, time) in [(0, None), (4, Some(99))] {
+        for (position, time) in [(0, None), (1, Some(99)), (4, Some(99))] {
             let frame = restored_frame([7; 16], RestoreMark { position, cap: Timestamp(99), at: 10 });
             assert_eq!(frame.database_id.as_ref(), &[7; 16]);
             let Some(rtdb_adapter_api::v1::changes_frame::Outcome::Restored(marker)) = frame.outcome else { panic!() };
