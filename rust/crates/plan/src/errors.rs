@@ -3,8 +3,9 @@
 use rtdb_value::error::public;
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, LimitKind};
 
-pub const UNKNOWN_DB: Code = Code::new(
-    "rtdb.cell/unknown-db",
+pub const UNKNOWN_DB: Code = rtdb_domain::errors::UNKNOWN_DB;
+pub const INVALID_VALID_TIMES: Code = Code::new(
+    "rtdb.query-operators/invalid-valid-times",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const TYPE_ERROR: Code = Code::new(

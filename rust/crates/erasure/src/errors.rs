@@ -1,7 +1,7 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
 use rtdb_value::error::public;
-use rtdb_value::error::{BusyKind, Code, FaultKind, Kind, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, FaultKind, Kind, UnsupportedKind};
 
 pub const COLLECTION_DATABASE: Code = Code::new("rtdb/collection-database", Kind::Fault(FaultKind::Internal));
 pub const DISPOSAL_RETAINED: Code = Code::new("rtdb.multi/disposal-retained", Kind::Busy(BusyKind::Busy));
@@ -28,5 +28,4 @@ pub const OWNER_REFERENCE: Code = Code::new("rtdb.erasure/owner-reference", Kind
 pub const RECOVERY_POINT_INCOMPLETE: Code = public::CORRUPT_OBJECT.named("rtdb.erasure/recovery-point-incomplete");
 /// The object of a database's newest root does not open. The database's own collection replaces it.
 pub const ROOT_DAMAGED: Code = Code::new("rtdb.erasure/root-damaged", Kind::Busy(BusyKind::Busy));
-pub const SEAL_UNAVAILABLE: Code =
-    Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const SEAL_UNAVAILABLE: Code = rtdb_log::errors::SEAL_UNAVAILABLE;

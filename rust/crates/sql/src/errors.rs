@@ -58,10 +58,7 @@ pub const SYNTAX_BUDGET: Code = Code::new(
     "rtdb.sql/syntax-budget",
     Kind::Fault(FaultKind::Internal),
 );
-pub const FN_ARITY_ERROR: Code = Code::new(
-    "xtql/fn-arity-error",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const FN_ARITY_ERROR: Code = rtdb_lang::errors::FN_ARITY_ERROR;
 
 pub(crate) fn identifier(ident: &rtdb_sql_syntax::ast::Ident) -> rtdb_plan::Identifier {
     rtdb_plan::Identifier { text: ident.value.clone(), quoted: ident.quoted }

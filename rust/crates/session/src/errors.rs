@@ -225,14 +225,7 @@ pub const UNINDEXED_TX: Code = Code::new(
     "rtdb.session/unindexed-tx",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const NO_PART: Code = Code::new(
-    "rtdb.shard/no-part",
-    Kind::Fault(FaultKind::Internal),
-);
-pub const UNKNOWN_KIND: Code = Code::new(
-    "rtdb.side-index/unknown-kind",
-    Kind::Unsupported(UnsupportedKind::Unsupported),
-);
+pub const UNKNOWN_KIND: Code = rtdb_query::errors::UNKNOWN_KIND;
 pub const CLOCK_TIME_IN_TRANSACTION: Code = Code::new(
     "rtdb/clock-time-in-transaction",
     Kind::Incorrect(IncorrectKind::Invalid),

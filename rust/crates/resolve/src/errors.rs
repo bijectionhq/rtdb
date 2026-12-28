@@ -22,10 +22,7 @@ pub const SYSTEM_TIME: Code = Code::new(
     "rtdb.multi/system-time",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
-pub const INVALID_VALID_TIMES: Code = Code::new(
-    "rtdb.query-operators/invalid-valid-times",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const INVALID_VALID_TIMES: Code = rtdb_plan::errors::INVALID_VALID_TIMES;
 pub const ASSERT_FAILED: Code = Code::new(
     "rtdb.resolve/assert-failed",
     Kind::Conflict(ConflictKind::OptimisticConflict),
@@ -34,10 +31,7 @@ pub const FORBIDDEN_COLUMNS: Code = Code::new(
     "rtdb.resolve/forbidden-columns",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INCORRECT_SQL_ARG_COUNT: Code = Code::new(
-    "rtdb.resolve/incorrect-sql-arg-count",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const INCORRECT_SQL_ARG_COUNT: Code = rtdb_tx_contract::errors::INCORRECT_SQL_ARG_COUNT;
 pub const INDEX_ALREADY_EXISTS: Code = Code::new(
     "rtdb.resolve/index-already-exists",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -68,14 +62,7 @@ pub const TRANSACTION_CANCELLED: Code = Code::new(
     "rtdb.resolve/transaction-cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),
 );
-pub const NO_PART: Code = Code::new(
-    "rtdb.shard/no-part",
-    Kind::Fault(FaultKind::Internal),
-);
-pub const UNKNOWN_KIND: Code = Code::new(
-    "rtdb.side-index/unknown-kind",
-    Kind::Unsupported(UnsupportedKind::Unsupported),
-);
+pub const UNKNOWN_KIND: Code = rtdb_query::errors::UNKNOWN_KIND;
 pub const INVALID_SQL_TX_OP: Code = Code::new(
     "rtdb.sql/invalid-sql-tx-op",
     Kind::Incorrect(IncorrectKind::Invalid),

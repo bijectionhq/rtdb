@@ -5,7 +5,6 @@ use rtdb_value::error::{Anomaly, public};
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
 
 pub const CHAIN_MISMATCH: Code = Code::new("rtdb/chain-mismatch", Kind::Fault(FaultKind::Internal));
-pub const CURSOR_EXPIRED: Code = Code::new("rtdb/cursor-expired", Kind::NotFound(NotFoundKind::NotRetained));
 pub const CUT_EVIDENCE: Code = Code::new("rtdb.adapter/cut-evidence", Kind::Fault(FaultKind::Internal));
 pub const DATABASE_CLOSED: Code = Code::new("rtdb/database-closed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const DATABASE_ENDED: Code = Code::new("rtdb/database-ended", Kind::NotFound(NotFoundKind::Database));
@@ -113,6 +112,7 @@ pub const SEGMENT_EXPIRED: Code = public::SEGMENT_EXPIRED.named("rtdb/segment-ex
 /// A write the log refused before it sent anything, because the writer was idle and the key home does not give its segment
 /// key back. The writer keeps its segment, and the next write asks the key home again.
 pub const SEGMENT_KEY_UNAVAILABLE: Code = Code::new("rtdb/segment-key-unavailable", Kind::Busy(BusyKind::Busy));
+pub const SEAL_UNAVAILABLE: Code = Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SEGMENT_NEEDED: Code = Code::new("rtdb/segment-needed", Kind::Conflict(ConflictKind::Conflict));
 pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conflict(ConflictKind::Conflict));
 pub const UNKNOWN_DATABASE: Code = public::NO_HEAD.named("rtdb/unknown-database");

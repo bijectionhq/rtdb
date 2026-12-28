@@ -76,14 +76,6 @@ pub const INVALID_COLUMN_METADATA: Code = Code::new(
 );
 /// A stored series block or its retractions that do not decode.
 pub const CORRUPT_SERIES_BLOCK: Damage = Damage::of("rtdb.format/corrupt-series-block");
-/// Stored bytes in a format that this build does not read, whatever crate reads them.
-///
-/// R87 X.37.1: an `Xact` whose shares break the role table (a broken role, a participant named twice, or no single
-/// Coordinator share naming its coordinator).
-pub const LOG_CORRUPTED: Code = Code::new(
-    "rtdb/log-corrupted",
-    Kind::Fault(FaultKind::Internal),
-);
 /// A stored metadata file that does not decode, or whose nodes do not lead to each data page once.
 pub const CORRUPT_TRIE_METADATA: Damage = Damage::of("rtdb.format/corrupt-trie-metadata");
 pub const INVALID_TRIE_METADATA: Code = Code::new(

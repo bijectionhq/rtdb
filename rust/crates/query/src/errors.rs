@@ -10,10 +10,7 @@ pub const SCAN_SCOPE: Code = Code::new(
     "rtdb.owned/scan-scope",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const CANCELLED: Code = Code::new(
-    "rtdb.query/cancelled",
-    Kind::Interrupted(InterruptedKind::Cancelled),
-);
+pub const CANCELLED: Code = rtdb_fold_persisted::errors::QUERY_CANCELLED;
 pub const DEADLINE_EXCEEDED: Code = Code::new(
     "rtdb.query/deadline-exceeded",
     Kind::Interrupted(InterruptedKind::DeadlineExceeded),
@@ -91,6 +88,10 @@ pub const RESERVED_KIND: Code = Code::new(
     "rtdb.side-index/reserved-kind",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const UNKNOWN_KIND: Code = Code::new(
+    "rtdb.side-index/unknown-kind",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);
 pub const QUERY_CPU_EXHAUSTED: Code = Code::new(
     "rtdb/query-cpu-exhausted",
     Kind::Busy(BusyKind::ResourceExhausted),
@@ -115,10 +116,7 @@ pub const ARTEFACT_SIZE: Code = Code::new(
     "rtdb.query/artefact-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const BATCH_SIZE: Code = Code::new(
-    "rtdb.query/batch-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const BATCH_SIZE: Code = rtdb_query_operators::errors::BATCH_SIZE;
 pub const CATALOG_LAYOUT: Code = Code::new(
     "rtdb.query/catalog-layout",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -143,14 +141,8 @@ pub const JOIN_KIND: Code = Code::new(
     "rtdb.query/join-kind",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const JOIN_SIZE: Code = Code::new(
-    "rtdb.query/join-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const MATERIALIZED_BINDING: Code = Code::new(
-    "rtdb.query/materialized-binding",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const JOIN_SIZE: Code = rtdb_columnar::errors::JOIN_SIZE;
+pub const MATERIALIZED_BINDING: Code = rtdb_query_operators::errors::MATERIALIZED_BINDING;
 pub const MISSING_DEFAULT_DATABASE: Code = Code::new(
     "rtdb.query/missing-default-database",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -159,10 +151,7 @@ pub const MISSING_PARAMETER: Code = Code::new(
     "rtdb.query/missing-parameter",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const MISSING_RELATION: Code = Code::new(
-    "rtdb.query/missing-relation",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const MISSING_RELATION: Code = rtdb_query_operators::errors::MISSING_RELATION;
 pub const MISSING_TABLE: Code = Code::new(
     "rtdb.query/missing-table",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -183,22 +172,13 @@ pub const PARAMETER_COUNT: Code = Code::new(
     "rtdb.query/parameter-count",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const PARAMETER_SIZE: Code = Code::new(
-    "rtdb.query/parameter-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const PARAMETER_SIZE: Code = rtdb_eval::errors::PARAMETER_SIZE;
 pub const ROW_RESERVATION: Code = Code::new(
     "rtdb.query/row-reservation",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const ROW_SIZE: Code = Code::new(
-    "rtdb.query/row-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const ROW_WIDTH: Code = Code::new(
-    "rtdb.query/row-width",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const ROW_SIZE: Code = rtdb_columnar::errors::ROW_SIZE;
+pub const ROW_WIDTH: Code = rtdb_query_operators::errors::ROW_WIDTH;
 pub const SCAN_FILTER_SIZE: Code = Code::new(
     "rtdb.query/scan-filter-size",
     Kind::Incorrect(IncorrectKind::Invalid),

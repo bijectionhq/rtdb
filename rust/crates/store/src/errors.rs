@@ -10,7 +10,7 @@ pub const DELETE_VERSION: Code =
 pub const WRITE_DISCIPLINE: Code = Code::new("rtdb.directory/write-discipline", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const FORMAT_UNSUPPORTED: Code =
     Code::new("rtdb.directory/format-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
-pub const KEY: Code = Code::new("rtdb.directory/key", Kind::Incorrect(IncorrectKind::Invalid));
+pub const KEY: Code = rtdb_register_schema::errors::KEY;
 pub const OUTCOME_UNKNOWN: Code =
     public::OUTCOME_UNKNOWN.named(crate::register::OUTCOME_UNKNOWN);
 pub const S3: Code = Code::new("rtdb.directory/s3", Kind::Unavailable(UnavailableKind::Unavailable));

@@ -4,14 +4,14 @@ use std::{collections::BTreeMap, mem::{size_of, size_of_val}};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "execution")]
 use rtdb_storage_encoding::budget::{Budget, ByteBudget};
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result, public};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 use crate::{
     series_buckets::{Panes, SeriesMeasure},
     series_resample::{Basis, Instants, Method, Reading, Resampler},
 };
 
 fn invalid_predicate(message: impl rtdb_value::error::Wording) -> Anomaly {
-    Anomaly::from_code(public::INVALID_PREDICATE.named("rtdb.adapter/invalid-predicate"), message)
+    Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
 }
 
 /// One reduced series output row: its timestamp key and computed measure cells.

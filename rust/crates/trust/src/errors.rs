@@ -2,18 +2,12 @@
 
 use rtdb_value::error::{Code, ForbiddenKind, Kind, UnavailableKind, public};
 
-pub const WORKLOAD_GRANT: Code = Code::new(
-    "rtdb.auth/workload-grant",
-    Kind::Forbidden(ForbiddenKind::PermissionDenied),
-);
+pub const WORKLOAD_GRANT: Code = rtdb_domain::errors::WORKLOAD_GRANT;
 pub const GRANT_ROOT_CHANGE: Code = Code::new(
     "rtdb.cell/grant-root-change",
     Kind::Forbidden(ForbiddenKind::PermissionDenied),
 );
-pub const SIGNATURE: Code = Code::new(
-    "rtdb.identity/signature",
-    Kind::Forbidden(ForbiddenKind::PermissionDenied),
-);
+pub const SIGNATURE: Code = rtdb_crypto::errors::SIGNATURE;
 pub const GRANT_ROOTS: Code = Code::new(
     "rtdb.multi/grant-roots",
     Kind::Unavailable(UnavailableKind::Unavailable),

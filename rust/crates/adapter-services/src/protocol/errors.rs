@@ -12,7 +12,7 @@ pub const DATABASE_FORBIDDEN: Code = public::OUT_OF_SCOPE.named("rtdb.multi/data
 pub const DATABASE_GONE: Code = Code::new("rtdb.multi/database-gone", Kind::NotFound(NotFoundKind::Database));
 pub const INVALID_REQUEST: Code = Code::new("rtdb.multi/invalid-request", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LIMIT_EXCEEDED: Code = Code::new("rtdb.multi/limit-exceeded", Kind::Incorrect(IncorrectKind::Invalid));
-pub const NAME_TAKEN: Code = public::NAME_TAKEN.named("rtdb/name-taken");
+pub const NAME_TAKEN: Code = rtdb_cell_registers::errors::NAME_TAKEN;
 /// The pool refused the request on the authority this node presented.
 pub const UNAUTHORIZED: Code = Code::new("rtdb.multi/unauthorized", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// The pool refused a feature it does not support; the `feature` context names it.

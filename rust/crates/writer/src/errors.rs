@@ -2,7 +2,7 @@
 
 use rtdb_value::error::public;
 use rtdb_value::error::{
-    BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind,
+    BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind,
     UnavailableKind,
 };
 
@@ -127,8 +127,7 @@ pub const ROOT_UNSETTLED: Code = Code::new("rtdb/root-unsettled", Kind::Fault(Fa
 /// The keepers have forgotten the segment that an open head names, so no quorum can fence it and no seal can land. The head is
 /// left as it is.
 pub const SEGMENT_FORGOTTEN: Code = Code::new("rtdb/segment-forgotten", Kind::Fault(FaultKind::Internal));
-pub const SEAL_UNAVAILABLE: Code =
-    Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const SEAL_UNAVAILABLE: Code = rtdb_log::errors::SEAL_UNAVAILABLE;
 pub const SHARD_LATE_NAME: &str = "rtdb.shard/late";
 pub const SHARD_LATE: Code = public::SHARD_LATE.named(SHARD_LATE_NAME);
 pub const SHARD_UNSUPPORTED_NAME: &str = "rtdb.shard/unsupported";
@@ -142,8 +141,7 @@ pub const SUSPENSION_NON_ERASE_RECORD: Code =
 /// The outcome under a key is not settled yet. A status only reads, so asking again may never end this: with no writer
 /// seated nothing settles the key. Repeating the write under the same key does, since it needs a writer.
 pub const TRANSACTION_PENDING: Code = Code::new("rtdb/transaction-pending", Kind::Busy(BusyKind::Busy));
-pub const WORKLOAD_GRANT: Code =
-    Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const WORKLOAD_GRANT: Code = rtdb_domain::errors::WORKLOAD_GRANT;
 pub const WRITER_EPOCH_STALE: Code =
     rtdb_log::errors::WRITER_EPOCH_STALE;
 /// `writer_epoch` of `database` in the pool and the cell of `db`.

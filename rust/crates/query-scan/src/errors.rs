@@ -62,10 +62,7 @@ pub const FRAGMENT_STATE: Code = Code::new(
     "rtdb.query/fragment-state",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const IID_PATH: Code = Code::new(
-    "rtdb.query/iid-path",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const IID_PATH: Code = rtdb_format::errors::IID_PATH;
 pub const MISSING_TABLE_SLUG: Code = Code::new(
     "rtdb.query/missing-table-slug",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -78,10 +75,7 @@ pub const PAGE_COUNT: Code = Code::new(
     "rtdb.query/page-count",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const PAGE_SIZE: Code = Code::new(
-    "rtdb.query/page-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const PAGE_SIZE: Code = rtdb_fold_persisted::errors::PAGE_SIZE;
 pub const SCAN_CANDIDATE_SIZE: Code = Code::new(
     "rtdb.query/scan-candidate-size",
     Kind::Incorrect(IncorrectKind::Invalid),

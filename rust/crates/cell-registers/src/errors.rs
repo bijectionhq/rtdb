@@ -3,7 +3,7 @@
 use rtdb_value::error::public;
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind, UnavailableKind};
 
-pub const ACCESS_DENIED: Code = Code::new("rtdb.auth/access-denied", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+pub const ACCESS_DENIED: Code = rtdb_trust::errors::OPERATOR_DENIED;
 pub const ACT_ANSWER: Code = Code::new("rtdb.multi/act-answer", Kind::Fault(FaultKind::Internal));
 pub const ACT_OUTCOME: Code = Code::new("rtdb.multi/act-outcome", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A read follower was asked to collect or erase its storage domain, which only the writing node does.
@@ -46,7 +46,7 @@ pub const FEED_KEY: Code = Code::new("rtdb.multi/feed-key", Kind::Incorrect(Inco
 /// The bytes of a founder entry are not the canonical body that Control signs.
 pub const FOUNDER_DECLARATION: Code = Code::new("rtdb.cell/founder-declaration", Kind::Fault(FaultKind::Internal));
 /// A policy of a pool gives a history window that no database can keep.
-pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::Incorrect(IncorrectKind::Invalid));
+pub const HISTORY_WINDOW: Code = rtdb_history::errors::HISTORY_WINDOW;
 /// The cut that a loss of its region leaves has no durable point yet.
 pub const LOSS_DURABLE_PENDING: Code = Code::new("rtdb.multi/loss-durable-pending", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK: Code = Code::new("rtdb.multi/fork", Kind::Incorrect(IncorrectKind::Invalid));

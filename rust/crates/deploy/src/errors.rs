@@ -11,7 +11,7 @@ pub const INVALID_CONFIG: Code = Code::new("rtdb.deploy/invalid-config", Kind::I
 /// A deployment whose fields do not fit together.
 pub const INVALID_DEPLOYMENT: Code = Code::new("rtdb.deploy/invalid-deployment", Kind::Incorrect(IncorrectKind::Invalid));
 /// A secret file named by a reference cannot be read.
-pub const SECRET_FILE_UNREADABLE: Code = Code::new("rtdb.deploy/secret-ref", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const SECRET_FILE_UNREADABLE: Code = Code::new("rtdb.deploy/secret-file-unreadable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const IO: Code = Code::new("rtdb.deploy/io", Kind::Unavailable(UnavailableKind::Unavailable));
 /// A declared-loss reader session or one of its history reads failed.
 pub const RECOVERY_READER: Code = Code::new("rtdb.deploy/recovery-reader", Kind::Unavailable(UnavailableKind::Unavailable));
@@ -22,9 +22,9 @@ pub const RECOVERY_OBJECT_MISSING: Code =
 pub const KEY_HOME_VERSIONED: Code = Code::new("rtdb.server/key-home-versioned", Kind::Incorrect(IncorrectKind::Invalid));
 /// A node on keeper hints was told no zone, or an unnamed one, to read them in.
 /// The keepers' log tier refused its configuration.
-pub const LOG_TIER_INVALID: Code = Code::new("rtdb.deploy/log-tier", Kind::Incorrect(IncorrectKind::Invalid));
+pub const LOG_TIER_INVALID: Code = Code::new("rtdb.deploy/log-tier-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// The keepers' log tier could not be reached or opened.
-pub const LOG_TIER: Code = Code::new("rtdb.deploy/log-tier", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const LOG_TIER: Code = Code::new("rtdb.deploy/log-tier-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const NO_KEEPER_ZONES: Code = Code::new("rtdb.deploy/no-keeper-zones", Kind::Incorrect(IncorrectKind::Invalid));
 /// A key bucket's S3 call failed.
 pub const KEY_BUCKET: Code = Code::new("rtdb.crypt/key-bucket", Kind::Unavailable(UnavailableKind::Unavailable));

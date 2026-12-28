@@ -64,10 +64,7 @@ pub const COMMIT_REFUSED: Code = Code::new(
     "rtdb.session/commit-refused",
     Kind::Conflict(ConflictKind::Conflict),
 );
-pub const SERIALIZATION_FAILURE: Code = Code::new(
-    "rtdb.session/serialization-failure",
-    Kind::Conflict(ConflictKind::SerializationFailure),
-);
+pub const SERIALIZATION_FAILURE: Code = crate::errors::SERIALIZATION_FAILURE;
 
 /// Client-chosen retry key for a read-write transaction: a validated [`BoundedIdentity`] whose horizon no separate
 /// field can change. The client sends the same identity for every retry of one logical transaction, and never mints

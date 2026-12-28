@@ -50,10 +50,7 @@ pub const INVALID_ARROW: Code = Code::new(
     "rtdb.format/invalid-arrow",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_HANDLE: Code = Code::new(
-    "rtdb.owned/invalid-handle",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const INVALID_HANDLE: Code = rtdb_value::errors::INVALID_HANDLE;
 pub const BATCH_STATE: Code = Code::new(
     "rtdb.query/batch-state",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -270,10 +267,7 @@ pub const SLICE_BOUNDS: Code = Code::new(
     "rtdb/slice-bounds",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const TIME_OVERFLOW: Code = Code::new(
-    "rtdb/time-overflow",
-    Kind::Incorrect(IncorrectKind::NumericValueOutOfRange),
-);
+pub const TIME_OVERFLOW: Code = rtdb_value::errors::ZONE_TIME_OVERFLOW;
 pub const TIME_WIDTH: Code = Code::new(
     "rtdb/time-width",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -298,12 +292,5 @@ pub const UNION_VALUE: Code = Code::new(
     "rtdb/union-value",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const UNKNOWN_ARROW_EXTENSION: Code = Code::new(
-    "rtdb/unknown-arrow-extension",
-    Kind::Unsupported(UnsupportedKind::Unsupported),
-);
+pub const UNKNOWN_ARROW_EXTENSION: Code = rtdb_value::errors::UNKNOWN_ARROW_EXTENSION;
 pub use rtdb_value::errors::UNSIGNED_RANGE;
-pub const INVALID_LOG_ENVELOPE: Code = Code::new(
-    "rtdb.format/invalid-log-envelope",
-    Kind::Fault(FaultKind::Internal),
-);

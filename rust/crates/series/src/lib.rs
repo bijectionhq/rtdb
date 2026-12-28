@@ -9,6 +9,7 @@
 use rtdb_schema::model::{F64, Value};
 use rtdb_storage_encoding::{exact_sum::Total, shown_sum::{self, Exact, Shown}};
 
+pub mod errors;
 pub mod instant;
 #[cfg(feature = "execution")]
 pub mod pending;

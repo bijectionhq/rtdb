@@ -515,10 +515,12 @@
    "rtdb.deploy/invalid-config",
    "rtdb.deploy/invalid-deployment",
    "rtdb.deploy/io",
-   "rtdb.deploy/log-tier",
+   "rtdb.deploy/log-tier-invalid",
+   "rtdb.deploy/log-tier-unavailable",
    "rtdb.deploy/no-keeper-zones",
    "rtdb.deploy/recovery-object-missing",
    "rtdb.deploy/recovery-reader",
+   "rtdb.deploy/secret-file-unreadable",
    "rtdb.deploy/secret-ref",
    "rtdb.derived/cancelled",
    "rtdb.directory/codec",
@@ -24493,6 +24495,12 @@
     "wire.literal logkeeper LOG_FORMAT=37"
    ],
    "reason": "Zero-user hard cutover to Logkeeper LOG_FORMAT=38 and rtdb-reclaim-ledger lease-deadline-overflow code"
+  },
+  {
+   "names": [
+    "error.code rtdb.deploy/log-tier"
+   ],
+   "reason": "Split divergent-Kind rtdb.deploy/log-tier into rtdb.deploy/log-tier-invalid (Incorrect/Invalid) and rtdb.deploy/log-tier-unavailable (Unavailable), and split rtdb.deploy/secret-file-unreadable from rtdb.deploy/secret-ref (Pass-22B)"
   }
  ]
 }

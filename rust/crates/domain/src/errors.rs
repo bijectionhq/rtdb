@@ -22,3 +22,5 @@ pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind
 
 pub const ADDRESS_KIND: Code = Code::new("rtdb.net/address-kind", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MEMBER_IPV4: Code = public::MEMBER_IPV4.named("rtdb.net/member-ipv4");
+pub const UNKNOWN_DB: Code = Code::new("rtdb.cell/unknown-db", Kind::Incorrect(IncorrectKind::Invalid));
+pub const WORKLOAD_GRANT: Code = Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));

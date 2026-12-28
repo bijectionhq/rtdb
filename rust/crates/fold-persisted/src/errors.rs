@@ -53,7 +53,7 @@ pub const GROUP_COUNT_UNKNOWN: Code = Code::new("rtdb/group-count-unknown", Kind
 pub const HEAD_INSTALL: Code = Code::new("rtdb.index/head-install", Kind::Fault(FaultKind::Internal));
 pub const HEAD_STEP: Code = Code::new("rtdb.index/head-step", Kind::Fault(FaultKind::Internal));
 pub const HISTORY_FLOOR_LOWERED: Code = Code::new("rtdb.history/floor-lowered", Kind::Fault(FaultKind::Internal));
-pub const HISTORY_WINDOW: Code = Code::new("rtdb.multi/history-window", Kind::Incorrect(IncorrectKind::Invalid));
+pub const HISTORY_WINDOW: Code = rtdb_history::errors::HISTORY_WINDOW;
 pub const HORIZON_ABOVE_HOLDS: Code = Code::new("rtdb/horizon-above-holds", Kind::Incorrect(IncorrectKind::Invalid));
 /// A filtered birth of an earlier build left out the index entries of its rows. An erase by unit cannot find those rows.
 pub const INDEX_ROWS_MISSING: Code = Code::new("rtdb/index-rows-missing", Kind::Unsupported(UnsupportedKind::Unsupported));
@@ -62,7 +62,6 @@ pub const INVALID_FLUSH: Code = Code::new("rtdb.replication/invalid-flush", Kind
 pub const INVALID_FOLD: Code = Code::new("rtdb.history/invalid-fold", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_LIVE_INDEX: Code =
     Code::new("rtdb.index/invalid-live-index", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_OPTIONS: Code = Code::new("rtdb.node/invalid-options", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_PARTITION_TRANSITION: Code =
     Code::new("rtdb.index/invalid-partition-transition", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_RANGE: Code = Code::new("rtdb/invalid-range", Kind::Incorrect(IncorrectKind::Invalid));
@@ -128,7 +127,7 @@ pub const ROOT_STORE_BOUND: Code = Code::new("rtdb/root-store-bound", Kind::Inco
 pub const ROOT_FORMAT: Code = Code::new("rtdb/root-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const ROOT_MALFORMED: Code = Code::new("rtdb/root-malformed", Kind::Fault(FaultKind::Internal));
 pub const ROOT_MISMATCH: Code = Code::new("rtdb/root-mismatch", Kind::Fault(FaultKind::Internal));
-pub const RTDB_HISTORY_WINDOW: Code = Code::new("rtdb/history-window", Kind::Incorrect(IncorrectKind::Invalid));
+pub const RTDB_HISTORY_WINDOW: Code = rtdb_log::errors::HISTORY_WINDOW;
 pub const SCAN_LIMIT: Code = Code::new("rtdb/scan-limit", Kind::Fault(FaultKind::Internal));
 pub const SCHEMA_KEY: Code = Code::new("rtdb/schema-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCHEMA_KEY_CHANGE: Code = Code::new("rtdb/schema-key-change", Kind::Incorrect(IncorrectKind::Invalid));

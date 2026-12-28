@@ -365,24 +365,23 @@ pub fn verify_fork_birth_with_genesis(
     evidence: &proto::ForkBirthEvidence,
 ) -> Result<(ForkedBirth, SegmentGenesis), SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
-    let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
-    let (genesis, batch) = decode(sealed)?;
-    let batch = batch.ok_or(SealRefused::Malformed)?;
-    if batch.last != genesis.base || batch.previous_last != genesis.predecessor_end() {
-        return Err(SealRefused::Discontinuous);
+    let opened = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
+    if sealed.kind() != proto::SealKind::Exact {
+        return Err(SealRefused::Malformed);
     }
-    let header = verify_frame(frame, sealed, genesis.base)?;
+    let [id, genesis, seal] = sealed.batch_fields().ok_or(SealRefused::Malformed)?;
+    let frame = rtdb_frame_evidence::certificate::SealedFrame::decode_birth(
+        id, genesis, seal, &opened.header, &opened.record_leaf, opened.batch_index, &opened.siblings,
+    ).map_err(|_| SealRefused::Malformed)?;
     let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;
-    let birth = facts.birth(&header).map_err(|error| frame_fact_error(error, SealRefused::Malformed))?
-        .and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
-    // `verify_frame` opened this frame at the genesis base, the only position an import may start at.
-    if birth.import_cut().is_some()
-        && facts.imported(&header).map_err(|error| frame_fact_error(error, SealRefused::Malformed))?.is_none()
-    {
-        return Err(SealRefused::Discontinuous);
-    }
-    if birth.child().0 != genesis.log_ref.log.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
-    Ok((birth, genesis))
+    let birth = frame.forked_birth(facts).map_err(|error| {
+        if error.code == rtdb_frame_evidence::errors::REPLICATION_DIFFERS {
+            SealRefused::OtherReplication
+        } else {
+            frame_fact_error(error, SealRefused::Discontinuous)
+        }
+    })?;
+    Ok((birth, frame.genesis))
 }
 
 pub fn verify_birth(

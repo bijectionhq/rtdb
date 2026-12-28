@@ -263,14 +263,17 @@ impl SealedFrame {
         Ok(Self { genesis, seal, opening, path })
     }
 
+    /// Opens a database's singleton forked birth: the first frame of its segment, alone in its batch.
+    /// An imported birth must also open its regional import at this frame's position and coordinates.
     pub fn forked_birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<rtdb_history::lineage::ForkedBirth> {
         if !self.opening.header.is_genesis() {
             return Err(Invalid::Seal.anomaly());
         }
         let verified = self.verified_opening().map_err(Invalid::anomaly)?;
         let birth = facts.birth(&verified)?.and_then(rtdb_history::lineage::Birth::forked).ok_or_else(|| Invalid::Malformed.anomaly())?;
-        if !crate::frame_header::commitment::birth_matches_database(&birth.child().0, &self.genesis.log_ref.log.0.to_be_bytes()) {
-            return Err(Invalid::Identity.anomaly());
+        self.require_birth_place(rtdb_history::lineage::Birth::Forked(birth)).map_err(Invalid::anomaly)?;
+        if birth.import_cut().is_some() && facts.imported(&verified)?.is_none() {
+            return Err(Invalid::Seal.anomaly());
         }
         Ok(birth)
     }
@@ -1878,5 +1881,57 @@ mod tests {
             segment.signed_versions::<[u8; 32]>(&seal, &header, &frame.opening.record_leaf, 0, &[]),
             Err(Invalid::Downgrade),
         );
+    }
+
+    #[test]
+    fn forked_birth_enforces_singleton_placement_and_import_opening() {
+        use rtdb_history::lineage::{Audience, AudienceSalt, Birth, BirthStatement, ForkOrigin, ForkPoint, ForkedBirth};
+        use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
+
+        let signer = Signer::from_seed(&[35u8; 32]);
+        let members = TestVerifier::standard().members();
+        let child_u128 = 41u128;
+        let child = DatabaseId(child_u128.to_be_bytes());
+        let lost = DatabaseId(42u128.to_be_bytes());
+        let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
+        let version = 7u64;
+        let point = ForkPoint {
+            cut: TimedCut { basis: Cut::new(lost.0, version), system_time: Timestamp(1_000) },
+        };
+        let branch = ForkedBirth::new(child, ForkOrigin::Branch { from: Cut::new(lost.0, version) }, terms).unwrap();
+        let imported = ForkedBirth::imported(child, lost, point, [0x77; 32], terms).unwrap();
+        let created = Birth::Created { database: child, writer_epoch: WriterEpoch(1), terms };
+        let facts = &crate::frame_facts::AlignedFacts;
+
+        let first = test_genesis(child_u128, Lsn(1), Lsn(1000), 1, &signer, members.clone());
+        let second = test_genesis(child_u128, Lsn(2), Lsn(1000), 2, &signer, members.clone());
+        let make = |genesis: &SegmentGenesis, birth: Birth, offset: i64| {
+            let header = FrameHeader::Genesis {
+                segment: genesis.id(),
+                birth,
+                coordinates: FrameCoordinates::aligned(offset),
+                digest: [0x88; 32],
+            };
+            seal_frame(genesis, &signer, genesis.base, header)
+        };
+
+        assert_eq!(make(&first, Birth::Forked(branch), version as i64).forked_birth(facts).unwrap(), branch);
+        assert_eq!(make(&first, Birth::Forked(imported), version as i64).forked_birth(facts).unwrap(), imported);
+
+        let wrong_offset = make(&first, Birth::Forked(imported), 0);
+        assert_eq!(wrong_offset.forked_birth(facts).unwrap_err().code, crate::errors::CERTIFICATE_INVALID);
+
+        let wrong_position = make(&second, Birth::Forked(imported), version as i64);
+        assert_eq!(wrong_position.forked_birth(facts).unwrap_err().code, crate::errors::CERTIFICATE_INVALID);
+
+        let created_frame = make(&first, created, 0);
+        assert_eq!(created_frame.forked_birth(facts).unwrap_err().code, crate::errors::CERTIFICATE_INVALID);
+
+        let continuing = seal_frame(&first, &signer, Lsn(1), untimed_header(first.id()));
+        assert_eq!(continuing.forked_birth(facts).unwrap_err().code, crate::errors::CERTIFICATE_INVALID);
+
+        let foreign = test_genesis(child_u128 + 10, Lsn(1), Lsn(1000), 3, &signer, members);
+        let mismatched = make(&foreign, Birth::Forked(branch), version as i64);
+        assert_eq!(mismatched.forked_birth(facts).unwrap_err().code, crate::errors::CERTIFICATE_INVALID);
     }
 }

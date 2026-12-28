@@ -53,10 +53,7 @@ pub const ATTEMPTING_TO_CAST_INT_TO_MULTI_FIELD_INTERVAL: Code = Code::new(
     "rtdb.lang/attempting-to-cast-int-to-multi-field-interval",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
-pub const CANNOT_COMPARE_DIFFERENT_UNIT_INTERVALS: Code = Code::new(
-    "rtdb.lang/cannot-compare-different-unit-intervals",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const CANNOT_COMPARE_DIFFERENT_UNIT_INTERVALS: Code = rtdb_value::errors::INTERVAL_UNITS_DIFFER;
 pub const CAST_ERROR: Code = Code::new(
     "rtdb.lang/cast-error",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -87,8 +84,9 @@ pub const SET_EQUALITY: Code = Code::new(
     "rtdb.lang/set-equality",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const FUNCTION_TYPE_MISMATCH: Code = Code::new(
-    "rtdb.lang/function-type-mismatch",
+pub const FUNCTION_TYPE_MISMATCH: Code = rtdb_value::errors::FUNCTION_TYPE_MISMATCH;
+pub const FN_ARITY_ERROR: Code = Code::new(
+    "xtql/fn-arity-error",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const INVALID_ARGUMENT: Code = Code::new(

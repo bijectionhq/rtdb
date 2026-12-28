@@ -18,18 +18,13 @@ use bijection_effects::Entropy;
 use rtdb_history::attachment::read_selector::{ReadPoint, ReadSelector};
 use rtdb_query::CommittedCapture;
 use rtdb_storage_encoding::coord::Cut as Basis;
-use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::portable::{PortableBinding, Sealed, SessionStateKeyring};
 
 const SNAPSHOT_TOKEN_PREFIX: &str = "rtdb-snap-v1:";
-
-const INVALID_SNAPSHOT_TOKEN: Code = Code::new(
-    "rtdb.session/invalid-snapshot-token",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 
 /// Per-database SQL snapshot cut encoded inside a sealed token: no clock, time zone, or temporal selectors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,7 +123,7 @@ fn snapshot_binding(database_id: [u8; 16], principal: &str) -> PortableBinding {
 }
 
 fn invalid_token(message: &str) -> Anomaly {
-    Anomaly::from_code(INVALID_SNAPSHOT_TOKEN, message)
+    Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, message)
 }
 
 #[cfg(test)]

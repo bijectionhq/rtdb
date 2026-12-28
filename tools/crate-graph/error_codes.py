@@ -1,9 +1,13 @@
-"""error_codes.py: who may name the error codes of another crate.
+"""error_codes.py: error-code ownership, uniqueness, and Kind consistency across the workspace.
 
 A crate declares the codes it raises in its own `errors` module. Production code may read `other_crate::errors` only
 where the owner is in a lower band than the reader. Inside one band the owner has to be a base of that band: its codes
 are the vocabulary of the crates above it, and `VOCABULARY` names it with its readers and the reason. A crate that raises
 a code of a neighbour that is no such base declares a code of its own, or the code moves to the band below both.
+
+Every production error-code string (`Code::new("...", ...)`, `public::*.named("...")`, or `Code { name: "...", ... }`,
+including inline calls outside `errors.rs`) must be declared once with a single consistent `Kind`. No two declarations
+may bind the same code string to divergent `Kind`s or duplicate the same code string within or across crates.
 
 No crate reads the codes of a higher band. An entry of `VOCABULARY` that no code uses any more is itself a violation, so
 the list only names what is there. Test code may name the code that it expects.
@@ -39,6 +43,8 @@ VOCABULARY = {
         'the refusals defined by the pool register protocols'),
     'rtdb-columnar': (('rtdb-format', 'rtdb-ipc'),
         'the shape of a batch that the storage formats encode'),
+    'rtdb-eval': (('rtdb-query',),
+        'the expression parameter bounds that query enforces'),
     'rtdb-file-rewrite': (('rtdb-maintenance',),
         'the two rewrite incidents that maintenance reports in its logs and metrics'),
     'rtdb-fold-core': (('rtdb-fold-persisted',),
@@ -61,8 +67,10 @@ VOCABULARY = {
         'the log-busy and declared-loss refusals of the scoped log boundary'),
     'rtdb-net': (('rtdb-identity',),
         'the dial that a member handshake makes'),
-    'rtdb-plan': (('rtdb-eval', 'rtdb-query', 'rtdb-sql', 'rtdb-xtql'),
+    'rtdb-plan': (('rtdb-eval', 'rtdb-query', 'rtdb-query-operators', 'rtdb-sql', 'rtdb-xtql'),
         'the names, statements and parameters of a plan'),
+    'rtdb-query-operators': (('rtdb-query',),
+        'the batch, row and binding limits of the query operators that query runs'),
     'rtdb-schema-vocab': (('rtdb-format',),
         'the event data validity rules that the storage codecs report'),
     'rtdb-store': (('rtdb-unit-store',),
@@ -73,13 +81,111 @@ VOCABULARY = {
         'the refusals of the decision that the writer runs'),
     'rtdb-typed-model': (('rtdb-changes', 'rtdb-client-api'),
         'the refusals of a typed request'),
-    'rtdb-value': (('rtdb-columnar', 'rtdb-domain', 'rtdb-index', 'rtdb-ipc', 'rtdb-seal', 'rtdb-storage-encoding'),
+    'rtdb-value': (('rtdb-columnar', 'rtdb-domain', 'rtdb-geometry', 'rtdb-index', 'rtdb-ipc', 'rtdb-seal', 'rtdb-storage-encoding'),
         'the values, names and encodings that every crate above holds'),
     'rtdb-writer-index': (('rtdb-writer',),
         'the staging stock whose exhaustion suspends publication'),
 }
 
 READ = re.compile(r'(?<![A-Za-z0-9_:])(?:::\s*)?(rtdb_[a-z0-9_]+)\s*::\s*(?:[a-z][a-z0-9_]*\s*::\s*)*(errors\b|\{)')
+CODE_NEW = re.compile(r'\bCode\s*::\s*new\s*\(\s*"([^"]+)"\s*,')
+DETAIL_NAMED = re.compile(
+    r'(?:(?:[A-Za-z_][A-Za-z0-9_]*\s*::\s*)*public\s*::\s*([A-Z][A-Z0-9_]*)|(?<![A-Za-z0-9_:.])([A-Z][A-Z0-9_]*))'
+    r'\s*\.\s*named\s*\(\s*"([^"]+)"\s*\)'
+)
+CODE_STRUCT = re.compile(r'\bCode\s*\{([^}]*)\}', re.S)
+FIELD_NAME = re.compile(r'\bname\s*:\s*"([^"]+)"')
+FIELD_KIND = re.compile(r'\bkind\s*:\s*')
+KIND_ALIAS = re.compile(r'\bconst\s+([A-Z][A-Z0-9_]*)\s*:\s*(?:[a-z0-9_]+::)*Kind\s*=\s*([^;]+);')
+QUAL_PREFIX = re.compile(r'(?:\b(?:rtdb_value|crate|super|self)\s*::\s*(?:error\s*::\s*)?)')
+
+
+def _extract_balanced_arg(text, start, stop_at_comma=False):
+    depth, i = 0, start
+    while i < len(text):
+        ch = text[i]
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            if depth == 0:
+                break
+            depth -= 1
+        elif stop_at_comma and ch == ',' and depth == 0:
+            break
+        i += 1
+    return text[start:i]
+
+
+def _normalize_kind(expr, aliases=None):
+    cleaned = ' '.join(expr.split()).rstrip(',').strip()
+    if aliases and cleaned in aliases:
+        cleaned = aliases[cleaned]
+    cleaned = QUAL_PREFIX.sub('', cleaned)
+    cleaned = re.sub(r'\s*\(\s*', '(', cleaned)
+    cleaned = re.sub(r'\s*\)\s*', ')', cleaned)
+    cleaned = re.sub(r'\s*::\s*', '::', cleaned)
+    return cleaned
+
+
+def declarations(source):
+    """[(code_name, normalized_kind, line)] for every production error-code declaration in `source`."""
+    if source.region in (cg.TEST, cg.BUILD) or set(source.features) & TEST_FEATURES:
+        return []
+    text = source.attrs
+    if 'Code' not in text and '.named' not in text:
+        return []
+    aliases = {}
+    for m in KIND_ALIAS.finditer(text):
+        aliases[m.group(1)] = _normalize_kind(m.group(2))
+    found = []
+    for m in CODE_NEW.finditer(text):
+        region, features = source.region_at(m.start())
+        if region in (cg.TEST, cg.BUILD) or set(features) & TEST_FEATURES:
+            continue
+        kind = _normalize_kind(_extract_balanced_arg(text, m.end()), aliases)
+        found.append((m.group(1), kind, source.line_of(m.start())))
+    for m in DETAIL_NAMED.finditer(text):
+        region, features = source.region_at(m.start())
+        if region in (cg.TEST, cg.BUILD) or set(features) & TEST_FEATURES:
+            continue
+        detail = m.group(1) or m.group(2)
+        found.append((m.group(3), f'public::{detail}', source.line_of(m.start())))
+    for m in CODE_STRUCT.finditer(text):
+        region, features = source.region_at(m.start())
+        if region in (cg.TEST, cg.BUILD) or set(features) & TEST_FEATURES:
+            continue
+        body = m.group(1)
+        nm = FIELD_NAME.search(body)
+        km = FIELD_KIND.search(body)
+        if nm and km:
+            kind = _normalize_kind(_extract_balanced_arg(body, km.end(), stop_at_comma=True), aliases)
+            found.append((nm.group(1), kind, source.line_of(m.start())))
+    return found
+
+
+def scan_declarations(root, crates):
+    """Return violations for divergent-Kind bindings and duplicate code declarations across production code."""
+    by_code = {}
+    for name in sorted(crates):
+        for path in sorted(crates[name].files):
+            rel = os.path.relpath(path, root)
+            for code_name, kind, line in declarations(crates[name].files[path]):
+                by_code.setdefault(code_name, []).append((name, rel, line, kind))
+    violations = []
+    for code_name, entries in sorted(by_code.items()):
+        if len(entries) <= 1:
+            continue
+        kinds = sorted({kind for _, _, _, kind in entries})
+        sites = ', '.join(f'{rel}:{line} ({crate}, {kind})' for crate, rel, line, kind in entries)
+        if len(kinds) > 1:
+            violations.append(
+                f'code {code_name!r} is bound to divergent Kinds ({", ".join(kinds)}): {sites}'
+            )
+        else:
+            violations.append(
+                f'code {code_name!r} is declared {len(entries)} times: {sites}'
+            )
+    return violations
 
 
 def reads(name, source):
@@ -131,6 +237,7 @@ def scan(root, crates, vocabulary=VOCABULARY):
                 violations.append(f'VOCABULARY pairs {owner} with {reader} of another band')
             elif (owner, reader) not in used:
                 violations.append(f'VOCABULARY names {reader} as a reader of {owner}, and it reads none of its codes')
+    violations.extend(scan_declarations(root, crates))
     return violations, used
 
 
@@ -164,7 +271,28 @@ def selftest():
     if len(stale) != 1:
         print('error_codes selftest: a stale entry passes', file=sys.stderr)
         failed = 1
-    print('error_codes selftest: ' + ('failed' if failed else f'{len(cases) + 1} cases hold'))
+    with tempfile.TemporaryDirectory() as directory:
+        a = os.path.join(directory, 'a.rs')
+        b = os.path.join(directory, 'b.rs')
+        with open(a, 'w') as stream:
+            stream.write(
+                'pub const X: Code = Code::new("rtdb.test/dup", Kind::Incorrect(IncorrectKind::Invalid));\n'
+                'pub const Y: Code = public::INVALID_PREDICATE.named("rtdb.test/inline");\n'
+            )
+        with open(b, 'w') as stream:
+            stream.write(
+                'pub const X: Code = Code::new("rtdb.test/dup", Kind::Unavailable(UnavailableKind::Unavailable));\n'
+                'fn f() { Anomaly::from_code(public::INVALID_PREDICATE.named("rtdb.test/inline"), "bad"); }\n'
+            )
+        fake = {
+            'rtdb-a': type('C', (), {'files': {a: cg.SourceFile(a, cg.PROD, ())}})(),
+            'rtdb-b': type('C', (), {'files': {b: cg.SourceFile(b, cg.PROD, ())}})(),
+        }
+        decl_violations = scan_declarations(directory, fake)
+        if len(decl_violations) != 2 or not any('divergent Kinds' in v for v in decl_violations) or not any('declared 2 times' in v for v in decl_violations):
+            print(f'error_codes selftest: declaration checks failed: {decl_violations}', file=sys.stderr)
+            failed = 1
+    print('error_codes selftest: ' + ('failed' if failed else f'{len(cases) + 2} cases hold'))
     return failed
 
 

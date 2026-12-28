@@ -7,10 +7,7 @@ pub const CARDINALITY_VIOLATION: Code = Code::new(
     "rtdb.query-operators/cardinality-violation",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_VALID_TIMES: Code = Code::new(
-    "rtdb.query-operators/invalid-valid-times",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const INVALID_VALID_TIMES: Code = rtdb_plan::errors::INVALID_VALID_TIMES;
 pub const PERCENTILE_FRACTION_OUT_OF_RANGE: Code = Code::new(
     "rtdb.query-operators/percentile-fraction-out-of-range",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -135,18 +132,12 @@ pub const BATCH_SIZE: Code = Code::new(
     "rtdb.query/batch-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const COLUMN_GATHER: Code = Code::new(
-    "rtdb.query/column-gather",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const COLUMN_GATHER: Code = rtdb_columnar::errors::COLUMN_GATHER;
 pub const COLUMN_ID: Code = Code::new(
     "rtdb.query/column-id",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const COLUMN_LIST: Code = Code::new(
-    "rtdb.query/column-list",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const COLUMN_LIST: Code = rtdb_columnar::errors::COLUMN_LIST;
 pub const COLUMN_LITERAL: Code = Code::new(
     "rtdb.query/column-literal",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -175,10 +166,7 @@ pub const JOIN_SCHEMA: Code = Code::new(
     "rtdb.query/join-schema",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const JOIN_SIZE: Code = Code::new(
-    "rtdb.query/join-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const JOIN_SIZE: Code = rtdb_columnar::errors::JOIN_SIZE;
 pub const JOIN_SPILL: Code = Code::new(
     "rtdb.query/join-spill",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -207,10 +195,7 @@ pub const MISSING_RELATION: Code = Code::new(
     "rtdb.query/missing-relation",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const ORDINALITY_OVERFLOW: Code = Code::new(
-    "rtdb.query/ordinality-overflow",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const ORDINALITY_OVERFLOW: Code = rtdb_columnar::errors::ORDINALITY_OVERFLOW;
 pub const OUTER_SIZE: Code = Code::new(
     "rtdb.query/outer-size",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -255,10 +240,7 @@ pub const PUSHDOWN_SIZE: Code = Code::new(
     "rtdb.query/pushdown-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const ROW_SIZE: Code = Code::new(
-    "rtdb.query/row-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const ROW_SIZE: Code = rtdb_columnar::errors::ROW_SIZE;
 pub const ROW_WIDTH: Code = Code::new(
     "rtdb.query/row-width",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -271,10 +253,7 @@ pub const RUNTIME_PLAN: Code = Code::new(
     "rtdb.query/runtime-plan",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const RUNTIME_SCHEMA_SIZE: Code = Code::new(
-    "rtdb.query/runtime-schema-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const RUNTIME_SCHEMA_SIZE: Code = rtdb_plan::errors::RUNTIME_SCHEMA_SIZE;
 pub const SET_STATE: Code = Code::new(
     "rtdb.query/set-state",
     Kind::Incorrect(IncorrectKind::Invalid),

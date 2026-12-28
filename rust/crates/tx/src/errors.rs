@@ -4,8 +4,6 @@ use rtdb_value::error::public;
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, UnsupportedKind, NotFoundKind};
 
 pub const ALREADY_PRESENT: Code = Code::new("rtdb/already-present", Kind::Conflict(ConflictKind::Conflict));
-pub const ANCHOR_UNSUPPORTED: Code =
-    Code::new("rtdb.place/anchor-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CLOCK_REFUSED: Code = public::CLOCK_REFUSED.named("rtdb.adapter/clock-refused");
 pub const INDEX_BUILDING: Code = Code::new("rtdb.adapter/index-building", Kind::Busy(BusyKind::Busy));
 pub const CONSTRAINT_EXISTS: Code = Code::new("rtdb/constraint-exists", Kind::Conflict(ConflictKind::Conflict));
@@ -66,13 +64,13 @@ pub const EVIDENCE_NOT_READ: Code =
 pub const STORED_ROW: Code = Code::new("rtdb.typed/stored-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SYSTEM_TABLE: Code = Code::new("rtdb/system-table", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const SYSTEM_TIME_LEAD: Code = Code::new("rtdb/system-time-lead", Kind::Incorrect(IncorrectKind::Invalid));
-pub const TIME_OVERFLOW: Code = Code::new("rtdb.value/time-overflow", Kind::Incorrect(IncorrectKind::Invalid));
+pub const TIME_OVERFLOW: Code = rtdb_value::errors::TIME_OVERFLOW;
 pub const TRANSACTION_ENCODING: Code = Code::new("rtdb/transaction-encoding", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TRANSACTION_ROW: Code = Code::new("rtdb/transaction-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_INDEX: Code = Code::new("rtdb/unknown-index", Kind::NotFound(NotFoundKind::NotFound));
-pub const UNKNOWN_TABLE: Code = public::TABLE.named("rtdb/unknown-table");
+pub const UNKNOWN_TABLE: Code = rtdb_typed_model::errors::UNKNOWN_TABLE;
 pub const UNSTABLE_OIDS: Code = Code::new("rtdb.tx/unstable-oids", Kind::Fault(FaultKind::Internal));
-pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));
+pub const VERSION_UNMAPPED: Code = rtdb_frame_evidence::errors::VERSION_UNMAPPED;
 pub const VISIBILITY_COLUMN_REQUIRED: Code =
     Code::new("rtdb.tx/visibility-column-required", Kind::Incorrect(IncorrectKind::Invalid));
 pub const VISIBILITY_DECLARATION: Code =

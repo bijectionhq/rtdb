@@ -13,22 +13,16 @@ pub const MULTI_ATTACHMENT: Code = Code::new("rtdb/multi-attachment", Kind::Inco
 pub const NO_SUCH_DB: Code = Code::new("rtdb.cell/no-such-db", Kind::NotFound(NotFoundKind::Database));
 pub const REPLICA_CLOSED: Code = Code::new("rtdb/replica-closed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const RESTRICTED_PEER_DECISION: Code = Code::new("rtdb.peer/restricted-decision", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const UNKNOWN_DB: Code = Code::new("rtdb.cell/unknown-db", Kind::Incorrect(IncorrectKind::Invalid));
+pub const UNKNOWN_DB: Code = rtdb_domain::errors::UNKNOWN_DB;
 pub const ERASE_ISSUED_BY_ANCESTOR: Code = Code::new("rtdb.adapter/erase-issued-by-ancestor", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNKNOWN_ERASURE: Code = Code::new("rtdb.adapter/unknown-erasure", Kind::NotFound(NotFoundKind::NotFound));
 pub const FOLLOWER_PROGRESS_UNAVAILABLE: Code = Code::new(
     "rtdb/follower-progress-unavailable",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
-pub const FOREIGN_BASIS: Code = Code::new(
-    "rtdb/foreign-basis",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const FOREIGN_BASIS: Code = rtdb_fold_persisted::errors::FOREIGN_BASIS;
 /// The read asks for a cut before one that its session must see, and the database holds both.
-pub const TRANSACTION_ORDER: Code = Code::new(
-    "rtdb/transaction-order",
-    Kind::Fault(FaultKind::Internal),
-);
+pub const TRANSACTION_ORDER: Code = rtdb_fold_persisted::errors::TRANSACTION_ORDER;
 pub const REQUEST_CANCELLED: Code = Code::new(
     "rtdb/request-cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),

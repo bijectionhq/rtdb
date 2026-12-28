@@ -14,18 +14,12 @@ pub const RTDB_LANG_ARITY_ERROR: Code = Code::new(
     "rtdb.lang/arity-error",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const RTDB_VALUE_INVALID_TYPE: Code = Code::new(
-    "rtdb.value/invalid-type",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const RTDB_VALUE_INVALID_TYPE: Code = rtdb_value::errors::INVALID_TYPE;
 pub const EDN_READER: Code = Code::new(
     "xtql/edn-reader",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const FN_ARITY_ERROR: Code = Code::new(
-    "xtql/fn-arity-error",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const FN_ARITY_ERROR: Code = rtdb_lang::errors::FN_ARITY_ERROR;
 pub const INVALID_EXPRESSION: Code = Code::new(
     "xtql/invalid-expression",
     Kind::Incorrect(IncorrectKind::Invalid),

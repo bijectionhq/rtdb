@@ -1,5 +1,5 @@
 use rtdb_value::error::public;
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, Kind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, FaultKind, Kind, UnsupportedKind};
 
 pub const COLLECTION_KEY: Code = Code::new("rtdb/collection-key", Kind::Fault(FaultKind::Internal));
 /// A lease deadline exceeds the timestamp range.
@@ -18,4 +18,4 @@ pub const SEAL_INDEX_FORMAT: Code = Code::new("rtdb/seal-index-format", Kind::Un
 /// The custody of a staged payload has a form of another build. The record is whole.
 pub const STAGED_PAYLOAD_FORMAT: Code = Code::new("rtdb/staged-payload-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A stale writer epoch tried to overwrite a `RootRegister`.
-pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));
+pub const WRITER_FENCED: Code = rtdb_log::errors::WRITER_FENCED;
