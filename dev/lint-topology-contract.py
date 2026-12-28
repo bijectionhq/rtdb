@@ -10,7 +10,7 @@ This check reads text and builds nothing. It refuses
 - an invariant that has no rule here, and a rule that the manifest does not publish,
 - an invariant whose sources no longer have the text that its rule expects,
 - a bucket, a listener or a setting of a bucket that no rule knows,
-- a manifest of another form, or one that names a path.
+- a manifest of another form, or a cell source that differs from the external contract pin.
 
 A rule compares text without comments and without regard to blanks, so a statement that changes in any other way must be
 read again and changed here too. What Terraform makes of the text is judged by the module's own tests, over a mocked state.
@@ -19,6 +19,8 @@ read again and changed here too. What Terraform makes of the text is judged by t
 import argparse
 import functools
 import json
+import os
+import subprocess
 from pathlib import Path
 import re
 import sys
@@ -29,7 +31,7 @@ SCHEMA = "topology-contract/v1"
 OWNER = "rtdb"
 ABOUT = ("Public Terraform module boundary and infrastructure invariants owned by RTDB. "
          "Held to source by dev/lint-topology-contract.py.")
-KEYS = ["schema", "owner", "about", "modules", "invariants"]
+KEYS = ["schema", "owner", "about", "external_contracts", "modules", "invariants"]
 MODULE_KEYS = ["id", "module_path", "outputs"]
 INVARIANT_KEYS = ["id", "module", "summary", "status"]
 
@@ -47,10 +49,12 @@ REGISTERS_POLICY = f"{CELL}/registers-policy.generated.json.tftpl"
 WITNESS = f"{CELL}/witness.tf"
 INGRESS = f"{CELL}/ingress.tf"
 KEEPERS = f"{CELL}/keepers.tf"
-FLEET = f"{CELL}/keeper-fleet/main.tf"
-FLEET_IDENTITY = f"{CELL}/keeper-fleet/identity.tf"
-FLEET_VARIABLES = f"{CELL}/keeper-fleet/variables.tf"
-KEEPER_SCRIPT = f"{CELL}/keeper-fleet/keeper.sh"
+LOGKEEPER = "https://github.com/bijectionhq/logkeeper.git"
+CLUSTER = "deploy/terraform/logkeeper-cluster"
+FLEET = f"{CLUSTER}/main.tf"
+FLEET_IDENTITY = f"{CLUSTER}/identity.tf"
+FLEET_VARIABLES = f"{CLUSTER}/variables.tf"
+KEEPER_SCRIPT = f"{CLUSTER}/keeper.sh"
 
 HEREDOC = re.compile(r"<<-?(\w+)[ \t]*\n")
 BLANK = re.compile(r"\s+")
@@ -302,7 +306,7 @@ CELL_RULES = {
     "keeper-groups-share-a-zone": (
         only("aws_autoscaling_group", "keeper"),
         has(FLEET,
-            "zones = { for id, subnet in data.aws_subnet.keeper : subnet.availability_zone_id => id }",
+            "zones = { for id, subnet in data.aws_subnet.keeper : subnet.availability_zone => id }",
             "condition = length(distinct([for subnet in data.aws_subnet.keeper : subnet.availability_zone_id])) == length(var.private_subnet_ids)"),
         has(FLEET_VARIABLES,
             "condition = length(var.private_subnet_ids) >= 3 && length(distinct(var.private_subnet_ids)) == length(var.private_subnet_ids)",
@@ -336,9 +340,9 @@ keep_memory_off_disk() {
         block(FLEET, 'resource "aws_launch_template" "keeper"',
               "disable_api_stop = true", 'instance_initiated_shutdown_behavior = "terminate"'),
     ),
-    # The call is the first thing that `start_keeper` does after it has read the functions of the issuer.
+    # Start the memory guard immediately after loading the PKI functions.
     "keeper-memory-guard-not-called": (
-        has(KEEPER_SCRIPT, "source /usr/local/lib/logkeeper/issuer.sh keep_memory_off_disk region="),
+        has(KEEPER_SCRIPT, "source /usr/local/lib/logkeeper/pki.sh keep_memory_off_disk region="),
     ),
     "keeper-metadata-takes-no-token": (
         only("aws_launch_template", "keeper"),
@@ -628,6 +632,15 @@ def form_problems(manifest):
             or not all(isinstance(value, str) and value for row in manifest["invariants"] for value in row.values())):
         yield f"the manifest is not of the form {SCHEMA}"
         return
+    external = manifest["external_contracts"]
+    keeper = external.get("logkeeper") if isinstance(external, dict) else None
+    if (not isinstance(keeper, dict) or set(external) != {"logkeeper"}
+            or set(keeper) != {"repository", "revision", "module_path", "iam"}
+            or keeper["repository"] != LOGKEEPER or keeper["module_path"] != CLUSTER
+            or keeper["iam"] != "contracts/keeper-storage-rights.json"
+            or not isinstance(keeper["revision"], str) or not re.fullmatch("[0-9a-f]{40}", keeper["revision"])):
+        yield f"the Logkeeper contract is not of the form {SCHEMA}"
+        return
     if manifest["owner"] != OWNER or manifest["about"] != ABOUT:
         yield "the manifest does not state its owner and what it is about as this check does"
     if {row["id"]: row["module_path"] for row in manifest["modules"]} != MODULES or len(manifest["modules"]) != len(MODULES):
@@ -652,6 +665,10 @@ def problems(manifest, read, files):
     if any("of the form" in problem for problem in found):
         return found
     tree = Tree(read, files)
+    revision = manifest["external_contracts"]["logkeeper"]["revision"]
+    source = f'git::{LOGKEEPER}//{CLUSTER}?ref={revision}'
+    if re.findall(r'\bsource = "([^"]+)"', tree.block(KEEPERS, 'module "keepers"') or "") != [source]:
+        found.append(f"{KEEPERS} differs from the Logkeeper contract pin")
     for row in manifest["modules"]:
         # The outputs of a module are those of its own directory, and not of the modules in it.
         stated = [name for path in files if path.rpartition("/")[0] == row["module_path"] for name in OUTPUT.findall(tree.text(path))]
@@ -663,6 +680,7 @@ def problems(manifest, read, files):
     found += [f"{name} has a rule here, and the manifest leaves it out" for name in sorted(INVARIANTS.keys() - published)]
     trees = {module: Tree(read, [path for path in files if path.startswith(directory + "/")])
              for module, directory in MODULES.items()}
+    trees["rtdb-cell"].files.extend(path for path in files if path.startswith(CLUSTER + "/"))
     for name, (module, rules) in INVARIANTS.items():
         found += [f"{name}: {problem}" for rule in rules for problem in rule(trees[module])]
     return found
@@ -741,6 +759,8 @@ def selftest(manifest, read, files):
     forms = (
         ("of the form", judge(lambda changed: changed.pop("owner"))),
         ("of the form", judge(first(source="storage.tf"))),
+        ("of the form", judge(lambda changed: changed["external_contracts"].clear())),
+        ("differs from the Logkeeper contract pin", judge(**{KEEPERS: read(KEEPERS).replace("?ref=", "?wrong=")})),
         ("state its owner", judge(lambda changed: changed.update(owner="logkeeper"))),
         ("the modules of the manifest", judge(lambda changed: changed["modules"][0].update(module_path="aws"))),
         ("has the outputs", judge(lambda changed: changed["modules"][0]["outputs"].pop())),
@@ -758,6 +778,25 @@ def selftest(manifest, read, files):
         assert any(wording in problem for problem in set(found) - before), (wording, found)
 
 
+def keeper_sources(root, revision):
+    """Read the exact Git tree composed by the cell, independent of the checkout of Logkeeper."""
+    cargo = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    repos = [root / "verification/rtdb/.lake/packages/logkeeper", *sorted((cargo / "git/db").glob("logkeeper-*"))]
+    if os.environ.get("LOGKEEPER_OBJECTS"):
+        repos.insert(0, Path(os.environ["LOGKEEPER_OBJECTS"]))
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    for repo in repos:
+        if not repo.is_dir():
+            continue
+        tree = subprocess.run(["git", "ls-tree", "--name-only", revision, "--", CLUSTER + "/"],
+                              cwd=repo, env=env, capture_output=True, text=True)
+        if tree.returncode or not tree.stdout:
+            continue
+        return {path: subprocess.check_output(["git", "show", f"{revision}:{path}"], cwd=repo, env=env, text=True)
+                for path in tree.stdout.splitlines() if path.endswith(".tf") or path == KEEPER_SCRIPT}
+    raise ValueError(f"set LOGKEEPER_OBJECTS to a Git repository containing {revision}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -765,8 +804,11 @@ def main():
     options = parser.parse_args()
     root = options.root
 
+    upstream = {}
     @functools.cache
     def read(path):
+        if path.startswith(CLUSTER + "/"):
+            return upstream.get(path)
         return (root / path).read_text(encoding="utf-8") if (root / path).is_file() else None
 
     text = read(MANIFEST)
@@ -776,6 +818,13 @@ def main():
     manifest = json.loads(text)
     files = [path.relative_to(root) for directory in MODULES.values() for path in sorted((root / directory).rglob("*.tf"))]
     files = [path.as_posix() for path in files if not {"tests", ".terraform"} & set(path.parts)]
+    if not list(form_problems(manifest)):
+        try:
+            upstream = keeper_sources(root, manifest["external_contracts"]["logkeeper"]["revision"])
+        except (ValueError, subprocess.CalledProcessError) as error:
+            print(f"topology-contract: {error}", file=sys.stderr)
+            return 1
+        files.extend(path for path in upstream if path.endswith(".tf"))
     if options.selftest:
         selftest(manifest, read, files)
         return 0

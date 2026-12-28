@@ -497,9 +497,16 @@ If a key became known to others, take it out at once, in the partners first. The
 
 == Keepers
 
-The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly from Git at `d622055cc0f20113fecd4c92452520caec03dea5`.
+The cell downloads Logkeeper's `deploy/terraform/logkeeper-cluster` directly from Git at `1e02ba4444fdb8ab8c6f71ca7d86179deb7518f5`.
 Keep the source in link:keepers.tf[keepers.tf], the topology and telemetry contracts, and the keeper image on the same revision.
-The upstream module reads its IAM statements from Logkeeper's `contracts/iam.json`.
+The pinned keeper permissions are described by Logkeeper's `contracts/keeper-storage-rights.json`.
+Run `dev/lint-topology-contract.py` with `LOGKEEPER_OBJECTS` set to a local Logkeeper Git repository if the revision is absent from the Lake and Cargo caches.
+
+WARNING: Deployment is blocked until the cell and the pinned module agree on enrollment, storage grants, metrics and endpoint discovery.
+The following deployment requirements describe the intended cell interface.
+The format 37 module requires direct CA access and lacks the metrics, alert and endpoint outputs consumed by the cell.
+Do not grant keepers certificate issuance on the RTDB CA.
+
 The keeper role has no access to RTDB's registers.
 Logkeeper owns the keeper CA, instance enrollment, certificate renewal and zone placement.
 Supply at least three private subnets in distinct zones through `keepers.subnet_ids`.

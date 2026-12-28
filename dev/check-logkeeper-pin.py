@@ -30,7 +30,7 @@ def linked_sites(root, names):
 
 def contract_sites(root, pin):
     """The sites that have to fit the contract version of the linked code."""
-    yield ("aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM",
+    yield ("aws/terraform/rtdb-cell/keepers.tf",
            lambda: Contract(root, pin).keeper(composed_logkeeper_ref(root), "the keeper fleet"))
     yield "verification/rtdb/lakefile.lean and lake-manifest.json", lambda: proof_target(root, Contract(root, pin))
 

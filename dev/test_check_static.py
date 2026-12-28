@@ -55,10 +55,9 @@ class StaticChecks(unittest.TestCase):
             f'\n[[package]]\nname = "{name}"\nversion = "0.1.0"\n' for name in sorted(MAP)
         ))
         cls.write("bench/Cargo.lock", lock.replace('"logkeeper-contract"', '"logkeeper-law"'))
-        cls.write("aws/terraform/rtdb-cell/keepers.tf", 'module "keepers" {\n  source = "./keeper-fleet"\n}\n')
         cls.write(
-            "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM",
-            f"git::{LOGKEEPER}.git//deploy/terraform/logkeeper-cluster?ref={PIN}\n",
+            "aws/terraform/rtdb-cell/keepers.tf",
+            f'module "keepers" {{\n  source = "git::{LOGKEEPER}.git//deploy/terraform/logkeeper-cluster?ref={PIN}"\n}}\n',
         )
         cls.write(
             "verification/rtdb/lakefile.lean",
@@ -155,7 +154,7 @@ class StaticChecks(unittest.TestCase):
         for site, diagnostic in (
             ("Cargo.lock", "Cargo.lock"),
             ("bench/Cargo.lock", "bench/Cargo.lock"),
-            ("aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM", "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"),
+            ("aws/terraform/rtdb-cell/keepers.tf", "aws/terraform/rtdb-cell/keepers.tf"),
             ("verification/rtdb/lakefile.lean", "verification/rtdb/lakefile.lean and lake-manifest.json"),
             ("verification/rtdb/lake-manifest.json", "verification/rtdb/lakefile.lean and lake-manifest.json"),
             ("rust/release/logkeeper-contract.json", "rust/release/logkeeper-contract.json"),
@@ -177,7 +176,7 @@ class StaticChecks(unittest.TestCase):
         def decide(version):
             return lambda source: json.dumps({**json.loads(source), "revisions": {OTHER: version}})
 
-        self.edit("aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM", lambda source: source.replace(PIN, OTHER))
+        self.edit("aws/terraform/rtdb-cell/keepers.tf", lambda source: source.replace(PIN, OTHER))
         self.edit("verification/rtdb/lakefile.lean", lambda source: source.replace(PIN, OTHER))
         self.edit("verification/rtdb/lake-manifest.json", lambda source: source.replace(PIN, OTHER))
         contract = self.tree / "rust/release/logkeeper-contract.json"

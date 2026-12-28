@@ -5,9 +5,9 @@
   "external_contracts": {
     "logkeeper": {
       "repository": "https://github.com/bijectionhq/logkeeper.git",
-      "revision": "d622055cc0f20113fecd4c92452520caec03dea5",
+      "revision": "1e02ba4444fdb8ab8c6f71ca7d86179deb7518f5",
       "module_path": "deploy/terraform/logkeeper-cluster",
-      "iam": "contracts/iam.json"
+      "iam": "contracts/keeper-storage-rights.json"
     }
   },
   "modules": [
@@ -83,7 +83,7 @@
     {
       "id": "keeper-writes-key-objects",
       "module": "rtdb-cell",
-      "summary": "A keeper reads admission, clock approvals and segment key metadata, writes only conditional clock evidence, deletes no objects and has no KMS permissions.",
+      "summary": "A keeper reads segment key metadata, writes only conditional cluster hints, deletes no objects and has no KMS permissions.",
       "status": "enforced"
     },
     {

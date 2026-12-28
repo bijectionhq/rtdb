@@ -31,7 +31,7 @@ SCHEMA = "rtdb/telemetry-contract/v1"
 KEYS = {"schema", "about", "remote_write_enabled", "remote_write_source", "external_contracts", "alert_rules", "alerts", "metrics"}
 ALERT_FILE = "monitoring/rtdb-alerts.yml"
 POOL_TEMPLATE = "monitoring/rtdb-pool-alerts.yml.tftpl"
-UPSTREAM = "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"
+UPSTREAM = "aws/terraform/rtdb-cell/keepers.tf"
 LOGKEEPER = "https://github.com/bijectionhq/logkeeper.git"
 ALERT_KEYS = {"name", "group", "expr"}
 METRIC_KEYS = {"name", "kind", "emitted", "otlp_unit", "labels", "sources"}
@@ -249,7 +249,8 @@ def problems(contract, read, sources):
     if contract["remote_write_enabled"] is not granted:
         found.append(f"remote_write_enabled is {contract['remote_write_enabled']}, and {grant} says {granted}")
     revision = contract["external_contracts"]["logkeeper"]["revision"]
-    if (read(UPSTREAM) or "").strip() != f"git::{LOGKEEPER}//deploy/terraform/logkeeper-cluster?ref={revision}":
+    modules = re.findall(r'^\s*source\s*=\s*"([^"]+)"', read(UPSTREAM) or "", re.MULTILINE)
+    if modules != [f"git::{LOGKEEPER}//deploy/terraform/logkeeper-cluster?ref={revision}"]:
         found.append(f"{UPSTREAM} differs from the Logkeeper contract pin")
     return found
 
@@ -279,7 +280,7 @@ def selftest():
         "rust/crates/a/src/m.rs": '"a.timer"; "rtdb_due_total"; "late"; // "rtdb_old_total"\n'
                                   '#[cfg(test)]\nmod tests { fn f() { "rtdb_test_total"; } }\n',
         "iam.tf": 'Action = "aps:RemoteWrite"\n',
-        UPSTREAM: f"git::{LOGKEEPER}//deploy/terraform/logkeeper-cluster?ref=" + "1" * 40,
+        UPSTREAM: f'source = "git::{LOGKEEPER}//deploy/terraform/logkeeper-cluster?ref=' + "1" * 40 + '"',
         "keeper.sh": 'job_name: "keeper",\n',
         ALERT_FILE: 'groups:\n  - name: keepers\n    rules:\n      - alert: Down\n        expr: up{job="keeper"} == 0\n'
                     '  - name: node\n    rules:\n      - alert: Due\n        # comment\n'

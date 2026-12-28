@@ -113,14 +113,13 @@ def pool_classes(repository):
 
 
 def composed_logkeeper_ref(repository):
-    """The upstream source of the keeper fleet included in the cell module tree."""
+    """The upstream Git source of the keeper fleet composed by the cell."""
     cell = repository / MODULES["cell"]
     text = (cell / "keepers.tf").read_text()
     sources = re.findall(r'^\s*source\s*=\s*"([^"]+)"', text, re.MULTILINE)
-    if sources != ["./keeper-fleet"]:
-        raise ValueError("rtdb-cell must compose its issuer-backed keeper fleet")
-    upstream = (cell / "keeper-fleet" / "UPSTREAM").read_text().strip()
-    match = re.fullmatch(re.escape(LOGKEEPER_MODULE) + r"\?ref=([0-9a-f]{40})", upstream)
+    if len(sources) != 1:
+        raise ValueError("rtdb-cell must compose exactly one Logkeeper cluster")
+    match = re.fullmatch(re.escape(LOGKEEPER_MODULE) + r"\?ref=([0-9a-f]{40})", sources[0])
     if match is None:
         raise ValueError("the keeper fleet must record its full upstream Logkeeper commit ref")
     return match[1]

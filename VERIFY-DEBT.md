@@ -12934,3 +12934,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - tidy(dev): track embedded receipt verification and retire stale vocabulary rows (unverified)
   Run `python3 dev/lint-signing-domains.py --selftest` during final qualification and check the vocabulary baseline again on the final tree.
   Only comments changed in Rust.
+
+- build(logkeeper): align linked, proof and fleet pins and check the upstream module (unverified)
+  Run locked benchmark dependency resolution, the static-check unit tests and the topology and telemetry linter self-tests.
+  Rebuild the Lake package at 1e02ba4444fdb8ab8c6f71ca7d86179deb7518f5 and verify the imported Logkeeper laws, storage rights, topology and deployment proofs.
+  Deployment remains blocked by the Wave 38 cell interface against the workspace's format 37 module.
+  Reconcile PKI without delegating the RTDB CA, key_buckets and client grants, security group sets, AZ names, prebaked packages, leave limits, metrics, alarms and endpoint discovery.
+  Qualify Terraform init, validation, cell and pool tests, IAM parity, image compatibility and monitoring against the same revision before deploying.
