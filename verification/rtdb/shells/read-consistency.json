@@ -177,7 +177,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "speculative release re-admits the same position and compares the masks the answer held": "impl\\s+crate::delivery::PlaintextReleaseCheck\\s+for\\s+SpeculativeReadRelease\\s+\\{\\s+fn\\s+require_current\\(\\&self\\)\\s+\\->\\s+std::pin::Pin<Box<dyn\\s+Future<Output\\s+=\\s+Result<rtdb_domain::region_answer::RegionServed>>\\s+\\+\\s+Send\\s+\\+\\s+'_>>\\s+\\{\\s+Box::pin\\(async\\s+\\{\\s+let\\s+\\(current,\\s+region\\)\\s+=\\s+self\\.database\\.admit_speculative_read\\(self\\.generation,\\s+self\\.position,\\s+self\\.epoch,\\s+self\\.pool\\.as_deref\\(\\)\\)\\.await\\?;\\s+if\\s+current\\.family_closure\\(\\)\\.read_fingerprint\\(\\)\\s+!=\\s+self\\.mask\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "speculative release re-admits the same position and compares the masks the answer held": "impl SpeculativeReadRelease \\{\\s*pub\\(crate\\) async fn require_current\\(&self\\) -> Result<rtdb_domain::region_answer::RegionServed> \\{\\s*let \\(current, region\\) = self\\.database\\.admit_speculative_read\\(self\\.generation, self\\.position, self\\.epoch, self\\.pool\\.as_deref\\(\\)\\)\\.await\\?;\\s*if current\\.family_closure\\(\\)\\.read_fingerprint\\(\\) != self\\.mask \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,\\s*\"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(region\\)\\s*\\}"
       }
     },
     {
@@ -185,7 +185,15 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "speculative admission rejects a position below the live floor": "let \\(floor, masks, region\\) = self\\.writes\\.speculative_read_admission\\(generation, epoch, pool\\)\\.await\\?;\\s*let admission = ReadAdmission \\{ floor, masks \\};\\s*admission\\.require_cut\\(position\\)\\?;\\s*Ok\\(\\(admission, region\\)\\)"
+        "the database submits the same speculative generation and position for admission": "async fn admit_speculative_read\\([^{}]+\\{\\s*ReadAdmission::speculative\\(&self\\.writes, generation, position, epoch, pool\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-feeds/src/read.rs"
+      ],
+      "require": {
+        "speculative admission rejects a position below the live floor": "pub async fn speculative\\([^{}]+\\{\\s*let \\(floor, masks, region\\) = writer\\.speculative_read_admission\\(generation, epoch, pool\\)\\.await\\?;\\s*let admission = Self \\{ floor, masks \\};\\s*admission\\.require_cut\\(position\\)\\?;\\s*Ok\\(\\(admission, region\\)\\)\\s*\\}"
       }
     },
     {
@@ -202,8 +210,8 @@
         "rust/crates/database/src/delivery.rs"
       ],
       "require": {
-        "typed delivery requires and applies the read admission before it holds the capture": "(?s)pub\\(crate\\) fn protected_answer<.*?admission: &ReadAdmission,\\s*head: UnopenedHead,.*?async move \\{\\s*let head = Arc::new\\(admission\\.mask\\(&head\\)\\);\\s*let release: Arc<dyn PlaintextReleaseCheck> = match speculative \\{.*?None => Arc::new\\(FamilyReadRelease \\{\\s*database: Arc::clone\\(self\\), report: report\\.cloned\\(\\), basis: InflightBasis::of\\(&\\*head\\)\\s*\\}\\),\\s*\\};\\s*answer\\.0\\.track_release_check_until\\(\\[0; 32\\], release, cutoff\\)\\?;.*?HeldView::new\\(head\\.clone\\(\\)\\)",
-        "a speculative generation is checked at capture and again alongside the family at delivery": "(?s)let release: Arc<dyn PlaintextReleaseCheck> = match speculative \\{\\s*Some\\(release\\) => \\{\\s*let _ = release\\.require_current\\(\\)\\.await\\?;\\s*Arc::new\\(release\\)\\s*\\}.*?answer\\.0\\.track_release_check_until\\(\\[0; 32\\], release, cutoff\\)\\?;"
+        "typed delivery requires and applies the read admission before it holds the capture": "pub\\(crate\\) async fn protected_answer<[^{}]*admission: &ReadAdmission, head: UnopenedHead,[^{}]*\\{\\s*let head = Arc::new\\(admission\\.mask\\(&head\\)\\);\\s*let basis = match speculative \\{\\s*Some\\(read\\) => \\{[^{}]*\\}\\s*None => ReadBasis::Committed \\{\\s*database: Arc::clone\\(self\\), basis: InflightBasis::of\\(&\\*head\\),\\s*\\},\\s*\\};\\s*let context = ReadContext::foreground\\(\\)\\.with_held_view\\(HeldView::new\\(head\\.clone\\(\\)\\)\\);\\s*let value = read\\(head, context\\)\\.await[^;]*\\?;\\s*Ok\\(\\(value, Arc::new\\(basis\\)\\)\\)",
+        "a speculative generation is checked at capture and again alongside the family at delivery": "(?s)impl AdapterReadDelivery for ReadBasis \\{\\s*async fn grant\\([^{}]*\\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*match self \\{\\s*Self::Committed \\{ database, basis \\} => \\{\\s*database\\.require_current_family\\(basis\\)\\.await\\?;\\s*database\\.check_erased_since\\(basis\\)\\.await\\s*\\}\\s*Self::Speculative\\(read\\) => read\\.require_current\\(\\)\\.await,\\s*\\}.*?let basis = match speculative \\{\\s*Some\\(read\\) => \\{\\s*read\\.require_current\\(\\)\\.await\\?;\\s*ReadBasis::Speculative\\(read\\)\\s*\\}"
       }
     },
     {
@@ -252,7 +260,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)pub async fn adapter_read_speculative\\(.*?let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(epoch, pool\\)\\.await\\?;\\s*let \\(admission, _\\) = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{.*?generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),.*?mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};.*?protected_answer\\(Arc::clone\\(&self\\.memory\\), &admission, UnopenedHead::from\\(head\\), Some\\(release\\).*?read_typed_at\\(&head, &storage, queries, cut, register, scope, options, None, work\\)\\.await"
+        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)async fn adapter_read_speculative_mode\\(.*?self\\.check_speculative_read_gate\\(queries\\)\\?;\\s*let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(epoch, pool\\)\\.await\\?;\\s*let \\(admission, _\\) = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{\\s*database: Arc::clone\\(&self\\.handle\\), generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),\\s*mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};\\s*let \\(rows, view\\) = self\\.handle\\.protected_answer\\(&admission, UnopenedHead::from\\(head\\), Some\\(release\\), \\|head, read_ctx\\| async move \\{\\s*let storage = self\\.storage\\.with_read_context\\(&read_ctx\\);\\s*let cut = head\\.cut\\(\\);[^;]+;\\s*let rows = rtdb_adapter_feeds::feeds::read_typed_at\\(&head, &storage, queries, cut, scope, options, None, work\\)\\.await;"
       }
     },
     {
