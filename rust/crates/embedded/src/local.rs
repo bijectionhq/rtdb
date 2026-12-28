@@ -1,6 +1,6 @@
 //! An exclusive Logkeeper decision log over an in-process transaction fold.
 //! Recovery consumes the very same record bytes as a follower. No rows or indexes have a local encoding.
-use std::{io, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, io, sync::Arc, time::Duration};
 
 use bincode::Options;
 use rtdb_domain::{retry_identity::RetryIdentity, scope::{DecisionScope, ScopeFilter}};
@@ -121,7 +121,8 @@ pub(crate) struct Local {
     log: Box<dyn DecisionLog>,
     ports: rtdb_effects::Effects,
     limit: usize,
-    stuck_expiry: Option<ExpiryDeadline>,
+    /// The due entries that alone fitted no record or no memory since the sweep last started over. It goes on behind the last one.
+    passed_expiries: BTreeSet<ExpiryDeadline>,
     answering: Arc<()>,
     stopped: bool,
 }
@@ -136,7 +137,7 @@ impl Local {
     }
 
     fn new(db: Engine, ports: rtdb_effects::Effects, log: Box<dyn DecisionLog>, limit: usize) -> Self {
-        Self { db, log, ports, limit, stuck_expiry: None, answering: Arc::default(), stopped: false }
+        Self { db, log, ports, limit, passed_expiries: BTreeSet::new(), answering: Arc::default(), stopped: false }
     }
 
     pub fn from_log(log: impl ReplayLog, id: [u8; 16], key: Digest, limit: usize, ports: &rtdb_effects::Effects) -> io::Result<Self> {
@@ -382,8 +383,15 @@ impl Local {
     /// Puts the sweep behind the last entry due at `through`, as if that entry alone fitted no record.
     #[cfg(test)]
     pub fn pass_expiry(&mut self, through: Timestamp) -> Result<(), Anomaly> {
-        self.stuck_expiry = inline(self.db.expiries(through.0, None))?.pop();
+        self.passed_expiries.extend(inline(self.db.expiries(through.0, None))?.pop());
         Ok(())
+    }
+
+    /// The next expiry that a sweep at `now` tells after the last entry due at `through` alone fitted no record.
+    #[cfg(test)]
+    pub fn next_after_passing(&mut self, through: Timestamp, now: Timestamp) -> Result<Option<Timestamp>, Anomaly> {
+        self.pass_expiry(through)?;
+        self.next_after_sweep(now)
     }
 
     pub fn sweep_expired(&mut self, now: Timestamp, nonce: [u8; 24]) -> io::Result<Result<Swept, SweepFailure>> {
@@ -396,18 +404,16 @@ impl Local {
     }
 
     fn sweep(&mut self, now: Timestamp, nonce: [u8; 24]) -> Result<Swept, SweepStop> {
-        let DuePage { mut deadlines, next, whole } = match self.stuck_expiry.clone() {
-            Some(stuck) => self.due_after(&stuck, now)?,
-            None => self.due_first(now)?,
-        };
+        let DuePage { mut deadlines, next, whole } =
+            if self.passed_expiries.is_empty() { self.due_first(now)? } else { self.due_after(now)? };
         if deadlines.is_empty() { return Ok(Swept { cut: None, next }); }
         let key = maintenance_key(now, Duration::MAX, nonce).map_err(|error| SweepStop::Broken(io::Error::other(error)))?;
         let nominated = deadlines.len();
         let Some(cut) = self.fit_sweep(&mut deadlines, &key, now)? else {
-            self.stuck_expiry = deadlines.pop();
-            return Ok(Swept { cut: None, next: self.next_expiry()? });
+            self.passed_expiries.extend(deadlines.pop());
+            return Ok(Swept { cut: None, next: self.next_after_sweep(now)? });
         };
-        let known = whole && deadlines.len() == nominated && self.stuck_expiry.is_none();
+        let known = whole && deadlines.len() == nominated && self.passed_expiries.is_empty();
         Ok(Swept { cut, next: if known { next } else { self.next_after_sweep(now)? } })
     }
 
@@ -422,35 +428,38 @@ impl Local {
         }
     }
 
-    /// The first entry behind the one that a sweep has passed, or of all.
+    /// The first entry behind the last one that a sweep has passed, or of all.
     fn next_expiry(&self) -> Result<Option<Timestamp>, Anomaly> {
-        let rows = inline(self.db.expiries(i64::MAX, self.stuck_expiry.as_ref()))?;
+        let rows = inline(self.db.expiries(i64::MAX, self.passed_expiries.last()))?;
         Ok(rows.first().map(|entry| Timestamp(entry.at_micros)))
     }
 
-    /// The next expiry after a sweep that ended entries. Where that sweep went on behind a passed entry and left nothing due
-    /// there, the next one starts over.
+    /// The next expiry after a sweep that ended entries or passed one. Where nothing due is left behind the last passed entry,
+    /// the next sweep starts over.
     fn next_after_sweep(&mut self, now: Timestamp) -> Result<Option<Timestamp>, Anomaly> {
         let next = self.next_expiry()?;
-        match self.stuck_expiry.clone() {
-            Some(stuck) if fold_step::starts_over(next.map(|at| at.0), now.0) => self.start_over(&stuck),
-            _ => Ok(next),
+        let over = !self.passed_expiries.is_empty() && fold_step::starts_over(next.map(|at| at.0), now.0);
+        if over { self.start_over() } else { Ok(next) }
+    }
+
+    /// Lets the next sweep try the passed entries again, and gives the first of the other ones. No passed entry asks for a sweep
+    /// of its own, because each can fail every time: two of them that named each other would keep the host sweeping for ever.
+    /// A row before them that no sweep has tried does ask for one.
+    fn start_over(&mut self) -> Result<Option<Timestamp>, Anomaly> {
+        let passed = std::mem::take(&mut self.passed_expiries);
+        let mut rows = inline(self.db.expiries(i64::MAX, None))?;
+        loop {
+            if let Some(entry) = rows.iter().find(|entry| !passed.contains(*entry)) { return Ok(Some(Timestamp(entry.at_micros))); }
+            let Some(last) = rows.pop() else { return Ok(None) };
+            rows = inline(self.db.expiries(i64::MAX, Some(&last)))?;
         }
     }
 
-    /// Lets the next sweep try `stuck` again, and gives the first of the other entries. The passed entry asks for no sweep of its
-    /// own, because it can fail each time, but a row before it does.
-    fn start_over(&mut self, stuck: &ExpiryDeadline) -> Result<Option<Timestamp>, Anomaly> {
-        self.stuck_expiry = None;
-        let rows = inline(self.db.expiries(i64::MAX, None))?;
-        Ok(rows.iter().find(|entry| *entry != stuck).map(|entry| Timestamp(entry.at_micros)))
-    }
-
-    /// The due entries behind `stuck`. Without one the next sweep starts over.
-    fn due_after(&mut self, stuck: &ExpiryDeadline, now: Timestamp) -> Result<DuePage, Anomaly> {
-        let deadlines = inline(self.db.expiries(now.0, Some(stuck)))?;
+    /// The due entries behind the last passed one. Without one the next sweep starts over.
+    fn due_after(&mut self, now: Timestamp) -> Result<DuePage, Anomaly> {
+        let deadlines = inline(self.db.expiries(now.0, self.passed_expiries.last()))?;
         if !deadlines.is_empty() { return Ok(DuePage { deadlines, next: None, whole: false }); }
-        Ok(DuePage { deadlines, next: self.start_over(stuck)?, whole: true })
+        Ok(DuePage { deadlines, next: self.start_over()?, whole: true })
     }
 
     fn due_first(&self, now: Timestamp) -> Result<DuePage, Anomaly> {

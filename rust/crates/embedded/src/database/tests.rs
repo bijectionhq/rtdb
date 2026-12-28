@@ -581,3 +581,48 @@ fn a_sweep_that_ends_the_last_due_row_behind_the_passed_one_starts_over() {
         assert_eq!(again.next, None);
     }
 }
+
+/// (Unrun.)
+#[test]
+fn passing_the_last_due_row_names_an_earlier_row_that_no_sweep_tried_and_no_passed_one() {
+    let (first, second, now) = (Timestamp(START + MINUTE + 1), Timestamp(START + MINUTE + 2), Timestamp(START + 2 * MINUTE));
+    for (before, later) in [
+        (None, None), (None, Some(Timestamp(START + HOUR))),
+        (Some(Timestamp(START + MINUTE)), None), (Some(Timestamp(START + MINUTE)), Some(Timestamp(START + HOUR))),
+    ] {
+        let parent = tempfile::tempdir().unwrap();
+        let dial = Dial::at(START);
+        let mut database = Standalone::open_local(parent.path().join("db"), at(&dial)).unwrap();
+        let mut ops = vec![define(), put_until(2, "first", first.0), put_until(3, "second", second.0)];
+        if let Some(at) = later { ops.push(put_until(4, "later", at.0)); }
+        decide(&mut database, &request(1, ops));
+
+        let local = &mut database.resumed().unwrap().local;
+        assert_eq!(local.next_after_passing(first, now).unwrap(), Some(second), "the second row is due behind the first");
+        if let Some(at) = before { decide(&mut database, &request(2, vec![put_until(1, "before", at.0)])); }
+        let local = &mut database.resumed().unwrap().local;
+        assert_eq!(local.next_after_passing(second, now).unwrap(), before.or(later), "no passed row asks for a sweep");
+
+        dial.set(now.0);
+        let Lifetime::Done(Ok(again)) = database.sweep().unwrap() else { panic!("the sweep starts over") };
+        assert!(again.cut.is_some(), "the next sweep begins with the first due row");
+        assert_eq!(again.next, later);
+    }
+}
+
+/// (Unrun.)
+#[test]
+fn a_sweep_that_starts_over_finds_the_next_expiry_behind_a_full_page_of_passed_rows() {
+    let parent = tempfile::tempdir().unwrap();
+    let dial = Dial::at(START);
+    let mut database = Standalone::open_local(parent.path().join("db"), at(&dial)).unwrap();
+    let page = rtdb_submit::submit::SWEEP_PAGE_SIZE as i64;
+    let mut ops = vec![define(), put_until(page as u8, "later", START + HOUR)];
+    ops.extend((0..page).map(|i| put_until(i as u8, "passed", START + MINUTE + i)));
+    decide(&mut database, &request(1, ops));
+
+    let local = &mut database.resumed().unwrap().local;
+    for i in 0..page - 1 { local.pass_expiry(Timestamp(START + MINUTE + i)).unwrap(); }
+    let next = local.next_after_passing(Timestamp(START + MINUTE + page - 1), Timestamp(START + 2 * MINUTE)).unwrap();
+    assert_eq!(next, Some(Timestamp(START + HOUR)));
+}

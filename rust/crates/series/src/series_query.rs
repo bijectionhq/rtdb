@@ -134,7 +134,7 @@ impl Reduction {
         }
     }
 
-    /// A refusal leaves nothing charged.
+    /// A refusal leaves nothing charged. End the accumulator with [`Accumulator::finish`] or [`Accumulator::release`].
     #[cfg(feature = "execution")]
     pub fn begin<'a>(
         &'a self, grid: &'a mut Option<Instants>, support: (i64, i64), memory: &mut impl Admission,
@@ -222,6 +222,7 @@ impl Accumulator<'_> {
         spend(&mut self.bytes, length, LimitKind::SeriesBytes, "Series byte limit exceeded")
     }
 
+    /// After a refusal the accumulator still holds its charges, which [`Self::release`] returns.
     pub fn push(&mut self, at: i64, bytes: &[u8], memory: &mut impl Admission) -> Result<()> {
         let mut samples = |n| spend(&mut self.samples, n, LimitKind::RowCount, "Series sample limit exceeded");
         if let Some(walk) = &mut self.frames {
@@ -238,10 +239,18 @@ impl Accumulator<'_> {
         }
     }
 
+    /// The bytes charged for the setup, the fold and the buffered frame.
+    fn held_bytes(&self) -> u64 {
+        self.held + self.fold.held_bytes() + self.frames.as_ref().map_or(0, FrameWalk::held_bytes)
+    }
+
+    /// Drops the reduction without an answer, and releases what it charged to `memory`. A caller that gives up after a refused
+    /// [`Self::push`] calls it, unless its own guard returns the bytes.
+    pub fn release(self, memory: &mut impl Admission) { memory.release(self.held_bytes()); }
+
     /// The groups, which stay charged. All else that the accumulator holds is released, and a refusal releases the groups too.
     pub fn finish(mut self, memory: &mut impl Admission) -> Result<Vec<SeriesGroup>> {
-        let held = self.held + self.fold.held_bytes() + self.frames.as_ref().map_or(0, FrameWalk::held_bytes);
-        let mut pending = Pending::adopt(memory, held);
+        let mut pending = Pending::adopt(memory, self.held_bytes());
         if let Some(walk) = self.frames {
             walk.finish(&mut pending, |sample, memory| self.fold.sample(sample, memory))?;
         }
@@ -358,6 +367,34 @@ mod tests {
             *memory.ceiling() = Some(memory.charged());
             assert!(fold.finish(&mut memory).is_err());
             assert_eq!(memory.charged(), 17);
+        }
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_dropped_reduction_releases_all_that_it_charged_and_nothing_of_the_account() {
+        let fields = encode_fields(&[("x".into(), Value::Float64(F64(0.5)))].into()).unwrap();
+        let frame = encode_frame(0, 1, crate::series_frames::Spacing::Step(1), [("x".into(), vec![0.5])].into()).unwrap();
+        for (input, value) in [(Input::Fields, &fields), (Input::Frames, &frame)] {
+            for operator in [
+                Operator::Buckets { edges: vec![0, 2, 4], span: 2, measures: vec![SeriesMeasure::Sum("x".into())] },
+                Operator::Resample { instants: vec![0, 1, 2, 9], field: "x".into(), method: Method::Previous, max_gap: 3 },
+            ] {
+                let plan = Reduction { input, operator, max_frame_span: None, max_records: None, max_samples: None, max_bytes: None };
+                for (pushed, refused) in [(0, false), (3, false), (3, true)] {
+                    let mut memory = Workspace::default();
+                    memory.charge(17).unwrap();
+                    let mut grid = None;
+                    let mut fold = plan.begin(&mut grid, plan.support().unwrap(), &mut memory).unwrap();
+                    let begun = memory.charged();
+                    assert!(begun > 17);
+                    for at in 0..pushed { fold.push(at, value, &mut memory).unwrap(); }
+                    assert_eq!(memory.charged() > begun, pushed > 0);
+                    if refused { assert!(fold.push(0, value, &mut memory).is_err()); }
+                    fold.release(&mut memory);
+                    assert_eq!(memory.charged(), 17);
+                }
+            }
         }
     }
 

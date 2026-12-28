@@ -506,6 +506,9 @@ impl<'a> BucketFold<'a> {
     /// The bytes charged for the folded panes.
     pub(crate) fn held_bytes(&self) -> u64 { self.folded.iter().map(Pane::held_bytes).sum() }
 
+    /// Drops the fold without an answer, and releases what it charged to `memory`.
+    pub fn release(self, memory: &mut impl Admission) { memory.release(self.held_bytes()); }
+
     /// The non-empty windows, ascending by start. The fold's own state is released; the answer stays charged. A refusal
     /// releases both.
     pub fn finish(self, memory: &mut impl Admission) -> Result<Vec<Bucket>> {
@@ -984,6 +987,19 @@ mod tests {
         memory.limit = Some(memory.charged);
         assert!(fold.finish(&mut memory).is_err());
         assert_eq!(memory.charged, 0);
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_fold_dropped_after_a_refused_sample_releases_all_its_panes_and_nothing_of_the_account() {
+        let measures = all();
+        let mut memory = Ledger { charged: 17, ..Default::default() };
+        let mut fold = BucketFold::new(Panes::every(0, 4, 1, 0).unwrap(), &measures);
+        for at in 0..3 { fold.push(at, &sample(float(0.5)), &mut memory).unwrap(); }
+        assert!(memory.charged > 17);
+        assert!(fold.push(2, &sample(float(0.5)), &mut memory).is_err());
+        fold.release(&mut memory);
+        assert_eq!(memory.charged, 17);
     }
 
     /// (Unrun.)

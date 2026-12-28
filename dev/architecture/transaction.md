@@ -431,7 +431,8 @@ The scheduler supplies a witnessed cutoff and fresh entropy to `LocalDatabase::s
 The native expiry index selects a single page and `Submit::sweep` rechecks its versions at execution.
 An installed page returns its decision and the next pending expiry, so the caller can yield before scheduling another turn.
 A sweep goes on behind an entry that alone fits no record or no memory, and the next sweep starts over once nothing due is left there.
-The next pending expiry never names the entry that was just passed, but it names a due row that lies before it.
+The next pending expiry never names an entry that was passed since the last start, but it names a due row before them that no sweep has tried.
+So any number of such entries leaves the host idle, and the sweep that passes the last due one already names that row.
 The standalone and hosted writers share `maintenance_key` and the sweep principal.
 Installation adapters supply a frame projection and collection policy through the same local publication path.
 

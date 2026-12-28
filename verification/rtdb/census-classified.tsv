@@ -10942,7 +10942,7 @@ rust/crates/embedded/src/local.rs	corrupt	shell	Constructs the journal invalid-d
 rust/crates/embedded/src/local.rs	create	shell	Captures the initial engine image and opens its decision log at birth.
 rust/crates/embedded/src/local.rs	current_cut	shell	Reads the engine cut under the journal guard.
 rust/crates/embedded/src/local.rs	decode	shell	Decodes a bounded journal slice with trailing bytes refused by the codec.
-rust/crates/embedded/src/local.rs	due_after	shell	reads the due entries behind the passed one, or starts over where there is none
+rust/crates/embedded/src/local.rs	due_after	shell	reads the due entries behind the last passed one, or starts over where there is none
 rust/crates/embedded/src/local.rs	due_first	shell	cuts a page of entries where fold_step::due says and names the entry after it
 rust/crates/embedded/src/local.rs	encode	shell	Serializes through bincode with the process image ceiling.
 rust/crates/embedded/src/local.rs	erase_target	shell	Finds the latest erase and delegates progress to advances before and after the floor plan.
@@ -10955,8 +10955,8 @@ rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its a
 rust/crates/embedded/src/local.rs	install_after_barrier	shell	Applies publication to install the fold, return a refusal or stop with the original evidence.
 rust/crates/embedded/src/local.rs	kind	shell	Projects the entry tag into the corresponding journal kind.
 rust/crates/embedded/src/local.rs	new	shell	Assembles the engine, exclusive log and answer reference.
-rust/crates/embedded/src/local.rs	next_after_sweep	shell	reads the next expiry and starts over where fold_step::starts_over finds nothing due behind the passed entry
-rust/crates/embedded/src/local.rs	next_expiry	shell	reads the first entry behind the passed one
+rust/crates/embedded/src/local.rs	next_after_sweep	shell	reads the next expiry and starts over where fold_step::starts_over finds nothing due behind the last passed entry
+rust/crates/embedded/src/local.rs	next_expiry	shell	reads the first entry behind the last passed one
 rust/crates/embedded/src/local.rs	nominated_entries	shell	builds one sweep entry from each deadline and refuses a table name that the schema does not admit
 rust/crates/embedded/src/local.rs	pin_feed	shell	Routes history pin rejections and planned sections to the journal and reads the guarded pin stamp.
 rust/crates/embedded/src/local.rs	plan_floor	shell	Projects live pins and fork birth into floor_clamp, then stamps the version chosen by floor_target.
@@ -10970,7 +10970,7 @@ rust/crates/embedded/src/local.rs	release_feed_pin	shell	Encodes the named relea
 rust/crates/embedded/src/local.rs	section	shell	Encodes a history section and dispatches a timed register or a collection entry.
 rust/crates/embedded/src/local.rs	settle	shell	Delegates a claim to the decision log.
 rust/crates/embedded/src/local.rs	snapshot	shell	Clones the current engine under the journal guard.
-rust/crates/embedded/src/local.rs	start_over	shell	forgets the passed entry and names the first of the others
+rust/crates/embedded/src/local.rs	start_over	shell	forgets the passed entries and pages to the first of the others
 rust/crates/embedded/src/local.rs	stopped	shell	Reads the stopped marker.
 rust/crates/embedded/src/local.rs	submit	shell	Projects mutation kinds into removal_only and publishes prepared records before acquiring the delivery guard.
 rust/crates/embedded/src/local.rs	submit_sweep	shell	submits one batch and maps its evidence to a cut, a refusal or no answer
@@ -37217,6 +37217,7 @@ rust/crates/series/src/series_buckets.rs	push_answer	shell	charges answer_charge
 rust/crates/series/src/series_buckets.rs	push_number	shell	hands a number to the term of its kind, with takes_extremum for an extremum
 rust/crates/series/src/series_buckets.rs	push_sample	shell	reads the numbers of a frame and folds them
 rust/crates/series/src/series_buckets.rs	range	shell	names the first and the last edge of a range that has a pane
+rust/crates/series/src/series_buckets.rs	release	shell	returns the bytes of the folded panes to Admission
 rust/crates/series/src/series_buckets.rs	require_unmixed	shell	asks mixes about each measured field
 rust/crates/series/src/series_buckets.rs	rolling	shell	sets the span that span_fits admits
 rust/crates/series/src/series_buckets.rs	state_bytes	shell	adds up the bytes of the terms of a state
@@ -37242,12 +37243,13 @@ rust/crates/series/src/series_query.rs	check_selection	shell	selects_support dec
 rust/crates/series/src/series_query.rs	fields	shell	passes the fields of one record to its fold
 rust/crates/series/src/series_query.rs	finish	shell	ends the walk and the fold and releases their memory; rows_bytes counts the groups and the buckets that they replace
 rust/crates/series/src/series_query.rs	held	shell	projects a value to what a reduction asks of it
-rust/crates/series/src/series_query.rs	held_bytes	shell	asks the panes of a bucket fold; rows_bytes counts the readings of a resampler
+rust/crates/series/src/series_query.rs	held_bytes	shell	asks the panes of a bucket fold; rows_bytes counts the readings of a resampler; adds the setup, the fold and the buffered frame of a reduction
 rust/crates/series/src/series_query.rs	invalid_predicate	shell	wraps the wording as the fixed invalid predicate anomaly
 rust/crates/series/src/series_query.rs	panes	shell	cuts the edges into panes and rolls them
 rust/crates/series/src/series_query.rs	prior_lo	shell	subtracts the frame span from the start, down to the first instant
 rust/crates/series/src/series_query.rs	push	shell	decodes one record into samples and gives them to the walk or the fold
 rust/crates/series/src/series_query.rs	reading	shell	charges and stores one group with the number of its basis
+rust/crates/series/src/series_query.rs	release	shell	returns to Admission what held_bytes counts
 rust/crates/series/src/series_query.rs	sample	shell	passes one sample of a frame to its fold
 rust/crates/series/src/series_query.rs	spend	shell	takes an amount from a budget and names the limit that it passed
 rust/crates/series/src/series_query.rs	support	shell	takes_span and is_measured decide; asks the panes or the resampler for its range
