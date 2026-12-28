@@ -6,12 +6,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Why the key home gave no value, as far as the swap floor depends on it.
+/// Why the key home gave no value when reading a key or settling a swap floor.
 #[derive(Clone, Copy)]
-pub(super) enum HomeRefusal {
-    /// The key home answered that it holds no such keyring.
+pub(crate) enum HomeRefusal {
+    /// The key home answered that it holds no such key.
     Missing,
-    /// The keyring is retired.
+    /// The key is retired.
     Retired,
     /// The operation was throttled or contended, and the same one is to be repeated.
     Busy,

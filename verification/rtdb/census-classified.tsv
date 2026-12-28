@@ -21524,6 +21524,16 @@ rust/crates/keys/src/bucket/memory.rs	unwrap	shell	one require_enabled call, whi
 rust/crates/keys/src/bucket/memory.rs	wrap	shell	one require_enabled call, which decides whether the key may be used, then one Record::seal call; open callees: require_enabled (this file), bind (keys/src/bucket.rs)
 rust/crates/keys/src/compartment.rs	cold_object_scope	shell	Supplies the cold-object domain, unit bytes and full immutable key to the digest in that order.
 rust/crates/keys/src/compartment.rs	compartment_keyring_id	shell	Passes the domain, complete lineage and compartment unit to the digest and copies its first 16 bytes into the lineage-scoped identifier.
+rust/crates/keys/src/custody.rs	from	shell	Renames the two rotation variants and copies the exact successor or newest generation from the key home.
+rust/crates/keys/src/custody.rs	local	shell	Opens the file KMS with the supplied path and entropy and translates a failure through custody_error.
+rust/crates/keys/src/custody.rs	memory	shell	Copies the supplied master into the memory KMS and shares it with the supplied entropy source.
+rust/crates/keys/src/custody.rs	observed	shell	Returns a successful key unchanged, renders the missing and retired cases from home_refusal and forwards all remaining errors to custody_error.
+rust/crates/keys/src/custody.rs	probe_wrap	shell	Calls wrap with the probe context and key and translates a failure through custody_error.
+rust/crates/keys/src/custody.rs	regional	shell	Passes the regional client, key and domain to the single-region KMS constructor.
+rust/crates/keys/src/custody.rs	replicated	shell	Passes the primary and replica client and key pairs in order with the same domain to the replicated KMS constructor.
+rust/crates/keys/src/custody.rs	stuck_secondary_repairs	shell	Forwards the key home repair counter without changing its value.
+rust/crates/keys/src/custody.rs	unwrap	shell	Forwards the exact context and wrapped bytes to the domain KMS and returns its future unchanged.
+rust/crates/keys/src/custody.rs	wrap	shell	Forwards the exact context and key to the domain KMS and returns its future unchanged.
 rust/crates/keys/src/database_keys.rs	answer	shell	dispatch selects the service read, create or authorized destruction, preserving the generation and any failure
 rust/crates/keys/src/database_keys.rs	create	shell	drives mint without a retirement capability and maps its typed refusal, preserving the failed service call
 rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in for checking against this service and series
@@ -21555,16 +21565,16 @@ rust/crates/keys/src/keyrings.rs	has_live_lease	shell	passes the clock and the e
 rust/crates/keys/src/keyrings.rs	held	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	home_availability_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	home_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	home_error_tag	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	home_error_tag	shell	Projects key home errors into the tags consumed by home_error_class and home_refusal_class, keeping missing and punctured distinct.
 rust/crates/keys/src/keyrings.rs	home_integrity_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	home_protocol_error	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	home_refusal	shell	maps an error of the key home to the case that swap_answer and ring_step decide on
+rust/crates/keys/src/keyrings.rs	home_refusal	shell	Translates every result of home_refusal_class into its matching HomeRefusal variant.
 rust/crates/keys/src/keyrings.rs	iter	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	key_error	shell	passes the object's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	key_lease_time	shell	Wraps the runtime monotonic clock in the suspend-aware lease clock.
 rust/crates/keys/src/keyrings.rs	keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	custody_error	shell	converts the classified storage error through the blob anomaly mapping
-rust/crates/keys/src/keyrings.rs	lineage_error	shell	names the destroyed family on puncture and otherwise uses custody_error
+rust/crates/keys/src/keyrings.rs	lineage_error	shell	Names the destroyed family only for a retired result from home_refusal and passes the original error to custody_error otherwise.
 rust/crates/keys/src/keyrings.rs	keyring_error	shell	passes the ring's name and the error to home_error; open callees: home_error (this file)
 rust/crates/keys/src/keyrings.rs	lease	shell	copies the owner's handles into a lease, or drops the rest of what range_lease returns; open callees: range_lease (this file)
 rust/crates/keys/src/keyrings.rs	leased	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
@@ -21773,10 +21783,11 @@ rust/crates/keys/src/memory.rs	lineage_keys	shell	derives the keys of the fixed 
 rust/crates/keys/src/memory.rs	lineage_secret	shell	gives the fixed memory secret
 rust/crates/keys/src/memory.rs	list	shell	passes the prefix listing through the simulated outage check
 rust/crates/keys/src/memory.rs	list_page	shell	passes the prefix, cursor and limit through the simulated outage check to the bucket
+rust/crates/keys/src/memory.rs	memory_bucket	shell	Constructs one shared memory bucket under the supplied name.
 rust/crates/keys/src/memory.rs	memory_home	shell	opens a key home over two memory buckets in one poll; words the refusals
 rust/crates/keys/src/memory.rs	memory_keyrings	shell	passes the call to memory_keyrings_on
 rust/crates/keys/src/memory.rs	memory_keyrings_on	shell	builds the key home in memory and hands it on; open callees: memory_home (this file)
-rust/crates/keys/src/memory.rs	memory_segment_keys	shell	builds the key home in memory and hands its storage on; open callees: memory_home (this file)
+rust/crates/keys/src/memory.rs	memory_kms	shell	Forwards the master and entropy source to DomainKey::memory.
 rust/crates/keys/src/memory.rs	name	shell	borrows the underlying memory bucket name
 rust/crates/keys/src/memory.rs	new	shell	builds an empty key map under a new service id
 rust/crates/keys/src/memory.rs	object_name_key	shell	derives the name key of the fixed memory secret

@@ -97,11 +97,41 @@ pub enum SegmentKey {
 #[cfg(feature = "test-support")]
 impl SegmentKey {
     pub fn observed(read: keyhome::Result<Key32>) -> Result<Self> {
+        use crate::keyrings::{HomeRefusal, home_refusal};
+
         match read {
             Ok(key) => Ok(Self::Present(key)),
-            Err(keyhome::Error::Punctured) => Ok(Self::Retired),
-            Err(keyhome::Error::NotFound(_)) => Ok(Self::Absent),
-            Err(error) => Err(custody_error("segment key", error)),
+            Err(error) => match home_refusal(&error) {
+                HomeRefusal::Retired => Ok(Self::Retired),
+                HomeRefusal::Missing => Ok(Self::Absent),
+                HomeRefusal::Busy | HomeRefusal::Unanswered | HomeRefusal::Other => Err(custody_error("segment key", error)),
+            },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_rotation_preserves_the_newest_generation_without_claiming_replacement() {
+        assert_eq!(PoolRotation::from(keyhome::Rotation::Refused { newest: 9 }), PoolRotation::Other { newest: 9 });
+        assert_eq!(PoolRotation::from(keyhome::Rotation::Replaced { by: 4 }), PoolRotation::Replaced { by: 4 });
+    }
+
+    #[cfg(feature = "test-support")]
+    #[test]
+    fn only_a_definitive_segment_read_reports_absence_or_retirement() {
+        use keyhome::Error;
+
+        let read = SegmentKey::observed;
+        assert_eq!(read(Ok(Key32::new([7; 32]))).unwrap(), SegmentKey::Present(Key32::new([7; 32])));
+        assert_eq!(read(Err(Error::NotFound("segment".into()))).unwrap(), SegmentKey::Absent);
+        assert_eq!(read(Err(Error::Punctured)).unwrap(), SegmentKey::Retired);
+        assert_eq!(read(Err(Error::Busy("busy".into()))).unwrap_err().code, rtdb_blob::error::KEY_HOME_BUSY);
+        assert_eq!(read(Err(Error::Corrupt("bytes".into()))).unwrap_err().code, rtdb_blob::error::KEY_HOME_DAMAGED);
+        let lost = read(Err(Error::Unsettled("lost".into()))).unwrap_err();
+        assert!(lost.has_detail(rtdb_value::error::public::OUTCOME_UNKNOWN));
     }
 }

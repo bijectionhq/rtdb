@@ -36,7 +36,7 @@ impl KeyLeaseTime for bijection_effects::LeaseClock {
 pub fn key_lease_time(runtime: &keyhome::KeyRuntime) -> Arc<dyn KeyLeaseTime> {
     Arc::new(bijection_effects::LeaseClock::new(runtime.monotonic.clone()))
 }
-use swap_answer::HomeRefusal;
+pub(crate) use swap_answer::HomeRefusal;
 
 mod custody;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -106,10 +106,12 @@ pub fn custody_error(key: impl Into<String>, error: keyhome::Error) -> Anomaly {
 
 /// A punctured family secret means the last member has gone.
 pub fn lineage_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
-    match error {
-        keyhome::Error::Punctured => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
+    match home_refusal(&error) {
+        HomeRefusal::Retired => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
             format!("The fork family of {founder} was destroyed with its last member")),
-        other => custody_error(format!("lineage of {founder}"), other),
+        HomeRefusal::Missing | HomeRefusal::Busy | HomeRefusal::Unanswered | HomeRefusal::Other => {
+            custody_error(format!("lineage of {founder}"), error)
+        }
     }
 }
 
@@ -177,7 +179,7 @@ fn keyring_error(ring: KeyringId, error: keyhome::Error) -> Error {
     home_error(format!("keyring {}", hex_bytes(&ring.keyring)), error)
 }
 
-fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
+pub(crate) fn home_refusal(error: &keyhome::Error) -> HomeRefusal {
     match keyrings_step::home_refusal_class(home_error_tag(error)) {
         keyrings_step::HomeRefusalClass::Missing => HomeRefusal::Missing,
         keyrings_step::HomeRefusalClass::Retired => HomeRefusal::Retired,
@@ -1365,6 +1367,8 @@ mod tests {
     fn lost_lineage_is_distinct_from_a_key_home_conflict() {
         let founder = uuid::Uuid::from_u128(17);
         assert_eq!(super::lineage_error(founder, keyhome::Error::Punctured).code.name, crate::errors::LINEAGE_DESTROYED.name);
+        let missing = super::lineage_error(founder, keyhome::Error::NotFound("family".into()));
+        assert_eq!(missing.code, rtdb_blob::error::UNIT_KEY_MISSING);
         assert_eq!(super::lineage_error(founder, keyhome::Error::Conflict).code, rtdb_blob::error::KEY_HOME_CONFLICT);
     }
 
