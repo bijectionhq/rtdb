@@ -36,6 +36,7 @@ import RTDB.System.WholeRead
 import RTDB.System.KeptImage
 import RTDB.System.KeptOutcome
 import RTDB.System.ObservationProofs
+import RTDB.System.Observations
 import RTDB.System.OneDecision
 import RTDB.System.OneRun
 import RTDB.System.DurableWrites

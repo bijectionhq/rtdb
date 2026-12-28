@@ -1,4 +1,4 @@
-import RTDB.Log.Contract
+import Logkeeper.Contract
 import Logkeeper.Catalog
 
 set_option autoImplicit false

@@ -1,5 +1,5 @@
 import Init
-import RTDB.Log.Contract
+import Logkeeper.Contract
 import Logkeeper.Fold
 
 set_option autoImplicit false

@@ -1,5 +1,5 @@
 import Std
-import RTDB.Log.Contract
+import RTDB.Core.Bounds
 import Logkeeper.Settlement
 import Logkeeper.Lease
 

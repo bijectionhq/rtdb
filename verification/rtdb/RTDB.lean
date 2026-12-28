@@ -2,7 +2,9 @@ import RTDB.Algebra.Cut
 import RTDB.Algebra.Fold
 import RTDB.Algebra.Heap
 import RTDB.Algebra.Join
+import RTDB.Algebra.Replay
 import RTDB.Algebra.Rotation
+import RTDB.Core.Bounds
 import RTDB.Core.FoldMetaDispatch
 import RTDB.Core.FoldMetaLaws
 import RTDB.Core.History

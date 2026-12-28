@@ -1,5 +1,5 @@
 import RTDB.Core.History
-import RTDB.Log.Contract
+import RTDB.Algebra.Replay
 import Logkeeper.Fold
 
 namespace RTDB.Core

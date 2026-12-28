@@ -2337,7 +2337,7 @@ The table says what is registered. A run record says what passed.
 ## The contract for proofs outside this repository
 
 [`RTDB.Contract`](RTDB/Contract.lean) is the one module that a proof outside this repository should import and name.
-It imports only [the public observations](RTDB/Contract/Observations.lean), which have no imports.
+It imports only [the public observations](RTDB/System/Observations.lean), which have no imports.
 The contract uses one logical history for transaction decisions, read cuts, change pages, restore markers, acknowledgements and recovery.
 A linked fork shares family erasure decisions, while a declared loss ends the old identity.
 The client supplies the query and transaction semantics in `Schema`.
