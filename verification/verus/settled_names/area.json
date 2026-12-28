@@ -1,8 +1,9 @@
 {
-  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name. The file system shows the eight bytes of a count, written in one call, as a whole. Local buckets reserve hidden and object-suffixed components and store log identifiers as lowercase byte pairs. A matching generation supplies completion metadata, while deletion distinguishes a different generation from absence. Inventory visits stop at the lookahead bound and retain the directory containing the cursor. A child cursor remembers read failures across pages. A read without the root lock can reuse a remembered sync only when the counter read succeeds and decodes to the remembered value. A ranged read requires an in-bounds byte count representable as a buffer index. Split transfers keep both slices nonempty. Only a zero-byte read ends a tagged stream.",
+  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name. The file system shows the eight bytes of a count, written in one call, as a whole. Local buckets reserve hidden and object-suffixed components and store log identifiers as lowercase byte pairs. A matching generation supplies completion metadata, while deletion distinguishes a different generation from absence. Inventory visits stop at the lookahead bound and retain the directory containing the cursor. A child cursor remembers read failures across pages. A read without the root lock can reuse a remembered sync only when the counter read succeeds and decodes to the remembered value. A ranged read requires an in-bounds byte count representable as a buffer index. Split transfers keep both slices nonempty. Only a zero-byte read ends a tagged stream. A null POSIX directory read ends the listing only with clear errno. An unknown entry type requires a metadata lookup.",
   "caller_sources": [
     "rust/crates/store-fs/src/blob_store.rs",
     "rust/crates/store-fs/src/bucket.rs",
+    "rust/crates/store-fs/src/member_directory.rs",
     "rust/crates/store-fs/src/names.rs"
   ],
   "flags": [
@@ -63,7 +64,10 @@
     "proof::settled::inventory_visit": "rust/crates/store-fs/src/settled.rs",
     "proof::settled::count_still_current": "rust/crates/store-fs/src/settled.rs",
     "proof::settled::read_step": "rust/crates/store-fs/src/settled.rs",
-    "proof::settled::transfer_split": "rust/crates/store-fs/src/settled.rs"
+    "proof::settled::transfer_split": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::directory_read": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::regular_hint": "rust/crates/store-fs/src/settled.rs",
+    "proof::laws::a_directory_error_survives_a_clean_page": "verification/verus/settled_names/laws.rs"
   },
   "controls": {
     "an_answer_follows_a_failed_sync": {
@@ -980,6 +984,57 @@
         {
           "file": "rust/crates/store-fs/src/settled.rs",
           "function": "transfer_split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "directory_error_becomes_eof": {
+      "defect": "An I/O error at readdir looks like a clean end of directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "None => if errno == 0 { Ok(None) } else { Err(errno) },",
+          "replace": "None => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "directory_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_member_skips_stat": {
+      "defect": "A directory entry of unknown type is reported as a non-file without a metadata lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "if kind == unknown { None } else { Some(kind == regular) }",
+          "replace": "Some(kind == regular)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "regular_hint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_directory_gap_dropped_before_resume": {
+      "defect": "A clean page certifies an interrupted traversal after the cursor forgets a directory read error.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "find": "let carried = child_interrupted(prior, missing);",
+          "replace": "let carried = child_interrupted(prior, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "function": "a_directory_error_survives_a_clean_page",
           "category": "postcondition not satisfied"
         }
       ]

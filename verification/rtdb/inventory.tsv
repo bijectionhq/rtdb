@@ -8669,6 +8669,7 @@ rust/crates/store-fs/src/blob_store.rs	paging	verus	keep	r-w1-core	Pages of a li
 rust/crates/store-fs/src/blob_store.rs	settled_names	verus	keep	r-w1-core	Conditional writes, deletion and completion of an exact filesystem generation	inferred	active
 rust/crates/store-fs/src/bucket.rs	settled_names	verus	keep	r-w1-core	Local bucket name encoding and directory inventory under the root lock	inferred	active
 rust/crates/store-fs/src/bucket_step.rs	settled_names	verus	keep	r-w1-core	Local bucket name encoding and directory inventory under the root lock	design	active
+rust/crates/store-fs/src/member_directory.rs	settled_names	verus	keep	r-w1-core	POSIX directory read errors and entry type observations for direct-member listings	inferred	active
 rust/crates/store-fs/src/names.rs	settled_names	verus	keep	r-w1-core	NAMES-1..5: what a storage root tells of an object survives a loss of power, and a handle remembers only directories that nobody changed since their sync	design	active
 rust/crates/store-fs/src/settled.rs	settled_names	verus	keep	r-w1-core	NAMES-1..5: what a storage root tells of an object survives a loss of power, and a handle remembers only directories that nobody changed since their sync	design	active
 rust/crates/store/src/register.rs	control_family	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active

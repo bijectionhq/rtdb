@@ -119,6 +119,16 @@ fn metadata_pack_unpack_roundtrips(generation: &[u8; 16], digest: &[u8; 32])
     (gen_out, dig_out)
 }
 
+/// A null readdir result with an error leaves a gap even if the next page reaches a certified end.
+fn a_directory_error_survives_a_clean_page(prior: bool, errno: i32, certified: bool) -> (ended: bool)
+    ensures
+        ended <==> (certified && !prior && errno == 0),
+{
+    let missing = directory_read::<u8>(None, errno).is_err();
+    let carried = child_interrupted(prior, missing);
+    child_listing_ended(child_interrupted(carried, false), certified)
+}
+
 /// NAMES-8: byte-range checks prevent underflow and out-of-bounds reads, and durability/path/listing guards uphold
 /// their safety boundaries.
 fn fs_durability_and_path_guards(

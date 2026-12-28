@@ -26,7 +26,10 @@ mod platform {
     use rtdb_blob::error::Error;
 
     use super::*;
-    use crate::blob_store::require_read_caller;
+    use crate::{
+        blob_store::require_read_caller,
+        settled::{directory_read, regular_hint},
+    };
 
     pub(crate) struct Directory {
         stream: NonNull<libc::DIR>,
@@ -94,13 +97,10 @@ mod platform {
                     let entry = libc::readdir(self.stream.as_ptr());
                     (entry, *errno)
                 };
-                // SAFETY: readdir returned an entry valid until the next call on this stream.
-                let Some(entry) = (unsafe { entry.as_ref() }) else {
-                    return if error == 0 {
-                        Ok(None)
-                    } else {
-                        Err(io::Error::from_raw_os_error(error))
-                    };
+                // SAFETY: a non-null entry is valid until the next call on this stream.
+                let entry = unsafe { entry.as_ref() };
+                let Some(entry) = directory_read(entry, error).map_err(io::Error::from_raw_os_error)? else {
+                    return Ok(None);
                 };
                 // SAFETY: POSIX dirent names are NUL-terminated. Copy the name before another read.
                 let name = unsafe { CStr::from_ptr(entry.d_name.as_ptr()) };
@@ -115,8 +115,8 @@ mod platform {
         }
 
         pub(crate) fn is_regular(&self, entry: &Entry) -> io::Result<bool> {
-            if entry.kind != libc::DT_UNKNOWN as libc::c_uint {
-                return Ok(entry.kind == libc::DT_REG as libc::c_uint);
+            if let Some(regular) = regular_hint(entry.kind, libc::DT_UNKNOWN.into(), libc::DT_REG.into()) {
+                return Ok(regular);
             }
             let mut stat = MaybeUninit::<libc::stat>::uninit();
             // SAFETY: the stream owns its descriptor, entry.name is a C string, and stat is writable.
@@ -306,6 +306,24 @@ mod platform {
         }
         // SAFETY: openat returned a new descriptor owned by this caller.
         Ok(Some(unsafe { File::from_raw_fd(fd) }))
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn only_a_null_directory_entry_with_clear_errno_means_eof() {
+        assert_eq!(directory_read(Some(7), libc::EIO), Ok(Some(7)));
+        assert_eq!(directory_read::<u8>(None, 0), Ok(None));
+        assert_eq!(directory_read::<u8>(None, libc::EIO), Err(libc::EIO));
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn only_an_unknown_directory_type_needs_a_lookup() {
+        let hint = |kind| regular_hint(kind, libc::DT_UNKNOWN.into(), libc::DT_REG.into());
+        assert_eq!(hint(libc::DT_UNKNOWN.into()), None);
+        assert_eq!(hint(libc::DT_REG.into()), Some(true));
+        assert_eq!(hint(libc::DT_LNK.into()), Some(false));
+        assert_eq!(hint(libc::DT_DIR.into()), Some(false));
     }
 
     #[cfg(test)]

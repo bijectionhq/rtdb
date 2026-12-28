@@ -109235,6 +109235,7 @@
         "rtdb_store_fs::settled::child_page_limit": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::count_still_current": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::decode_change_count": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::directory_read": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::fork_candidate": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::inspect_path_step": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::inventory_path_step": "rust/crates/store-fs/src/settled.rs",
@@ -109252,6 +109253,7 @@
         "rtdb_store_fs::settled::raised": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::read_capacity": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::read_step": "rust/crates/store-fs/src/settled.rs",
+        "rtdb_store_fs::settled::regular_hint": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::same_tag": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::should_skip_inventory_entry": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::tag_state": "rust/crates/store-fs/src/settled.rs",
@@ -109372,6 +109374,12 @@
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "    if bytes.len() != 8 {\n        return None;\n    }",
           "replace": "    if bytes.len() != 8 {\n        return Some(0);\n    }"
+        },
+        "directory_error_becomes_eof": {
+          "function": "rtdb_store_fs::settled::directory_read",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "None => if errno == 0 { Ok(None) } else { Err(errno) },",
+          "replace": "None => Ok(None),"
         },
         "dot_entry_skips_hidden_children": {
           "function": "rtdb_store_fs::settled::is_dot_entry",
@@ -109498,6 +109506,12 @@
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "        Some(count) => !is_changed(remembered, count),\n        None => false,",
           "replace": "        Some(count) => !is_changed(remembered, count),\n        None => true,"
+        },
+        "unknown_member_skips_stat": {
+          "function": "rtdb_store_fs::settled::regular_hint",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "if kind == unknown { None } else { Some(kind == regular) }",
+          "replace": "Some(kind == regular)"
         },
         "unpack_object_metadata_loses_digest": {
           "function": "rtdb_store_fs::settled::unpack_object_metadata",

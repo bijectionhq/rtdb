@@ -499,6 +499,30 @@ pub(crate) fn is_same_identity(expected: (u64, u64), observed: (u64, u64)) -> bo
     expected.0 == observed.0 && expected.1 == observed.1
 }
 
+/// POSIX readdir reports EOF and errors with the same null pointer.
+/// The saved errno matters only when no entry was returned.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match entry {
+        Some(value) => out == Ok::<Option<T>, i32>(Some(value)),
+        None => if errno == 0 { out == Ok::<Option<T>, i32>(None) } else { out == Err::<Option<T>, i32>(errno) },
+    },
+))]
+pub(crate) fn directory_read<T>(entry: Option<T>, errno: i32) -> Result<Option<T>, i32> {
+    match entry {
+        Some(value) => Ok(Some(value)),
+        None => if errno == 0 { Ok(None) } else { Err(errno) },
+    }
+}
+
+/// An unknown directory entry type needs a metadata lookup without following symlinks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> kind == unknown,
+    out matches Some(file) ==> (file <==> kind == regular),
+))]
+pub(crate) fn regular_hint(kind: u32, unknown: u32, regular: u32) -> Option<bool> {
+    if kind == unknown { None } else { Some(kind == regular) }
+}
+
 /// Whether a POSIX directory entry name is `.` or `..`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (
     (name@.len() == 1 && name@[0] == 46)
