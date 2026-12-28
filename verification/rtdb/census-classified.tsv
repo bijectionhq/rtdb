@@ -43042,7 +43042,7 @@ rust/crates/writer/src/pipeline/turns.rs	vouch_for_wall	shell	asks the keepers o
 rust/crates/writer/src/pipeline/writer.rs	actor_gone	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	adapter_submit	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	adapter_submit_ordered	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	adapter_submit_with_fences	shell	Binds the admitted request to its fences and opens adapter witnesses before ordering.
+rust/crates/writer/src/pipeline/writer.rs	adapter_submit_with_premises	shell	Calls require_public_submit, binds the expected incarnation and decision, opens adapter witnesses with the installed or local answer holds, then forwards the request to order_adapter.
 rust/crates/writer/src/pipeline/writer.rs	admit_maintenance	shell	takes its decision from the verified `admit_maintenance_step`, and moves values around it
 rust/crates/writer/src/pipeline/writer.rs	admit_retry	shell	Checks local clearance and seat presence and awaits the unsucceeded prefix for recording requests.
 rust/crates/writer/src/pipeline/writer.rs	admit_revocation_schemas	shell	thin async I/O orchestration shell
@@ -43127,7 +43127,7 @@ rust/crates/writer/src/pipeline/writer.rs	expire_page	shell	passes values on wit
 rust/crates/writer/src/pipeline/writer.rs	fail	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	fence_for_move	shell	sends one control to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer.rs	finish_applied_erase	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	finish_attempt	shell	Executes the refusal_action wait or lookup and charges a requested descendant probe to the next_round budget.
+rust/crates/writer/src/pipeline/writer.rs	finish_attempt	shell	Returns successful replies directly and follows park_step::refusal_action on errors, retrying after a successful wait or lookup.
 rust/crates/writer/src/pipeline/writer.rs	finish_cut	shell	advances one cut step; plan_step decides its schedule and its effects
 rust/crates/writer/src/pipeline/writer.rs	finish_segments	shell	Drops the prepared segments before passing the successor upload to the cut slot or retiring it.
 rust/crates/writer/src/pipeline/writer.rs	fixture	shell	thin delegation and state projection shell
@@ -43529,7 +43529,7 @@ rust/crates/writer/src/pipeline/writer/ports.rs	births_from	shell	thin writer-po
 rust/crates/writer/src/pipeline/writer/ports.rs	call_after_cut	shell	passes the control to request; open callees: request (writer/src/pipeline/writer.rs)
 rust/crates/writer/src/pipeline/writer/ports.rs	call_control	shell	passes the control to request; open callees: request (writer/src/pipeline/writer.rs)
 rust/crates/writer/src/pipeline/writer/ports.rs	call_keyed	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
-rust/crates/writer/src/pipeline/writer/ports.rs	call_publication	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
+rust/crates/writer/src/pipeline/writer/ports.rs	call_publication	shell	Queues the deciding reply through asked::decided on Submission::AfterCut and passes the channel result to refused_with_reason.
 rust/crates/writer/src/pipeline/writer/ports.rs	capture_answer_custody	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	checkpoint_job	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	cold_fork_point	shell	sends one request to the writer and waits for its answer
@@ -43604,9 +43604,9 @@ rust/crates/writer/src/pipeline/writer/ports.rs	position_holder	shell	thin write
 rust/crates/writer/src/pipeline/writer/ports.rs	publish_cold_offload	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	publish_job	shell	passes the call on with its own arguments; open callees: publish_maintenance (this file)
 rust/crates/writer/src/pipeline/writer/ports.rs	publish_maintenance	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
-rust/crates/writer/src/pipeline/writer/ports.rs	publish_publication	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
-rust/crates/writer/src/pipeline/writer/ports.rs	publish_publication_ordered	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
-rust/crates/writer/src/pipeline/writer/ports.rs	publish_publication_with_edep	shell	Issues PublishParts under the same reservation and forwards each answer to finish_attempt.
+rust/crates/writer/src/pipeline/writer/ports.rs	publish_publication	shell	Forwards the manifest and admission to publish_publication_ordered with the default reservation turn.
+rust/crates/writer/src/pipeline/writer/ports.rs	publish_publication_ordered	shell	Forwards the reservation turn with the standard commit requirement and no dedicated turn requirement.
+rust/crates/writer/src/pipeline/writer/ports.rs	publish_publication_with_requirement	shell	Sends PublishParts with the same commit requirement, turn and answer cache on each attempt and retries only when finish_attempt requests it.
 rust/crates/writer/src/pipeline/writer/ports.rs	raise_floor	shell	sends one request to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer/ports.rs	read_cut_opening	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer/ports.rs	read_floor_in_force	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
