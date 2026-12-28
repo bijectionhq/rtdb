@@ -69096,6 +69096,426 @@
           "find": "b'T' | b't' => held != b'F'",
           "replace": "b'T' | b't' => held == b'F'",
           "defect": "A pattern takes geometries that do not meet."
+        },
+        "every_kind_nests_as_a_multipolygon": {
+          "function": "rtdb_geometry::admission_step::Kind::depth",
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "find": "kind_depth(self.wkb_code())",
+          "replace": "kind_depth(6)",
+          "defect": "Gives every kind of geometry the nesting depth of a multipolygon."
+        },
+        "raw_vertices_get_the_wide_error_bound": {
+          "function": "rtdb_geometry::arcs::arc_step::triage_ulps_code",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if all_vertices { 8 } else { 24 }",
+          "replace": "24",
+          "defect": "Judges raw vertices with the error bound of constructed points."
+        },
+        "a_low_shift_is_not_clamped": {
+          "function": "rtdb_geometry::arcs::arc_step::shift_clamp",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if diff < -4000 {\n        -4000",
+          "replace": "if diff < -4000 {\n        diff",
+          "defect": "Lets a shift below the least one through."
+        },
+        "the_axis_after_the_largest_is_taken": {
+          "function": "rtdb_geometry::arcs::arc_step::ortho_axis_slot",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    (largest + 2) % 3\n}",
+          "replace": "    (largest + 1) % 3\n}",
+          "defect": "Takes the axis after the largest and not the one before it."
+        },
+        "a_vertex_follows_itself": {
+          "function": "rtdb_geometry::arcs::arc_step::ring_next_vertex",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if i + 1 == n { 0 } else { i + 1 }",
+          "replace": "if i + 1 == n { 0 } else { i }",
+          "defect": "Gives a vertex as its own successor."
+        },
+        "a_triangle_has_no_area": {
+          "function": "rtdb_geometry::arcs::arc_step::ring_has_area",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    vertex_count >= 3\n}",
+          "replace": "    vertex_count > 3\n}",
+          "defect": "Tells that a ring of three vertices encloses nothing."
+        },
+        "a_northern_ring_refers_to_the_south": {
+          "function": "rtdb_geometry::arcs::arc_step::ring_reference_slot",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if geographic && !north_hemisphere { 1 } else { 0 }",
+          "replace": "if geographic { 1 } else { 0 }",
+          "defect": "Gives a ring of the northern hemisphere the reference of the southern one."
+        },
+        "the_south_pole_is_covered_with_the_north": {
+          "function": "rtdb_geometry::arcs::arc_step::ring_pole_covers",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "(geographic && left_north == want_left, geographic && left_south == want_left)",
+          "replace": "(geographic && left_north == want_left, geographic && left_north == want_left)",
+          "defect": "Tells the south pole as covered wherever the north pole is."
+        },
+        "an_arc_box_forgets_the_south_pole": {
+          "function": "rtdb_geometry::arcs::arc_step::arc_box_spans_world",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    north_pole || south_pole || full_turn\n}",
+          "replace": "    north_pole || full_turn\n}",
+          "defect": "Leaves the box of an arc over the south pole narrow."
+        },
+        "fewer_owners_than_boxes_are_aliased": {
+          "function": "rtdb_geometry::arcs::arc_step::arc_index_is_aliased",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    owners_len > boxes_len\n}",
+          "replace": "    owners_len != boxes_len\n}",
+          "defect": "Tells an index with fewer owners than boxes as aliased."
+        },
+        "a_large_box_capacity_does_not_saturate": {
+          "function": "rtdb_geometry::arcs::arc_step::geometries_box_capacity",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if sum > usize::MAX / 2 { usize::MAX } else { sum * 2 }",
+          "replace": "if sum > usize::MAX / 2 { sum } else { sum * 2 }",
+          "defect": "Reserves half of what is needed where the double passes the largest count."
+        },
+        "the_gap_scan_stands_still": {
+          "function": "rtdb_geometry::arcs::arc_step::covering_gap_next",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "if k + 1 < n { k + 1 } else { 0 }",
+          "replace": "if k + 1 < n { k } else { 0 }",
+          "defect": "Scans the same gap again."
+        },
+        "the_second_swap_keeps_the_sign": {
+          "function": "rtdb_geometry::arcs::arc_step::sort3_parity",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "    if lt12 { parity = -parity; }\n",
+          "replace": "",
+          "defect": "Forgets the second swap in the sign of an orientation."
+        },
+        "an_even_denominator_is_dyadic": {
+          "function": "rtdb_geometry::arcs::arc_step::is_dyadic_denom",
+          "file": "rust/crates/geometry/src/arcs/arc_step.rs",
+          "find": "Some(tz) => tz == bits - 1,",
+          "replace": "Some(tz) => tz <= bits - 1,",
+          "defect": "Takes a denominator with an odd factor for a power of two."
+        },
+        "an_arc_is_paired_with_itself": {
+          "function": "rtdb_geometry::arcs::owners::pair_of",
+          "file": "rust/crates/geometry/src/arcs/owners.rs",
+          "find": "    } else {\n        None\n    }\n",
+          "replace": "    } else {\n        Some((a, b))\n    }\n",
+          "defect": "Makes a pair of two boxes of one arc."
+        },
+        "the_south_pole_is_at_the_half_turn": {
+          "function": "rtdb_geometry::arcs::seam::Ends::new",
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "let west = lowered(0.0, HALF_TURN);\n        let south = lowered(0.0, POLE);",
+          "replace": "let west = lowered(0.0, HALF_TURN);\n        let south = lowered(0.0, HALF_TURN);",
+          "defect": "Puts the south pole at the latitude -180."
+        },
+        "the_eastern_side_begins_at_ninety": {
+          "function": "rtdb_geometry::arcs::seam::Ends::side",
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "if eastern { at_most(HALF_TURN, p[0]) }",
+          "replace": "if eastern { at_most(POLE, p[0]) }",
+          "defect": "Tells a position from the longitude 90 on as one of the eastern side."
+        },
+        "a_pole_is_off_the_seam": {
+          "function": "rtdb_geometry::arcs::seam::Ends::seam",
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "self.pole(p) || self.side(p, true) || self.side(p, false) }",
+          "replace": "self.side(p, true) || self.side(p, false) }",
+          "defect": "Tells that a pole does not lie on the seam."
+        },
+        "a_cut_is_seen_from_the_east_alone": {
+          "function": "rtdb_geometry::arcs::seam::Ends::two_sides",
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "        eastern || western\n",
+          "replace": "        eastern\n",
+          "defect": "Misses a cut whose first edge runs along the western side."
+        },
+        "a_lower_position_is_level": {
+          "function": "rtdb_geometry::arcs::seam::same_latitude",
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "{ at_most(p[1], q[1]) && at_most(q[1], p[1]) }",
+          "replace": "{ at_most(q[1], p[1]) }",
+          "defect": "Tells two positions as level where the second lies lower."
+        },
+        "a_ring_does_not_go_round": {
+          "function": "rtdb_geometry::arcs::seam::at",
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "else { ring[i - to_the_end] }",
+          "replace": "else { ring[start] }",
+          "defect": "Reads the start again behind the end of a ring."
+        },
+        "the_fourth_end_is_read_as_the_third": {
+          "function": "rtdb_geometry::arcs::signs::point_of",
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "        MeetPoint::D => d,\n        MeetPoint::Crossing(p) => p,\n",
+          "replace": "        MeetPoint::D => c,\n        MeetPoint::Crossing(p) => p,\n",
+          "defect": "Gives the third end where two arcs meet at the fourth."
+        },
+        "a_box_has_no_eastern_side": {
+          "function": "rtdb_geometry::boxes::holds",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "at_most(bounds[0], x) && at_most(x, bounds[2])",
+          "replace": "at_most(bounds[0], x)",
+          "defect": "Holds a position east of the box."
+        },
+        "a_longitude_is_read_as_a_latitude": {
+          "function": "rtdb_geometry::boxes::on_earth",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "    holds(&all, x, y)\n",
+          "replace": "    holds(&all, y, x)\n",
+          "defect": "Reads a longitude as a latitude."
+        },
+        "a_box_above_another_meets_it": {
+          "function": "rtdb_geometry::boxes::boxes_meet",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "at_most(x[1], y[3]) && at_most(y[1], x[3])",
+          "replace": "at_most(x[1], y[3])",
+          "defect": "Lets a box meet one that lies above it."
+        },
+        "a_planar_box_is_turned": {
+          "function": "rtdb_geometry::boxes::turns",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "turns_beyond(geographic, false, bounds)",
+          "replace": "turns_beyond(true, false, bounds)",
+          "defect": "Turns a planar box round the earth."
+        },
+        "the_western_side_passes_the_seam": {
+          "function": "rtdb_geometry::boxes::some_pass_the_seam",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "is_above(boxes[i][2], HALF_TURN)",
+          "replace": "is_above(boxes[i][0], HALF_TURN)",
+          "defect": "Asks the western side of a box whether the box passes 180."
+        },
+        "a_joined_box_loses_its_west": {
+          "function": "rtdb_geometry::boxes::joined",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "[least(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]",
+          "replace": "[greatest(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]",
+          "defect": "Leaves out what only one of two boxes has in the west."
+        },
+        "a_table_is_read_at_its_first_column": {
+          "function": "rtdb_geometry::cells::curve::entry",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "    (table >> (8 * row + 2 * column)) & 3\n",
+          "replace": "    (table >> (8 * row)) & 3\n",
+          "defect": "Reads the first column of a row whatever column is asked."
+        },
+        "a_square_is_on_every_face": {
+          "function": "rtdb_geometry::cells::curve::in_square",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "let up = 27 - around.1 as u64;\n    around.0 == leaf.0 && ",
+          "replace": "let up = 27 - around.1 as u64;\n    ",
+          "defect": "Finds a leaf in the square of another face."
+        },
+        "every_cell_is_on_the_first_face": {
+          "function": "rtdb_geometry::cells::id::CellId::face",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "        (raw >> POS_BITS) as u8",
+          "replace": "        0",
+          "defect": "Puts every cell on the first face."
+        },
+        "a_level_is_counted_from_the_leaves": {
+          "function": "rtdb_geometry::cells::id::CellId::level",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "        MAX_LEVEL - bit.trailing_zeros() / 2",
+          "replace": "        bit.trailing_zeros() / 2",
+          "defect": "Counts the level of a cell from the leaves and not from the face."
+        },
+        "a_cell_is_told_as_a_leaf": {
+          "function": "rtdb_geometry::cells::id::CellId::raw",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "pub fn raw(self) -> u64 { self.0 }",
+          "replace": "pub fn raw(self) -> u64 { self.0 | 1 }",
+          "defect": "Tells the id of a leaf for a cell above it."
+        },
+        "a_cell_is_made_a_leaf": {
+          "function": "rtdb_geometry::cells::id::CellId::of",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "-> Self { Self(raw) }",
+          "replace": "-> Self { Self(raw | 1) }",
+          "defect": "Makes a leaf of the id of a cell above it."
+        },
+        "the_lowest_bit_is_the_whole_id": {
+          "function": "rtdb_geometry::cells::id::CellId::lsb",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "{ self.0 & !(self.0 - 1) }",
+          "replace": "{ self.0 }",
+          "defect": "Gives the whole id as its lowest bit."
+        },
+        "a_range_begins_at_the_cell": {
+          "function": "rtdb_geometry::cells::id::CellId::range",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "(self.0 - below, self.0 + below)",
+          "replace": "(self.0, self.0 + below)",
+          "defect": "Leaves out the leaves before the middle of a cell."
+        },
+        "a_cell_contains_what_comes_after": {
+          "function": "rtdb_geometry::cells::id::CellId::contains",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "first <= other.0 && other.0 <= last",
+          "replace": "first <= other.0",
+          "defect": "Contains every cell that comes after it."
+        },
+        "the_order_of_numbers_is_reversed": {
+          "function": "rtdb_geometry::float::at_most",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "    x <= y\n",
+          "replace": "    y <= x\n",
+          "defect": "Compares two numbers the other way round."
+        },
+        "a_highest_latitude_on_the_line_is_below": {
+          "function": "rtdb_geometry::predicates::latitudes::higher",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n        (Ordering::Less, Ordering::Less)",
+          "replace": "        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Less,\n        (Ordering::Less, Ordering::Less)",
+          "defect": "Tells the higher of two latitudes as below the line on which it lies."
+        },
+        "a_lowest_latitude_on_the_line_is_above": {
+          "function": "rtdb_geometry::predicates::latitudes::lower",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Equal,\n        (Ordering::Greater, Ordering::Greater)",
+          "replace": "        (Ordering::Equal, _) | (_, Ordering::Equal) => Ordering::Greater,\n        (Ordering::Greater, Ordering::Greater)",
+          "defect": "Tells the lower of two latitudes as above the line on which it lies."
+        },
+        "a_stretch_begins_south_of_the_box": {
+          "function": "rtdb_geometry::predicates::latitudes::holds",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "!matches!(lowest, Ordering::Less) && !matches!(highest, Ordering::Greater)",
+          "replace": "!matches!(highest, Ordering::Greater)",
+          "defect": "Holds a stretch of latitudes that begins south of the box."
+        },
+        "an_edge_begins_south_of_the_box": {
+          "function": "rtdb_geometry::predicates::latitudes::meridian_within",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "(abreast || only_a_pole) && at_most(south, from)",
+          "replace": "(abreast || only_a_pole)",
+          "defect": "Takes an edge that begins south of the box for one in it."
+        },
+        "a_narrow_box_has_every_longitude": {
+          "function": "rtdb_geometry::predicates::latitudes::every_longitude",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "                in_order(west, x, east);\n            }\n        }\n    }\n    out\n",
+          "replace": "                in_order(west, x, east);\n            }\n        }\n    }\n    true\n",
+          "defect": "Gives every box every longitude."
+        },
+        "a_way_west_is_not_turned_on": {
+          "function": "rtdb_geometry::predicates::latitudes::shorter_way",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "        raised(to, TURN)\n",
+          "replace": "        to\n",
+          "defect": "Leaves the far end as written where the shorter way goes east past 180."
+        },
+        "no_edge_goes_east": {
+          "function": "rtdb_geometry::predicates::latitudes::leaves_its_meridian",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "eastward > 0 && !at_most(to, from) || eastward < 0 && !at_most(from, to)",
+          "replace": "eastward < 0 && !at_most(from, to)",
+          "defect": "Tells that an edge to the east stays on its meridian."
+        },
+        "one_part_is_left_out_as_two": {
+          "function": "rtdb_geometry::predicates::latitudes::left_out",
+          "file": "rust/crates/geometry/src/predicates/latitudes.rs",
+          "find": "if !has_south && (whole || has_north)",
+          "replace": "if !has_south",
+          "defect": "Tells one part with both poles as two parts."
+        },
+        "a_side_ends_where_it_begins": {
+          "function": "rtdb_geometry::predicates::places::along_a_meridian",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "    out.push(to);\n    out\n",
+          "replace": "    out.push(from);\n    out\n",
+          "defect": "Draws a side along a meridian back to where it begins."
+        },
+        "a_distance_is_judged_without_its_slack": {
+          "function": "rtdb_geometry::predicates::places::reaches",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "    at_most(nearest, limit)\n",
+          "replace": "    at_most(distance, limit)\n",
+          "defect": "Judges a computed distance as if it were exact."
+        },
+        "an_accepted_distance_ends_the_search": {
+          "function": "rtdb_geometry::predicates::places::sought_to",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "if reaches(guess, slack, limit) { whole } else { guess }",
+          "replace": "guess",
+          "defect": "Seeks no farther than a distance that the test accepts."
+        },
+        "inside_and_outside_are_exchanged": {
+          "function": "rtdb_geometry::predicates::places::settled",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "    } else if outside {\n",
+          "replace": "    } else if !outside {\n",
+          "defect": "Exchanges the inside of a region and its outside."
+        },
+        "an_uncertain_place_is_outside_a_union": {
+          "function": "rtdb_geometry::predicates::places::in_either",
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "        _ => Classification::Uncertain,\n",
+          "replace": "        _ => Classification::Outside,\n",
+          "defect": "Tells a position near the boundary of one part as outside of the union."
+        },
+        "the_slack_does_not_grow": {
+          "function": "rtdb_geometry::predicates::reach::distance_slack",
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "{ raised(SLACK_METRES, times(SLACK_RATIO, distance)) }",
+          "replace": "{ SLACK_METRES }",
+          "defect": "Gives a long distance the slack of a short one."
+        },
+        "an_early_class_is_passed_over": {
+          "function": "rtdb_geometry::spatial_index::sought::class_of",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "{ return class; }",
+          "replace": "{ return last; }",
+          "defect": "Gives the last class to an accuracy that an earlier one takes."
+        },
+        "every_key_is_of_the_first_class": {
+          "function": "rtdb_geometry::spatial_key::key",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "{ key_raw(class, id.raw()) }",
+          "replace": "{ key_raw(0, id.raw()) }",
+          "defect": "Keys a cell of every class as one of the first."
+        },
+        "a_key_loses_its_cell": {
+          "function": "rtdb_geometry::spatial_key::key_raw",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "((bits << cells::ID_BITS) | raw) as i64",
+          "replace": "(bits << cells::ID_BITS) as i64",
+          "defect": "Gives all cells of a class one key."
+        },
+        "descendants_begin_at_the_cell": {
+          "function": "rtdb_geometry::spatial_key::descendants",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "start: key_raw(class, first)",
+          "replace": "start: key_raw(class, id.raw())",
+          "defect": "Leaves out the descendants that are keyed before the cell."
+        },
+        "the_second_node_does_not_break_a_tie": {
+          "function": "rtdb_geometry::spatial_tree::frontier::comes_first",
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "(x.1 < y.1 || x.1 == y.1 && x.2 < y.2)",
+          "replace": "x.1 < y.1",
+          "defect": "Leaves two pairs with one bound and one first node without an order."
+        },
+        "a_middle_is_the_southern_side": {
+          "function": "rtdb_geometry::spatial_tree::tiles::middle",
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "else { raised(bbox[1], bbox[3]) }",
+          "replace": "else { bbox[1] }",
+          "defect": "Sorts the nodes of a column by their southern sides."
+        },
+        "an_edge_has_no_area_on_its_left": {
+          "function": "rtdb_geometry::topology::exposed::Sides::new",
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "find": "left: matches!(own, Some(true))",
+          "replace": "left: false",
+          "defect": "Forgets the area on the left of an edge."
+        },
+        "a_drawn_piece_is_drawn_again": {
+          "function": "rtdb_geometry::topology::exposed::Sides::with",
+          "file": "rust/crates/geometry/src/topology/exposed.rs",
+          "find": "drawn: self.drawn || other.drawn",
+          "replace": "drawn: other.drawn",
+          "defect": "Forgets that an earlier edge draws the piece."
         }
       }
     },
