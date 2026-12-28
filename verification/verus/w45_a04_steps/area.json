@@ -35,7 +35,8 @@
     "proof::restore_scope_change::evidence_key": "rust/crates/history/src/proto/restore_scope_change.rs",
     "proof::restore_scope_change::evidence_field": "rust/crates/history/src/proto/restore_scope_change.rs",
     "proof::restore_scope_change::seal_key": "rust/crates/history/src/proto/restore_scope_change.rs",
-    "proof::restore_scope_change::seal_field": "rust/crates/history/src/proto/restore_scope_change.rs"
+    "proof::restore_scope_change::seal_field": "rust/crates/history/src/proto/restore_scope_change.rs",
+    "proof::proof_w45_step::envelope_fields": "rust/crates/history/src/proof_w45_step.rs"
   },
   "controls": {
     "envelope_explicit_zero": {
@@ -425,6 +426,40 @@
         {
           "file": "rust/crates/history/src/proto/restore_scope_change.rs",
           "function": "seal_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_envelope_writes_zero": {
+      "defect": "Writes a default kind and omits kind one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "if kind != 0 { Some(u64::from(kind)) }",
+          "replace": "if kind != 1 { Some(u64::from(kind)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "envelope_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_envelope_loses_byte": {
+      "defect": "Drops a one-byte proof payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "find": "if bytes.is_empty() { None } else { Some(bytes) }",
+          "replace": "if bytes.len() <= 1 { None } else { Some(bytes) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proof_w45_step.rs",
+          "function": "envelope_fields",
           "category": "postcondition not satisfied"
         }
       ]

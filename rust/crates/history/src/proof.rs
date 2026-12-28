@@ -25,8 +25,9 @@ struct Envelope {
 impl Envelope {
     fn into_wire(self) -> Vec<u8> {
         let mut out = Vec::new();
-        if self.kind != 0 { put_number(&mut out, 8, u64::from(self.kind)); }
-        if !self.bytes.is_empty() { put_bytes(&mut out, 18, &self.bytes); }
+        let (kind, payload) = proof_w45_step::envelope_fields(self.kind, &self.bytes);
+        if let Some(number) = kind { put_number(&mut out, 8, number); }
+        if let Some(bytes) = payload { put_bytes(&mut out, 18, bytes); }
         out
     }
 }

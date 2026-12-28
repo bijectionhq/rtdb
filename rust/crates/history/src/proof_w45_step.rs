@@ -41,6 +41,17 @@ pub(super) fn payload_matches(actual: u32, expected: u32, size: usize) -> bool {
     actual == expected && size != 0
 }
 
+/// Proto3 omits defaults independently. Keep the whole payload and widen the kind without truncation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == (if kind == 0 { None } else { Some(kind as u64) }),
+    out.1 == (if bytes@.len() == 0 { None } else { Some(bytes) }),
+))]
+pub(super) fn envelope_fields(kind: u32, bytes: &[u8]) -> (Option<u64>, Option<&[u8]>) {
+    let purpose = if kind != 0 { Some(u64::from(kind)) } else { None };
+    let payload = if bytes.is_empty() { None } else { Some(bytes) };
+    (purpose, payload)
+}
+
 /// Proto3 omits a zero kind. Compare the entire varint before accepting the payload.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (present == (actual != 0) && actual == expected && size > 0 && trailing == 0),
