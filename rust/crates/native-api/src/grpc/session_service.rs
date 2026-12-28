@@ -350,7 +350,7 @@ impl NativeService {
         NativeCall::new(lane, admitted, database, request_bytes, self.node())
     }
 
-    async fn query(&self, request: Request<proto::QueryRequest>) -> Result<Response<Output<proto::QueryFrame>>, Status> {
+    async fn query(&self, request: Request<rtdb_adapter_api::v1::QueryRequest>) -> Result<Response<Output<rtdb_adapter_api::v1::QueryFrame>>, Status> {
         let body = request.get_ref();
         let call = self.call(&request, body.database.clone(), body.encoded_len())?;
         let body = request.into_inner();
@@ -394,8 +394,8 @@ pub(crate) fn placement_changed() -> Status {
 }
 
 /// The reply frame carrying one Arrow IPC message of a query answer.
-pub(crate) fn query_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<proto::QueryFrame, Status> {
-    Ok(proto::QueryFrame { frame: Some(proto::query_frame::Frame::ArrowIpc(frames::encapsulate(frame, memory)?)) })
+pub(crate) fn query_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<rtdb_adapter_api::v1::QueryFrame, Status> {
+    Ok(rtdb_adapter_api::v1::QueryFrame { database_id: Default::default(), outcome: Some(rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(frames::encapsulate(frame, memory)?)) })
 }
 
 /// The reply frame carrying one Arrow IPC message of a change page.
@@ -404,7 +404,7 @@ pub(crate) fn changes_ipc(frame: FlightData, memory: &Arc<MemoryBudget>) -> Resu
 }
 
 impl rtdb_adapter_api::rpc::Statements for NativeService {
-    fn query(&self, request: Request<proto::QueryRequest>) -> Answer<'_, Output<proto::QueryFrame>> {
+    fn query(&self, request: Request<rtdb_adapter_api::v1::QueryRequest>) -> Answer<'_, Output<rtdb_adapter_api::v1::QueryFrame>> {
         Box::pin(self.query(request))
     }
 

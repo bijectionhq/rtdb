@@ -157,8 +157,8 @@ pub struct RtdbService(Arc<Inner>, Option<Arc<dyn rpc::Statements>>);
 
 impl LocalRead {
     fn replies(
-        self, first: proto::ReadReply, first_view: Option<Arc<dyn AdapterReadDelivery>>, eligible: bool, mut replies: Replies<proto::ReadReply>,
-    ) -> Replies<proto::ReadReply> {
+        self, first: v1::QueryFrame, first_view: Option<Arc<dyn AdapterReadDelivery>>, eligible: bool, mut replies: Replies<v1::QueryFrame>,
+    ) -> Replies<v1::QueryFrame> {
         Box::pin(async_stream::try_stream! {
             self.release_first(first_view, eligible).await?;
             self.trace_page(&first);
@@ -189,7 +189,7 @@ impl LocalRead {
         Ok(())
     }
 
-    async fn next_page(&self, replies: &mut Replies<proto::ReadReply>) -> Result<Option<proto::ReadReply>, Status> {
+    async fn next_page(&self, replies: &mut Replies<v1::QueryFrame>) -> Result<Option<v1::QueryFrame>, Status> {
         use call_step::{Handoff, read_handoff};
         let service = &self.service;
         let Some(reply) = next_until(
@@ -210,8 +210,8 @@ impl LocalRead {
         Ok(Some(reply))
     }
 
-    fn trace_page(&self, reply: &proto::ReadReply) {
-        if let Some(proto::read_reply::Outcome::Page(page)) = &reply.outcome
+    fn trace_page(&self, reply: &v1::QueryFrame) {
+        if let Some(v1::query_frame::Outcome::Page(page)) = &reply.outcome
             && let Some(cut) = &page.cut
         {
             let route = match self.release.database() {
@@ -679,7 +679,7 @@ fn read_reservation(whole: usize, resumed: usize) -> Result<usize, Status> {
 }
 
 /// The query admission charges the request without its observational flag.
-fn read_request_bytes(request: &mut proto::ReadRequest) -> usize {
+fn read_request_bytes(request: &mut v1::QueryRequest) -> usize {
     let report_work = std::mem::take(&mut request.report_work);
     let bytes = request.encoded_len();
     request.report_work = report_work;
@@ -800,11 +800,11 @@ fn decode_signed_cut_metadata(cover: Option<&tonic::metadata::BinaryMetadataValu
     proto::SignedCut::decode(bytes).map_err(|_| invalid_request_status("Invalid read index signed cut"))
 }
 
-fn read_reply_kind(reply: &proto::ReadReply) -> ReplyKind {
+fn read_reply_kind(reply: &v1::QueryFrame) -> ReplyKind {
     match &reply.outcome {
-        Some(proto::read_reply::Outcome::Page(_)) => ReplyKind::Page,
-        Some(proto::read_reply::Outcome::Refusal(_)) => ReplyKind::Refusal,
-        Some(proto::read_reply::Outcome::Lookup(_)) | None => ReplyKind::Unnamed,
+        Some(v1::query_frame::Outcome::Page(_)) => ReplyKind::Page,
+        Some(v1::query_frame::Outcome::Refusal(_)) => ReplyKind::Refusal,
+        Some(v1::query_frame::Outcome::Lookup(_) | v1::query_frame::Outcome::ArrowIpc(_) | v1::query_frame::Outcome::Trailer(_)) | None => ReplyKind::Unnamed,
     }
 }
 
@@ -1179,7 +1179,7 @@ impl RtdbService {
     }
 
     async fn system_lookup(
-        &self, request: Request<proto::ReadRequest>, query: proto::SystemQuery,
+        &self, request: Request<v1::QueryRequest>, query: proto::SystemQuery,
     ) -> Result<Response<proto::lookup_rows::Rows>, Status> {
         use proto::{lookup_rows::Rows, system_query::Keys};
 
@@ -1211,12 +1211,13 @@ impl RtdbService {
     }
 
     async fn lookup(
-        &self, request: Request<proto::ReadRequest>, lookup: proto::read_request::Lookup,
-    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
-        use proto::{lookup_rows::Rows, read_request::Lookup};
+        &self, request: Request<v1::QueryRequest>, lookup: v1::query_request::Lookup,
+    ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
+        use proto::lookup_rows::Rows;
+        use v1::query_request::Lookup;
 
         // An inspection has its own authority and cut. Never silently discard a constraint from a row read.
-        if request.get_ref() != &proto::ReadRequest::default() {
+        if request.get_ref() != &v1::QueryRequest::default() {
             return Err(invalid_request_status("A lookup must be the entire Read"));
         }
         let mut response = match lookup {
@@ -1230,12 +1231,12 @@ impl RtdbService {
         let database_id = service_w45_step::database_id(result).unwrap_or_default();
         Ok(response.map(|rows| {
             let lookup = proto::LookupRows { rows: Some(rows) };
-            let reply = proto::ReadReply { database_id, outcome: Some(proto::read_reply::Outcome::Lookup(lookup)) };
+            let reply = v1::QueryFrame { database_id, outcome: Some(v1::query_frame::Outcome::Lookup(lookup)) };
             futures::stream::iter([Ok(reply)]).boxed()
         }))
     }
 
-    async fn read(&self, mut request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+    async fn read(&self, mut request: Request<v1::QueryRequest>) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
         if let Some(lookup) = request.get_mut().lookup.take() {
             return self.lookup(request, lookup).await;
         }
@@ -1248,13 +1249,13 @@ impl RtdbService {
     // One admission per ingress read, including a relay. Keep it
     // through the last yield even when the inner stream has already finished.
     fn read_replies(
-        replies: Replies<proto::ReadReply>, controls: RequestControls, charged: Arc<MemoryReservation>,
+        replies: Replies<v1::QueryFrame>, controls: RequestControls, charged: Arc<MemoryReservation>,
         report: ReadReport, continues: bool,
-    ) -> Replies<proto::ReadReply> {
+    ) -> Replies<v1::QueryFrame> {
         Box::pin(async_stream::try_stream! {
             let _admission = (controls, charged);
             let mut replies = replies;
-            use proto::read_reply::Outcome;
+            use v1::query_frame::Outcome;
             while let Some(reply) = replies.next().await {
                 let mut reply = reply.map_err(|error| continuation::told_status(Verb::Query, continues, read_status(error, &report)))?;
                 if let Some(Outcome::Refusal(refusal)) = reply.outcome {
@@ -1278,8 +1279,8 @@ impl RtdbService {
     }
 
     async fn read_with_report(
-        &self, request: Request<proto::ReadRequest>, report: &ReadReport,
-    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        &self, request: Request<v1::QueryRequest>, report: &ReadReport,
+    ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let controls = self.admit_controls(&admitted, request.metadata(), true)?;
@@ -1300,9 +1301,9 @@ impl RtdbService {
     }
 
     async fn route_read(
-        &self, admitted: Admitted, request_metadata: MetadataMap, body: proto::ReadRequest,
+        &self, admitted: Admitted, request_metadata: MetadataMap, body: v1::QueryRequest,
         report: &ReadReport, deadline: Option<Tick>,
-    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+    ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
         let (request, opening) = self.routed_request(&body, report, deadline)?;
         let admitted = if admitted.principal().requires_table_check(&request.name) {
             let refused = || Status::permission_denied("A table role requires an explicit typed read");
@@ -1332,7 +1333,7 @@ impl RtdbService {
     }
 
     fn routed_request(
-        &self, body: &proto::ReadRequest, report: &ReadReport, deadline: Option<Tick>,
+        &self, body: &v1::QueryRequest, report: &ReadReport, deadline: Option<Tick>,
     ) -> Result<(DecodedRead, bool), Status> {
         let mut request = DecodedRead::try_from(body)?;
         let opening = service_step::is_opening_head_read(
@@ -1348,7 +1349,7 @@ impl RtdbService {
     async fn local_read(
         &self, admitted: Admitted, deadline: Option<Tick>, request: DecodedRead,
         reading: ReadCall, held: Held, opening: bool, eligible: bool,
-    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+    ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
         use call_step::{Handoff, read_handoff};
         let bound = reading.database_id();
         if rtdb_buggify::buggify!("adapter_server.data.yield_before_read", 100_000) {
@@ -1361,7 +1362,7 @@ impl RtdbService {
         let release = Arc::clone(&reading);
         let version_status = Arc::new(Mutex::new(None::<Status>));
         let published_version_status = Arc::clone(&version_status);
-        let mut replies: Replies<proto::ReadReply> = Box::pin(verbs::read(
+        let mut replies: Replies<v1::QueryFrame> = Box::pin(verbs::read(
             bound,
             move |request| Self::publish_read(reading, request, published_delivery, published_version_status),
             request,
@@ -1433,10 +1434,10 @@ impl RtdbService {
 
     async fn stamp_opening(
         &self, admitted: &Admitted, deadline: Option<Tick>, database: &Reading, announced: &page_release::Announced,
-        opening: bool, first: &mut proto::ReadReply,
+        opening: bool, first: &mut v1::QueryFrame,
     ) -> Result<(), Status> {
         use call_step::{Ceiling, opening_ceiling};
-        if let Some(proto::read_reply::Outcome::Page(page)) = &mut first.outcome {
+        if let Some(v1::query_frame::Outcome::Page(page)) = &mut first.outcome {
             // Reuse the origin round, never a hop's elapsed-time estimate or
             // delivery deadline. A direct read can still serve without a
             // keeper round, but cannot arm a closure in that case.
@@ -1697,8 +1698,8 @@ impl RtdbService {
     #[allow(clippy::too_many_arguments)]
     async fn relay_read(
         &self, admitted: Admitted, peer: CellChannel, metadata: MetadataMap,
-        body: proto::ReadRequest, asked: ReadCut, index: Option<CertifiedCut>, report: ReadReport, deadline: Option<Tick>,
-    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        body: v1::QueryRequest, asked: ReadCut, index: Option<CertifiedCut>, report: ReadReport, deadline: Option<Tick>,
+    ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
         let session = peer.read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
         let certified = index.as_ref().map(|index| index.basis);
@@ -1726,27 +1727,27 @@ impl RtdbService {
     }
 
     fn check_relayed_reply(
-        reply: &proto::ReadReply, asked: ReadCut, certified: Option<Cut>, _report: &ReadReport,
+        reply: &v1::QueryFrame, asked: ReadCut, certified: Option<Cut>, _report: &ReadReport,
     ) -> Result<(), Status> {
         match &reply.outcome {
-            Some(proto::read_reply::Outcome::Page(page)) => {
+            Some(v1::query_frame::Outcome::Page(page)) => {
                 check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;
             }
-            Some(proto::read_reply::Outcome::Refusal(_)) => {}
-            Some(proto::read_reply::Outcome::Lookup(_)) | None => Err(internal_status("Expected a page or refusal", RefusalEffect::NotApplied))?,
+            Some(v1::query_frame::Outcome::Refusal(_)) => {}
+            Some(v1::query_frame::Outcome::Lookup(_) | v1::query_frame::Outcome::ArrowIpc(_) | v1::query_frame::Outcome::Trailer(_)) | None => Err(internal_status("Expected a page or refusal", RefusalEffect::NotApplied))?,
         }
         Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
     fn relay_read_response(
-        &self, admitted: Admitted, mut replies: Streaming<proto::ReadReply>, asked: ReadCut,
+        &self, admitted: Admitted, mut replies: Streaming<v1::QueryFrame>, asked: ReadCut,
         certified: Option<Cut>, report: ReadReport, deadline: Option<Tick>, wire_witness: Option<RelayWitness>,
-    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+    ) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
         let fenced = wire_witness.is_some();
         let routed = admitted.routed_delivery();
         let monotonic = Arc::clone(&self.0.monotonic);
-        let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
+        let replies: Replies<v1::QueryFrame> = Box::pin(async_stream::try_stream! {
             while let Some(reply) = next_until(&admitted, monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
                 Self::check_relayed_reply(&reply, asked, certified, &report)?;
                 if matches!(leaves(fenced, read_reply_kind(&reply)), Leaves::Fault) {
@@ -1915,19 +1916,14 @@ impl RtdbService {
     }
 
     async fn query(&self, request: Request<v1::QueryRequest>) -> Result<Response<Replies<v1::QueryFrame>>, Status> {
-        use v1::{query_frame::Frame, query_request::Query};
-        let (metadata, extensions, body) = request.into_parts();
-        let frames = match body.query {
-            Some(Query::Tables(tables)) => {
-                tables.check_bytes(tables.encoded_len())?;
-                self.read(Request::from_parts(metadata, extensions, tables)).await?
-                    .map(|pages| pages.map_ok(Frame::Rows).boxed())
-            }
-            Some(Query::Sql(sql)) => self.statements()?.query(Request::from_parts(metadata, extensions, sql)).await?
-                .map(|pages| pages.map_ok(Frame::Arrow).boxed()),
-            None => return Err(invalid_request_status("Missing query")),
-        };
-        Ok(frames.map(|pages| pages.map_ok(|frame| v1::QueryFrame { frame: Some(frame) }).boxed()))
+        use v1::QueryProgram;
+        let body = request.get_ref();
+        body.check_bytes(body.encoded_len())?;
+        match body.program() {
+            Some(QueryProgram::Statement) => self.statements()?.query(request).await,
+            Some(QueryProgram::Structured) => self.read(request).await,
+            None => Err(invalid_request_status("Query requires one program with its own options")),
+        }
     }
 
     // The shared heads route admits ReadFootprint against each exact target before opening its operational projection.
@@ -2217,8 +2213,8 @@ mod tests {
 
     #[test]
     fn report_work_changes_neither_the_charged_request_nor_peer_cut_admission() {
-        let mut plain = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), database: "orders".into(), ..Default::default() };
-        let mut profiled = proto::ReadRequest { report_work: true, ..plain.clone() };
+        let mut plain = v1::QueryRequest { identity: Some(v1::query_request::Identity::ByName(proto::Empty {})), database: "orders".into(), ..Default::default() };
+        let mut profiled = v1::QueryRequest { report_work: true, ..plain.clone() };
         let basis = Cut::new([2; 16], 42);
         let mut metadata = MetadataMap::new();
         metadata.insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));
@@ -2329,28 +2325,28 @@ mod tests {
         let basis = Cut::new([2; 16], 42);
         let value = tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes());
         let mut metadata = MetadataMap::new();
-        let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() };
+        let request = v1::QueryRequest { identity: Some(v1::query_request::Identity::ByName(proto::Empty {})), ..Default::default() };
         assert_eq!(peer_read_index(false, &metadata, &DecodedRead::try_from(&request).unwrap()).unwrap(), None);
         metadata.insert_bin(READ_INDEX_HEADER, value.clone());
         assert!(peer_read_index(false, &metadata, &DecodedRead::try_from(&request).unwrap()).is_err());
         assert_eq!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).unwrap(), Some(CertifiedCut { basis, signed_cut: None }));
-        let replaced = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(to_wire(DatabaseId([3; 16])))), ..Default::default() };
+        let replaced = v1::QueryRequest { identity: Some(v1::query_request::Identity::DatabaseId(to_wire(DatabaseId([3; 16])))), ..Default::default() };
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&replaced).unwrap()).is_err());
-        let pinned = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(DatabaseId([2; 16])))),
+        let pinned = v1::QueryRequest {
+            identity: Some(v1::query_request::Identity::DatabaseId(to_wire(DatabaseId([2; 16])))),
             selector: ReadAt::Exact(43).to_wire(),
             ..Default::default()
         };
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&pinned).unwrap()).is_err());
-        let scoped = proto::ReadRequest { writer_epoch: Some(7), ..pinned };
+        let scoped = v1::QueryRequest { writer_epoch: Some(7), ..pinned };
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&scoped).unwrap()).is_err());
-        let historical = proto::ReadRequest { selector: ReadAt::Exact(40).to_wire(), ..scoped };
+        let historical = v1::QueryRequest { selector: ReadAt::Exact(40).to_wire(), ..scoped };
         let decoded = DecodedRead::try_from(&historical).unwrap();
         assert_eq!(peer_read_index(true, &metadata, &decoded).unwrap().unwrap().basis, Cut::new([2; 16], 40));
-        let foreign = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(to_wire(DatabaseId([3; 16])))), ..historical };
+        let foreign = v1::QueryRequest { identity: Some(v1::query_request::Identity::DatabaseId(to_wire(DatabaseId([3; 16])))), ..historical };
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&foreign).unwrap()).is_err());
-        let speculative = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(DatabaseId([2; 16])))),
+        let speculative = v1::QueryRequest {
+            identity: Some(v1::query_request::Identity::DatabaseId(to_wire(DatabaseId([2; 16])))),
             selector: ReadAt::Speculative.to_wire(),
             ..Default::default()
         };
@@ -2361,7 +2357,7 @@ mod tests {
         let signed = proto::SignedCut::default();
         metadata.insert_bin(READ_INDEX_SIGNED_CUT_HEADER, tonic::metadata::MetadataValue::from_bytes(&signed.encode_to_vec()));
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).is_err());
-        let request = proto::ReadRequest { signed_cut: Some(Default::default()), ..request };
+        let request = v1::QueryRequest { signed_cut: Some(Default::default()), ..request };
         assert_eq!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).unwrap(), Some(CertifiedCut { basis, signed_cut: Some(signed) }));
         metadata.append_bin(READ_INDEX_HEADER, value);
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).is_err());
@@ -2388,15 +2384,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_lookup_rejects_mixed_constraints_and_mismatched_table_keys() {
-        use proto::{read_request::Lookup, system_query::Keys};
+        use proto::system_query::Keys;
+        use v1::query_request::Lookup;
         let service = RtdbService::new(
             Arc::new(NoDatabases), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
             DataRoutes::Catalog, None, Duration::from_secs(300),
         );
-        let mixed = proto::ReadRequest {
+        let mixed = v1::QueryRequest {
             lookup: Some(Lookup::Indexed(Default::default())), report_work: true, ..Default::default()
         };
-        let wrong_table = proto::ReadRequest {
+        let wrong_table = v1::QueryRequest {
             lookup: Some(Lookup::System(proto::SystemQuery {
                 table: "rtdb.sys.restorable_floors".into(),
                 keys: Some(Keys::RetainedFloor(Default::default())),
@@ -2668,10 +2665,10 @@ mod tests {
                 table: Some(proto::Table { schema: "app".into(), name: name.into() }), version,
             }).collect(),
         };
-        let read = |at: Option<u64>, expect_versions: proto::VersionExpectation| Request::new(proto::ReadRequest {
+        let read = |at: Option<u64>, expect_versions: proto::VersionExpectation| Request::new(v1::QueryRequest {
             database: "orders".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
-            selector: at.map(proto::read_request::Selector::At),
+            identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
+            selector: at.map(v1::query_request::Selector::At),
             expect_versions: Some(expect_versions),
             ..Default::default()
         });
@@ -2686,12 +2683,12 @@ mod tests {
             assert_eq!(status.code(), tonic::Code::FailedPrecondition);
             mismatch_of(crate::protocol::status::decode_status_refusal(&status).unwrap())
         };
-        async fn first_page(response: Response<tonic::Streaming<proto::ReadReply>>) -> proto::ReadPage {
+        async fn first_page(response: Response<tonic::Streaming<v1::QueryFrame>>) -> proto::ReadPage {
             let mut stream = response.into_inner();
             let first = stream.message().await.unwrap().unwrap();
             while stream.message().await.unwrap().is_some() {}
             match first.outcome {
-                Some(proto::read_reply::Outcome::Page(page)) => page,
+                Some(v1::query_frame::Outcome::Page(page)) => page,
                 other => panic!("expected a page, got {other:?}"),
             }
         }
@@ -3038,9 +3035,9 @@ mod tests {
             erasure: None,
             tables: vec![proto::TableVersionExpectation { table: Some(grants_wire.clone()), version: Some(0) }],
         };
-        let status = client.read(Request::new(proto::ReadRequest {
+        let status = client.read(Request::new(v1::QueryRequest {
             database: "orders".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
+            identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![rtdb_adapter_api::typed::query_to_wire(&missing_query, None).unwrap()],
             expect_versions: Some(stale_wire.clone()),
             report_work: true,
@@ -3103,15 +3100,15 @@ mod tests {
             erasure: None,
             tables: vec![proto::TableVersionExpectation { table: Some(grants_wire), version: observed.tables[0].version }],
         };
-        let fresh_reply = client.read(Request::new(proto::ReadRequest {
+        let fresh_reply = client.read(Request::new(v1::QueryRequest {
             database: "orders".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
+            identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![rtdb_adapter_api::typed::query_to_wire(&real_query, None).unwrap()],
             expect_versions: Some(fresh_wire),
             report_work: true,
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
-        let Some(proto::read_reply::Outcome::Page(page)) = fresh_reply.outcome else {
+        let Some(v1::query_frame::Outcome::Page(page)) = fresh_reply.outcome else {
             panic!("expected ReadPage on matching versions");
         };
         assert_eq!(page.cut, Some(expected_cut));
@@ -3311,13 +3308,13 @@ mod tests {
         let held_prefix = HeldAnswers::prefix(db_uuid).unwrap().into_key();
 
         // 1. A non-transactional read (the default) returns exact rows with empty recorded_answer/answer_recipe and holds no witness.
-        let omitted_reply = client.read(Request::new(proto::ReadRequest {
+        let omitted_reply = client.read(Request::new(v1::QueryRequest {
             database: "itemsdb".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
+            identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![wire_query.clone()],
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
-        let Some(proto::read_reply::Outcome::Page(omitted_page)) = omitted_reply.outcome else {
+        let Some(v1::query_frame::Outcome::Page(omitted_page)) = omitted_reply.outcome else {
             panic!("expected ReadPage");
         };
         assert_eq!(omitted_page.answers.len(), 1);
@@ -3327,14 +3324,14 @@ mod tests {
         assert!(held_after_omitted.is_empty(), "a non-transactional read must hold no witness");
 
         // 2. A transactional read (`record_answers: true`) returns identical rows AND holds its witness in ephemeral custody.
-        let default_reply = client.read(Request::new(proto::ReadRequest {
+        let default_reply = client.read(Request::new(v1::QueryRequest {
             database: "itemsdb".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
+            identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![wire_query.clone()],
             record_answers: true,
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
-        let Some(proto::read_reply::Outcome::Page(default_page)) = default_reply.outcome else {
+        let Some(v1::query_frame::Outcome::Page(default_page)) = default_reply.outcome else {
             panic!("expected ReadPage");
         };
         assert_eq!(default_page.answers.len(), 1);
@@ -3345,20 +3342,20 @@ mod tests {
         assert_eq!(held_after_default.len(), 1);
 
         // An unwitnessed read at a named position returns the same rows, holds nothing and carries the seal only when asked.
-        let named = proto::ReadRequest {
+        let named = v1::QueryRequest {
             database: "itemsdb".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
-            selector: Some(proto::read_request::Selector::At(default_page.cut.as_ref().unwrap().position.unwrap())),
+            identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
+            selector: Some(v1::query_request::Selector::At(default_page.cut.as_ref().unwrap().position.unwrap())),
             queries: vec![wire_query.clone()],
             ..Default::default()
         };
         for (request, sealed) in [
             (named.clone(), true),
-            (proto::ReadRequest { unwitnessed: true, ..named.clone() }, false),
-            (proto::ReadRequest { unwitnessed: true, require_cut_evidence: true, ..named }, true),
+            (v1::QueryRequest { unwitnessed: true, ..named.clone() }, false),
+            (v1::QueryRequest { unwitnessed: true, require_cut_evidence: true, ..named }, true),
         ] {
             let reply = client.read(Request::new(request)).await.unwrap().into_inner().message().await.unwrap().unwrap();
-            let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else {
+            let Some(v1::query_frame::Outcome::Page(page)) = reply.outcome else {
                 panic!("expected ReadPage");
             };
             let rows = |page: &proto::ReadPage| match &page.answers[0].answer {
@@ -3373,13 +3370,13 @@ mod tests {
 
         // 3. Flush both sys.definitions and app.items, warm once, then verify warm reads do ZERO BufferPool misses and ZERO new held witnesses.
         assert!(direct.health().finish_block().await.unwrap());
-        let warm_seed = client.read(Request::new(proto::ReadRequest {
+        let warm_seed = client.read(Request::new(v1::QueryRequest {
             database: "itemsdb".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
+            identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
             queries: vec![wire_query.clone()],
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
-        let Some(proto::read_reply::Outcome::Page(seed_page)) = warm_seed.outcome else {
+        let Some(v1::query_frame::Outcome::Page(seed_page)) = warm_seed.outcome else {
             panic!("expected ReadPage after flush");
         };
         assert_eq!(seed_page.answers[0].answer, default_page.answers[0].answer);
@@ -3388,13 +3385,13 @@ mod tests {
         let misses_after_warm = pool.budget().misses();
         let decodes_after_warm = pool.budget().page_decodes();
         for _ in 0..3 {
-            let reply = client.read(Request::new(proto::ReadRequest {
+            let reply = client.read(Request::new(v1::QueryRequest {
                 database: "itemsdb".into(),
-                identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
+                identity: Some(v1::query_request::Identity::DatabaseId(to_wire(db_id))),
                 queries: vec![wire_query.clone()],
                 ..Default::default()
             })).await.unwrap().into_inner().message().await.unwrap().unwrap();
-            let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else {
+            let Some(v1::query_frame::Outcome::Page(page)) = reply.outcome else {
                 panic!("expected warm ReadPage");
             };
             assert_eq!(page.answers[0].answer, default_page.answers[0].answer);
@@ -3461,7 +3458,7 @@ mod tests {
                 _scan_permit: Some(gate.try_acquire(TrafficLane::Interactive).unwrap()),
             };
             let charged = memory.reserve_with_backing(512, [Arc::clone(&backing)].into_iter()).unwrap();
-            let replies = futures::stream::iter([Ok(proto::ReadReply::default())]).boxed();
+            let replies = futures::stream::iter([Ok(v1::QueryFrame::default())]).boxed();
             RtdbService::read_replies(replies, controls, charged, ReadReport::default(), false)
         };
         let cancelled = open();
@@ -3489,7 +3486,7 @@ mod tests {
             lane: TrafficLane::Interactive, deadline: None,
             _scan_permit: Some(gate.try_acquire(TrafficLane::Interactive).unwrap()),
         };
-        let replies = futures::stream::iter([Ok(proto::ReadReply::default())]).chain(futures::stream::pending()).boxed();
+        let replies = futures::stream::iter([Ok(v1::QueryFrame::default())]).chain(futures::stream::pending()).boxed();
         let mut stream = RtdbService::read_replies(replies, controls, charge(&memory, 32, 1).unwrap(), ReadReport::default(), false);
         assert!(stream.next().await.unwrap().is_ok());
         assert!(gate.try_acquire(TrafficLane::Interactive).is_err());

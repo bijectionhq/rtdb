@@ -1,4 +1,7 @@
 -- allium: 3
+-- Query admits one v1 QueryRequest for one database.
+-- A request with both statement inputs and structured query options is refused before execution.
+-- Each QueryFrame directly carries a page, a lookup, a refusal, an Arrow IPC message or the final statement trailer.
 -- Every issued interest of a change window must register at the requested cursor before the window can answer.
 -- Late registration and broken streams reopen at the unchanged cursor under one retry budget.
 -- A moving registration can use its previously admitted stream until its replacement stands.
@@ -3026,7 +3029,7 @@ entity ReadWithVersions {
 -- Approximate vector plans, router-dependent exact fallbacks (`NoActiveRouter`), and fused or joined plans containing approximate vector components never enter bounded top-k maintenance or claim unsupported recall, and wake on router lifecycle and calibration commits.
 -- In a mixed request only internal fusion legs consume full component windows outside the output ceiling.
 -- Each ordinary sibling selects its own byte-bounded prefix before answer recording.
--- Optional positive `max_page_bytes` on `ReadRequest` (`typed.read-page-bytes`) bounds each materialized output page (kept hits plus cursor, footprint, and side metadata) without clamping internal corpus index scanning, returning a valid byte-bounded prefix with exact continuation or refusing `LimitExceeded(PageBytes)` with only the caller's own ceiling before copying an indivisible oversized hit.
+-- Optional positive `max_page_bytes` on `QueryRequest` (`typed.read-page-bytes`) bounds each materialized output page (kept hits plus cursor, footprint, and side metadata) without clamping internal corpus index scanning, returning a valid byte-bounded prefix with exact continuation or refusing `LimitExceeded(PageBytes)` with only the caller's own ceiling before copying an indivisible oversized hit.
 -- The refusal of a row page also says how many bytes its first row needs, so that the caller can raise the ceiling once.
 -- Each query gets its own ceiling. Charge row images before client projection, keysets, section continuations,
 -- all ranked footprints, metadata, vector and fusion reports, each join side and its cursor, and the join cursor.
@@ -3061,11 +3064,11 @@ entity ReadWithVersions {
 -- Read and feed replies expose neither a keeper clock certificate nor a separate expiry clock.
 -- EvidenceVerifier authenticates the recorded time for a verified cut and rejects a frame that does not bind it.
 -- A cut or opening supplies neither a fresh nonce-bound keeper round nor post-sync evidence for an append deadline.
--- `record_answers` on `ReadRequest` marks a transactional read: one whose answers a later request presents (an OCC `Guard::Answer`, a Changes held-answer interest) or that redeems one (`CountContributors`).
+-- `record_answers` on `QueryRequest` marks a transactional read: one whose answers a later request presents (an OCC `Guard::Answer`, a Changes held-answer interest) or that redeems one (`CountContributors`).
 -- It defaults to false, and a read without it records no answer, holds no witness and returns empty `recorded_answer` and `answer_recipe` bytes.
 -- `CountContributors` without `record_answers` is refused `InvalidRequest`.
 -- Any query whose witness can only be its recorded answer fails closed with `InvalidReadWitness` without `record_answers`, unless the read is `unwitnessed`.
--- `unwitnessed` on `ReadRequest` says that the caller presents no witness of the read, neither in a guard nor in a watch.
+-- `unwitnessed` on `QueryRequest` says that the caller presents no witness of the read, neither in a guard nor in a watch.
 -- Its page carries none: each footprint says `unwitnessed`, never `place_wide`, and `recorded_answer` and `answer_recipe` are empty.
 -- No query of it is refused because its witness cannot be made.
 -- The field takes away only the proof: erasure, labels, epochs and the history window are checked as in every read.

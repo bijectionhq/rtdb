@@ -3024,7 +3024,7 @@
         "w19_c12_wire_read_unbounded": {
           "function": "rtdb_adapter_api::evidence::retired_wire_step::read_message",
           "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-          "find": "same_name(message, \".rtdb.v1.tables.ReadRequest\")",
+          "find": "same_name(message, \".rtdb.v1.QueryRequest\")",
           "replace": "same_name(message, \".rtdb.v1.tables.ReadReply\")"
         },
         "w19_c12_wire_unbilled_overhead": {

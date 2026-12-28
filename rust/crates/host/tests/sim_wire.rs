@@ -1704,9 +1704,9 @@ async fn adapter_read_all(
         section_after: None,
     };
     let wire_query = rtdb_adapter_api::typed::query_to_wire(&query, None).unwrap();
-    let mut req = tonic::Request::new(rtdb_adapter_api::v1::tables::ReadRequest {
+    let mut req = tonic::Request::new(rtdb_adapter_api::v1::QueryRequest {
         database: "rtdb".into(),
-        identity: Some(rtdb_adapter_api::v1::tables::read_request::Identity::DatabaseId(bytes::Bytes::copy_from_slice(&adapter_db_id().0))),
+        identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(bytes::Bytes::copy_from_slice(&adapter_db_id().0))),
         queries: vec![wire_query],
         ..Default::default()
     });
@@ -1722,7 +1722,7 @@ async fn adapter_read_all(
         if slow_drain {
             tokio::time::sleep(Duration::from_millis(2)).await;
         }
-        if let Some(rtdb_adapter_api::v1::tables::read_reply::Outcome::Page(page)) = reply.outcome {
+        if let Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page)) = reply.outcome {
             for answer in page.answers {
                 if let Some(rtdb_adapter_api::v1::tables::answer::Answer::Rows(rows)) = answer.answer {
                     out.extend(decode_adapter_rows(&rows.arrow_ipc));

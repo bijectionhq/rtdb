@@ -210,7 +210,6 @@ async fn sealed_changes(
     let page = DecodedSealedChanges::page(&open, &range).unwrap();
     match verbs::sealed_page(heads, page).await.unwrap().reply().unwrap().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
-        Outcome::Lookup(_) => panic!("unexpected lookup result"),
         Outcome::Refusal(refusal) => Err(refusal.reason().unwrap()),
         other => panic!("expected a sealed changes page or refusal, got {other:?}"),
     }
@@ -218,13 +217,13 @@ async fn sealed_changes(
 
 async fn sealed_read(
     heads: &BoundHeads,
-    request: proto::ReadRequest,
+    request: rtdb_adapter_api::v1::QueryRequest,
 ) -> std::result::Result<proto::ReadPage, Reason> {
-    use proto::read_reply::Outcome;
+    use rtdb_adapter_api::v1::query_frame::Outcome;
     let request = DecodedRead::try_from(&request).unwrap().into_sealed().unwrap();
     match verbs::sealed_read(heads, request).await.unwrap().expect("the caller has the archive").reply().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
-        Outcome::Lookup(_) => panic!("unexpected lookup result"),
+        Outcome::Lookup(_) | Outcome::ArrowIpc(_) | Outcome::Trailer(_) => panic!("unexpected query frame"),
         Outcome::Refusal(refusal) => Err(refusal.reason().unwrap()),
     }
 }
@@ -1269,10 +1268,10 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     assert_eq!((restore.cap, restore.at), (Some(cap_pos), Some(marker)));
 }
 
-fn count_at(db: Db, at: u64) -> proto::ReadRequest {
-    proto::ReadRequest {
-        identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(db.0.as_bytes()))),
-        selector: Some(proto::read_request::Selector::At(at)),
+fn count_at(db: Db, at: u64) -> rtdb_adapter_api::v1::QueryRequest {
+    rtdb_adapter_api::v1::QueryRequest {
+        identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(db.0.as_bytes()))),
+        selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(at)),
         queries: vec![proto::Query {
             predicate: Some(proto::Predicate {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
@@ -1292,7 +1291,7 @@ fn count_at(db: Db, at: u64) -> proto::ReadRequest {
 /// The archive answers with the seal evidence of its whole cut, so an account of one place gets nothing from it.
 #[tokio::test]
 async fn an_exact_read_of_a_sealed_database_is_refused_to_a_reader_of_one_place() {
-    use proto::read_reply::Outcome;
+    use rtdb_adapter_api::v1::query_frame::Outcome;
     use rtdb_adapter_services::protocol::status::decode_status_refusal;
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(100))).with_scoped_heads();
@@ -1329,7 +1328,7 @@ async fn an_exact_read_of_a_sealed_database_is_refused_to_a_reader_of_one_place(
             read: [KEY_PREFIX.to_vec()].into(), ..Default::default()
         })),
     ]).await;
-    let exact = proto::ReadRequest { database: "orders".into(), report_work: false, ..count_at(db, at) };
+    let exact = rtdb_adapter_api::v1::QueryRequest { database: "orders".into(), report_work: false, ..count_at(db, at) };
 
     let reply = client.read(directory_request("full", exact.clone())).await.unwrap().into_inner().message().await.unwrap().unwrap();
     let Some(Outcome::Page(page)) = reply.outcome else { panic!("the archive answers a reader of every row: {reply:?}") };
@@ -1342,7 +1341,7 @@ async fn an_exact_read_of_a_sealed_database_is_refused_to_a_reader_of_one_place(
         feature: rtdb_trust::principal::ROW_VISIBILITY.into(),
     }));
     // The request that this reader may ask of a live database finds no placement, and the archive adds nothing to that.
-    let admitted = client.read(directory_request("home", proto::ReadRequest { unwitnessed: true, ..exact }))
+    let admitted = client.read(directory_request("home", rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, ..exact }))
         .await.err().expect("no page of the archive is sent");
     assert_eq!(refused(admitted), Reason::Unavailable(Empty {}));
     running.stop().await;

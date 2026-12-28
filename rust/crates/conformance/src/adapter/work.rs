@@ -30,8 +30,8 @@ impl Adapter {
             Ok(typed::query_to_wire(&query, None)?)
         };
         let (name, id, writer_epoch) = (self.target.name.clone(), Bytes::copy_from_slice(&self.target.id), self.target.writer_epoch);
-        let read = |queries, report_work| wire::ReadRequest {
-            database: name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(id.clone())),
+        let read = |queries, report_work| rtdb_adapter_api::v1::QueryRequest {
+            database: name.clone(), identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(id.clone())),
             writer_epoch, queries, report_work, wait_millis: 10_000, ..Default::default()
         };
         for report_work in [true, false] {
@@ -82,17 +82,17 @@ impl Adapter {
             },
             shape: Shape::CompleteCount, staged: Default::default(), section_after: None,
         }, None)?;
-        let head = wire::ReadRequest {
-            database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
+        let head = rtdb_adapter_api::v1::QueryRequest {
+            database: self.target.name.clone(), identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             writer_epoch: self.target.writer_epoch, queries: vec![query], wait_millis: 10_000, ..Default::default()
         };
         let witnessed = self.read_page(head.clone()).await?;
         let position = witnessed.cut.as_ref().ok_or("the read page lacks its cut")?.told().map_err(|refused| refused.to_string())?.position;
-        let named = wire::ReadRequest { selector: Some(wire::read_request::Selector::At(position)), ..head };
+        let named = rtdb_adapter_api::v1::QueryRequest { selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(position)), ..head };
         for request in [
             named.clone(),
-            wire::ReadRequest { unwitnessed: true, ..named.clone() },
-            wire::ReadRequest { unwitnessed: true, require_cut_evidence: true, ..named.clone() },
+            rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, ..named.clone() },
+            rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, require_cut_evidence: true, ..named.clone() },
         ] {
             let unwitnessed = request.unwitnessed;
             let sealed = rules::sealed(unwitnessed, request.require_cut_evidence);
@@ -100,7 +100,7 @@ impl Adapter {
             assert_eq!(page.evidence.is_some(), sealed);
             Self::same_count(&page, &witnessed, unwitnessed)?;
         }
-        let refusal = self.read_refusal(wire::ReadRequest { unwitnessed: true, record_answers: true, ..named }).await?;
+        let refusal = self.read_refusal(rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, record_answers: true, ..named }).await?;
         assert!(rules::invalid_request(refusal.reason()), "received {refusal:?}");
         Ok(())
     }
@@ -132,16 +132,16 @@ impl Adapter {
             }],
             output: JoinOutput::Rows(vec![id(0), id(1)]), order: vec![JoinOrder { output: 1, descending: true }], skip: 0, limit: 3,
         };
-        let head = wire::ReadRequest {
-            database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
+        let head = rtdb_adapter_api::v1::QueryRequest {
+            database: self.target.name.clone(), identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             writer_epoch: self.target.writer_epoch, wait_millis: 10_000, unwitnessed: true, join: Some(typed::join_to_wire(&query)?),
             ..Default::default()
         };
         let first = self.read_page(head.clone()).await?;
         let position = first.cut.as_ref().ok_or("the read page lacks its cut")?.told().map_err(|refused| refused.to_string())?.position;
-        let named = wire::ReadRequest { selector: Some(wire::read_request::Selector::At(position)), ..head };
+        let named = rtdb_adapter_api::v1::QueryRequest { selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(position)), ..head };
         let answer = async |adapter: &mut Self, query: &JoinQuery| -> Result<JoinAnswer> {
-            let page = adapter.read_page(wire::ReadRequest { join: Some(typed::join_to_wire(query)?), ..named.clone() }).await?;
+            let page = adapter.read_page(rtdb_adapter_api::v1::QueryRequest { join: Some(typed::join_to_wire(query)?), ..named.clone() }).await?;
             assert!(rules::join_only(page.answers.len(), page.definitions.len()));
             Ok(typed::join_answer(query, page.join.as_ref().ok_or("the read page lacks its join")?)?)
         };
@@ -171,16 +171,16 @@ impl Adapter {
         let groups = answer(self, &counted).await?;
         assert_eq!(groups.rows.iter().map(|row| &row[1]).collect::<Vec<_>>(), [&Value::Int64(2), &Value::Int64(2)]);
 
-        let refusal = self.read_refusal(wire::ReadRequest { record_answers: true, unwitnessed: false, ..named.clone() }).await?;
+        let refusal = self.read_refusal(rtdb_adapter_api::v1::QueryRequest { record_answers: true, unwitnessed: false, ..named.clone() }).await?;
         assert!(rules::invalid_request(refusal.reason()), "received {refusal:?}");
         Ok(())
     }
 
-    async fn read_page(&mut self, body: wire::ReadRequest) -> Result<wire::ReadPage> {
+    async fn read_page(&mut self, body: rtdb_adapter_api::v1::QueryRequest) -> Result<wire::ReadPage> {
         let request = self.request(body);
         let reply = self.data.read(request).await?.into_inner().message().await?.ok_or("the read stream was empty")?;
         match reply.outcome {
-            Some(wire::read_reply::Outcome::Page(page)) => Ok(page),
+            Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page)) => Ok(page),
             other => Err(format!("expected a read page, received {other:?}").into()),
         }
     }

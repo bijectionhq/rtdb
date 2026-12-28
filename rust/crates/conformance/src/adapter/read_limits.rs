@@ -11,12 +11,12 @@ impl Adapter {
         let count = rules::selector_count(READ_ENVELOPE_BYTES, MAX_KEY_BYTES)
             .expect("each half of the envelope holds a full-width selector");
         let query = self.count_selectors(count, MAX_KEY_BYTES);
-        let base = wire::ReadRequest {
-            database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
+        let base = rtdb_adapter_api::v1::QueryRequest {
+            database: self.target.name.clone(), identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             writer_epoch: self.target.writer_epoch, queries: vec![query.clone()], ..Default::default()
         };
         let single = base.encoded_len();
-        let oversized = wire::ReadRequest { queries: vec![query.clone(), query], ..base };
+        let oversized = rtdb_adapter_api::v1::QueryRequest { queries: vec![query.clone(), query], ..base };
         assert!(rules::request_crossing(single, oversized.encoded_len(), READ_ENVELOPE_BYTES));
         let refusal = self.read_refusal(oversized).await?;
         assert!(matches!(refusal.reason(), Some(Reason::LimitExceeded(limit))
@@ -28,8 +28,8 @@ impl Adapter {
     pub(super) async fn byte_budgeted_selectors(&mut self) -> Result<()> {
         let query = self.count_selectors(100, 8);
         let table = query.predicate.as_ref().and_then(|predicate| predicate.table.clone()).unwrap();
-        let request = wire::ReadRequest {
-            database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
+        let request = rtdb_adapter_api::v1::QueryRequest {
+            database: self.target.name.clone(), identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             writer_epoch: self.target.writer_epoch, queries: vec![query], ..Default::default()
         };
         assert!(request.encoded_len() < READ_ENVELOPE_BYTES);
@@ -55,14 +55,14 @@ impl Adapter {
         }
     }
 
-    pub(super) async fn read_refusal(&mut self, body: wire::ReadRequest) -> Result<Refusal> {
+    pub(super) async fn read_refusal(&mut self, body: rtdb_adapter_api::v1::QueryRequest) -> Result<Refusal> {
         let request = self.request(body);
         let failure = match self.data.read(request).await {
             Ok(response) => match response.into_inner().message().await {
                 Ok(Some(reply)) => {
                     assert!(super::same_bytes(&reply.database_id, &self.target.id));
                     return match reply.outcome {
-                        Some(wire::read_reply::Outcome::Refusal(refusal)) => Ok(refusal),
+                        Some(rtdb_adapter_api::v1::query_frame::Outcome::Refusal(refusal)) => Ok(refusal),
                         _ => Err("expected a typed read refusal".into()),
                     };
                 }

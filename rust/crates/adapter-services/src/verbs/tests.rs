@@ -55,7 +55,7 @@ where
 }
 
 /// One read's replies on the route bound to `BOUND`; the stream owns `backend` until its last reply.
-fn read_replies(backend: TestBackend, request: proto::ReadRequest) -> BoxStream<'static, Result<proto::ReadReply, Status>> {
+fn read_replies(backend: TestBackend, request: rtdb_adapter_api::v1::QueryRequest) -> BoxStream<'static, Result<rtdb_adapter_api::v1::QueryFrame, Status>> {
     try_stream! {
         let mut replies = Box::pin(verbs::read(BOUND, |request| backend.read(request), DecodedRead::try_from(&request)?)?);
         while let Some(reply) = replies.next().await {
@@ -68,8 +68,8 @@ fn read_replies(backend: TestBackend, request: proto::ReadRequest) -> BoxStream<
 /// One read's replies on the route bound to `BOUND`, opened by `reader`.
 fn read_with<F>(
     reader: impl FnOnce(DecodedRead) -> F + Send + 'static,
-    request: proto::ReadRequest,
-) -> BoxStream<'static, Result<proto::ReadReply, Status>>
+    request: rtdb_adapter_api::v1::QueryRequest,
+) -> BoxStream<'static, Result<rtdb_adapter_api::v1::QueryFrame, Status>>
 where
     F: Future<Output = Outcome<ReadStream>> + Send + 'static,
 {
@@ -608,10 +608,10 @@ async fn adapter_contract_invalid_operation_never_reaches_resolver() {
 #[tokio::test]
 async fn adapter_feed_single_request_verbs_return_typed_replies() {
     let backend = TestBackend::new();
-    let mut reads = read_replies(backend.clone(), proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() });
+    let mut reads = read_replies(backend.clone(), rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), ..Default::default() });
     let read = reads.next().await.unwrap().unwrap();
     assert!(
-        matches!(read.outcome, Some(proto::read_reply::Outcome::Page(page)) if page.cut == Some(cut(1)))
+        matches!(read.outcome, Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page)) if page.cut == Some(cut(1)))
     );
     assert!(reads.next().await.is_none());
 }
@@ -691,9 +691,9 @@ fn a_read_page_answers_every_query() {
     assert!(data::read_page(&valid, 1, false).is_err());
 }
 
-fn streamed_read() -> proto::ReadRequest {
-    proto::ReadRequest {
-        identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
+fn streamed_read() -> rtdb_adapter_api::v1::QueryRequest {
+    rtdb_adapter_api::v1::QueryRequest {
+        identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})),
         queries: vec![proto::Query {
             predicate: Some(items_predicate(&[b"public"])),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
@@ -708,11 +708,11 @@ fn streamed_read() -> proto::ReadRequest {
 async fn adapter_read_entry_keeps_the_general_backend_alive_until_delivery() {
     let backend = TestBackend::new();
     let binding = Arc::downgrade(&backend.writer_epoch);
-    let mut output = read_replies(backend, proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() });
+    let mut output = read_replies(backend, rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), ..Default::default() });
     let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(
         reply.outcome,
-        Some(proto::read_reply::Outcome::Page(_))
+        Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(_))
     ));
     assert!(binding.upgrade().is_some());
     drop(output);
@@ -724,9 +724,9 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
     let reason = proto::Reason::LogRegressed(proto::LogRegressed {
         head: Some(cut(7)),
     });
-    let request = proto::ReadRequest {
-        identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))),
-        selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(11)),
+    let request = rtdb_adapter_api::v1::QueryRequest {
+        identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))),
+        selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(11)),
         ..Default::default()
     };
     let reader = {
@@ -743,7 +743,7 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(
         reply.outcome,
-        Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
+        Some(rtdb_adapter_api::v1::query_frame::Outcome::Refusal(proto::Refusal {
             ..proto::Refusal::new(reason, RefusalEffect::NotApplied)
         }))
     );
@@ -758,7 +758,7 @@ async fn adapter_contract_read_streams_multiple_pages_at_one_cut() {
         let reply = output.next().await.unwrap().unwrap();
         assert!(matches!(
             reply.outcome,
-            Some(proto::read_reply::Outcome::Page(page))
+            Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page))
                 if page.cut == Some(cut(1)) && page.complete == complete && page.answers.len() == 1
         ));
     }
@@ -2136,8 +2136,8 @@ async fn a_page_leaves_only_at_the_cut_that_its_read_asks() {
         (ReadAt::Speculative, None, false),
     ] {
         let page = proto::ReadPage { speculative: speculative.map(head), ..held_page(8) };
-        let request = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))), selector: asked.to_wire(), ..Default::default()
+        let request = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))), selector: asked.to_wire(), ..Default::default()
         };
         let evidence = matches!(asked, ReadAt::Exact(_));
         let reader = move |request: DecodedRead| async move {
@@ -2154,9 +2154,9 @@ async fn a_page_leaves_only_at_the_cut_that_its_read_asks() {
 
 #[tokio::test]
 async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
-    let request = proto::ReadRequest {
-        identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))),
-        selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(8)),
+    let request = rtdb_adapter_api::v1::QueryRequest {
+        identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))),
+        selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(8)),
         require_cut_evidence: true,
         ..Default::default()
     };
@@ -2186,7 +2186,7 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     let reply = output.next().await.unwrap().unwrap();
     assert!(matches!(
         reply.outcome,
-        Some(proto::read_reply::Outcome::Page(page))
+        Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page))
             if page.evidence == Some(expected) && !page.complete
     ));
     let error = output.next().await.unwrap().unwrap_err();
@@ -2203,7 +2203,7 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
     use proto::{Reason, LogRegressed};
 
     for (database, matching) in [(DATABASE, true), ([9; 16], false)] {
-        let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() };
+        let request = rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), ..Default::default() };
         let reader = move |_: DecodedRead| async move {
             let chunks = [
                 Ok(proto::ReadPage {
@@ -2223,14 +2223,14 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
         let page = output.next().await.unwrap().unwrap();
         assert!(matches!(
             page.outcome,
-            Some(proto::read_reply::Outcome::Page(_))
+            Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(_))
         ));
         let terminal = output.next().await.unwrap();
         if matching {
             let reply = terminal.unwrap();
             assert!(matches!(
                 reply.outcome,
-                Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
+                Some(rtdb_adapter_api::v1::query_frame::Outcome::Refusal(proto::Refusal {
                     error: Some(rtdb_wire::error::v1::Error { kind: 14, .. }),
                     ..
                 }))
@@ -2720,18 +2720,18 @@ fn a_read_asking_for_cut_evidence_gets_the_seal_of_its_cuts_batch() {
     assert!(check_read_page_seal(&at, Some(&covering), true, false).is_err());
     assert!(fields::seal_kind(covering.sealed.as_ref(), proto::SealKind::Exact).is_err(), "never a covering seal for an exact ask");
     assert!(fields::seal_kind(None, proto::SealKind::Exact).is_err(), "never no seal for an exact ask");
-    assert!(!DecodedRead::try_from(&proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default() }).unwrap().cut_evidence, "a head read carries none unasked");
+    assert!(!DecodedRead::try_from(&rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), ..Default::default() }).unwrap().cut_evidence, "a head read carries none unasked");
 }
 
 #[tokio::test]
 async fn adapter_read_returns_cut_retired_with_the_requested_position() {
-    let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))), selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(5)), ..Default::default() };
+    let request = rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&DATABASE))), selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(5)), ..Default::default() };
     assert!(DecodedRead::try_from(&request).unwrap().cut_evidence);
     let retired = proto::Reason::CutRetired(proto::CutRetired { cut: Some(cut(5)) });
     let expected = retired.clone();
     let mut output = read_with(move |_| async move { Err(retired) }, request);
     let reply = output.next().await.unwrap().unwrap();
-    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
+    assert_eq!(reply.outcome, Some(rtdb_adapter_api::v1::query_frame::Outcome::Refusal(proto::Refusal {
         ..proto::Refusal::new(expected, RefusalEffect::NotApplied)
     })));
     assert!(output.next().await.is_none());
@@ -2745,10 +2745,10 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
         cap: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: Some(50) }),
     });
     let expected = undone.clone();
-    let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(id.clone())), selector: Some(rtdb_adapter_api::v1::tables::read_request::Selector::At(6)), ..Default::default() };
+    let request = rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(id.clone())), selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(6)), ..Default::default() };
     let mut output = read_with(move |_| async move { Err(undone) }, request);
     let reply = output.next().await.unwrap().unwrap();
-    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
+    assert_eq!(reply.outcome, Some(rtdb_adapter_api::v1::query_frame::Outcome::Refusal(proto::Refusal {
         ..proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied)
     })));
     assert!(output.next().await.is_none());

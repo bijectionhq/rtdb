@@ -1,8 +1,9 @@
 use rtdb_value::error::public;
 use bytes::Bytes;
 use prost::Message;
+use rtdb_adapter_api::v1::query_frame::Outcome;
 use rtdb_adapter_api::v1::tables::{
-    self as wire, answer::{Answer, Rows}, read_reply::Outcome,
+    self as wire, answer::{Answer, Rows},
     Reason, refusal::{LimitKind},
 };
 use rtdb_typed_model::model::Value;
@@ -37,13 +38,13 @@ fn rows(page: &mut wire::ReadPage) -> &mut Rows {
     rows
 }
 
-fn reply(outcome: Outcome) -> wire::ReadReply {
-    wire::ReadReply { database_id: vec![7; 16].into(), outcome: Some(outcome) }
+fn reply(outcome: Outcome) -> rtdb_adapter_api::v1::QueryFrame {
+    rtdb_adapter_api::v1::QueryFrame { database_id: vec![7; 16].into(), outcome: Some(outcome) }
 }
 
 /// What the wire keeps of a reply is all that the reader judges.
-fn judge(asked: &Asked<'_>, reply: wire::ReadReply) -> Result<Admitted, ReadError> {
-    match asked.admit(wire::ReadReply::decode(reply.encode_to_vec().as_slice()).unwrap())? {
+fn judge(asked: &Asked<'_>, reply: rtdb_adapter_api::v1::QueryFrame) -> Result<Admitted, ReadError> {
+    match asked.admit(rtdb_adapter_api::v1::QueryFrame::decode(reply.encode_to_vec().as_slice()).unwrap())? {
         Reply::Page(page) => Ok(page),
         Reply::Refused(refusal) => Err(refusal.into()),
     }
@@ -57,7 +58,7 @@ fn keyset(cursor: &Keyset) -> wire::Keyset { typed::keyset_to_wire(cursor) }
 fn a_foreign_reply_cannot_report_a_refusal_or_a_missing_outcome() {
     let read = request();
     let deliver = |id: u8, outcome| {
-        let reply = wire::ReadReply { database_id: vec![id; 16].into(), outcome };
+        let reply = rtdb_adapter_api::v1::QueryFrame { database_id: vec![id; 16].into(), outcome };
         judge(&read, reply)
     };
     let refusal = Some(Outcome::Refusal(wire::Refusal::from_reason(Reason::ReadOvertaken(wire::Empty {}), wire::refusal::Effect::NotApplied as i32)));
@@ -117,7 +118,7 @@ fn an_ordinary_resume_cannot_hide_a_ranked_cursor_or_an_unwitnessed_footprint() 
 #[test]
 fn another_cut_and_incomplete_or_ranked_answers_are_refused() {
     for database_id in [vec![7; 15], vec![7; 17], vec![8; 16]] {
-        let reply = wire::ReadReply { database_id: database_id.into(), outcome: None };
+        let reply = rtdb_adapter_api::v1::QueryFrame { database_id: database_id.into(), outcome: None };
         assert_eq!(judge(&request(), reply), Err(ReadError::SelectionUnavailable));
     }
     let mut foreign = page();

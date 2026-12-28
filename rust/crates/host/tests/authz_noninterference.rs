@@ -366,15 +366,15 @@ impl World {
         let auth = Authenticator::open(auth_config(), self.running.node.memory().clone(), self.running.node.monotonic(), None)
             .await.unwrap();
         let bound = heads.bind(auth.verify_password(READER, PASSWORD).await.unwrap(), None);
-        let request = rtdb_adapter_services::protocol::decode::data::DecodedRead::try_from(&data::ReadRequest {
-            identity: Some(data::read_request::Identity::DatabaseId(bytes::Bytes::copy_from_slice(database.0.as_bytes()))),
-            selector: Some(data::read_request::Selector::At(at)),
+        let request = rtdb_adapter_services::protocol::decode::data::DecodedRead::try_from(&rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(bytes::Bytes::copy_from_slice(database.0.as_bytes()))),
+            selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(at)),
             queries,
             ..Default::default()
         }).unwrap().into_sealed().unwrap();
         let reply = verbs::sealed_read(&bound, request).await.unwrap().expect("the reader has the archive");
         let reply = reply.reply().clone();
-        let Some(data::read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a sealed page: {reply:?}") };
+        let Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page)) = reply.outcome else { panic!("expected a sealed page: {reply:?}") };
         page
     }
 
@@ -828,7 +828,7 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
         let replies = data_read(world.grpc.clone(), CATALOG_READER, MAIN, database_id(MAIN), vec![control_query.clone()])
             .await.unwrap();
         let [reply] = replies.as_slice() else { panic!("expected one unrestricted Data.Read page: {replies:?}") };
-        let Some(data::read_reply::Outcome::Page(page)) = &reply.outcome else { panic!("expected a page: {reply:?}") };
+        let Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page)) = &reply.outcome else { panic!("expected a page: {reply:?}") };
         let [answer] = page.answers.as_slice() else { panic!("expected one unrestricted text answer: {page:?}") };
         let Some(data::answer::Answer::Ranked(rows)) = &answer.answer else { panic!("expected a text answer: {answer:?}") };
         let scores = score_bytes(&observations::ArrowRows::from_ipc(&rows.arrow_ipc), "_score");
@@ -925,7 +925,7 @@ async fn data_tenant_refusal_matches_an_absent_database() {
     let left = data_read(absent.grpc.clone(), READER, TENANT, id, vec![typed_count(TYPED_PUBLIC)]).await;
     let right = data_read(present.grpc.clone(), READER, TENANT, id, vec![typed_count(TYPED_PUBLIC)]).await;
     let owner = data_read(present.grpc.clone(), TENANT_B, TENANT, id, vec![typed_count(TYPED_PUBLIC)]).await.unwrap();
-    let Some(data::read_reply::Outcome::Page(page)) = &owner[0].outcome else {
+    let Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page)) = &owner[0].outcome else {
         panic!("tenant owner must read its rows")
     };
     assert_eq!(page.answers[0].answer, Some(data::answer::Answer::Count(2)));

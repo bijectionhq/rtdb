@@ -232,18 +232,18 @@ pub(crate) fn read<'a, F>(
     bound: DatabaseId,
     reader: impl FnOnce(DecodedRead) -> F + Send + 'a,
     request: DecodedRead,
-) -> Result<impl Stream<Item = Result<proto::ReadReply, Status>> + Send + 'a, Status>
+) -> Result<impl Stream<Item = Result<rtdb_adapter_api::v1::QueryFrame, Status>> + Send + 'a, Status>
 where
     F: Future<Output = Outcome<ReadStream>> + Send + 'a,
 {
-    use proto::read_reply::Outcome;
+    use rtdb_adapter_api::v1::query_frame::Outcome;
 
     Ok(async_stream::try_stream! {
         let (query_count, expected_database, strict_scan) = (request.query_count, request.database, request.strict_scan());
         let (asked, require_cut_evidence, work) = (ReadCut::from(request.at), request.cut_evidence, request.work.clone());
         let report_work = work.enabled();
         let database_id = to_wire(match expected_database { Some(db) => db, None => bound });
-        let reply = |outcome| proto::ReadReply { database_id: database_id.clone(), outcome: Some(outcome) };
+        let reply = |outcome| rtdb_adapter_api::v1::QueryFrame { database_id: database_id.clone(), outcome: Some(outcome) };
         let started = start_read_stream(bound, expected_database, reader, request).await;
         let mut responses = match started {
             Ok(responses) => responses,
@@ -1207,8 +1207,8 @@ fn no_archive(reason: &proto::Reason) -> bool {
 }
 
 /// The answer of a terminally sealed database to an exact read, or none if the caller has no such archive.
-pub async fn sealed_read(backend: &BoundHeads, request: DecodedSealedRead) -> Result<Option<UnaryAnswer<proto::ReadReply>>, Status> {
-    use proto::read_reply::Outcome;
+pub async fn sealed_read(backend: &BoundHeads, request: DecodedSealedRead) -> Result<Option<UnaryAnswer<rtdb_adapter_api::v1::QueryFrame>>, Status> {
+    use rtdb_adapter_api::v1::query_frame::Outcome;
     let (database, at, queries, work) = (request.database, request.at, request.queries.len(), request.work.clone());
     let result = backend.sealed_read(request).await;
     if let Ok(page) = &result {
@@ -1218,10 +1218,10 @@ pub async fn sealed_read(backend: &BoundHeads, request: DecodedSealedRead) -> Re
     Ok(match result {
         Ok(page) => {
             let (page, closure) = page.split();
-            Some(UnaryAnswer::cleared(closure.over(proto::ReadReply { database_id, outcome: Some(Outcome::Page(page)) })))
+            Some(UnaryAnswer::cleared(closure.over(rtdb_adapter_api::v1::QueryFrame { database_id, outcome: Some(Outcome::Page(page)) })))
         }
         Err(reason) if no_archive(&reason) => None,
-        Err(reason) => Some(UnaryAnswer::refused(proto::ReadReply {
+        Err(reason) => Some(UnaryAnswer::refused(rtdb_adapter_api::v1::QueryFrame {
             database_id, outcome: Some(Outcome::Refusal(read_refusal_with_work(Verb::Query, reason, &work))),
         })),
     })

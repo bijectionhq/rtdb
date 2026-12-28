@@ -64,13 +64,12 @@ where
     }
 
     /// A read-only query: its answer's Arrow IPC messages, then one trailer.
-    pub async fn query(&mut self, request: impl IntoRequest<proto::QueryRequest>) -> Result<Response<Streaming<proto::QueryFrame>>, Status> {
+    pub async fn query(&mut self, request: impl IntoRequest<rtdb_adapter_api::v1::QueryRequest>) -> Result<Response<Streaming<rtdb_adapter_api::v1::QueryFrame>>, Status> {
         self.ready().await?;
-        let request = request.into_request().map(|sql| v1::QueryRequest { query: Some(v1::query_request::Query::Sql(sql)) });
-        self.inner.server_streaming(request, PathAndQuery::from_static(rtdb_paths::QUERY), Projection::new(|reply: v1::QueryFrame| {
-            let v1::query_frame::Frame::Arrow(frame) = reply.frame? else { return None };
-            Some(frame)
-        })).await
+        self.inner.server_streaming(
+            request.into_request(), PathAndQuery::from_static(rtdb_paths::QUERY),
+            rtdb_adapter_api::evidence::retired_wire::CheckedReplyCodec::new(),
+        ).await
     }
 
     /// One transaction under its retry key, answered with its receipt.

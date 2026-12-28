@@ -95,8 +95,8 @@ impl V1 {
     }
 
     async fn query_stream(
-        &mut self, mut request: v1::QueryRequest,
-    ) -> std::result::Result<tonic::Response<tonic::Streaming<v1::QueryFrame>>, Status> {
+        &mut self, mut request: rtdb_adapter_api::v1::QueryRequest,
+    ) -> std::result::Result<tonic::Response<tonic::Streaming<rtdb_adapter_api::v1::QueryFrame>>, Status> {
         if request.database.is_empty() { request.database = self.database.clone(); }
         let request = self.call(request);
         self.native.query(request).await
@@ -109,16 +109,17 @@ trait Streamed {
     async fn frames(self, client: &mut V1) -> std::result::Result<(MetadataMap, Vec<Frame<Self::Trailer>>), Status>;
 }
 
-impl Streamed for v1::QueryRequest {
+impl Streamed for rtdb_adapter_api::v1::QueryRequest {
     type Trailer = v1::QueryTrailer;
     async fn frames(self, client: &mut V1) -> std::result::Result<(MetadataMap, Vec<Frame<v1::QueryTrailer>>), Status> {
-        use v1::query_frame::Frame as Reply;
+        use rtdb_adapter_api::v1::query_frame::Outcome as Reply;
         let response = client.query_stream(self).await?;
         let metadata = response.metadata().clone();
-        let frames: Vec<v1::QueryFrame> = response.into_inner().try_collect().await?;
-        Ok((metadata, frames.into_iter().map(|frame| match frame.frame.expect("a query frame") {
+        let frames: Vec<rtdb_adapter_api::v1::QueryFrame> = response.into_inner().try_collect().await?;
+        Ok((metadata, frames.into_iter().map(|frame| match frame.outcome.expect("a query frame") {
             Reply::ArrowIpc(bytes) => Frame::Ipc(bytes),
             Reply::Trailer(trailer) => Frame::Trailer(trailer),
+            other => panic!("unexpected statement frame {other:?}"),
         }).collect()))
     }
 }
@@ -310,7 +311,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let capabilities = replica.capabilities().await.unwrap();
     assert!(capabilities.features.contains(&(Feature::ExactRead as i32)));
 
-    let exact_request = |basis: v1::Basis| v1::QueryRequest {
+    let exact_request = |basis: v1::Basis| rtdb_adapter_api::v1::QueryRequest {
         source: Some(v1::Source {
                         at: Some(v1::At { selection: Some(v1::at::Selection::Exactly(basis)) }),
             layer: v1::Layer::Merged as i32,
@@ -319,7 +320,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
         ..Default::default()
     };
-    let at_least_request = |basis: v1::Basis, page: Option<v1::Page>| v1::QueryRequest {
+    let at_least_request = |basis: v1::Basis, page: Option<v1::Page>| rtdb_adapter_api::v1::QueryRequest {
         source: Some(v1::Source {
                         at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(basis)) }),
             layer: v1::Layer::Merged as i32,
@@ -446,7 +447,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
         tonic::Code::InvalidArgument,
     );
 
-    let latest = v1::QueryRequest {
+    let latest = rtdb_adapter_api::v1::QueryRequest {
         source: Some(v1::Source { at: None, layer: v1::Layer::Merged as i32 }),
         sql: "SELECT _id FROM items".into(),
         require_clear_rank_input: Some(false), verify_ranked_artefacts: Some(false),
@@ -478,7 +479,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut db_writer, exact_request(first.clone())).await.unwrap();
     assert_eq!(ints(&batches), vec![1]);
     assert_eq!(trailer.basis.unwrap().value, first.value);
-    let linearizable = v1::QueryRequest {
+    let linearizable = rtdb_adapter_api::v1::QueryRequest {
         source: Some(v1::Source {
                         at: Some(v1::At { selection: Some(v1::at::Selection::Linearizable(())) }),
             layer: v1::Layer::Merged as i32,
@@ -492,7 +493,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
 }
 
 async fn narrowed_replica_capability_is_refused(
-    resolver: Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>, id: [u8; 16], queries: [v1::QueryRequest; 3],
+    resolver: Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>, id: [u8; 16], queries: [rtdb_adapter_api::v1::QueryRequest; 3],
 ) {
     use rtdb_crypto::{ConnectionProof, signed::Signed};
     use rtdb_net::Network;
@@ -739,7 +740,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let _second = commit(&mut writer, 2, 2).await;
 
     let mut replica = V1::naming(&running.server, Some("rtdb:secret"), "replica-only").await;
-    let multi_batch_query = v1::QueryRequest {
+    let multi_batch_query = rtdb_adapter_api::v1::QueryRequest {
         source: Some(v1::Source {
                         at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
             layer: v1::Layer::Merged as i32,
@@ -749,13 +750,13 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         ..Default::default()
     };
     async fn open_stream(
-        client: &mut V1, request: v1::QueryRequest,
-    ) -> std::result::Result<tonic::Streaming<v1::QueryFrame>, Status> {
+        client: &mut V1, request: rtdb_adapter_api::v1::QueryRequest,
+    ) -> std::result::Result<tonic::Streaming<rtdb_adapter_api::v1::QueryFrame>, Status> {
         Ok(client.query_stream(request).await?.into_inner())
     }
-    fn ipc(frame: v1::QueryFrame) -> Bytes {
-        match frame.frame {
-            Some(v1::query_frame::Frame::ArrowIpc(bytes)) => bytes,
+    fn ipc(frame: rtdb_adapter_api::v1::QueryFrame) -> Bytes {
+        match frame.outcome {
+            Some(rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(bytes)) => bytes,
             _ => panic!("expected an Arrow IPC frame"),
         }
     }
@@ -823,7 +824,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     fenced.pause_on_call.store(0, Ordering::SeqCst);
     *resolver.0.lock().unwrap() = Some(attachment(instance));
-    let paged_query = |after: Vec<u8>| v1::QueryRequest {
+    let paged_query = |after: Vec<u8>| rtdb_adapter_api::v1::QueryRequest {
         source: Some(v1::Source {
                         at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
             layer: v1::Layer::Merged as i32,
@@ -930,7 +931,7 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
         }).await.unwrap().basis.unwrap();
 
         let mut reader = V1::naming(&running.server, Some("login:secret"), "replica-only").await;
-        let mut answer = reader.query_stream(v1::QueryRequest {
+        let mut answer = reader.query_stream(rtdb_adapter_api::v1::QueryRequest {
             source: Some(v1::Source {
                 at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(written)) }), layer: v1::Layer::Merged as i32,
             }),
@@ -940,10 +941,10 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
         }).await.unwrap().into_inner();
         let (mut messages, mut refused, mut whole) = (Vec::new(), None, false);
         while let Some(frame) = answer.next().await {
-            match frame.map(|frame| frame.frame) {
-                Ok(Some(v1::query_frame::Frame::ArrowIpc(message))) => messages.push(message),
-                Ok(Some(v1::query_frame::Frame::Trailer(_))) => whole = true,
-                Ok(None) => panic!("a frame without content"),
+            match frame.map(|frame| frame.outcome) {
+                Ok(Some(rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(message))) => messages.push(message),
+                Ok(Some(rtdb_adapter_api::v1::query_frame::Outcome::Trailer(_))) => whole = true,
+                Ok(other) => panic!("unexpected statement frame {other:?}"),
                 Err(status) => { refused = Some(status); break; }
             }
         }
@@ -971,8 +972,8 @@ async fn assert_same_reads(running: &Running, actual: &Option<v1::Claim>, expect
     assert!(actual.valid_at.is_some() && expected.valid_at.is_some(), "a tracked query names the valid time it read at");
 }
 
-fn input(sql: &str) -> v1::QueryRequest {
-    v1::QueryRequest {
+fn input(sql: &str) -> rtdb_adapter_api::v1::QueryRequest {
+    rtdb_adapter_api::v1::QueryRequest {
         source: Some(v1::Source {
                         at: None,
             layer: v1::Layer::Merged as i32,
@@ -1019,7 +1020,7 @@ fn error(status: Status, expected: rtdb_value::error::Kind) -> rtdb_wire::error:
 
 async fn query(
     client: &mut V1,
-    query: v1::QueryRequest,
+    query: rtdb_adapter_api::v1::QueryRequest,
 ) -> (Vec<RecordBatch>, v1::QueryTrailer) {
     get(client, query).await.unwrap()
 }
@@ -1669,7 +1670,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
         ClaimRegion::Row { table: table.clone(), iid: iids.of(&EntityId::Integer(2)), standing: true },
     ].into_iter().collect());
     client.update("UPDATE wire_rows SET n = 200 WHERE _id = 2", None).await;
-    let latest = v1::QueryRequest { page: None, track: false, ..request.clone() };
+    let latest = rtdb_adapter_api::v1::QueryRequest { page: None, track: false, ..request.clone() };
     assert_eq!(ints(&query(&mut client, latest).await.0), [10, 200]);
     drop(client);
 
@@ -1944,16 +1945,16 @@ async fn rtdb_v1_native_consumer() {
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     assert!(client.capabilities().await.unwrap().limits.is_some());
-    let frames: Vec<v1::QueryFrame> = client.query_stream(input("SELECT 42::BIGINT AS value"))
+    let frames: Vec<rtdb_adapter_api::v1::QueryFrame> = client.query_stream(input("SELECT 42::BIGINT AS value"))
         .await.unwrap().into_inner().try_collect().await.unwrap();
-    let (messages, trailers): (Vec<_>, Vec<_>) = frames.into_iter().map(|frame| frame.frame.unwrap())
-        .partition(|frame| matches!(frame, v1::query_frame::Frame::ArrowIpc(_)));
+    let (messages, trailers): (Vec<_>, Vec<_>) = frames.into_iter().map(|frame| frame.outcome.unwrap())
+        .partition(|frame| matches!(frame, rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(_)));
     let messages = messages.into_iter().map(|frame| match frame {
-        v1::query_frame::Frame::ArrowIpc(bytes) => bytes,
-        v1::query_frame::Frame::Trailer(_) => unreachable!(),
+        rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(bytes) => bytes,
+        other => panic!("unexpected statement frame {other:?}"),
     });
     assert_eq!(ints(&ipc_batches(messages)), [42]);
-    let [v1::query_frame::Frame::Trailer(trailer)] = trailers.as_slice() else { panic!("one trailer") };
+    let [rtdb_adapter_api::v1::query_frame::Outcome::Trailer(trailer)] = trailers.as_slice() else { panic!("one trailer") };
     assert!(trailer.basis.is_some());
     running.stop().await;
 }
@@ -2152,7 +2153,7 @@ async fn transact_wire(
 async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, None).await;
-    let request = v1::QueryRequest {
+    let request = rtdb_adapter_api::v1::QueryRequest {
         source: Some(v1::Source { layer: v1::Layer::Merged as i32, at: None }),
         sql: "SELECT 1".into(),
         require_clear_rank_input: Some(false),

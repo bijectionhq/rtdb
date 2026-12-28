@@ -41,7 +41,7 @@ fn absent_fields_allow_null_without_a_missing_value_error() {
 }
 
 fn a_read_has_the_query_bound(maximum: usize) {
-    let read = retired_wire_step::query_limit(".rtdb.data.v1.ReadRequest", "queries", maximum);
+    let read = retired_wire_step::query_limit(".rtdb.v1.QueryRequest", "queries", maximum);
     assert(read == Some(maximum));
 }
 

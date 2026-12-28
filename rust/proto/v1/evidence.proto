@@ -384,7 +384,7 @@ message OrderedBoundAttempt {
   bytes incarnation = 4;
 }
 
-// The proofs of an audited read. No server sends them: `ReadRequest.require_audit_proof` is refused.
+// The proofs of an audited read. No server sends them: `QueryRequest.require_audit_proof` is refused.
 
 message AuditTreeRoot {
   bytes root = 1;

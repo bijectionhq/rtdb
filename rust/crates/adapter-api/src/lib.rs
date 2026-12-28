@@ -34,6 +34,50 @@ macro_rules! listed {
 pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/rtdb.v1.rs"));
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum QueryProgram {
+        Statement,
+        Structured,
+    }
+
+    impl QueryRequest {
+        /// Every field participates in admission so adding an option requires choosing its scope.
+        pub fn program(&self) -> Option<QueryProgram> {
+            let Self {
+                database: _, identity, selector, queries, require_cut_evidence, writer_epoch, wait_millis,
+                report_work, require_audit_proof, max_page_bytes, record_answers, signed_cut, unwitnessed,
+                join, expect_versions, lookup, source, sql, params_ipc, track, page, require_clear_rank_input,
+                observe_applied_position, verify_ranked_artefacts, ranked_ivf, scoped_hold,
+            } = self;
+            let structured = identity.is_some() || selector.is_some() || !queries.is_empty() || *require_cut_evidence
+                || writer_epoch.is_some() || *wait_millis != 0 || *report_work || *require_audit_proof
+                || max_page_bytes.is_some() || *record_answers || signed_cut.is_some() || *unwitnessed
+                || join.is_some() || expect_versions.is_some() || lookup.is_some();
+            let statement = source.is_some() || !sql.is_empty() || params_ipc.is_some() || *track || page.is_some()
+                || require_clear_rank_input.is_some() || *observe_applied_position || verify_ranked_artefacts.is_some()
+                || ranked_ivf.is_some() || scoped_hold.is_some();
+            match (structured, statement) {
+                (true, false) => Some(QueryProgram::Structured),
+                (false, true) => Some(QueryProgram::Statement),
+                (true, true) | (false, false) => None,
+            }
+        }
+    }
+
+    #[test]
+    fn query_rejects_mixed_programs_before_admission() {
+        let mut query = QueryRequest { database: "db".into(), ..Default::default() };
+        assert_eq!(query.program(), None);
+        query.sql = "select 1".into();
+        assert_eq!(query.program(), Some(QueryProgram::Statement));
+        query.queries.push(tables::Query::default());
+        assert_eq!(query.program(), None);
+        query.sql.clear();
+        assert_eq!(query.program(), Some(QueryProgram::Structured));
+        query.params_ipc = Some(Vec::new());
+        assert_eq!(query.program(), None);
+    }
+
     pub mod tables {
         #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
         pub(crate) mod causes_w50_step;
@@ -87,8 +131,9 @@ pub mod v1 {
                 }
             )*};
         }
+        use super::query_request;
         identities! {
-            read_request, "read.identity";
+            query_request, "read.identity";
             indexed_query, "indexed.identity";
         }
 
@@ -116,10 +161,10 @@ pub mod v1 {
             submit_request::Incarnation, ExpectedIncarnation, AnyIncarnation, prost::bytes::Bytes, "submit.incarnation";
         }
 
-        impl ReadRequest {
+        impl super::QueryRequest {
             /// The id in the request. It doesn't tell a read by name from one that says nothing: `Identity::told` does.
             pub fn named_database(&self) -> Option<&[u8]> {
-                match &self.identity { Some(read_request::Identity::DatabaseId(id)) => Some(id.as_ref()), _ => None }
+                match &self.identity { Some(query_request::Identity::DatabaseId(id)) => Some(id.as_ref()), _ => None }
             }
         }
 

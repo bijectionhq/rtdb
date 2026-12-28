@@ -1,5 +1,10 @@
 # Read subsystem
 
+Both SQL and structured clients submit the same rtdb.v1.QueryRequest and consume rtdb.v1.QueryFrame.
+The adapter checks the whole message and its byte budget before selecting the planner.
+An empty program or a mixture of statement and structured options is invalid.
+The SQL planner still prepares Arrow streams and trailers, while indexed reads can deliver pages with cut evidence.
+
 The typed adapter binds each page to its request in `typed::read_admission::Page`.
 The reader supplies the resolved selector, table order and witness mode, then binds every answer to its query and supplied continuation before releasing the batch.
 A checked slot can decode native rows or leave the original buffers to a columnar reader.
@@ -792,7 +797,7 @@ An oversized witness retries with neighboring candidate ranges merged within the
 The sealer then tries whole candidate places before returning the unsealed place scope.
 Coarsening preserves section generations, place boundaries, exact text statistics and the sealed authority.
 An index-served answer carries either `ReadFootprint.derived` or `ReadFootprint.place_wide`.
-In a read with `ReadRequest.unwitnessed` (`typed.unwitnessed-read`) each footprint says `ReadFootprint.unwitnessed` instead, because `place_wide` invites the client to guard the whole place.
+In a read with `QueryRequest.unwitnessed` (`typed.unwitnessed-read`) each footprint says `ReadFootprint.unwitnessed` instead, because `place_wide` invites the client to guard the whole place.
 Such a read serves a caller that presents nothing of it, as an old cut is read: no query is refused because its witness cannot be made, neither the summary over places whose dependency is too large nor the fused search with a membership selector.
 It carries the frame and the Exact seal of its cut only if `require_cut_evidence` is set, because they prove the position and not the answers.
 Every check of erasure, labels, epochs and the history window is the same as in another read.
@@ -1540,7 +1545,7 @@ For an inherited unit mask, text reads use exact masked section summaries when e
 
 A caller-bounded or writer-certified pool read may be served from a followed handle: a read-only seat and the `rtdb-cell::replica` `Replica` Active Object that owns its `rtdb-tx` `Follower`.
 The replica waits on the database's log for a record past the position it applied, folds the log through the one replay fold, and publishes an `AppliedHead` Monitor with the database's erase masks applied; no reader drives it.
-A read naming the least cut it must see (`ReadRequest.min_cut`) is answered at the follower's admitted cut, its applied head once that head is at or above the min cut, and a read naming an exact position (`ReadRequest.at`) at that position once the replica has applied it; either waits at most the read's `wait_millis` (30 s at most), and is never answered below its cut: a follower still behind refuses `rtdb/basis-ahead`, answered `Unavailable`, to be retried.
+A read naming the least cut it must see (`QueryRequest.min_cut`) is answered at the follower's admitted cut, its applied head once that head is at or above the min cut, and a read naming an exact position (`QueryRequest.at`) at that position once the replica has applied it; either waits at most the read's `wait_millis` (30 s at most), and is never answered below its cut: a follower still behind refuses `rtdb/basis-ahead`, answered `Unavailable`, to be retried.
 The follower folds the same head a writer does, visibility history included, so it serves every database.
 An erase stages no event for its rows, and the masks hide them only once its ledger entry is there, which the writer writes after the commit.
 So a replica that folded an erase of its database publishes no new head before its masks hold that erase, and reads the ledgers for it itself.
@@ -1638,7 +1643,7 @@ Continuation routing derives the exact cut without adding fields to the request.
 The adapter reports `LimitExceeded(ReadRequestBytes)` with the byte limit before admitting an oversized query.
 This contract is advertised as `typed.read-request-bytes`.
 The same byte limit bounds the sealed answer recipe, including its authentication framing, so every recipe issued for an answer fits the replay budget of a Submit.
-`ReadRequest.max_page_bytes` lets callers attach a positive byte ceiling to each materialized output page (rows plus side metadata including cursors, footprints, and ranked metadata) without clamping internal corpus index scanning.
+`QueryRequest.max_page_bytes` lets callers attach a positive byte ceiling to each materialized output page (rows plus side metadata including cursors, footprints, and ranked metadata) without clamping internal corpus index scanning.
 `evaluate_pages` marks the slots inserted by fusion expansion so that only component inputs bypass this ceiling.
 An ordinary sibling still selects a bounded prefix in `answer_at`, even when the same probe also appears inside fusion.
 Zero `max_page_bytes` is refused `InvalidRequest`.
@@ -1841,7 +1846,7 @@ An answer that is not a commit carries a signed cut, which tells the caller whic
 
 | Answer | Asked by | Carries |
 | --- | --- | --- |
-| Ordinary read, including a receipt lookup | `ReadRequest.signed_cut` | `ReadPage.signed_cut` |
+| Ordinary read, including a receipt lookup | `QueryRequest.signed_cut` | `ReadPage.signed_cut` |
 | Pending erase status | always | `ErasePending.evidence`: cut, signed cut, pool statement |
 | Status of an erase that can not be proved | always | `EraseUnproven.evidence`: cut, signed cut, pool statement of its own kind |
 | Named generations | always | the frame at the cut under its Exact seal, and the pool statement in `seal` |
@@ -1951,7 +1956,7 @@ The terminal relationship streams surviving `(left, right)` pairs directly into 
 
 ### One read that joins several tables
 
-`ReadRequest.join` (`typed.join`) asks one join in the place of the queries, and `ReadPage.join` answers it.
+`QueryRequest.join` (`typed.join`) asks one join in the place of the queries, and `ReadPage.join` answers it.
 `rtdb_typed_model::query::join_read` holds the question and checks the declared columns and relationships.
 `rtdb_typed_engine::query::join_read` orders the relationships and runs the join over the pages the host supplies through `JoinPages`.
 A window passes each terminal pair to `WindowConsumer` and keeps one `PartitionWindow` across all base pages.

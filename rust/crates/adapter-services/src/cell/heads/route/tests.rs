@@ -2462,9 +2462,9 @@ async fn sealed_fusion_requires_unrestricted_read_for_a_later_every_place_compon
         rank: Some(Rank::Text(Text { index: "words".into(), query: "fox".into(), ..Default::default() })),
         ..Default::default()
     };
-    let request = |components| crate::protocol::decode::data::DecodedRead::try_from(&proto::ReadRequest {
-        identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(db.0.as_bytes()))),
-        selector: Some(proto::read_request::Selector::At(0)),
+    let request = |components| crate::protocol::decode::data::DecodedRead::try_from(&rtdb_adapter_api::v1::QueryRequest {
+        identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(db.0.as_bytes()))),
+        selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(0)),
         queries: vec![proto::Query {
             shape: Some(Shape::Fuse(Fuse { components, limit: 1, ..Default::default() })),
             ..Default::default()

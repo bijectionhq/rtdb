@@ -188,10 +188,10 @@ impl HostedDatabase {
     }
 
     /// What every read says beside its question.
-    fn read_message(&self, at: ReadAt, expected: Option<&VersionExpectation>, verify: Verify) -> proto::ReadRequest {
+    fn read_message(&self, at: ReadAt, expected: Option<&VersionExpectation>, verify: Verify) -> rtdb_adapter_api::v1::QueryRequest {
         let verify = verify != Verify::No;
-        proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: answers::selector(at).to_wire(),
+        rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.id_bytes()))), selector: answers::selector(at).to_wire(),
             database: self.config.name.clone(), writer_epoch: None,
             expect_versions: expected.map(typed::table_versions::expectation_to_wire),
             require_cut_evidence: verify, signed_cut: verify.then(proto::SignedCutRequest::default),
@@ -201,7 +201,7 @@ impl HostedDatabase {
 
     /// Sends a read until it is answered or refused. `admit` says what the page answers.
     async fn read_page<T: Send>(
-        &self, at: ReadAt, expected: Option<&VersionExpectation>, message: &proto::ReadRequest,
+        &self, at: ReadAt, expected: Option<&VersionExpectation>, message: &rtdb_adapter_api::v1::QueryRequest,
         admit: impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Send + Sync,
     ) -> Result<T, Anomaly> {
         // Only a read at a fixed version that writes nothing may be hedged.
@@ -222,7 +222,7 @@ impl HostedDatabase {
     }
 
     async fn read_once<T>(
-        &self, expected: Option<&VersionExpectation>, message: &proto::ReadRequest, lane: Lane,
+        &self, expected: Option<&VersionExpectation>, message: &rtdb_adapter_api::v1::QueryRequest, lane: Lane,
         admit: &(impl Fn(&proto::ReadPage) -> Result<T, Anomaly> + Sync),
     ) -> Result<T, Anomaly> {
         self.in_time(async {
@@ -235,9 +235,9 @@ impl HostedDatabase {
             let reply = only(&mut replies).await?;
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
-                proto::read_reply::Outcome::Lookup(_) => Err(malformed()),
-                proto::read_reply::Outcome::Page(page) => admit(&page),
-                proto::read_reply::Outcome::Refusal(refusal) => Err(answers::unread(expected, &refusal)),
+                rtdb_adapter_api::v1::query_frame::Outcome::Lookup(_) | rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(_) | rtdb_adapter_api::v1::query_frame::Outcome::Trailer(_) => Err(malformed()),
+                rtdb_adapter_api::v1::query_frame::Outcome::Page(page) => admit(&page),
+                rtdb_adapter_api::v1::query_frame::Outcome::Refusal(refusal) => Err(answers::unread(expected, &refusal)),
             }
         }).await
     }
@@ -463,7 +463,7 @@ impl Database for HostedDatabase {
 
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
         let evidence = self.page_evidence(request.verify)?;
-        let message = proto::ReadRequest {
+        let message = rtdb_adapter_api::v1::QueryRequest {
             queries: request.asks.iter().map(answers::query).collect::<Result<_, _>>()?,
             max_page_bytes: request.max_page_bytes, record_answers: request.record, unwitnessed: !request.record,
             ..self.read_message(request.at, request.expect_versions.as_ref(), request.verify)
@@ -477,7 +477,7 @@ impl Database for HostedDatabase {
         // Nothing is sent for a join that no database could answer.
         request.join.check()?;
         let evidence = self.page_evidence(request.verify)?;
-        let message = proto::ReadRequest {
+        let message = rtdb_adapter_api::v1::QueryRequest {
             join: Some(typed::join_to_wire(&request.join).map_err(|status| answers::invalid(status.message()))?), unwitnessed: true,
             ..self.read_message(request.at, request.expect_versions.as_ref(), request.verify)
         };
@@ -550,8 +550,8 @@ impl Database for HostedDatabase {
     }
 
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
-        let message = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: typed::ReadAt::Head.to_wire(),
+        let message = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::of(Some(self.id_bytes()))), selector: typed::ReadAt::Head.to_wire(),
             database: self.config.name.clone(), writer_epoch: None, ..Default::default()
         };
         self.repeated(|| self.in_time(async {
@@ -560,9 +560,9 @@ impl Database for HostedDatabase {
             let reply = only(&mut replies).await?;
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
-                proto::read_reply::Outcome::Lookup(_) => Err(malformed()),
-                proto::read_reply::Outcome::Page(page) => answers::witnessed(self.config.id, &page),
-                proto::read_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
+                rtdb_adapter_api::v1::query_frame::Outcome::Lookup(_) | rtdb_adapter_api::v1::query_frame::Outcome::ArrowIpc(_) | rtdb_adapter_api::v1::query_frame::Outcome::Trailer(_) => Err(malformed()),
+                rtdb_adapter_api::v1::query_frame::Outcome::Page(page) => answers::witnessed(self.config.id, &page),
+                rtdb_adapter_api::v1::query_frame::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
             }
         })).await
     }

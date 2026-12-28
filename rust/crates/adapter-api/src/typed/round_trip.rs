@@ -597,7 +597,7 @@ fn a_strict_scan_cursor_round_trips_and_pins_its_read() {
     };
     let encoded = protobuf(query_to_wire(&scan, Some(&cursor)).unwrap());
     assert_eq!(query(&encoded).unwrap(), DecodedQuery { query: scan, section_after: Some(cursor.clone()) });
-    let mut request = proto::ReadRequest { queries: vec![encoded], ..Default::default() };
+    let mut request = crate::v1::QueryRequest { queries: vec![encoded], ..Default::default() };
     assert_eq!(typed_read_cursor_cut(&request).unwrap(), Some(cursor.cut()));
     pin_typed_read(&mut request).unwrap();
     assert_eq!(ReadAt::from_wire(request.selector.as_ref()), ReadAt::Exact(cursor.cut().position()));

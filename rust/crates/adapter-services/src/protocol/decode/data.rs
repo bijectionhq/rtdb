@@ -141,7 +141,7 @@ fn section_resume_bytes(queries: &[proto::Query]) -> usize {
     }).sum()
 }
 
-impl ReadFrame for proto::ReadRequest {
+impl ReadFrame for rtdb_adapter_api::v1::QueryRequest {
     fn resume_budget() -> usize { section_resume_budget() }
     fn resume_bytes(&self) -> usize { section_resume_bytes(&self.queries) }
 }
@@ -438,7 +438,7 @@ fn validate_read_query_tables(queries: &[proto::Query]) -> std::result::Result<b
     Ok(describes)
 }
 
-fn check_read_redemption(request: &proto::ReadRequest, at: ReadAt) -> std::result::Result<(), Status> {
+fn check_read_redemption(request: &rtdb_adapter_api::v1::QueryRequest, at: ReadAt) -> std::result::Result<(), Status> {
     let redeems_count = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::CountContributors(_))));
     if let Some(fault) = redemption_fault(redeems_count, request.queries.len(), at.exact().is_some(), request.record_answers) {
         return Err(invalid_request_status(match fault {
@@ -451,7 +451,7 @@ fn check_read_redemption(request: &proto::ReadRequest, at: ReadAt) -> std::resul
 
 /// Refuses a join beside what only queries have. A join has no witness, no report and no page of its own size, and a
 /// speculative head answers none.
-fn check_read_join(request: &proto::ReadRequest, at: ReadAt) -> std::result::Result<(), Status> {
+fn check_read_join(request: &rtdb_adapter_api::v1::QueryRequest, at: ReadAt) -> std::result::Result<(), Status> {
     let Some(join) = &request.join else { return Ok(()) };
     if !data_step::join_read(
         request.queries.len(), request.unwitnessed, request.report_work, request.max_page_bytes.is_some(), at == ReadAt::Speculative,
@@ -469,7 +469,7 @@ fn is_complete_query_shape(query: &proto::Query) -> bool {
         Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)))
 }
 
-fn judge_read_cut_evidence(request: &proto::ReadRequest, at: ReadAt) -> std::result::Result<bool, Status> {
+fn judge_read_cut_evidence(request: &rtdb_adapter_api::v1::QueryRequest, at: ReadAt) -> std::result::Result<bool, Status> {
     let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
     judge(at.into(), ReadAsks {
         one_query: request.queries.len() == 1,
@@ -493,13 +493,13 @@ fn decode_read_witness(unwitnessed: bool, record_answers: bool) -> AnswerWitness
     }
 }
 
-impl TryFrom<&proto::ReadRequest> for DecodedRead {
+impl TryFrom<&rtdb_adapter_api::v1::QueryRequest> for DecodedRead {
     type Error = Status;
 
-    fn try_from(request: &proto::ReadRequest) -> std::result::Result<Self, Status> {
+    fn try_from(request: &rtdb_adapter_api::v1::QueryRequest) -> std::result::Result<Self, Status> {
         refuse_audit_proof(request.require_audit_proof)?;
         request.check_bytes(request.encoded_len())?;
-        let named = proto::read_request::Identity::told(request.identity.as_ref()).map_err(field_refused)?;
+        let named = rtdb_adapter_api::v1::query_request::Identity::told(request.identity.as_ref()).map_err(field_refused)?;
         let cursor = typed_wire::typed_read_cursor_cut(request)
             .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
         let (at, database) = match cursor {
@@ -876,8 +876,8 @@ mod tests {
 
     #[test]
     fn a_signed_cut_is_requested_by_presence() {
-        let mut request = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), ..Default::default()
+        let mut request = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), ..Default::default()
         };
         assert!(DecodedRead::try_from(&request).unwrap().signed_cut.is_none());
         request.signed_cut = Some(proto::SignedCutRequest::default());
@@ -998,9 +998,9 @@ mod tests {
     #[test]
     fn live_read_decodes_scope_evidence_and_wait_from_one_selector() {
         let database = DatabaseId([6; 16]);
-        let mut request = proto::ReadRequest {
+        let mut request = rtdb_adapter_api::v1::QueryRequest {
             database: "orders".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&database.0))),
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&database.0))),
             writer_epoch: Some(5),
             selector: ReadAt::Exact(12).to_wire(),
             wait_millis: u32::MAX,
@@ -1022,7 +1022,7 @@ mod tests {
         request.signed_cut = Some(proto::SignedCutRequest::default());
         assert!(DecodedRead::try_from(&request).is_err(), "no writer signs a speculative head");
         request.signed_cut = None;
-        request.identity = Some(proto::read_request::Identity::ByName(proto::Empty {}));
+        request.identity = Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {}));
         assert!(DecodedRead::try_from(&request).is_err(), "a named position needs the id");
         request.selector = None;
         assert_eq!(DecodedRead::try_from(&request).unwrap().database, None);
@@ -1045,18 +1045,18 @@ mod tests {
             joins: vec![Join { relation: all("customers"), mode: Mode::Inner, on: vec![JoinOn { left: id(0), right: "_id".into() }] }],
             output: JoinOutput::Rows(vec![id(1)]), order: vec![], skip: 0, limit: 10,
         };
-        let request = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&[7; 16]))), unwitnessed: true,
+        let request = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&[7; 16]))), unwitnessed: true,
             join: Some(typed_wire::join_to_wire(&join).unwrap()), ..Default::default()
         };
         assert_eq!(DecodedRead::try_from(&request).unwrap().join.unwrap(), Some(join));
         let count = proto::Query { predicate: request.join.as_ref().unwrap().base.clone(), shape: Some(proto::query::Shape::Count(proto::Empty {})), ..Default::default() };
         for refused in [
-            proto::ReadRequest { queries: vec![count], ..request.clone() },
-            proto::ReadRequest { unwitnessed: false, ..request.clone() },
-            proto::ReadRequest { report_work: true, ..request.clone() },
-            proto::ReadRequest { max_page_bytes: Some(1), ..request.clone() },
-            proto::ReadRequest { selector: ReadAt::Speculative.to_wire(), ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { queries: vec![count], ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { unwitnessed: false, ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { report_work: true, ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { max_page_bytes: Some(1), ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { selector: ReadAt::Speculative.to_wire(), ..request.clone() },
         ] {
             assert!(DecodedRead::try_from(&refused).is_err());
         }
@@ -1081,9 +1081,9 @@ mod tests {
                 version: Version(11), ordinal: 7, valid_from: -10,
             },
         });
-        let request = proto::ReadRequest {
+        let request = rtdb_adapter_api::v1::QueryRequest {
             database: "orders".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&[6; 16]))),
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&[6; 16]))),
             selector: ReadAt::Exact(13).to_wire(),
             queries: vec![proto::Query {
                 predicate: Some(proto::Predicate {
@@ -1143,10 +1143,10 @@ mod tests {
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
             ..Default::default()
         };
-        let sealed = |request: &proto::ReadRequest| DecodedRead::try_from(request).unwrap().into_sealed();
-        let mut request = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&database.0))),
-            selector: Some(proto::read_request::Selector::At(15)), queries: vec![count], report_work: true, max_page_bytes: Some(32_768),
+        let sealed = |request: &rtdb_adapter_api::v1::QueryRequest| DecodedRead::try_from(request).unwrap().into_sealed();
+        let mut request = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::copy_from_slice(&database.0))),
+            selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(15)), queries: vec![count], report_work: true, max_page_bytes: Some(32_768),
             ..Default::default()
         };
         let read = sealed(&request).unwrap();
@@ -1161,14 +1161,14 @@ mod tests {
             .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect();
         let wider = sealed(&request).unwrap();
         assert_eq!(wider.queries[0].query.predicate.partition_in.len(), 65);
-        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: request.queries.clone(), ..Default::default() };
+        let live = rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), queries: request.queries.clone(), ..Default::default() };
         assert_eq!(DecodedRead::try_from(&live).unwrap().queries.unwrap()[0].query.predicate.partition_in.len(), 65);
         for live in [
-            proto::ReadRequest { selector: None, ..request.clone() },
-            proto::ReadRequest { writer_epoch: Some(1), ..request.clone() },
-            proto::ReadRequest { unwitnessed: true, ..request.clone() },
-            proto::ReadRequest { record_answers: true, ..request.clone() },
-            proto::ReadRequest { queries: Vec::new(), ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { selector: None, ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { writer_epoch: Some(1), ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { record_answers: true, ..request.clone() },
+            rtdb_adapter_api::v1::QueryRequest { queries: Vec::new(), ..request.clone() },
         ] {
             assert!(sealed(&live).is_none(), "{live:?}");
         }
@@ -1188,7 +1188,7 @@ mod tests {
             ..Default::default()
         };
         let queries = vec![query.clone(), query];
-        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries, ..Default::default() };
+        let live = rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), queries, ..Default::default() };
         let Err(live) = DecodedRead::try_from(&live) else { panic!("oversized live request admitted") };
         for error in [live] {
             let refusal = decode_status_refusal(&error).unwrap();
@@ -1211,9 +1211,9 @@ mod tests {
         assert_eq!(proto::SubmitRequest::decode(mutations.slice(..8)).unwrap().mutations.len(), 4);
         assert_eq!(refusal(decode_checked_request::<proto::SubmitRequest>(mutations, &memory).unwrap_err()), expected);
 
-        let queries = |count| proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![proto::Query::default(); count], ..Default::default() }.encode_to_vec();
-        assert!(decode_read_frame::<proto::ReadRequest>(queries(64).as_slice(), &memory).is_ok());
-        let refused = decode_read_frame::<proto::ReadRequest>(queries(65).as_slice(), &memory).unwrap_err();
+        let queries = |count| rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), queries: vec![proto::Query::default(); count], ..Default::default() }.encode_to_vec();
+        assert!(decode_read_frame::<rtdb_adapter_api::v1::QueryRequest>(queries(64).as_slice(), &memory).is_ok());
+        let refused = decode_read_frame::<rtdb_adapter_api::v1::QueryRequest>(queries(65).as_slice(), &memory).unwrap_err();
         assert!(matches!(refusal(refused), Some(proto::Reason::LimitExceeded(limit))
             if limit.kind() == proto::refusal::LimitKind::BatchSize && limit.limit == Some(64)));
     }
@@ -1234,21 +1234,21 @@ mod tests {
                 if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes));
         }
 
-        repeated_field(proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), database: "x".repeat(READ_ENVELOPE_BYTES / 2), ..Default::default() });
+        repeated_field(rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), database: "x".repeat(READ_ENVELOPE_BYTES / 2), ..Default::default() });
     }
 
     #[test]
     fn section_credit_counts_only_the_exact_cursor_and_its_enclosing_delimiter() {
         for token in [0, 1, 100, 127, 128, 16_384] {
             for width in [None, Some(15), Some(16), Some(17)] {
-                let mut read = proto::ReadRequest { queries: vec![proto::Query::default()], ..Default::default() };
+                let mut read = rtdb_adapter_api::v1::QueryRequest { queries: vec![proto::Query::default()], ..Default::default() };
                 let bare = read.encoded_len();
                 read.queries[0].section_after = Some(proto::SectionCursor {
                     cut: width.map(|n| proto::Cut { database_id: vec![1; n].into(), ..Default::default() }),
                     token: vec![2; token].into(),
                 });
                 let encoded = read.encode_to_vec();
-                let received = proto::ReadRequest::decode(encoded.as_slice()).unwrap();
+                let received = rtdb_adapter_api::v1::QueryRequest::decode(encoded.as_slice()).unwrap();
                 let credit = received.resume_bytes();
                 if width == Some(16) && token > 0 {
                     assert_eq!(credit, encoded.len() - bare);
@@ -1288,8 +1288,8 @@ mod tests {
             }),
             ..Default::default()
         };
-        let live = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![query], ..Default::default() };
-        let admitted = decode_read_frame::<proto::ReadRequest>(live.encode_to_vec().as_slice(), &DecodeMemory::alone()).unwrap();
+        let live = rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), queries: vec![query], ..Default::default() };
+        let admitted = decode_read_frame::<rtdb_adapter_api::v1::QueryRequest>(live.encode_to_vec().as_slice(), &DecodeMemory::alone()).unwrap();
         assert_eq!(DecodedRead::try_from(&admitted).unwrap().at, ReadAt::Exact(17));
         let returned = admitted.queries[0].section_after.as_ref().unwrap();
         let payload = sealer.open::<SectionCursorToken>(0, &key, &returned.token).unwrap();
@@ -1299,13 +1299,13 @@ mod tests {
 
         let mut oversized = live;
         oversized.database = "x".repeat(READ_ENVELOPE_BYTES);
-        assert!(decode_read_frame::<proto::ReadRequest>(oversized.encode_to_vec().as_slice(), &DecodeMemory::alone()).is_err());
+        assert!(decode_read_frame::<rtdb_adapter_api::v1::QueryRequest>(oversized.encode_to_vec().as_slice(), &DecodeMemory::alone()).is_err());
     }
 
     #[test]
     fn a_read_at_the_byte_limit_routes_by_its_cursor() {
-        let mut request = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
+        let mut request = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})),
             database: "x".repeat(READ_ENVELOPE_BYTES),
             queries: vec![proto::Query {
                 predicate: Some(proto::Predicate {
@@ -1342,17 +1342,17 @@ mod tests {
             shape: Some(proto::query::Shape::Rows(proto::query::Rows::default())),
             ..Default::default()
         };
-        let head = proto::ReadRequest { identity: Some(proto::read_request::Identity::ByName(proto::Empty {})), queries: vec![query.clone()], ..Default::default() };
+        let head = rtdb_adapter_api::v1::QueryRequest { identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})), queries: vec![query.clone()], ..Default::default() };
         assert!(!DecodedRead::try_from(&head).unwrap().cut_evidence);
 
         let mut refused = Vec::new();
         for read in [
             head.clone(),
-            proto::ReadRequest { require_cut_evidence: true, ..head.clone() },
-            proto::ReadRequest { max_page_bytes: Some(0), ..head.clone() },
-            proto::ReadRequest { queries: vec![proto::Query { shape: None, ..query.clone() }], ..head },
+            rtdb_adapter_api::v1::QueryRequest { require_cut_evidence: true, ..head.clone() },
+            rtdb_adapter_api::v1::QueryRequest { max_page_bytes: Some(0), ..head.clone() },
+            rtdb_adapter_api::v1::QueryRequest { queries: vec![proto::Query { shape: None, ..query.clone() }], ..head },
         ] {
-            refused.push(DecodedRead::try_from(&proto::ReadRequest { require_audit_proof: true, ..read }).err().unwrap());
+            refused.push(DecodedRead::try_from(&rtdb_adapter_api::v1::QueryRequest { require_audit_proof: true, ..read }).err().unwrap());
         }
         for status in refused {
             assert_eq!(status.code(), tonic::Code::Unimplemented);
@@ -1374,16 +1374,16 @@ mod tests {
             ..Default::default()
         };
 
-        let zero_read = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
+        let zero_read = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})),
             queries: vec![base_query.clone()],
             max_page_bytes: Some(0),
             ..Default::default()
         };
         assert_eq!(DecodedRead::try_from(&zero_read).err().unwrap().code(), tonic::Code::InvalidArgument);
 
-        let bounded_read = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
+        let bounded_read = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})),
             queries: vec![base_query],
             max_page_bytes: Some(65_536),
             ..Default::default()
@@ -1402,15 +1402,15 @@ mod tests {
             ..Default::default()
         };
 
-        let default_req = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
+        let default_req = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})),
             queries: vec![base_query.clone()],
             ..Default::default()
         };
         assert_eq!(DecodedRead::try_from(&default_req).unwrap().witness, AnswerWitness::Inline);
 
-        let transactional_req = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::ByName(proto::Empty {})),
+        let transactional_req = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::ByName(proto::Empty {})),
             queries: vec![base_query],
             record_answers: true,
             ..Default::default()
@@ -1441,18 +1441,18 @@ mod tests {
             })),
             ..Default::default()
         };
-        let invalid_req = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&[1; 16]))),
-            selector: Some(proto::read_request::Selector::At(1)),
+        let invalid_req = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&[1; 16]))),
+            selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(1)),
             queries: vec![contributors_query],
             ..Default::default()
         };
         assert_eq!(DecodedRead::try_from(&invalid_req).err().unwrap().code(), tonic::Code::InvalidArgument);
-        let redeeming_req = proto::ReadRequest { record_answers: true, ..invalid_req };
+        let redeeming_req = rtdb_adapter_api::v1::QueryRequest { record_answers: true, ..invalid_req };
         assert_eq!(DecodedRead::try_from(&redeeming_req).unwrap().witness, AnswerWitness::Recorded);
-        let unwitnessed = proto::ReadRequest { unwitnessed: true, ..redeeming_req };
+        let unwitnessed = rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, ..redeeming_req };
         assert_eq!(DecodedRead::try_from(&unwitnessed).err().unwrap().code(), tonic::Code::InvalidArgument);
-        let unrecorded = proto::ReadRequest { record_answers: false, ..unwitnessed };
+        let unrecorded = rtdb_adapter_api::v1::QueryRequest { record_answers: false, ..unwitnessed };
         assert_eq!(DecodedRead::try_from(&unrecorded).err().unwrap().code(), tonic::Code::InvalidArgument);
     }
 
@@ -1466,20 +1466,20 @@ mod tests {
             shape: Some(proto::query::Shape::CompleteCount(proto::Empty {})),
             ..Default::default()
         };
-        let named = proto::ReadRequest {
-            identity: Some(proto::read_request::Identity::DatabaseId(Bytes::from_static(&[1; 16]))),
-            selector: Some(proto::read_request::Selector::At(1)),
+        let named = rtdb_adapter_api::v1::QueryRequest {
+            identity: Some(rtdb_adapter_api::v1::query_request::Identity::DatabaseId(Bytes::from_static(&[1; 16]))),
+            selector: Some(rtdb_adapter_api::v1::query_request::Selector::At(1)),
             queries: vec![count],
             ..Default::default()
         };
         assert!(DecodedRead::try_from(&named).unwrap().cut_evidence);
-        let unwitnessed = proto::ReadRequest { unwitnessed: true, ..named };
+        let unwitnessed = rtdb_adapter_api::v1::QueryRequest { unwitnessed: true, ..named };
         let read = DecodedRead::try_from(&unwitnessed).unwrap();
         assert_eq!((read.witness, read.cut_evidence), (AnswerWitness::Unasked, false));
-        let proven = proto::ReadRequest { require_cut_evidence: true, ..unwitnessed.clone() };
+        let proven = rtdb_adapter_api::v1::QueryRequest { require_cut_evidence: true, ..unwitnessed.clone() };
         let read = DecodedRead::try_from(&proven).unwrap();
         assert_eq!((read.witness, read.cut_evidence), (AnswerWitness::Unasked, true));
-        let recorded = proto::ReadRequest { record_answers: true, ..unwitnessed };
+        let recorded = rtdb_adapter_api::v1::QueryRequest { record_answers: true, ..unwitnessed };
         assert_eq!(DecodedRead::try_from(&recorded).err().unwrap().code(), tonic::Code::InvalidArgument);
     }
 }

@@ -35,7 +35,7 @@ fn body(parts: impl IntoIterator<Item = Part>, said: bool) -> tonic::body::Body 
 
 /// One message without fields.
 fn message() -> Part {
-    Ok(Frame::data(Bytes::from_static(&[0, 0, 0, 0, 2, 18, 0])))
+    Ok(Frame::data(Bytes::from_static(&[0, 0, 0, 0, 0])))
 }
 
 fn trailers(name: &'static str) -> Part {
@@ -50,7 +50,7 @@ async fn read(response: http::Response<tonic::body::Body>) -> (usize, Option<Sta
     let service = tower::service_fn(move |_: http::Request<tonic::body::Body>| {
         std::future::ready(Ok::<_, Infallible>(answer.take().unwrap()))
     });
-    let mut pages = RtdbClient::new(service).read(data::ReadRequest::default()).await.unwrap().into_inner();
+    let mut pages = RtdbClient::new(service).read(crate::v1::QueryRequest::default()).await.unwrap().into_inner();
     let mut read = 0;
     loop {
         match pages.message().await {

@@ -33,33 +33,6 @@ message Page {
   // rtdb/page-order-changed. An ORDER BY that tells every row apart avoids that.
   bytes after = 2;
 }
-message QueryRequest {
-  Source source = 1;
-  // Read-only SQL. Source supplies the statement-wide read settings. Omit for ranked_ivf.
-  string sql = 2;
-  // An Arrow IPC stream with exactly one batch containing one positional parameter row.
-  optional bytes params_ipc = 3;
-  bool track = 4;
-  Page page = 5;
-  // A request with the branch of its Source, 13 (custody_review) or 16 is refused rtdb/invalid-request, because those named
-  // other rows. 6 and 7 (custody_release_evidence) asked for evidence beside the same rows and are refused too.
-  reserved 6, 7, 13, 16;
-  reserved "observe_receiver_clock", "exact_read_scope";
-  // Require a tracked exact cut whose full applied branch view is proved clear. A request says yes or no.
-  optional bool require_clear_rank_input = 8;
-  // Obtain the comparable position of this Query's selected native cut.
-  bool observe_applied_position = 9;
-  // Inspect persisted ranked artefacts for a tracked, clear exact-cut catalog read. A request says yes or no.
-  optional bool verify_ranked_artefacts = 10;
-  // Execute a bounded rank on a proved native IVF generation. Requires tracked,
-  // clear, exact merged main; SQL, params_ipc and Page are absent and field 10 is false.
-  RankedIvf ranked_ivf = 11;
-  // Reopen the held projected Exactly basis at its original valid observation.
-  optional bytes scoped_hold = 12;
-  // The database the query reads. A database this node does not write is read on an enrolled exact replica, which
-  // admits only an untracked Exactly or AtLeast read.
-  string database = 17;
-}
 message RankedIvf {
   string schema = 1;
   string table = 2;
@@ -109,13 +82,6 @@ message QueryTrailer {
   optional uint64 applied_position = 8;
   RankedIvfResult ranked_ivf = 10;
   reserved 11;
-}
-message QueryFrame {
-  oneof frame {
-    // One encapsulated Arrow IPC stream message.
-    bytes arrow_ipc = 1;
-    QueryTrailer trailer = 2;
-  }
 }
 // The times between which a transaction may commit. Both ends are required, and an end without a limit says so: a write that
 // lost its deadline would land after its sender gave it up.
