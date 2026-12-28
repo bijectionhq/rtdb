@@ -12926,3 +12926,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - refactor(embedded): carry host effects through directory and journal recovery (unverified)
   Run `cargo test --locked -p rtdb-embedded --features sim`, `cargo test --locked -p rtdb-local-log`, `cargo check --locked -p rtdb-ffi-core` and `cargo check --locked -p rtdb-sim`.
   Verify deterministic clock and entropy reuse through interrupted journal recovery and the local replay proofs.
+
+- fix(embedded): zeroize registered token and roster keys (unverified)
+  Run `cargo test --locked -p rtdb-embedded registered::tests` and review serialization, replay and key clearing on failed opens and rotation.
+  Include registered recovery and secret lifetime obligations in the final formal pass.

@@ -104,7 +104,7 @@ pub(crate) enum Decision {
 }
 
 impl Engine {
-    pub(crate) fn open(id: [u8; 16], key: Digest, ports: &rtdb_effects::Effects) -> Result<Self> {
+    pub(crate) fn open(id: [u8; 16], key: Zeroizing<Digest>, ports: &rtdb_effects::Effects) -> Result<Self> {
         let rings = Arc::new(UnitKeyrings::live(ports));
         let (leaf, _) = MemoryBlobStore::new("embedded").open_with_retirement(
             ports.monotonic().clone(), ports.entropy().clone(), &StorageRoot::root(),
@@ -120,13 +120,13 @@ impl Engine {
             SpaceId::catalog(database), DbHead::genesis(id), &units, PageCache::new(memory.clone()),
             Default::default(), lineage,
         );
-        let token_key = rtdb_crypto::symmetric::hkdf_sha256::<32>(&id, &key, &[b"rtdb/embedded/read-tokens"]).map_err(|_| invalid())?;
+        let token_key = rtdb_crypto::symmetric::hkdf_sha256::<32>(&id, key.as_ref(), &[b"rtdb/embedded/read-tokens"]).map_err(|_| invalid())?;
         let keys = Arc::new(LocalKeys(TokenKeyMaterial { generation: 1, key: token_key }));
         let answers = HeldAnswers::new(units.ephemeral_custody(), database.uuid(), names.clone());
         let tokens = ReadTokens::new(database.uuid(), keys.clone(), units.ephemeral_custody(), ports.entropy().clone(), names);
         Ok(Self {
             state: TransactState::new(head, memory), storage: Arc::new(Storage { buffers, keys, answers, tokens }),
-            commits: Default::default(), held: Default::default(), checkpoint_floor: Version(0), erases: Default::default(), key: Zeroizing::new(key),
+            commits: Default::default(), held: Default::default(), checkpoint_floor: Version(0), erases: Default::default(), key,
         })
     }
 

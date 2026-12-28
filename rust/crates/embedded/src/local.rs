@@ -105,7 +105,7 @@ pub(crate) struct Local {
 
 impl Local {
     pub fn create(store: impl CreateLog, id: [u8; 16], key: Digest, ports: &rtdb_effects::Effects) -> io::Result<Self> {
-        let db = Engine::open(id, key, ports).map_err(io::Error::other)?;
+        let db = Engine::open(id, key.into(), ports).map_err(io::Error::other)?;
         let tip = Tip::birth(db.cut().basis.version());
         let image = Image::capture(&db, tip).map_err(io::Error::other)?;
         let log = store.create(id, key, tip, &encode(&image)?)?;
@@ -117,7 +117,7 @@ impl Local {
     }
 
     pub fn from_log(log: impl ReplayLog, id: [u8; 16], key: Digest, ports: &rtdb_effects::Effects) -> io::Result<Self> {
-        let mut db = Engine::open(id, key, ports).map_err(io::Error::other)?;
+        let mut db = Engine::open(id, key.into(), ports).map_err(io::Error::other)?;
         let (root, bytes) = log.root();
         let image: Image = decode(bytes)?;
         inline(image.install(&mut db, root)).map_err(io::Error::other)?;
@@ -172,7 +172,7 @@ impl Local {
         let tip = self.log.tip();
         let snapshot = Image::capture(&self.db, tip).map_err(io::Error::other)?;
         let image = encode(&snapshot)?;
-        let mut next = Engine::open(self.db.id().0, *self.db.key, &self.ports).map_err(io::Error::other)?;
+        let mut next = Engine::open(self.db.id().0, self.db.key.clone(), &self.ports).map_err(io::Error::other)?;
         inline(snapshot.install(&mut next, tip)).map_err(io::Error::other)?;
         if let Err(error) = self.log.checkpoint(&image) {
             self.stopped = true;

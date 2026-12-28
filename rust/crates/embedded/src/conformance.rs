@@ -152,7 +152,7 @@ impl CoreRunner {
     }
 
     pub fn isolated() -> Self {
-        Self::new(Engine::open([1; 16], [7; 32], &rtdb_effects::system::effects()).unwrap())
+        Self::new(Engine::open([1; 16], [7; 32].into(), &rtdb_effects::system::effects()).unwrap())
     }
 }
 
@@ -395,7 +395,7 @@ impl Runner for CoreRunner {
         let parent = &self.parent;
         parent.stamp(Version(at)).await?;
         let source = self.heads.get(&at).ok_or("fork needs the retained parent head")?;
-        let child = Engine::open([2; 16], [8; 32], &rtdb_effects::system::effects())?;
+        let child = Engine::open([2; 16], [8; 32].into(), &rtdb_effects::system::effects())?;
         self.fork = Some(parent.fork_at(source, child, at)?);
         Ok(())
     }

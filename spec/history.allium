@@ -39,6 +39,8 @@
 -- Every individual image authenticates its writer discipline, including an unclaimed root.
 -- Detached copies and reopening preserve the discipline but need a fresh directory lease.
 -- An embedded site uses the host's clocks and entropy for creation, recovery and every reopening of its engine and journal.
+-- The registered image and each linked roster hold their token and member keys in memory that clears on drop.
+-- The projection borrows the token key while loading.
 -- A registered checkpoint requires installation recovery. Independent recovery refuses it.
 -- Attaching a WAL turn preserves the writer discipline of its working copy.
 -- A refused embedded barrier publishes nothing and stops that opening of the writer.

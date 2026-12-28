@@ -46,7 +46,7 @@ impl<T> Writer<T> {
 /// A host supplies only its own projection codec. The checkpoint bound includes
 /// all growth possible during retention and removal of erased material.
 pub trait HostProjection: Sized {
-    fn load(cut: TimedCut, token_key: [u8; 32], bytes: &[u8]) -> io::Result<Self>;
+    fn load(cut: TimedCut, token_key: &Zeroizing<[u8; 32]>, bytes: &[u8]) -> io::Result<Self>;
     /// Apply a submitted or registered contribution. Clock and retention work carry no contribution.
     fn apply(&mut self, before: TimedCut, after: TimedCut, bytes: &[u8]) -> io::Result<()>;
     fn bound(&self) -> io::Result<usize>;
@@ -55,7 +55,7 @@ pub trait HostProjection: Sized {
 
 /// A missing registered site never implies permission to recreate it.
 pub enum RegisteredOpening<'a> {
-    Create { token_key: [u8; 32], metadata: &'a [u8] },
+    Create { token_key: Zeroizing<[u8; 32]>, metadata: &'a [u8] },
     Open,
 }
 
@@ -78,13 +78,42 @@ fn uncertain(error: &io::Error) -> Option<Expectation> {
     }
 }
 
-fn engine(id: Id, key: [u8; 32], effects: &Effects) -> io::Result<Engine> {
-    Engine::open(id, key, effects).map_err(io::Error::other)
+fn engine(id: Id, key: &Zeroizing<[u8; 32]>, effects: &Effects) -> io::Result<Engine> {
+    Engine::open(id, key.clone(), effects).map_err(io::Error::other)
+}
+
+// Only the registered journal may serialize these keys. Keep zeroize's workspace-wide serde feature off.
+fn write_key<S: serde::Serializer>(key: &Zeroizing<[u8; 32]>, serializer: S) -> Result<S::Ok, S::Error> {
+    (**key).serialize(serializer)
+}
+
+fn read_key<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Zeroizing<[u8; 32]>, D::Error> {
+    let mut key = Zeroizing::new([0; 32]);
+    <[u8; 32]>::deserialize_in_place(deserializer, &mut *key)?;
+    Ok(key)
+}
+
+fn write_roots<S: serde::Serializer>(roots: &BTreeMap<Id, Zeroizing<[u8; 32]>>, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(roots.iter().map(|(id, key)| (id, &**key)))
+}
+
+fn read_roots<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<Id, Zeroizing<[u8; 32]>>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(transparent)]
+    struct RootKey(#[serde(deserialize_with = "read_key")] Zeroizing<[u8; 32]>);
+
+    let roots = BTreeMap::<Id, RootKey>::deserialize(deserializer)?;
+    Ok(roots.into_iter().map(|(id, key)| (id, key.0)).collect())
+}
+
+fn encode_secret(value: &impl Serialize) -> io::Result<Zeroizing<Vec<u8>>> {
+    encode(value).map(Zeroizing::new)
 }
 
 #[derive(Serialize, Deserialize)]
 struct Image {
-    token: [u8; 32],
+    #[serde(serialize_with = "write_key", deserialize_with = "read_key")]
+    token: Zeroizing<[u8; 32]>,
     metadata: Vec<u8>,
     lower: Option<i64>,
     sequence: u64,
@@ -112,11 +141,11 @@ impl<P: HostProjection> Installed<P> {
             image.lower = Some(lower);
             Ok(())
         })?;
-        let mut db = engine(site.id, image.token, &site.effects)?;
+        let mut db = engine(site.id, &image.token, &site.effects)?;
         if let Some(at) = image.lower {
             db.state.fold_control(|head| Ok(head.witnessed(Timestamp(at)))).map_err(io::Error::other)?;
         }
-        let projection = P::load(db.cut(), image.token, &image.metadata)?;
+        let projection = P::load(db.cut(), &image.token, &image.metadata)?;
         Ok(Self { journal, image, checkpoint, db, projection })
     }
 
@@ -149,7 +178,7 @@ impl<P: HostProjection> Installed<P> {
         let metadata = self.projection.encode().map_err(Failure::Other)?;
         if !limits_step::fits(metadata.len() as u64, bound as u64) { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
         self.image.metadata = metadata;
-        let image = encode(&self.image).map_err(Failure::Other)?;
+        let image = encode_secret(&self.image).map_err(Failure::Other)?;
         if !limits_step::fits(image.len() as u64, self.journal.object_limit() as u64) { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
         self.journal.checkpoint(self.journal.end(), &image).map_err(Failure::Other)?;
         self.checkpoint = self.image.sequence;
@@ -172,7 +201,7 @@ impl<P: HostProjection> Registered<P> {
         let journal = match opening {
             RegisteredOpening::Create { token_key, metadata } => {
                 let image = Image { token: token_key, metadata: metadata.to_vec(), sequence: 0, lower: None };
-                crate::journal::create(&site.directory, Kind::Installation, id, &site.key, site.effects.clone(), &encode(&image)?)?
+                crate::journal::create(&site.directory, Kind::Installation, id, &site.key, site.effects.clone(), &encode_secret(&image)?)?
             }
             RegisteredOpening::Open => site.open(Kind::Installation, &mut None)?,
         };
@@ -218,7 +247,8 @@ impl<P: HostProjection> Registered<P> {
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Roster {
-    roots: BTreeMap<Id, [u8; 32]>,
+    #[serde(serialize_with = "write_roots", deserialize_with = "read_roots")]
+    roots: BTreeMap<Id, Zeroizing<[u8; 32]>>,
     metadata: Vec<u8>,
     evidence: BTreeMap<(Id, u64), Arc<[u8]>>,
 }
@@ -251,7 +281,7 @@ impl Family {
             roster = next;
             Ok(())
         })?;
-        let members = roster.roots.iter().map(|(&id, &key)| Ok((id, engine(id, key, effects)?))).collect::<io::Result<_>>()?;
+        let members = roster.roots.iter().map(|(&id, key)| Ok((id, engine(id, key, effects)?))).collect::<io::Result<_>>()?;
         Ok(Self { journal, members, roster })
     }
 }
@@ -264,12 +294,12 @@ pub struct Linked {
 
 impl Linked {
     pub fn create(
-        directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], roots: BTreeMap<Id, [u8; 32]>, metadata: Vec<u8>,
-        effects: Effects,
+        directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32],
+        roots: BTreeMap<Id, Zeroizing<[u8; 32]>>, metadata: Vec<u8>, effects: Effects,
     ) -> io::Result<Self> {
         let site = Site { directory: directory.as_ref().to_owned(), id: scope, key: Zeroizing::new(key), effects };
         let roster = Roster { roots, metadata, evidence: BTreeMap::new() };
-        let journal = crate::journal::create(&site.directory, Kind::Family, scope, &site.key, site.effects.clone(), &encode(&roster)?)?;
+        let journal = crate::journal::create(&site.directory, Kind::Family, scope, &site.key, site.effects.clone(), &encode_secret(&roster)?)?;
         let family = Family::recover(journal, &site.effects)?;
         Ok(Self { site, writer: Writer::Live(family) })
     }
@@ -315,7 +345,7 @@ impl Linked {
                 None => { next.evidence.remove(&key); }
             }
         }
-        let result = live.journal.append(&encode(&next)?).and_then(|()| {
+        let result = live.journal.append(&encode_secret(&next)?).and_then(|()| {
             let _guard = live.journal.answer_guard()?;
             live.roster = next;
             Ok(())
@@ -326,7 +356,7 @@ impl Linked {
 
     pub fn compact(&mut self) -> io::Result<()> {
         let live = self.live()?;
-        let result = live.journal.checkpoint(live.journal.end(), &encode(&live.roster)?);
+        let result = live.journal.checkpoint(live.journal.end(), &encode_secret(&live.roster)?);
         if let Err(error) = &result { self.writer = Writer::Reopen(uncertain(error)); }
         result
     }
@@ -368,8 +398,8 @@ mod tests {
     struct Projection(Vec<u8>);
 
     impl HostProjection for Projection {
-        fn load(_: TimedCut, key: [u8; 32], bytes: &[u8]) -> io::Result<Self> {
-            assert_eq!(key, [3; 32]);
+        fn load(_: TimedCut, key: &Zeroizing<[u8; 32]>, bytes: &[u8]) -> io::Result<Self> {
+            assert_eq!(**key, [3; 32]);
             Ok(Self(bytes.to_vec()))
         }
         fn bound(&self) -> io::Result<usize> { Ok(64) }
@@ -386,7 +416,7 @@ mod tests {
         let open = |opening| Registered::<Projection>::open(
             temp.path().join("store"), [1; 16], [2; 32], opening, rtdb_effects::system::effects(),
         );
-        let mut db = open(RegisteredOpening::Create { token_key: [3; 32], metadata: b"class" })?;
+        let mut db = open(RegisteredOpening::Create { token_key: Zeroizing::new([3; 32]), metadata: b"class" })?;
         let birth = db.live()?.journal.incarnation();
         assert_ne!(birth, [0; 16]);
         let samples = [17, 18].map(|time| WitnessedLower::from_persisted_widened(Timestamp(time)));
@@ -412,13 +442,15 @@ mod tests {
         let path = || temp.path().join("family");
         let root = [1; 16];
         let effects = rtdb_effects::system::effects();
-        let mut db = Linked::create(path(), root, [2; 32], BTreeMap::from([(root, [3; 32])]), vec![], effects.clone())?;
+        let roots = BTreeMap::from([(root, Zeroizing::new([3; 32]))]);
+        let mut db = Linked::create(path(), root, [2; 32], roots, vec![], effects.clone())?;
         db.publish(vec![4], BTreeMap::new(), BTreeMap::new())?;
         assert!(db.publish(vec![5], BTreeMap::new(), BTreeMap::from([([6; 16], Version(0))])).is_err());
         assert_eq!(db.observe(root, |_, bytes, _| bytes.to_vec())?, [4]);
         db.compact()?;
         drop(db);
         let mut db = Linked::open(path(), root, [2; 32], effects)?;
+        assert_eq!(*db.live()?.roster.roots[&root], [3; 32]);
         assert_eq!(db.observe(root, |_, bytes, _| bytes.to_vec())?, [4]);
         Ok(())
     }

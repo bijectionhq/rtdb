@@ -37,7 +37,7 @@ impl Page {
 impl Model {
     #[allow(clippy::expect_used)]
     pub fn create(id: [u8; 16], key: Digest) -> Self {
-        let db = Engine::open(id, key, &rtdb_effects::system::effects()).expect("open test database");
+        let db = Engine::open(id, key.into(), &rtdb_effects::system::effects()).expect("open test database");
         let mut model = Self(db, Default::default());
         model.remember();
         model
