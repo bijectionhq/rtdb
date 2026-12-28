@@ -308,23 +308,6 @@
         }
       ]
     },
-    "a_new_fork_child_is_not_seen": {
-      "defect": "A floor that was projected before a fork child came goes on the head, over the cut of that child.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
-          "find": "        && frozen.same_pins && frozen.same_scoped\n}",
-          "replace": "        && frozen.same_pins && frozen.same_scoped\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
-          "function": "holds_stand",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "code_and_contract_miss_a_new_pin": {
       "defect": "A floor that was projected before a pin came goes on the head, over what the pin reads.",
       "mutate": [
@@ -366,6 +349,23 @@
           "file": "verification/verus/retention_floor/laws.rs",
           "function": "more_records_alone_drop_no_floor",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_changed_scoped_hold_is_ignored": {
+      "defect": "The projected floor survives a change in scoped retention holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "find": "        && frozen.same_pins && frozen.same_scoped\n}",
+          "replace": "        && frozen.same_pins\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
+          "function": "holds_stand",
+          "category": "postcondition not satisfied"
         }
       ]
     }
