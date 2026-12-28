@@ -13514,3 +13514,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 verification/rtdb/shell_gate.py --selftest`, `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/census.py`.
   - [ ] Run `python3 -I -B tools/crate-graph/check.py`, `python3 -I -B tools/crate-graph/tools/test_ideal.py` and `python3 -I -B tools/crate-graph/tools/test_error_codes.py`.
   - [ ] Run `dev/lint-vocabulary.sh`.
+- **fix(verification): bind root_choice, fold and small_crates_rules to the code that ships and retire w45_c02_steps (2026-12-29, by reading).** `root_choice` states its laws over `RootSearch::answer` and `RootSearch::exhausted`: the first object that the caller looks for answers, and no sealed sibling supersedes it.
+  `fold` drops the mount, the fourteen required functions and the laws of the deleted checkpoint scan. `small_crates_rules` drops the deleted register reads and birth decoding of `head-look`. `w45_c02_steps` had no subject but `is_end_of`, which is deleted, so the area is gone.
+  No area proves that the root which the log installed is the newest one at or below the target. That now rests on the log.
+  Still red on purpose: `seat_ownership` and `w28_c01_steps`, and `segment_boundary`, whose `SegmentStart` and `SegmentOpening` the writer still calls after their deletion.
+  The link areas `checkpoint_readback` and `replay_start` still cite the deleted scan, `in_place.json` still requires its functions and `RootSearch::best_key`, and `census.tsv` was not regenerated. Nothing was compiled or proved, no gate ran, and the counts in `TRACE.md` were written by hand.
+  - [ ] Run the areas `root_choice`, `fold` and `small_crates_rules` with their controls, and `python3 verification/rtdb/check_verus_bindings.py`.

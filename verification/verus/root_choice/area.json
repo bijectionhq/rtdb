@@ -1,5 +1,5 @@
 {
-  "summary": "Which listed root object answers a search. A released root is never opened, and once a newer object did not open, neither is a root whose files can be gone. The first object offered answers unless a sealed sibling supersedes it. The newest reason for passing one over is kept, and an image below it is never given as the whole of what is stored. The caller reads the name, the register and the bytes, which a text rule of `retained-trust-predecessor` binds. Over a whole listing the answer lies at or above every kept root that opens, whichever others are damaged, so a log that begins under each of them has no gap. The durable point stands on the newest root that the database owns by record: no owned root lies above it, and at its position a published one comes first.",
+  "summary": "Which listed root object answers a search. A released root is never opened, and once a newer object did not open, neither is a root whose files can be gone. The first object that the caller looks for answers. The newest reason for passing one over is kept, and an image below it is never given as the whole of what is stored. The caller reads the name, the register and the bytes, which a text rule of `retained-trust-predecessor` binds. Over a whole listing the answer lies at or above every kept root that opens, whichever others are damaged, so a log that begins under each of them has no gap. The durable point stands on the newest root that the database owns by record: no owned root lies above it, and at its position a published one comes first.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/durable_roots.rs"
   ],
@@ -9,12 +9,11 @@
   "required_functions": {
     "proof::root_choice::Standing::of": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
     "proof::root_choice::RootSearch::new": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-    "proof::root_choice::RootSearch::best_key": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
     "proof::root_choice::RootSearch::opens": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
     "proof::root_choice::RootSearch::needs_empty_birth": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
     "proof::root_choice::RootSearch::pass_damaged": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-    "proof::root_choice::RootSearch::offer": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-    "proof::root_choice::RootSearch::found": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::RootSearch::answer": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+    "proof::root_choice::RootSearch::exhausted": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
     "proof::root_choice::Found::any": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
     "proof::root_choice::Found::undamaged": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
     "proof::root_choice::Found::or_older": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
@@ -26,13 +25,47 @@
     "proof::root_choice::newest_owned": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs"
   },
   "controls": {
+    "rootsearch_answer_loses_the_image": {
+      "defect": "A search that ends with an image tells none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Found { image: Some(image), damaged: self.damaged }",
+          "replace": "Found { image: None, damaged: self.damaged }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rootsearch_exhausted_loses_the_damage": {
+      "defect": "A search that found nothing forgets what it passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Found { image: None, damaged: self.damaged }",
+          "replace": "Found { image: None, damaged: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "function": "exhausted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_search_forgets_what_it_found": {
       "defect": "the search tells nothing that it found",
       "mutate": [
         {
           "file": "verification/verus/root_choice/laws.rs",
-          "find": "    search\n}",
-          "replace": "    RootSearch::new()\n}"
+          "find": "return search.answer(i);",
+          "replace": "return search.exhausted();"
         }
       ],
       "expect": [
@@ -49,7 +82,7 @@
         {
           "file": "verification/verus/root_choice/laws.rs",
           "find": "    out\n}",
-          "replace": "    RootSearch::new()\n}"
+          "replace": "    RootSearch::new().exhausted()\n}"
         }
       ],
       "expect": [
@@ -111,23 +144,6 @@
         }
       ]
     },
-    "a_sibling_hides_a_sealed_object": {
-      "defect": "An unsealed object that came first hides its sealed sibling.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-          "find": "if sealed || self.best.is_none()",
-          "replace": "if self.best.is_none()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-          "function": "offer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_damaged_object_hides_a_kept_root": {
       "defect": "Below a damaged object a kept root no longer answers.",
       "mutate": [
@@ -159,23 +175,6 @@
           "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
           "function": "newest_owned",
           "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "rootsearch_best_key_confuses_some_key": {
-      "defect": "`best_key` answers `None` where it must answer `Some(key)` for `Some((key, _))`.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-          "find": "Some((key, _)) => Some(key),",
-          "replace": "Some((key, _)) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-          "function": "best_key",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -230,23 +229,6 @@
         }
       ]
     },
-    "rootsearch_found_confuses_some_image": {
-      "defect": "`found` answers `None` where it must answer `Some(image)` for `Some((_, image))`.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-          "find": "Some((_, image)) => Some(image),",
-          "replace": "Some((_, image)) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-          "function": "found",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "found_undamaged_confuses_some_error": {
       "defect": "`undamaged` answers `Ok(self.image)` where it must answer `Err(error)` for `Some(error)`.",
       "mutate": [
@@ -286,8 +268,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
-          "find": "out.best() is None, out.damage() is None",
-          "replace": "out.best() is None, out.damage() is Some"
+          "find": "ensures out.damage() is None",
+          "replace": "ensures out.damage() is Some"
         }
       ],
       "expect": [

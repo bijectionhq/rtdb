@@ -1093,7 +1093,7 @@ The table says what is registered. A run record says what passed.
 | [`flat_truth`](../verus/flat_truth/area.json) | 20 | 17 | `rust/crates/format/src/key_bound.rs`, `rust/crates/query-operators/src/flat_scan.rs`, `rust/crates/storage-encoding/src/flat_truth.rs` |
 | [`floor_raise_step`](../verus/floor_raise_step/area.json) | 17 | 14 | `rust/crates/writer/src/pipeline/floor_raise/raise_step.rs` |
 | [`flow_step`](../verus/flow_step/area.json) | 14 | 15 | `rust/crates/writer/src/pipeline/flow/flow_step.rs` |
-| [`fold`](../verus/fold/area.json) | 174 | 165 | `rust/crates/catalog/src/page_names/readback.rs`, `rust/crates/fold-persisted/src/history/value_line.rs`, `rust/crates/frame-evidence/src/frame_header/placement.rs`, `rust/crates/frame-evidence/src/frame_header/version_line.rs`, `rust/crates/tx/src/replay/anchor.rs`, `rust/crates/tx/src/replay/chain.rs`, `rust/crates/tx/src/replay/charges.rs`, `rust/crates/tx/src/replay/checkpoint.rs`, `rust/crates/tx/src/replay/frame_index.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/replay/replay_order.rs`, `rust/crates/tx/src/replay/roots.rs`, `rust/crates/tx/src/replay/standing.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
+| [`fold`](../verus/fold/area.json) | 160 | 141 | `rust/crates/catalog/src/page_names/readback.rs`, `rust/crates/fold-persisted/src/history/value_line.rs`, `rust/crates/frame-evidence/src/frame_header/placement.rs`, `rust/crates/frame-evidence/src/frame_header/version_line.rs`, `rust/crates/tx/src/replay/anchor.rs`, `rust/crates/tx/src/replay/chain.rs`, `rust/crates/tx/src/replay/charges.rs`, `rust/crates/tx/src/replay/frame_index.rs`, `rust/crates/tx/src/replay/quiet.rs`, `rust/crates/tx/src/replay/replay_order.rs`, `rust/crates/tx/src/replay/roots.rs`, `rust/crates/tx/src/replay/standing.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
 | [`fold_encoder`](../verus/fold_encoder/area.json) | 8 | 2 | `rust/crates/fold-persisted/src/sections/catalog/encoder.rs` |
 | [`fold_tx_engine_steps`](../verus/fold_tx_engine_steps/area.json) | 96 | 92 | `rust/crates/fold-persisted/src/durable_roots/roots_step.rs`, `rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs`, `rust/crates/tx/src/replay/replay_step.rs`, `rust/crates/tx/src/transact/db_writer/writer_step.rs` |
 | [`followed_head`](../verus/followed_head/area.json) | 3 | 4 | `rust/crates/cell/src/pool_reads/still_head.rs` |
@@ -1535,7 +1535,7 @@ The table says what is registered. A run record says what passed.
 | [`roll_run`](../verus/roll_run/area.json) | 11 | 13 | `rust/crates/cell/src/lifecycle/seats/roll_run.rs` |
 | [`roll_step`](../verus/roll_step/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/seat/roll_step.rs` |
 | [`root_basis`](../verus/root_basis/area.json) | 16 | 18 | `rust/crates/writer/src/pipeline/flush/root_basis.rs` |
-| [`root_choice`](../verus/root_choice/area.json) | 17 | 16 | `rust/crates/fold-persisted/src/durable_roots/root_choice.rs` |
+| [`root_choice`](../verus/root_choice/area.json) | 16 | 15 | `rust/crates/fold-persisted/src/durable_roots/root_choice.rs` |
 | [`root_cover`](../verus/root_cover/area.json) | 78 | 65 | `rust/crates/fold-persisted/src/durable_roots/publication/stored.rs`, `rust/crates/fold-persisted/src/live/coverage.rs` |
 | [`root_evidence`](../verus/root_evidence/area.json) | 21 | 22 | `rust/crates/fold-persisted/src/durable_roots/root_evidence.rs` |
 | [`root_frame`](../verus/root_frame/area.json) | 13 | 7 | `rust/crates/fold-persisted/src/durable_roots/object_frame.rs`, `rust/crates/fold-persisted/src/durable_roots/root_layout.rs`, `rust/crates/scalar/src/big_endian.rs` |
@@ -1648,7 +1648,7 @@ The table says what is registered. A run record says what passed.
 | [`slice_instant`](../verus/slice_instant/area.json) | 1 | 2 | `rust/crates/index/src/derive/instant.rs` |
 | [`slot_end`](../verus/slot_end/area.json) | 30 | 26 | `rust/crates/domain/src/cut_selection.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs`, `rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs` |
 | [`slot_table`](../verus/slot_table/area.json) | 31 | 29 | `rust/crates/query-operators/src/flat_keys/cell.rs`, `rust/crates/query-operators/src/flat_keys/flat_keys_step.rs`, `rust/crates/query-operators/src/slot_table.rs` |
-| [`small_crates_rules`](../verus/small_crates_rules/area.json) | 46 | 49 | `rust/crates/crypto/src/sign_step.rs`, `rust/crates/head-look/src/look_step.rs`, `rust/crates/pool-feed/src/feed_step.rs`, `rust/crates/seal/src/frame_step.rs` |
+| [`small_crates_rules`](../verus/small_crates_rules/area.json) | 37 | 37 | `rust/crates/crypto/src/sign_step.rs`, `rust/crates/head-look/src/look_step.rs`, `rust/crates/pool-feed/src/feed_step.rs`, `rust/crates/seal/src/frame_step.rs` |
 | [`sorted_prefix`](../verus/sorted_prefix/area.json) | 6 | 8 | `rust/crates/plan/src/sorted_prefix.rs` |
 | [`source_region`](../verus/source_region/area.json) | 7 | 6 | `rust/crates/erasure/src/settlement/source_region.rs` |
 | [`spatial_candidates`](../verus/spatial_candidates/area.json) | 13 | 24 | `rust/crates/geometry/src/predicates/predicates_step.rs`, `rust/crates/geometry/src/spatial_index/sought.rs` |
@@ -2222,7 +2222,6 @@ The table says what is registered. A run record says what passed.
 | [`w45_a17_steps`](../verus/w45_a17_steps/area.json) | 7 | 4 | `rust/crates/client/src/evidence/verifier/verifier_w45_step.rs`, `rust/crates/client/src/hedge/hedge_w45_step.rs` |
 | [`w45_a19_steps`](../verus/w45_a19_steps/area.json) | 4 | 2 | `rust/crates/typed-model/src/filter/leaf/leaf_w45_step.rs` |
 | [`w45_a20_steps`](../verus/w45_a20_steps/area.json) | 6 | 3 | `rust/crates/typed-model/src/query/group_total/maintained_w45_step.rs` |
-| [`w45_c02_steps`](../verus/w45_c02_steps/area.json) | 4 | 1 | `rust/crates/frame-evidence/src/ended/ended_w45_step.rs` |
 | [`w45_c04_steps`](../verus/w45_c04_steps/area.json) | 9 | 4 | `rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs`, `rust/crates/format/src/batch_ipc/slice/slice_w45_step.rs` |
 | [`w45_c07_steps`](../verus/w45_c07_steps/area.json) | 5 | 2 | `rust/crates/adapter-api/src/proof/proof_w45_step.rs` |
 | [`w45_c10_steps`](../verus/w45_c10_steps/area.json) | 8 | 4 | `rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs`, `rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs` |
@@ -3091,7 +3090,6 @@ The maintained [caller bindings](shells/native-decisions.json) include [opening]
 The [mutations](shell_tests/native_decisions.py) exercise source substitutions.
 These are textual constraints on Rust callers.
 The [fold area](link/areas/fold/Equivalences.lean) links the registered scalar contracts to Lean.
-The [checkpoint scan](../../rust/crates/tx/src/replay/checkpoint.rs) has a separate Verus proof against two backwards searches.
 
 ### From a packet to an applied cut
 
@@ -3671,8 +3669,7 @@ Their field extraction and namespace comparison remain caller obligations.
 Together with admission and the signed coordinate check, the first unapplied position is the successor of that physical cut whenever a tail remains.
 The comparison assumes the supplied digest bytes. Fetch, hashing, cache identity, decoding, database ownership and the asynchronous installation caller remain separate proof obligations.
 The [readback correspondence](RTDB/Recovery/CheckpointReadback.lean) carries the native checks into Lean.
-`checkpoint::select` takes one scalar `placement` per announcement, linked to `Opening.place` in the `checkpoint_readback` [link area](link/areas/checkpoint_readback/Equivalences.lean) with `names_publication`, `same_image`, `covered_head` and the warm `digest_match`.
-`Opening.advance_place` and `CheckpointReadback.native_scan` show that folding those placements over any projected announcement list is `Opening.scan`, so the correspondence quantifies over the projection results rather than identifying the decoder callback.
+The scan of announcements in `Opening.scan` and `CheckpointReadback.native_scan` is a statement of the model alone: production opens the root that the log installed and scans no retained frames for one.
 `CheckpointReadback.opened` composes an image answer with acceptance by `roots::open`: the object names that cut, its stored digest and the top reconstructed from the visited pages equal the published root, the fold digest matches, the version is covered at the published time, the cut lies between the physical predecessor and the target, and `Tail.resume` continues at its successor.
 `same_visited_bytes` shows that a held digest accepts exactly the reread bytes, given no collision between the two frames.
 `wrong_file`, `stale_catalog`, `time_mismatch` and `gap_refuses` separate another cut's object, another catalog at the right name, a moved system time and a stale retained cut; `hidden_basis_selected` is the positive history at predecessor 24 and target 27.
@@ -3860,14 +3857,7 @@ The independent pairs in `two_descriptors` require an injection from the product
 This last bound applies to the stated family of decoded inputs.
 It establishes neither reachability of every pair on a live writer nor a byte count for compressed storage.
 
-`Committed::open` supplies the positive retained floor's checked predecessor, the requested end and the full decoded frame slice to `checkpoint::select`.
-This passive scan retains at most two publication descriptors between iterations.
-The decoded frame buffer is separate.
-Verus checks the production loop and its basis transfer against `last` for the image and exact predecessor.
-For a total decoder matching the supplied projection, success means every frame decoded and failure returns the first decoder error.
-The [composition harness](../verus/fold/journal_checkpoint.rs) uses arbitrary descriptor values across an intervening gap, a delayed announcement and a later ineligible image.
-The Verus proof assumes the projection of each frame into a checked announcement, absence or error.
-The connection from that projection to the Lean input, the caller's field selection and admission-map installation, the native section codec and the storage effects still require refinement.
+Production no longer scans the retained frames for a publication: it opens the root that the log installed, so no Verus area covers a scan.
 
 `LedgerProtects.admitted` derives the trim inequality from `active_recovery_survives_trim`.
 `System.Execution.opening_recovery_from_execution` derives the scan result, exact retained page, object presence and open keys at matched ledger and journal coordinates.
@@ -4639,10 +4629,6 @@ On success the original epoch, all restored witnesses, record and byte charge ag
 Header encoding and validation, the caller's choice of budget, authentication and the relation between plaintext and ciphertext remain separate obligations.
 The transfer into the deque, frame order, the caller's cancellation and drop paths, and allocation remain outside the deque proof.
 
-`checkpoint::prepare` runs `select` over the entire input vector, including announcements past the requested cut.
-Its checked postcondition fixes both the image and the exact admission basis using the original input, then `clip` truncates the same vector.
-A decoder error at any position takes precedence and leaves the vector untouched.
-`independent_admission_basis` exercises a later image selected through a gap while preserving an earlier exact basis.
 `CheckpointReadback.lookahead_necessary` constructs two histories for each proposed lookahead length.
 They agree on the reported head, every delivered ordinal, the retained prefix and the anchor, while a final delayed publication changes both the selected image and its publication status.
 The construction ranges over natural positions with no bound on publication delay.
@@ -4706,7 +4692,7 @@ Applying one record to an image is one step of the fold (`Steps.next`). `Reads.o
 A digest determines the state its image stores, which is the binding of the hash with the decoding of the pages.
 The `accepted` premise is what `roots::open` checks before it returns an image, so a caller that holds an opened image has it.
 The decoder, correspondence of the stored digest with the published fold, identity of the log and page evidence remain trusted inputs.
-At the asynchronous caller `Committed::open`, the decision on the prepared scan is the Verus-checked `checkpoint::opening`, and Verus `fold` `journal_checkpoint::installed_opening` composes it with `checkpoint::prepare`: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix (its cut below the retained predecessor) the open refuses instead of falling back to an older image; otherwise its cut lies between the predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix. These are the image answer (through `link_placement` and `native_scan`) and the clipped rows that `selected_replay` takes as premises. The link area `checkpoint_readback` connects them formally: `link_opening` proves the emitted `opening` contract equal to the Lean reference `CheckpointReadback.opening` over the model's `Opening.Scan` and `Tail.Extent`, and `CheckpointReadback.opening_image` proves that `opening` installs an image exactly when the scan answers that image (the `found` premise of `selected_replay`) and the extent is not a gap. The scan reads each frame by `checkpoint::announced`: the publication the frame decodes to, at the frame's own position, and an error where that is not an exact publication of an earlier cut. `scans_announcements` proves the scan's search equal to the newest of those announcements, in the form of `CheckpointReadback.announcements`, and `opens_the_newest_announcement` that the opened image is that one. The call of `opening` and the use of its fields are source-pattern bindings in `native-decisions.json` and `multi-replay.json`. The decoder, covered-frame admission, the catalog read after selection and the production receipt retention policy remain separate obligations.
+Which root the log installed is a fact of the log, and no Verus area proves here that it is the newest one at or below the target.
 
 ## Query core semantics
 

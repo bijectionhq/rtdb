@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decision steps carved from the six small RTDB crates: log archive coverage, head-look register reads and birth reporting, delivery deadline/handoff guards, seal frame and record header bounds, crypto key/envelope validation, and pool-feed classification, verifier, and time-scan rules.",
+  "summary": "Pure decision steps carved from the six small RTDB crates: log archive coverage, the exit code of a head-look birth report, delivery deadline/handoff guards, seal frame and record header bounds, crypto key/envelope validation, and pool-feed classification, verifier, and time-scan rules.",
   "caller_sources": [
     "rust/crates/head-look/src/lib.rs",
-    "rust/crates/head-look/src/registers.rs",
     "rust/crates/seal/src/frames.rs",
     "rust/crates/seal/src/record.rs",
     "rust/crates/crypto/src/sign.rs",
@@ -14,15 +13,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::look_step::register_value": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::read_advice": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::scoped_head": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::signed_birth_step": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::birth_decode_immediate": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::birth_fallback_resolution": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::birth_names_other": "rust/crates/head-look/src/look_step.rs",
-    "proof::look_step::annex_order": "rust/crates/head-look/src/look_step.rs",
     "proof::frame_step::column_code": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::code_is_page": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::counts_valid": "rust/crates/seal/src/frame_step.rs",
@@ -56,114 +47,11 @@
     "proof::feed_step::non_hot_seal_is_duplicate": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::time_at_window": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::time_at_page_exact": "rust/crates/pool-feed/src/feed_step.rs",
-    "proof::laws::a_creation_witness_belongs_to_the_requested_database": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::seal_frame_and_record_bounds_hold": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::crypto_guards_separate_algorithms_and_bound_payloads": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::pool_feed_classification_and_scan_windows_stay_bounded": "verification/verus/small_crates_rules/laws.rs"
   },
   "controls": {
-    "register_loses_store_error": {
-      "defect": "Report a failed read as a missing register.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "Err(error) => Err(RegisterFault::Store(error)),",
-          "replace": "Err(_) => Err(RegisterFault::Missing),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "register_value",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "foreign_fence_retires_database": {
-      "defect": "Treat a fence for another database as a retirement of this one.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "=> if same_database { Ok(None) } else { Err(HeadFault::Foreign) }",
-          "replace": "=> if !same_database { Ok(None) } else { Err(HeadFault::Foreign) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "scoped_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "foreign_record_supplies_head": {
-      "defect": "Expose the record of another database to the reader.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "=> if same_database { Ok(Some(head)) } else { Err(HeadFault::Foreign) }",
-          "replace": "=> if !same_database { Ok(Some(head)) } else { Err(HeadFault::Foreign) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "scoped_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "denied_register_retry": {
-      "defect": "Advise a retry when the store refused the read.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "StoreFailure::Denied => ReadAdvice::Refused,",
-          "replace": "StoreFailure::Denied => ReadAdvice::Retry,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "read_advice",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "ambiguous_register_definite": {
-      "defect": "Treat a read with unknown outcome as a definite store error.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "StoreFailure::Busy | StoreFailure::Ambiguous => ReadAdvice::Retry,",
-          "replace": "StoreFailure::Busy => ReadAdvice::Retry,\n        StoreFailure::Ambiguous => ReadAdvice::CheckStore,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "read_advice",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "foreign_birth_witness": {
-      "defect": "Expose another database\u2019s signed birth as the witness.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "if birth_names_other(created, asked) { BirthDecode::SignedForeign }",
-          "replace": "if birth_names_other(created, asked) { BirthDecode::SignedOwn(birth) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "signed_birth_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "birth_exit_code_zeros_unsigned": {
       "defect": "An unsigned birth exits with code zero.",
       "mutate": [
@@ -177,108 +65,6 @@
         {
           "file": "rust/crates/head-look/src/look_step.rs",
           "function": "birth_exit_code",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "birth_decode_retries_unread": {
-      "defect": "Discard the refusal of an intact birth and try to interpret the head.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "BirthDecode::Unread(reason) => BirthStep::Unread(reason),",
-          "replace": "BirthDecode::Unread(_) => BirthStep::InspectHead { damaged: true },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "birth_decode_immediate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "birth_decode_damaged_clears_foreign": {
-      "defect": "Treat a foreign signed birth as absent.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "BirthDecode::SignedForeign | BirthDecode::OtherError => BirthStep::InspectHead { damaged: true },",
-          "replace": "BirthDecode::SignedForeign => BirthStep::InspectHead { damaged: false },\n        BirthDecode::OtherError => BirthStep::InspectHead { damaged: true },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "birth_decode_immediate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "birth_fallback_ignores_damage": {
-      "defect": "Report a damaged birth on a settled head as unsigned.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "Ok(Some(_)) => if damaged { BirthFallback::Damaged } else { BirthFallback::Unsigned },",
-          "replace": "Ok(Some(_)) => BirthFallback::Unsigned,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "birth_fallback_resolution",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "birth_names_other_accepts_mismatch": {
-      "defect": "Accept a creation header naming a different database.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "Some(id) => id != asked,",
-          "replace": "Some(id) => id == asked,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "birth_names_other",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "annex_order_accepts_damage": {
-      "defect": "An unreadable annex on a settled head is accepted.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "None => Err(DamagedAnnex),",
-          "replace": "None => Ok(None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "annex_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "annex_order_loses_order": {
-      "defect": "Discard the order named by a readable annex.",
-      "mutate": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "find": "Some(order) => Ok(order),",
-          "replace": "Some(_) => Ok(None),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/head-look/src/look_step.rs",
-          "function": "annex_order",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,21 +1,12 @@
-//! Cross-step invariants over the pure decision modules carved from log release evidence, head-look,
+//! Cross-step invariants over the pure decision modules carved from log release evidence,
 //! delivery, seal, crypto, and pool-feed.
 
 use crate::feed_step;
 use crate::frame_step;
-use crate::look_step;
 use crate::sign_step;
 use vstd::prelude::*;
 
 verus! {
-
-/// A creation witness for another database must take the damaged fallback.
-fn a_creation_witness_belongs_to_the_requested_database(created: u128, asked: u128, birth: u64) {
-    let witness = look_step::signed_birth_step::<u64, u8>(birth, Some(created), asked);
-    let step = look_step::birth_decode_immediate(witness);
-    assert(created != asked ==> step == (look_step::BirthStep::InspectHead { damaged: true }));
-    assert(created == asked ==> step == look_step::BirthStep::Signed(birth));
-}
 
 /// Frame headers refuse zero pages, enforce at least one chunk per page, encode non-zero column
 /// codes, and reject record envelopes with unknown format or non-derived mode.

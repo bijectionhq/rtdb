@@ -1,5 +1,5 @@
 {
-  "summary": "The SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules. The asynchronous open's decision on a prepared scan refuses a gap for want of a basis before an incomplete extent, and otherwise installs exactly the scan's image, a later image's basis and the interruption flag. A log that begins where no root is kept replays from right above its image, and otherwise from its floor. Composed with preparation: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix the open refuses instead of falling back; otherwise its cut lies between the retained predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head. When the image is a checkpoint that stores less than that state, such as receipts without the rows its own floor expired, the replay agrees with that fold as far as a reader or a later record can tell. The retained read itself is one value that takes each frame at the next position only, restarts at a trimmed floor still owing its target, and ends only with an unbroken range from its floor through the target or up to a frame it cannot read.",
+  "summary": "The SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, contiguity, exact byte charges and trim rules. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head. When the image is a checkpoint that stores less than that state, such as receipts without the rows its own floor expired, the replay agrees with that fold as far as a reader or a later record can tell. The retained read itself is one value that takes each frame at the next position only, restarts at a trimmed floor still owing its target, and ends only with an unbroken range from its floor through the target or up to a frame it cannot read.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
@@ -34,13 +34,7 @@
     "proof::journal_checkpoint::page_prefix": "verification/verus/fold/journal_checkpoint.rs",
     "proof::ack::may_acknowledge": "verification/verus/fold/ack.rs",
     "proof::anchor::readback": "rust/crates/tx/src/replay/anchor.rs",
-    "proof::checkpoint::clip": "rust/crates/tx/src/replay/checkpoint.rs",
-    "proof::checkpoint::extent": "rust/crates/tx/src/replay/checkpoint.rs",
-    "proof::checkpoint::into_basis": "rust/crates/tx/src/replay/checkpoint.rs",
-    "proof::checkpoint::placement": "rust/crates/tx/src/replay/checkpoint.rs",
-    "proof::checkpoint::prepare": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::replay_order::resumable": "rust/crates/tx/src/replay/replay_order.rs",
-    "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::frame_index::Index::backfill": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::Index::bind": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::Index::pivot": "rust/crates/tx/src/replay/frame_index.rs",
@@ -61,7 +55,6 @@
     "proof::frame_index::window": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::journal_checkpoint::backfilled_tail": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::birth_identity": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::indexed_trim": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::linked_is_counted": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::scoped_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
@@ -107,9 +100,6 @@
     "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs",
     "proof::readback::top": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::readback::top_in_space": "rust/crates/catalog/src/page_names/readback.rs",
-    "proof::checkpoint::opening": "rust/crates/tx/src/replay/checkpoint.rs",
-    "proof::journal_checkpoint::installed_opening": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::newest_below_target": "verification/verus/fold/journal_checkpoint.rs",
     "proof::readback::admits_masking": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::readback::reference_agrees": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
@@ -174,11 +164,8 @@
     "proof::chain::FrameChain::covering": "rust/crates/tx/src/replay/chain.rs",
     "proof::chain::FrameChain::read": "rust/crates/tx/src/replay/chain.rs",
     "proof::chain::FrameChain::names": "rust/crates/tx/src/replay/chain.rs",
-    "proof::checkpoint::announced": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::journal_checkpoint::replayed_root_chain": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::applied_root_chain": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::scans_announcements": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::journal_checkpoint::opens_the_newest_announcement": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::linked_frames": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::resident_root_chain": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::scanned_root_chain": "verification/verus/fold/journal_checkpoint.rs",
@@ -196,8 +183,7 @@
     "proof::standing::Shown::epoch": "rust/crates/tx/src/replay/standing.rs",
     "proof::laws::reached_bounds": "verification/verus/fold/laws.rs",
     "proof::laws::shown_holds_every_decision_once": "verification/verus/fold/laws.rs",
-    "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs",
-    "proof::checkpoint::first_replayed": "rust/crates/tx/src/replay/checkpoint.rs"
+    "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
     "regress_at_the_applied_cut": {
