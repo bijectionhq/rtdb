@@ -21,6 +21,7 @@ mod checkpoint;
 mod engine;
 mod local;
 mod feeds;
+mod fold_step;
 #[cfg(any(test, feature = "test-support"))]
 pub mod reference;
 mod inline;

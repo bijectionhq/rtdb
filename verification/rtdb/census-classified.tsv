@@ -10864,6 +10864,11 @@ rust/crates/effects/src/system.rs	monotonic	shell	opens the host timeline port
 rust/crates/effects/src/system.rs	thread_cpu	shell	reads CLOCK_THREAD_CPUTIME_ID and maps OS and conversion errors to THREAD_CPU
 rust/crates/effects/src/system.rs	wall	shell	opens the host wall clock port
 rust/crates/embedded/src/capability.rs	fmt	shell	Formats the capability and support already carried by Unsupported.
+rust/crates/embedded/src/checkpoint.rs	capture	shell	Serializes the masked fold and table streams, retaining commits and answer bodies at the inclusive floor selected by fold_step::retained.
+rust/crates/embedded/src/checkpoint.rs	capture_frozen	shell	Copies frozen batch metadata and table sections into the batch named by each index entry.
+rust/crates/embedded/src/checkpoint.rs	install	shell	Checks image_tip and matches_cut before installing staged writes, restoring the catalog floor, census and held answers.
+rust/crates/embedded/src/checkpoint.rs	stage	shell	Constructs the staged predecessor chain and checks complete_batches before handing it to the fold.
+rust/crates/embedded/src/checkpoint.rs	table_writes	shell	Decodes Arrow events by transaction version and restores an empty table declaration at the image tip when no stream exists.
 rust/crates/embedded/src/database.rs	at_end_of_life	shell	runs the work at the time of the client where database_w33_step::ends_lives allows it, and otherwise guards the cut and answers the reading
 rust/crates/embedded/src/database.rs	attempt	shell	compacts, submits at the time of the client, runs the owed part of an erase and guards the answer
 rust/crates/embedded/src/database.rs	checkpoint	shell	runs the checkpoint of the local database and dates it by a stopwatch that the client starts after the removal
@@ -10963,7 +10968,7 @@ rust/crates/embedded/src/replica.rs	position	shell	replica_step::position_of nam
 rust/crates/embedded/src/replica.rs	put	shell	writes both columns of the position into its one row
 rust/crates/embedded/src/replica.rs	require_replica_owner	shell	refuses a client whose scope is not the whole database
 rust/crates/embedded/src/replica.rs	storage	shell	words a storage error as the submission failure that undelivered gives it
-rust/crates/embedded/src/replica.rs	stored	shell	Reads the position row when replica_step::has_definition finds a generation and passes its binary columns to replica_step::both.
+rust/crates/embedded/src/replica.rs	stored	shell	Queries the position row only for a live definition at the cut according to has_definition and passes the binary columns to both.
 rust/crates/embedded/src/replica.rs	table	shell	names the table of the position
 rust/crates/embedded/src/scrub.rs	copy_tree	shell	Copies regular files and directories through the filesystem and rejects links and special files before replay.
 rust/crates/embedded/src/scrub.rs	inspect	shell	Runs the check on a private temporary copy and propagates cleanup errors before returning its result.

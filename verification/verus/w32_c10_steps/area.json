@@ -1,8 +1,7 @@
 {
   "summary": "Pure decisions for the pages of a replica.",
   "caller_sources": [
-    "rust/crates/embedded/src/replica.rs",
-    "rust/crates/typed-memory/src/durable/writer.rs"
+    "rust/crates/embedded/src/replica.rs"
   ],
   "flags": [
     "--edition",
@@ -109,12 +108,12 @@
       ]
     },
     "embedded_replica_definition": {
-      "defect": "Treats an observed generation as a missing position table.",
+      "defect": "Queries the position table after it was dropped.",
       "mutate": [
         {
           "file": "rust/crates/embedded/src/replica/replica_step.rs",
-          "find": "if entries[at].1.is_some() { return true; }",
-          "replace": "if entries[at].1.is_some() { return false; }"
+          "find": "    matches!(dropped, Some(false))",
+          "replace": "    dropped.is_some()"
         }
       ],
       "expect": [

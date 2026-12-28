@@ -1,0 +1,89 @@
+{
+  "summary": "Admission, replay and retention decisions of the embedded transaction fold.",
+  "caller_sources": [
+    "rust/crates/embedded/src/checkpoint.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::fold_step::retained": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::image_tip": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::matches_cut": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::complete_batches": "rust/crates/embedded/src/fold_step.rs"
+  },
+  "controls": {
+    "embedded_retained": {
+      "defect": "Drops the first retained commit and its answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    position >= floor\n",
+          "replace": "    position > floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_image_tip": {
+      "defect": "Opens a checkpoint for a different decision at the same sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    sequence == expected && ordinal == slot",
+          "replace": "    sequence == expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "image_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_matches_cut": {
+      "defect": "Installs registers from a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    same_database && at == expected",
+          "replace": "    at == expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "matches_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_complete_batches": {
+      "defect": "Discards table writes with no matching transaction batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    !orphaned && match last",
+          "replace": "    match last"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "complete_batches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

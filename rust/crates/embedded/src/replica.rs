@@ -98,8 +98,8 @@ fn put(position: &Position) -> Mutation {
 async fn stored(database: &Engine) -> Result<Option<Option<Position>>, InstallError> {
     let cut = database.cut();
     let name = table().table_ref();
-    let definition = database.head().meta.definition_at_version(&name, cut.basis.version()).filter(|entry| !entry.dropped);
-    if !replica_step::has_definition(&[(name, definition)]) { return Ok(None); }
+    let definition = database.head().meta.definition_at_version(&name, cut.basis.version()).map(|entry| entry.dropped);
+    if !replica_step::has_definition(definition) { return Ok(None); }
     let query = Query {
         predicate: Predicate {
             table: table(), partition_in: [ROW.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
@@ -193,10 +193,9 @@ mod tests {
     use super::replica_step::has_definition;
 
     #[test]
-    fn a_missing_generation_cannot_hide_a_later_definition() {
-        assert!(!has_definition::<u8, u64>(&[]));
-        assert!(!has_definition::<u8, u64>(&[(1, None), (2, None)]));
-        assert!(has_definition(&[(1, None), (2, Some(0u64))]));
-        assert!(has_definition(&[(1, Some(1u64)), (2, None)]));
+    fn only_a_live_definition_requires_a_position_read() {
+        assert!(!has_definition(None));
+        assert!(!has_definition(Some(true)));
+        assert!(has_definition(Some(false)));
     }
 }
