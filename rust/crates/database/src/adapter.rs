@@ -266,20 +266,24 @@ impl DatabaseHandle {
                 let live = records.state(erased, &committed, backups).await?;
                 let position = erased.position();
                 // The pass that owed the audit may have lost its due to another one that finished.
-                if let (rtdb_typed_model::purge::ErasureState::Pending { .. }, Some(dues)) = (&live, dues)
+                let pending = matches!(&live, rtdb_typed_model::purge::ErasureState::Pending { .. });
+                if let Some(dues) = adapter_step::audit_reporter(dues, pending)
                     && records.audit_owed(position).await?
                 {
                     dues.arm_erase(issuer, site.database).await?;
                 }
-                let review = rtdb_history::attachment::due::AfterErase::review_archive(issuer, position);
-                records.archive_settled(position, &committed, judged, live, async {
-                    let Some(dues) = dues else { return Ok(()) };
-                    dues.arm_after_erase(issuer, review, site.database).await
-                }).await?
+                let arm = Self::arm_archive_review(site, issuer, position);
+                records.archive_settled(position, &committed, judged, live, arm).await?
             }
         };
         Self::collect_purged(site, issuer, &state).await?;
         Ok(state)
+    }
+
+    async fn arm_archive_review(site: &rtdb_writer::EraseSite, issuer: uuid::Uuid, position: u64) -> Result<()> {
+        let Some(dues) = site.erase_dues() else { return Ok(()) };
+        let review = rtdb_history::attachment::due::AfterErase::review_archive(issuer, position);
+        dues.arm_after_erase(issuer, review, site.database).await
     }
 
     async fn collect_purged(

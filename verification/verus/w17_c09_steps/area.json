@@ -34,6 +34,8 @@
     "proof::wire_ipc_step::origin_agrees": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
     "proof::wire_ipc_step::valid_start": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
     "proof::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
+    "proof::adapter_step::audit_reporter": "rust/crates/database/src/adapter/adapter_step.rs",
+    "proof::adapter_step::collection_due": "rust/crates/database/src/adapter/adapter_step.rs",
     "proof::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
     "proof::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
     "proof::instant_step::reaches": "rust/crates/typed-model/src/instant/instant_step.rs",
@@ -797,6 +799,23 @@
         {
           "file": "rust/crates/keys/src/bucket/bucket_step.rs",
           "function": "is_in_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "database_audit_reporter": {
+      "defect": "Checks the audit for a settled erase and skips a pending one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "find": "    if pending { dues } else { None }",
+          "replace": "    if !pending { dues } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "function": "audit_reporter",
           "category": "postcondition not satisfied"
         }
       ]

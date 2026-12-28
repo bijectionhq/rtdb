@@ -53,12 +53,30 @@ pub(super) fn teller(retired: bool, unknown: bool, position: u64) -> Teller {
     }
 }
 
+/// Only a pending erase with a reporter needs a lookup of the outstanding audit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> pending && dues is Some,
+    out matches Some(reporter) ==> dues == Some(reporter),
+))]
+pub(super) fn audit_reporter<D>(dues: Option<D>, pending: bool) -> Option<D> {
+    if pending { dues } else { None }
+}
+
 /// Collection belongs to the live issuer only, even when the status came from a published receipt.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if purged && issuer == local { dues } else { None },
 ))]
 pub(super) fn collection_due<D>(dues: Option<D>, purged: bool, issuer: u128, local: u128) -> Option<D> {
     if !purged || issuer != local { None } else { dues }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_audit_lookup_requires_a_pending_erase_and_preserves_its_reporter() {
+    assert_eq!(audit_reporter(Some(7), true), Some(7));
+    assert_eq!(audit_reporter(Some(7), false), None);
+    assert_eq!(audit_reporter(None::<u8>, true), None);
+    assert_eq!(audit_reporter(None::<u8>, false), None);
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

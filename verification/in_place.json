@@ -25253,6 +25253,7 @@
     "rust/crates/database": {
       "required": {
         "rtdb_database::adapter::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
+        "rtdb_database::adapter::adapter_step::audit_reporter": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::collection_due": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
@@ -25383,6 +25384,12 @@
           "file": "rust/crates/database/src/head_choice.rs",
           "find": "    equal\n}",
           "replace": "    !equal\n}"
+        },
+        "database_audit_reporter": {
+          "function": "rtdb_database::adapter::adapter_step::audit_reporter",
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "find": "    if pending { dues } else { None }",
+          "replace": "    if !pending { dues } else { None }"
         },
         "database_collection_due": {
           "function": "rtdb_database::adapter::adapter_step::collection_due",

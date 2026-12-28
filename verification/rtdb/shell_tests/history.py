@@ -715,6 +715,8 @@ class HistoryShellTests(ShellCase):
             ("hosted status answers with the published receipt and arms its exact review before publication",
              "dues.arm_erase_collection(site.database).await?;", ""),
             ("hosted status answers with the published receipt and arms its exact review before publication",
+             "adapter_step::audit_reporter(dues, pending)", "adapter_step::audit_reporter(dues, true)"),
+            ("hosted status answers with the published receipt and arms its exact review before publication",
              "dues.arm_erase(issuer, site.database).await?;", ""),
             ("hosted status answers with the published receipt and arms its exact review before publication",
              "Some(purged) => purged,", "Some(_) => records.state(erased, &committed, held, |time| head.pins_before(time)).await?,"),

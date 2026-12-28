@@ -10025,14 +10025,15 @@ rust/crates/database/src/adapter.rs	adapter_tip_seal	shell	passes the call to th
 rust/crates/database/src/adapter.rs	adapter_writer	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	ancestor_erase_status	shell	finds the ancestor that holds the position and asks inherited_erase for its state
 rust/crates/database/src/adapter.rs	answers	shell	asks whether the ordinals hold the one asked for; adapter_step::answers_ordinal decides
+rust/crates/database/src/adapter.rs	arm_archive_review	shell	Registers the archive review for the issuer and position on the site’s reporter when one is installed.
 rust/crates/database/src/adapter.rs	collect_purged	shell	Passes receipt state and both database identities to collection_due and arms its returned reporter.
 rust/crates/database/src/adapter.rs	entry_answer	shell	asks whether the entry holds the ordinal; adapter_step::is_recorded decides
 rust/crates/database/src/adapter.rs	entry_state	shell	reads the live status of an entry, and once more what is kept where that fails
 rust/crates/database/src/adapter.rs	erase_status	shell	reads the live status; adapter_step::teller decides who else answers for the position
 rust/crates/database/src/adapter.rs	inherited_erase	shell	reads the records of the issuer and its births; kept_state gives the state
 rust/crates/database/src/adapter.rs	kept_state	shell	reads what the records keep of one position and passes each kind of answer on
-rust/crates/database/src/adapter.rs	last_word	shell	copies the state and the losses of a last word where answers admits it
-rust/crates/database/src/adapter.rs	live_erase_status	shell	Reads the committed receipt or settles live debts with review registration and arms only the reporter selected by collection_due.
+rust/crates/database/src/adapter.rs	last_word	shell	Returns the retired state when answers accepts the requested ordinal.
+rust/crates/database/src/adapter.rs	live_erase_status	shell	Uses audit_reporter before querying an outstanding audit, registers the archive review before publication and delegates collection to collect_purged.
 rust/crates/database/src/adapter.rs	raise_floor	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	read_cut_opening	shell	asks the followed replica for the opening of one cut where there is one, else the writer
 rust/crates/database/src/adapter.rs	read_parked_cut_opening	shell	asks the writer for the opening of one parked cut
