@@ -1,43 +1,44 @@
-//! Joins the two decisions that let log records, segments and their keys go below a durable root.
-//! [`super::basis`] decides the register's. Logkeeper's names the checkpoint on the public chain.
-
-use logkeeper_proto::Cause;
-use rtdb_log::{DatabaseLog, ProvenRoot, TrimBasis, proven_root::RootReadBack};
+//! A trim requires a registered root, fresh bytes, and the backend's cursor for those bytes.
+use bytes::Bytes;
+use rtdb_log::{DurableRoot, LogCursor, RtdbLog, StorageRefusal};
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
+use uuid::Uuid;
 
 use super::{CollectionRecords, basis::TrimEvidence};
 
-/// Why a checkpoint is no [`TrimBasis`] now. Every record stays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrimRefusal {
-    /// The root register does not select the checkpoint's root.
-    Unregistered,
-    /// A segment between the head and the checkpoint has no readable genesis, so the head cannot name the checkpoint again.
-    /// Only a newer root can replace the records.
-    Unnamed,
+#[async_trait::async_trait]
+pub trait RootReadBack: Send + Sync {
+    /// Read directly from storage and validate ownership and position before returning bytes.
+    async fn read_back(&self, database: Uuid, through: Lsn, digest: [u8; 32]) -> Result<Option<Bytes>>;
 }
 
+pub struct TrimBasis(DurableRoot);
+
+impl TrimBasis {
+    pub fn cursor(&self) -> &LogCursor { self.0.cursor() }
+    pub fn digest(&self) -> [u8; 32] { self.0.digest() }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrimRefusal { Unregistered, Unnamed }
+
 impl CollectionRecords<'_> {
-    /// Decides whether the log records of `log`'s database may go below a checkpoint. A publication or a park's seal names a
-    /// root, but only the register protects its files past the writer epoch that uploaded them, so the register must select
-    /// it now. `roots` then reads its object back as this database's root, whose digest, position and chain must be the
-    /// checkpoint's. Last, Logkeeper verifies the evidence and finds the checkpoint on the chain that the public head names.
-    /// It never reads the root. Nothing else makes a [`TrimBasis`], and no log record goes without one while its log is open.
     pub async fn trim_basis(
-        &self, log: &DatabaseLog, evidence: TrimEvidence, roots: &dyn RootReadBack,
+        &self, log: &dyn RtdbLog, evidence: TrimEvidence, roots: &dyn RootReadBack,
     ) -> Result<std::result::Result<TrimBasis, TrimRefusal>> {
-        let register = self.read_root_register(log.database()).await?;
+        let id = evidence.checkpoint().cursor().database();
+        let register = self.read_root_register(id.uuid()).await?;
         let Some(selected) = register.and_then(|register| register.select(evidence)) else {
             return Ok(Err(TrimRefusal::Unregistered));
         };
-        let root = ProvenRoot::of_checkpoint(roots, selected.checkpoint()).await.map_err(rtdb_log::log_error)?;
-        let cut = selected.basis(root.cut().through).ok_or_else(|| Anomaly::from_code(
-            crate::errors::ROOT_REGISTRY, "The object of the checkpoint that replaces these records holds another cut",
-        ))?;
-        match log.confirm_trim(cut, &root).await {
-            Ok(basis) => Ok(Ok(basis)),
-            Err(Cause::NotFound | Cause::Punctured | Cause::Lapsed) => Ok(Err(TrimRefusal::Unnamed)),
-            Err(error) => Err(rtdb_log::log_error(error)),
+        let root = selected.checkpoint();
+        let bytes = roots.read_back(id.uuid(), root.cursor().through(), root.digest()).await?;
+        if !bytes.is_some_and(|image| root.matches(&image)) {
+            return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The registered root could not be read back intact"));
         }
+        let installed = log.durable_root(id).await.map_err(StorageRefusal::anomaly)?;
+        if installed.as_ref() != Some(root) { return Ok(Err(TrimRefusal::Unnamed)); }
+        Ok(Ok(TrimBasis(selected.into_root())))
     }
 }

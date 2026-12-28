@@ -564,7 +564,7 @@ mod tests {
         // An unverified / mismatched push for another database never advances this follower.
         let wrong_db = DatabaseId::from(Uuid::from_u128(0x999));
         let wrong_proof = QuorumProofRef::verified(segment_id, writer_epoch, [0xaa; 32], 3).unwrap();
-        let wrong_notif = PushBatchNotification::new(wrong_db, logkeeper_contract::Lsn(99), Cut::new(wrong_db.0, 99), wrong_proof).unwrap();
+        let wrong_notif = PushBatchNotification::new(wrong_db, rtdb_storage_encoding::coord::Lsn(99), Cut::new(wrong_db.0, 99), wrong_proof).unwrap();
         assert_eq!(hub.publish(wrong_notif), PublishOutcome::NoSubscribers);
         assert_eq!(follower.head().unwrap().cut().basis.position(), initial_cut);
 

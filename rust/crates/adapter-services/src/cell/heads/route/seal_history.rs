@@ -1,4 +1,4 @@
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_seal_history::{HistoryError, HistoryStart};
 use rtdb_frame_evidence::retained::PAGE_RESTORES;
 use rtdb_storage_encoding::coord::TerminalCut;

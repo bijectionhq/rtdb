@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use {logkeeper_contract::Checkpoint, logkeeper_primitives::digest_eq};
+use logkeeper_contract::Checkpoint;
 #[cfg(verus_keep_ghost)]
 use logkeeper_contract::NO_ROOT;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
@@ -316,7 +316,7 @@ pub(super) fn contains(entries: &[CoveredRoot], root: RegisteredRoot) -> bool {
     let Ok(i) = find(entries, root.0) else { return false; };
     #[cfg(verus_keep_ghost)]
     proof! { unique(entries@, i as int, root); }
-    digest_eq(&entries[i].root.1, &root.1)
+    entries[i].root.1 == root.1
 }
 
 #[cfg(verus_keep_ghost)]
@@ -484,7 +484,7 @@ fn apply(entries: &mut Vec<CoveredRoot>, entry: CoveredRoot) -> bool {
                 true
             } else {
                 let old = &entries[i];
-                matches!(old.evidence, Coverage::Seal { .. }) || digest_eq(&old.root.1, &entry.root.1)
+                matches!(old.evidence, Coverage::Seal { .. }) || old.root.1 == entry.root.1
             }
         }
     }
@@ -542,7 +542,7 @@ impl RootHistory {
         let Some(root) = newest else { return false; };
         if !contains(&self.covered, root) { return false; }
         let Some(held) = winner else { return true; };
-        held.0 != root.0 || !digest_eq(&held.1, &root.1)
+        held.0 != root.0 || held.1 != root.1
     }
 
     /// A root without its publication in the replay still needs the register's hold.

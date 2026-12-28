@@ -16,7 +16,8 @@ mod root_step;
 use std::{convert::Infallible, future::Future, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_proto::{Head, Cause, Versioned, WriteFailure};
+#[cfg(test)]
+use logkeeper_proto::Head;
 use rtdb_domain::names::CellName;
 use rtdb_effects::plan::drive;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
@@ -28,7 +29,8 @@ use rtdb_store::register::{Cell, Db};
 use crate::maintenance::due_store::DueStore;
 use rtdb_cell_registers::records::Pool;
 use uuid::Uuid;
-use rtdb_log::{PoolLog, RootBasis, log_error, write_error};
+use rtdb_cell_registers::pool_logs::ScopedLog;
+use rtdb_log::{RootBasis, State, MutationError, StorageRefusal};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
 use super::history::ReplacementRoot;
@@ -47,7 +49,7 @@ use crate::{databases::WriterDatabases, lifecycle::{birth_maintenance, seats::{B
 pub struct ImportedRoots {
     cell: Cell,
     databases: Arc<dyn WriterDatabases>,
-    log: PoolLog,
+    log: ScopedLog,
     registers: DueStore,
     /// The name this node arms timers under.
     node: String,
@@ -56,7 +58,7 @@ pub struct ImportedRoots {
 impl ImportedRoots {
     /// The replacements are born in `cell`, `databases` is the storage domain the replacement's writers open in, `log` the
     /// pool log its head is created in, and `registers` the pool's timers, which `node` arms.
-    pub fn new(cell: Cell, databases: Arc<dyn WriterDatabases>, log: PoolLog, registers: DueStore, node: String) -> Self {
+    pub fn new(cell: Cell, databases: Arc<dyn WriterDatabases>, log: ScopedLog, registers: DueStore, node: String) -> Self {
         Self { cell, databases, log, registers, node }
     }
 
@@ -71,7 +73,7 @@ impl ImportedRoots {
     async fn recording<T>(&self, replacement: Uuid, write: impl Future<Output = Result<T>> + Send) -> Result<T> {
         let opener = self.databases.opener();
         let armed = async {
-            let pool = Pool::new(self.log.database(replacement).db.pool.name.as_str());
+            let pool = Pool::new(self.log.scope.pool.name.as_str());
             arm_late_birth(&self.registers, &self.log, opener, &pool, &self.node, Db(replacement)).await?;
             write.await
         };
@@ -116,7 +118,7 @@ impl ImportedRoots {
 impl ReplacementRoot for ImportedRoots {
     async fn reopen(&self, replacement: Uuid, binding: &ImageBinding, image: &CertifiedImage) -> Result<[u8; 32]> {
         let cold = self.published(replacement, binding, image).await?.ok_or_else(another_birth)?;
-        Ok(logkeeper_contract::root_digest(&cold.root))
+        Ok(rtdb_log::root_digest(&cold.root))
     }
 
     async fn inherit(&self, replacement: Uuid, founder: Uuid, replaced: &ReplacedRegions) -> Result<()> {
@@ -145,7 +147,7 @@ impl ReplacementRoot for ImportedRoots {
         }
         let port = |act| async move { Ok::<_, Infallible>(self.birth_act(birth, act).await.unwrap_or_else(Told::Failed)) };
         let Ok(end) = drive(replacement_run::begin(), port).await;
-        end.map(|(cold, _)| logkeeper_contract::root_digest(&cold.root)).map_err(|why| birth_error(*replacement, why))
+        end.map(|(cold, _)| rtdb_log::root_digest(&cold.root)).map_err(|why| birth_error(*replacement, why))
     }
 }
 
@@ -161,23 +163,32 @@ fn birth_error(replacement: Uuid, unfinished: Unfinished<Anomaly>) -> Anomaly {
 }
 
 /// The replacement's root with the head that stands on it.
-type Born = (ColdImage, Versioned<Head>);
+type Born = (ColdImage, State);
 
 impl ImportedRoots {
     /// The parked head on `cold`, created now or by an earlier attempt. `None` if the head is another one.
     async fn stand_head(&self, replacement: Uuid, image: &CertifiedImage, cold: ColdImage) -> Result<Option<Born>> {
         let ColdRoot::Imported(imported) = cold.decode()? else { return Ok(None) };
-        let log = self.log.database(replacement);
-        let (evidence, head) = match log.create(cold.root.clone()).await {
-            Ok(head) => (root_step::HeadEvidence::Created, head),
-            Err(WriteFailure::Definite(Cause::Exists)) => {
-                let head = log.observe_head().await.map_err(log_error)?.into_head();
-                let same = matches!(&head.value, Head::Sealed { cut, proof: logkeeper_proto::DurablePoint::Empty } if *cut == cold.cut());
-                (root_step::HeadEvidence::Reopened(same), head)
-            }
-            Err(error) => return Err(write_error(error)),
-        };
-        Ok(root_step::select_head(evidence, cold, head))
+        if imported.predecessor() != image.database() { return Ok(None); }
+        let id = rtdb_storage_encoding::coord::DatabaseId::from(replacement);
+        let digest = rtdb_log::root_digest(&cold.root);
+        let log = self.log.log.as_ref();
+        match log.birth(id, digest).await {
+            Ok(()) | Err(MutationError::Refused(StorageRefusal::AlreadyExists)) => {}
+            Err(error) => return Err(error.anomaly()),
+        }
+        let Some(head) = log.state(id).await.map_err(StorageRefusal::anomaly)? else { return Ok(None) };
+        if !matches!(head, State::Parked { through, digest: current } if through.0 == 0 && current == digest) {
+            return Ok(None);
+        }
+        let records = self.registers.control_records();
+        let db = rtdb_store::register::Db(replacement);
+        let standing = rtdb_cell_registers::standing::Standing::at_birth();
+        if records.create_standing(&self.cell, db, None, &standing).await?.applied().is_none() {
+            let Some(row) = records.read_standing(&self.cell, db).await? else { return Ok(None) };
+            if row.value.standing()? != standing || row.value.loss().is_some() { return Ok(None); }
+        }
+        Ok(Some((cold, head)))
     }
 
     /// Carries out one act of `birth`. An error says nothing of whether a write landed.
@@ -231,7 +242,7 @@ impl ImportedRoots {
     }
 
     async fn arm_birth_maintenance(&self, replacement: Uuid, (cold, head): Born) -> Result<Told<ColdImage, Born, Anomaly>> {
-        let log = self.log.database(replacement);
+        let log = self.log.scope.db(replacement);
         birth_maintenance::arm(&self.registers, self.databases.as_ref(), &log, &head, Succession::Region, &self.node).await?;
         Ok(Told::Armed((cold, head)))
     }
@@ -396,7 +407,7 @@ pub(in crate::lifecycle) mod tests {
         let cold = cell.storage().import_image(REPLACEMENT, &image, &binding, &CellName::try_from("cell".to_owned()).unwrap()).await.unwrap();
         put_birth_root(cell.store().as_ref(), REPLACEMENT, &cold, None).await.unwrap();
         let first = roots.bear(&birth(REPLACEMENT)).await.unwrap();
-        assert_eq!(first, logkeeper_contract::root_digest(&cold.root));
+        assert_eq!(first, rtdb_log::root_digest(&cold.root));
         assert_eq!(roots.reopen(REPLACEMENT, &binding, &image).await.unwrap(), first);
         assert!(roots.reopen(REPLACEMENT, &image.binding([8; 32]), &image).await.is_err());
         assert_eq!(roots.bear(&birth(REPLACEMENT)).await.unwrap(), first, "an exact retry names the published birth root");

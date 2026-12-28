@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rtdb_cell_registers::registers::Registers;
 use bijection_effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_effects::Effects;
-use rtdb_host::{KeyHomeMedia, LogKeyMedia};
+use rtdb_host::KeyHomeMedia;
 use rtdb_host::providers::{
     Certification, ControlProviders, DomainMedia, FollowerProviders, IngressProviders, Keys, NodeProviders,
     OpenedObjects, Providers, StorageMedia, WorkerProviders,
@@ -20,13 +20,12 @@ use rtdb_net::{MemberNetwork, Network, TcpNetwork};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 
-use crate::config::{FollowerSpec, NodeSpec, Runtime};
-use rtdb_deploy_config::{CertificateFiles, FollowerProcess, IngressProcess, LocalProcess, Process};
+use crate::config::Runtime;
+use rtdb_deploy_config::{CertificateFiles, IngressProcess, LocalProcess, Process};
 use crate::deployment::{CloudObjects, Deployment, IdentitySource};
 use crate::secret::Environment;
 use standing_step::{Phase, hand_off_at, next_change, phase};
 
-mod evidence;
 mod head_look;
 mod key_home;
 mod cloud;
@@ -42,7 +41,7 @@ mod providers_step;
 use providers_step::{self as step, LocalPair, Role};
 
 pub(crate) use head_look::{look_at_head, look_at_signed_birth};
-pub use keepers::{KeeperTransport, keeper_zones};
+pub use keepers::{HostedLogs, PoolConnection};
 pub use recovery::{DeclaredLossReader, DeclaredLossSource};
 pub use registers::{attest_destroyed_store, bind_pool_domain, move_domain_media, pool_domains};
 
@@ -94,12 +93,12 @@ async fn bind_aws(settings: &AwsSettings, effects: &Effects) -> Result<Aws> {
 /// domain with key retirement and client TLS; a worker opens storage with a shared key service and no retirement; a
 /// read follower opens keepers and storage with a shared key service and no retirement; the ingress opens its dedicated identity, client trust and registers; control opens a control-pool identity and registers.
 /// The deployment's cloud uses are bound once, here, for every provider of the process.
-pub async fn providers(deployment: &Deployment, process: &Process<Runtime>, effects: Effects) -> Result<Providers> {
+pub async fn providers(deployment: &Deployment, process: &Process<Runtime>, effects: Effects, logs: Arc<HostedLogs>) -> Result<Providers> {
     let bound = Bound::open(deployment, effects).await?;
     match process {
-        Process::Node(node) => Ok(Providers::Node(node_providers(&bound, node.scale()?, identity(&bound).await?).await?)),
+        Process::Node(_) => Ok(Providers::Node(node_providers(&bound, logs, identity(&bound).await?).await?)),
         Process::Worker(_) => worker_providers(&bound).await,
-        Process::Follower(follower) => follower_providers(&bound, follower).await,
+        Process::Follower(_) => follower_providers(&bound, logs).await,
         Process::Ingress(ingress) => ingress_providers(&bound, ingress).await,
         Process::Control(_) => Ok(Providers::Control(control_providers(&bound, identity(&bound).await?).await?)),
         Process::Local(_) => Err(crate::config::invalid("process.local has both control and node providers")),
@@ -108,7 +107,7 @@ pub async fn providers(deployment: &Deployment, process: &Process<Runtime>, effe
 
 /// Opens the Control and Node providers for one local cell, in that order.
 pub async fn local_providers(
-    deployment: &Deployment, process: &LocalProcess<Runtime>, effects: Effects,
+    deployment: &Deployment, process: &LocalProcess<Runtime>, effects: Effects, logs: Arc<HostedLogs>,
 ) -> Result<(Providers, Providers)> {
     let Deployment::Local(local) = deployment else {
         return Err(crate::config::invalid("process.local requires deployment.local"));
@@ -125,33 +124,21 @@ pub async fn local_providers(
             return Err(crate::config::invalid("process.local requires control-pool and data-pool identities of the same cell")),
     }
     let control = control_providers(&bound, control).await?;
-    let node = node_providers(&bound, process.node.scale()?, node).await?;
+    let node = node_providers(&bound, logs, node).await?;
     Ok((Providers::Control(control), Providers::Node(node)))
 }
 
 /// A node's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
 /// identity, the storage domain's media under the domain's key home, and the cell's client certificate.
 async fn node_providers(
-    bound: &Bound<'_>, scale: rtdb_log::keeper::Scale, (identity, certification): (NodeIdentity, Certification),
+    bound: &Bound<'_>, logs: Arc<HostedLogs>, (identity, certification): (NodeIdentity, Certification),
 ) -> Result<NodeProviders> {
     let deployment = bound.deployment();
     let effects = bound.effects().clone();
-    let (registers, heads, hints) = registers::with_log_objects(bound).await?;
+    let registers = register_store(bound).await?;
     let records = rtdb_cell_registers::records::ControlRecords::new(registers.clone());
     let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
-    let log_keys = log_key_home(bound).await?;
-    let segment_keys = log_keys.segment_keys().await?;
-    let (zones, replication) = deployment.keeper_topology()?;
-    let (log, transport) = keepers::open(
-        &identity, key_home.domain(), hints, scale, zones, replication, &effects,
-    )?;
-    // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
-    // across it.
-    if let (Certification::Renewed(renewal), Some(transport)) = (&certification, transport) {
-        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
-    }
     let domain = domain_media(bound, &key_home, &identity.scope()).await?;
-    let keeper_verifier = log.verifier(keepers::ca_verifier(identity.trust(), deployment.retired_trust(), effects.wall().as_ref())?);
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
     let region_recovery = recovery::node_ports(
@@ -163,12 +150,8 @@ async fn node_providers(
         identity,
         certification,
         registers,
-        heads,
-        log,
-        keeper_verifier,
-        pool_keks: LogKeyMedia::pool_keks(Arc::clone(&segment_keys)),
-        segment_keys,
-        log_key_home: log_keys.node_home().await?,
+        pool_keks: logs.pool_keks.clone(),
+        logs,
         domain,
         region_recovery,
         network,
@@ -198,26 +181,15 @@ async fn worker_providers(bound: &Bound<'_>) -> Result<Providers> {
 /// A read follower's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
 /// identity, the storage domain's objects with a shared key service (no key retirement, no provider retirement
 /// handle), and the key home's due-signing and session-state keys.
-async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Result<Providers> {
+async fn follower_providers(bound: &Bound<'_>, logs: Arc<HostedLogs>) -> Result<Providers> {
     let deployment = bound.deployment();
     let effects = bound.effects().clone();
-    let scale = follower.scale()?;
     let (identity, certification) = identity(bound).await?;
-    let (registers, heads, hints) = registers::with_log_objects(bound).await?;
+    let registers = register_store(bound).await?;
     let records = rtdb_cell_registers::records::ControlRecords::new(registers.clone());
     let key_home = bound_key_home(bound, &records, &identity.scope()).await?;
-    let log_keys = log_key_home(bound).await?;
-    let segment_keys = log_keys.segment_keys().await?;
-    let (zones, replication) = deployment.keeper_topology()?;
-    let (log, transport) = keepers::open(
-        &identity, key_home.domain(), hints, scale, zones, replication, &effects,
-    )?;
-    if let (Certification::Renewed(renewal), Some(transport)) = (&certification, transport) {
-        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
-    }
     let scope = identity.scope();
     let storage = worker_storage_media(bound, &key_home, &scope).await?;
-    let keeper_verifier = log.verifier(keepers::ca_verifier(identity.trust(), deployment.retired_trust(), effects.wall().as_ref())?);
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let cloudwatch = bound.cloudwatch()?;
     Ok(Providers::Follower(FollowerProviders {
@@ -228,11 +200,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
         identity,
         certification,
         registers,
-        heads,
-        log,
-        keeper_verifier,
-        segment_keys,
-        log_key_home: log_keys.node_home().await?,
+        logs,
         storage,
         network,
     }))
@@ -261,14 +229,13 @@ async fn control_providers(
     bound: &Bound<'_>, (identity, certification): (NodeIdentity, Certification),
 ) -> Result<ControlProviders> {
     let effects = bound.effects().clone();
-    let (registers, heads, _) = registers::with_log_objects(bound).await?;
+    let registers = register_store(bound).await?;
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     Ok(ControlProviders {
         effects,
         identity,
         certification,
         registers,
-        heads: rtdb_log::scoped_head::HeadCensus::new(heads),
         region_recovery: recovery::control_ports(bound)?,
         network,
     })
@@ -431,12 +398,6 @@ pub async fn register_store(bound: &Bound<'_>) -> Result<rtdb_blob::RegisterSpac
 /// The key home of the deployment's storage domain.
 pub async fn key_home(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
     key_home::open(bound).await
-}
-
-/// The key home of the log of the deployment's storage domain, for a node or a follower. Its caller has confirmed the pool's
-/// domain and media ([`bound_key_home`]), which name these buckets too.
-pub async fn log_key_home(bound: &Bound<'_>) -> Result<LogKeyMedia> {
-    key_home::open_log(bound).await
 }
 
 /// The key home of `scope`'s pool, opened only where the pool is bound to the domain and the media this deployment names.

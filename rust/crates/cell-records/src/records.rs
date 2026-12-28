@@ -12,7 +12,7 @@ pub use control_family::{ControlFamily, CreateOnlyScope, MembershipHistory};
 const OWNER: Owner = rtdb_register_schema::register_owner!();
 
 impl ControlFamily {
-    pub const ALL: [Self; 53] = [
+    pub const ALL: [Self; 52] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -58,11 +58,10 @@ impl ControlFamily {
         Self::LifecycleRetry,
         Self::RegionImport,
         Self::StoreAdmission,
-        Self::PoolSegmentHold,
         Self::EndedDatabase,
         Self::UnbornBirth,
         Self::PoolKekOrder,
-        Self::PoolClockStatement,
+        Self::PoolClockPolicy,
         Self::ServedLog,
         Self::ServedExit,
         Self::ServedLogGivenUp,

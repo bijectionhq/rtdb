@@ -7,10 +7,10 @@
 use std::sync::Arc;
 
 use futures::{StreamExt, stream::BoxStream};
-use logkeeper::{Clock as _, LogBackend, ReadConsistency};
+use logkeeper::{LogBackend, ReadConsistency};
 use rtdb_domain::placement::Scope;
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
-use rtdb_value::timestamp::Timestamp;
+use rtdb_domain::time::{TimeOracle, TimeWindow};
 
 mod admin;
 pub mod errors;
@@ -21,26 +21,13 @@ mod refusal;
 mod stream;
 mod writer;
 
-pub use admin::{Admin, Operator, OperatorError, SourceId, StoreId};
+pub use admin::{Admin, Operator, OperatorError, SourceId, StoreId, destruction_message};
 pub use frame::{AppendBatch, Frame, FRAME_HEADER_BYTES};
 pub use proof::{DurableRoot, LogCursor, LostCut, root_digest};
 pub use refusal::{MutationError, StorageRefusal};
 pub use rtdb_frame_evidence::commit_proof::{CommitProof, ProofKind};
 pub use stream::{CommitHint, CommitPage, CommitStream, FeedCursor};
 pub use writer::{AppendOutcome, Claim, Generation, RollReason, Settlement, VerifiedAppend, Writer};
-
-/// A conservative lower bound in microseconds. Only the authenticated clock may issue it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct TrustedTime(Timestamp);
-
-impl TrustedTime {
-    pub fn lower(self) -> Timestamp { self.0 }
-
-    fn from_reading(reading: i64, max_ahead_us: u64) -> Result<Self, StorageRefusal> {
-        let lower = reading.checked_sub_unsigned(max_ahead_us).ok_or(StorageRefusal::Invalid)?;
-        Ok(Self(Timestamp(lower)))
-    }
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum State {
@@ -59,7 +46,7 @@ pub struct WriteReadiness {
 pub type Frames = BoxStream<'static, Result<(Lsn, Frame), StorageRefusal>>;
 
 #[async_trait::async_trait]
-pub trait RtdbLog: Send + Sync {
+pub trait RtdbLog: TimeOracle {
     async fn readiness(&self) -> WriteReadiness;
     async fn birth(&self, database: DatabaseId, digest: [u8; 32]) -> Result<(), MutationError>;
     async fn open_writer(&self, database: DatabaseId) -> Result<Writer, MutationError>;
@@ -67,7 +54,6 @@ pub trait RtdbLog: Send + Sync {
     async fn state(&self, database: DatabaseId) -> Result<Option<State>, StorageRefusal>;
     async fn tip(&self, database: DatabaseId) -> Result<Lsn, StorageRefusal>;
     async fn durable_root(&self, database: DatabaseId) -> Result<Option<DurableRoot>, StorageRefusal>;
-    async fn trusted_time(&self) -> Result<TrustedTime, StorageRefusal>;
     async fn settle(&self, claim: &Claim) -> Result<Settlement, StorageRefusal>;
     fn read(&self, database: DatabaseId, first: Lsn, through: Lsn) -> Result<Frames, StorageRefusal>;
     fn verify_commit_proof(&self, database: DatabaseId, proof: &CommitProof) -> Result<LogCursor, StorageRefusal>;
@@ -80,21 +66,21 @@ pub trait RtdbLog: Send + Sync {
 /// The backend and immutable deployment policy are the only inputs retained across calls.
 pub struct Adapter {
     backend: Arc<dyn LogBackend>,
-    max_ahead_us: u64,
+    max_skew_us: u64,
 }
 
 impl Adapter {
-    pub fn hosted(client: logkeeper::Log, scope: &Scope, max_ahead_us: u64) -> Result<Self, StorageRefusal> {
+    pub fn hosted(client: logkeeper::Log, scope: &Scope, max_skew_us: u64) -> Result<Self, StorageRefusal> {
         let actual = client.log_ref_of(logkeeper::LogId(0));
         let expected = log_address::group_ref(scope);
         if actual.cluster != expected.cluster || actual.owner != expected.owner {
             return Err(StorageRefusal::Unauthorized);
         }
-        Ok(Self::bind(client, max_ahead_us))
+        Ok(Self::bind(client, max_skew_us))
     }
 
-    pub fn bind(backend: impl LogBackend + 'static, max_ahead_us: u64) -> Self {
-        Self { backend: Arc::new(backend), max_ahead_us }
+    pub fn bind(backend: impl LogBackend + 'static, max_skew_us: u64) -> Self {
+        Self { backend: Arc::new(backend), max_skew_us }
     }
 
     fn address(&self, database: DatabaseId) -> logkeeper::LogRef {
@@ -146,14 +132,6 @@ impl RtdbLog for Adapter {
         Ok(self.backend.durable_root(log_address::log_id(database.uuid())).await?.map(Into::into))
     }
 
-    async fn trusted_time(&self) -> Result<TrustedTime, StorageRefusal> {
-        let address = self.backend.log_ref_of(logkeeper::LogId(0));
-        let group = logkeeper::GroupRef { cluster: address.cluster, owner: address.owner };
-        let round = self.backend.client().witness(&group).await
-            .map_err(|error| error.refusal(logkeeper::Lsn(0)))?;
-        TrustedTime::from_reading(round.time.lo, self.max_ahead_us)
-    }
-
     async fn settle(&self, claim: &Claim) -> Result<Settlement, StorageRefusal> {
         Ok(self.backend.reader().settle(&claim.0).await?.into())
     }
@@ -191,13 +169,49 @@ impl RtdbLog for Adapter {
     fn admin(&self) -> Admin { Admin(self.backend.admin()) }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+impl Adapter {
+    async fn sample(&self) -> Result<TimeWindow, StorageRefusal> {
+        let address = self.backend.log_ref_of(logkeeper::LogId(0));
+        let group = logkeeper::GroupRef { cluster: address.cluster, owner: address.owner };
+        let round = self.backend.client().witness(&group).await
+            .map_err(|error| error.refusal(logkeeper::Lsn(0)))?;
+        let mut ahead = self.max_skew_us;
+        let mut behind = self.max_skew_us;
+        if round.answers.is_empty() || round.time.lo > round.time.hi {
+            return Err(StorageRefusal::IntegrityFault);
+        }
+        for answer in round.answers {
+            if !answer.clock_bounds.is_valid() { return Err(StorageRefusal::IntegrityFault); }
+            ahead = ahead.max(answer.clock_bounds.max_ahead_us);
+            behind = behind.max(answer.clock_bounds.max_behind_us);
+        }
+        TimeWindow::from_readings(round.time.lo, round.time.hi, ahead, behind).ok_or(StorageRefusal::Invalid)
+    }
+}
 
-    #[test]
-    fn clock_margin_is_applied_once_and_never_wraps() {
-        assert_eq!(TrustedTime::from_reading(20, 7).unwrap().lower(), Timestamp(13));
-        assert_eq!(TrustedTime::from_reading(i64::MIN, 1), Err(StorageRefusal::Invalid));
+impl TimeOracle for Adapter {
+    fn time_window(&self) -> futures::future::BoxFuture<'_, rtdb_value::error::Result<TimeWindow>> {
+        Box::pin(async move { self.sample().await.map_err(StorageRefusal::anomaly) })
+    }
+}
+
+/// Process-owned cluster configuration and renewable credentials for one owner.
+/// Logkeeper supervises connections and renewal for the lifetime of the client.
+#[cfg(feature = "stream")]
+pub struct ClusterConnection {
+    pub bootstrap: Arc<logkeeper::ClusterBootstrap>,
+    pub credentials: logkeeper::NodeCredentials,
+}
+
+#[cfg(feature = "stream")]
+impl ClusterConnection {
+    pub async fn connect(&self, scope: &Scope, max_skew_us: u64) -> Result<Adapter, StorageRefusal> {
+        let client = logkeeper::Log::connect(&self.bootstrap, self.credentials.clone()).await
+            .map_err(|why| match why {
+                logkeeper::ConnectError::Identity(_) => StorageRefusal::Unauthorized,
+                logkeeper::ConnectError::Config(_) => StorageRefusal::Invalid,
+                logkeeper::ConnectError::NoExecutor => StorageRefusal::Transient,
+            })?;
+        Adapter::hosted(client, scope, max_skew_us)
     }
 }

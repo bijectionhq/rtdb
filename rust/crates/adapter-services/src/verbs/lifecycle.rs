@@ -5,7 +5,7 @@ use rtdb_adapter_api::carried;
 use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeSet;
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use prost::Message;
 use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{Db};

@@ -32,7 +32,6 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::database_runtime;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
-use rtdb_cell_custody::pools::PoolCustody;
 use crate::process::{PoolGrpc, PoolSeat, followed_attachment, follower_opener, staged_session_state_keyring};
 use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
@@ -143,7 +142,7 @@ pub(crate) fn served_by_pool(
 /// member record names its peer address.
 pub(crate) async fn start_follower(sections: FollowerSections, providers: FollowerProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let FollowerProviders {
-        effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, log_key_home,
+        effects, cloudwatch, identity, certification, registers: store, logs: directory,
         storage, due_keys, session_state, network,
     } = providers;
     let FollowerSections {
@@ -162,11 +161,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     // A follower writes nothing, so nodes of its pool keep what it serves, and it does not start until one can.
     let claims = served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)?;
     let opened_media = storage.opened.clone();
-    let logs = PoolCustody::over(&identity, &storage.domain, log, heads, records, limits, scale, keeper_verifier,
-        segment_keys, None, None, runtime.frame_facts(), &effects, Some(claims.clone()))?;
-    if let Err(error) = logs.tier().refresh_keepers().await.map_err(rtdb_log::log_error) {
-        tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
-    }
+    let logs = crate::process::connect_pool(&cell, &pool, &storage.domain, directory, records, &effects).await?;
     claims.open().await?;
     let grants = rtdb_cell_registers::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());
     let roots = rtdb_auth::policy_cache::signer_watch::SignerWatch::with_proof_clock(
@@ -197,7 +192,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let configured_cache = configuration.disk_cache.is_some();
     let adapter = Arc::new(FollowerAdapter::new(node.clone(), pool.as_str().to_owned(), Arc::clone(&memory)));
     let pool_data = rtdb_adapter_services::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads) };
-    let placed = HostedOptions { pool_data: Some(pool_data), key_homes: vec![storage.key_home.clone(), log_key_home], ..Default::default() };
+    let placed = HostedOptions { pool_data: Some(pool_data), key_homes: vec![storage.key_home.clone()], ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
     let ((server, mut server_driver), ()) = Box::pin(ServerDriver::open_hosted_application_with(
         configuration, allocation_limit_bytes, Arc::clone(&memory), session_state, effects.clone(), network.clone(),
@@ -254,10 +249,6 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         let clock = Arc::clone(effects.monotonic());
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
-    }
-    {
-        let (logs, cancellation) = (Arc::clone(&logs), cancellation.clone());
-        driver.spawn(async move { crate::process::run_keepers(&logs, cancellation).await; Ok(()) });
     }
     driver.watch(server_driver.export());
     driver.spawn(server_driver.run());

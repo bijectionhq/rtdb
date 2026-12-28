@@ -43,7 +43,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameHeader};
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::error::{Anomaly, Code, FaultKind, Kind, Result};

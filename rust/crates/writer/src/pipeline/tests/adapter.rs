@@ -3764,7 +3764,7 @@ async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() 
     let (typed, seal) = typed.await.unwrap().unwrap();
     assert_eq!(typed.basis.position(), plain.basis.position() + 1, "the typed submit follows the write queued before it");
     let seal = frame_sealed_exactly(seal, typed.basis.position());
-    assert!(seal.holds(rtdb_log::physical::Lsn(plain.basis.position())), "one batch holds both frames");
+    assert!(seal.holds(rtdb_storage_encoding::coord::Lsn(plain.basis.position())), "one batch holds both frames");
 }
 
 #[tokio::test]
@@ -4290,7 +4290,7 @@ fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64
     let seal = exact.seal.expect("an exact seal");
     assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");
     assert!(seal.span_valid(exact.genesis.base), "a batch of its segment");
-    assert!(seal.holds(rtdb_log::physical::Lsn(position)), "the batch holds the cut");
+    assert!(seal.holds(rtdb_storage_encoding::coord::Lsn(position)), "the batch holds the cut");
     seal
 }
 
@@ -4335,7 +4335,7 @@ async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
         let request = submission(&cell, &leader, retry, vec![], ops);
         let receipt = submit(&mut leader, epoch, request).await;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
-        follower.catch_up_to(rtdb_log::physical::Lsn(receipt.basis.position())).await.unwrap();
+        follower.catch_up_to(rtdb_storage_encoding::coord::Lsn(receipt.basis.position())).await.unwrap();
     }
 
     let head = leader.head();

@@ -74,7 +74,7 @@ impl Family {
             born: &[C::Route, C::NameBinding, C::GenesisDatabase],
             hosts: &[C::Route, C::RoutePoolReference, C::Quarantine],
             lifecycle: &[
-                C::RouteJournal, C::RoutePoolClosure, C::RoutePoolDrain, C::PoolSegmentHold, C::DropEvidence, C::TerminalSealEvidence,
+                C::RouteJournal, C::RoutePoolClosure, C::RoutePoolDrain, C::DropEvidence, C::TerminalSealEvidence,
                 C::QuarantineEvidence, C::ParkedSeal,
             ],
         };

@@ -3,7 +3,7 @@
 use rtdb_value::error::public;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_keys::{keyrings::key_error, names::{KeyringId, UnitSeal}};
-use rtdb_log::Witnessed;
+use crate::deadline::Observation;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
@@ -44,8 +44,8 @@ impl CollectionRecords<'_> {
     /// A writer that slept longer still gets no claim, because the disposal closed them, so it stores nothing. What stands
     /// here is a claim that was refused, or an upload whose claim is older than that mark. An erase job has a mark of its own,
     /// and its refused claims are released here too.
-    pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Witnessed) -> Result<LateWrites> {
-        if !settled.lease_deadline.after_late_writes().is_some_and(|end| end.judge(now) == rtdb_log::DeadlineVerdict::Past) {
+    pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Observation) -> Result<LateWrites> {
+        if !settled.lease_deadline.after_late_writes().is_some_and(|end| end.judge(now) == crate::deadline::Verdict::Past) {
             return Ok(LateWrites::Awaited);
         }
         let (mut damaged, mut failed) = self.destroy_late_payloads(database).await?;

@@ -90,11 +90,9 @@ pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_window;
 mod domain_media;
-mod pool_hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_page;
 use key_page::{Disorder, KeyPage};
-pub use pool_hold::{HeldPoolSegments, PoolSegmentHold};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exit_limit;
 mod loss;
@@ -155,7 +153,7 @@ pub use routes::appender::{AppendDispatch, JournalReply, JournalRequest, RouteAp
 pub use names::RoutePublication;
 pub use routes::{MoveAdmission, MovePhase, MoveRecoveryPage, MoveReservation, NamedMove, Relocation, UnfinishedMove};
 mod database_standing;
-pub use database_standing::StandingRecord;
+pub use database_standing::{LossIntent, StandingRecord};
 use rtdb_store::register::ScopeRef;
 
 

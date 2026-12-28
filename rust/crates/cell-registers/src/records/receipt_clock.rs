@@ -48,7 +48,7 @@ pub(super) struct ReceiptClock {
 /// true however old it is, and a node that it covers has nothing to register.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PoolClockStatement {
+struct PoolClockPolicy {
     bounds: ValidatedClockBounds,
 }
 
@@ -185,26 +185,26 @@ impl ControlRecords {
         Ok(bounds)
     }
 
-    fn pool_clock_statements(&self) -> Register<PoolClockStatement> {
-        self.store().family(ControlFamily::PoolClockStatement.declaration())
+    fn pool_clock_policies(&self) -> Register<PoolClockPolicy> {
+        self.store().family(ControlFamily::PoolClockPolicy.declaration())
     }
 
     /// Copies `registered`, which [`Self::acquire_pool_policy`] answered for `pool`, to where the pool's nodes may read it.
     /// The registration has landed by then, so the copy never says more than Control holds. Copies join, so a late one
     /// takes nothing back.
     pub async fn state_pool_clock(&self, cell: &Cell, pool: &Pool, registered: ValidatedClockBounds) -> Result<()> {
-        let key = ControlFamily::PoolClockStatement.key(cell.as_str(), &[pool.as_str()])?;
-        self.pool_clock_statements().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
+        let key = ControlFamily::PoolClockPolicy.key(cell.as_str(), &[pool.as_str()])?;
+        self.pool_clock_policies().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |held| {
             widening(held.map(|statement| statement.bounds), registered, ValidatedClockBounds::covers, ValidatedClockBounds::join)
-                .map(|bounds| PoolClockStatement { bounds })
+                .map(|bounds| PoolClockPolicy { bounds })
         }).await?.into_update(&key)?.or_contended(&key)?;
         Ok(())
     }
 
     /// Bounds that Control holds for `pool` at least. `None` says nothing about what it holds.
     pub async fn stated_pool_clock(&self, cell: &Cell, pool: &Pool) -> Result<Option<ValidatedClockBounds>> {
-        let key = ControlFamily::PoolClockStatement.key(cell.as_str(), &[pool.as_str()])?;
-        Ok(self.pool_clock_statements().read(&key).await?.map(|statement| statement.value.bounds))
+        let key = ControlFamily::PoolClockPolicy.key(cell.as_str(), &[pool.as_str()])?;
+        Ok(self.pool_clock_policies().read(&key).await?.map(|statement| statement.value.bounds))
     }
 }
 

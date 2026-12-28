@@ -1,10 +1,12 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collector_w50_step;
 
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_erase_ledger::{erase_ledger::MaskingMarks, masking_mark::{ClosedMark, MarkStanding}};
 use rtdb_keys::KeyRetirement;
 use rtdb_log::physical::Cause;
-use rtdb_log::{DatabaseLog, KeeperTime, Witnessed};
+use rtdb_log::DatabaseLog;
+use rtdb_reclaim_ledger::deadline::Observation;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, DisposalSettled, LateWrites};
 use rtdb_reclaim::{AwaitReason, CheckedEnding, DisposalVerdict, MarkCloseAdmission, Witness, retention_hold_active};
 use rtdb_unit_store::{lineage::{self, unconfirmed_holds::{HoldRelease, UnconfirmedHolds}, owed_erase::OwedErase}, birth_records};
@@ -38,13 +40,13 @@ impl DropOrder<'_> {
 #[derive(Clone)]
 pub struct Collector {
     pub(super) storage: crate::ErasureStorage,
-    pub(super) time: KeeperTime,
+    pub(super) time: std::sync::Arc<dyn rtdb_log::RtdbLog>,
     pub(super) follow_ups: Option<std::sync::Arc<dyn crate::EraseFollowUpDues>>,
 }
 
 impl Collector {
     /// The disposal and erase passes over `storage`'s domain, judging deadlines on `time`.
-    pub fn over(storage: &crate::ErasureStorage, time: KeeperTime) -> Self {
+    pub fn over(storage: &crate::ErasureStorage, time: std::sync::Arc<dyn rtdb_log::RtdbLog>) -> Self {
         Self { storage: storage.clone(), time, follow_ups: None }
     }
 
@@ -77,7 +79,7 @@ impl Collector {
         let witness = if collector_step::hold_released(tombstone_present, lineage_destroyed) {
             None
         } else {
-            self.time.witness_scope().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
+            self.time.observe().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
         };
         (lineage_destroyed, witness)
     }
@@ -268,7 +270,7 @@ impl Collector {
     /// Destroys what the cut-off writer of the disposed `database` stored after the last sweep. `None` until its last write
     /// can no longer land, and while an object is left whose key nobody can name, which an operator is told of.
     pub(super) async fn clear_late_writes(
-        &self, database: Uuid, settled: &DisposalSettled, now: Witnessed,
+        &self, database: Uuid, settled: &DisposalSettled, now: Observation,
     ) -> Result<Option<()>> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         match records.destroy_late_writes(database, settled, now).await? {

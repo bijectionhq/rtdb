@@ -1,7 +1,7 @@
 use rtdb_adapter_feeds::read_progress::read_progress_step;
 use std::{future::Future, sync::Arc, time::Duration};
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use bijection_effects::{Monotonic, Tick};
 #[cfg(test)]
 use rtdb_fold_persisted::HeadState;

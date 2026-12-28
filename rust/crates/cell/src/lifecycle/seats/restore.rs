@@ -212,7 +212,10 @@ fn unsettled(db: Db, port: &SettlePort<'_>, end: Unsettled<Anomaly>) -> Result<A
 impl Seats {
     pub(in crate::lifecycle) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<RestoreFrontier> {
         let observed = self.observe(db).await?.ok_or_else(no_head)?;
-        rtdb_log::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or_else(|| log_error(Cause::Corrupted))?;
+        let standing = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
+        if standing.value.revision() != expected.0 || standing.value.loss().is_some() {
+            return Err(head_moved(db, "the restore's standing changed"));
+        }
         if observed.head.version != expected {
             return Err(head_moved(db, "the restore's recorded head changed"));
         }

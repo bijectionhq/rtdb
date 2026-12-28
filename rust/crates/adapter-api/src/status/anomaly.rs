@@ -335,7 +335,6 @@ fn wire_pool_need(need: PoolNeed) -> proto::PoolNotEmpty {
         PoolWork::Route => Work::Route,
         PoolWork::Attach => Work::Attach,
         PoolWork::Timer => Work::Timer,
-        PoolWork::Segments => Work::Segments,
     };
     proto::PoolNotEmpty {
         kind: Some(kind.into()), database_id: need.database.map(|id| id.to_vec().into()),
@@ -478,7 +477,6 @@ mod tests {
         assert_eq!(told(&refusal), PoolNotEmpty::default(), "an earlier build names nothing, and the kind is absent");
         for (work, kind) in [
             (PoolWork::Route, Work::Route), (PoolWork::Attach, Work::Attach), (PoolWork::Timer, Work::Timer),
-            (PoolWork::Segments, Work::Segments),
         ] {
             let need = PoolNeed { work, database: Some([7; 16]), next_at_micros: Some(9_000), draining: true };
             let named = PoolNotEmpty {

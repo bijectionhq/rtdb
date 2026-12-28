@@ -9,6 +9,7 @@
 //! past the last erase. A lost database has none, nor has one that was dropped in quarantine or that no writer could park. The
 //! roots of any ended database can also leave before a pass ran.
 
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use super::{*, searched_step::{Judged, Relative, by_own_entry, by_shared_search, issuer_is_over, nothing_left, relative_gone, roots_remain}};
 use rtdb_unit_store::publication::ending::{EndMark, is_closed};
 use crate::{passes::collection::current_roots_unbounded, progress::{EraseEvidence, EraseProgress, EraseProgressRecords}};
@@ -63,7 +64,7 @@ impl Collector {
     ) -> Result<Option<BTreeSet<[u8; 16]>>> {
         // The issuer is read before its relatives. Without a root no database is born of it any more, so the scope that is read
         // afterwards names each one that reads its files or a parent that such a one is being born of.
-        let now = self.time.witness_scope().await?;
+        let now = self.time.observe().await?;
         let claims_closed = is_closed(self.storage.store().as_ref(), issuer, EndMark::Writers).await?;
         let open_upload = self.images_through(issuer, issuer, position, now, &entry.units).await?.is_err();
         let roots = self.roots_left(issuer).await?;

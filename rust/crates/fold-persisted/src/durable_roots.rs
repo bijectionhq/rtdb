@@ -90,7 +90,8 @@ use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms};
 use rtdb_unit_store::passthrough::{Passthrough, root_name::{self, RootName}};
 use rtdb_blob::key::ObjectKey;
 use rtdb_log::physical::{Checkpoint, Digest32, Lsn, SealedCut, digest_eq, root_digest};
-use rtdb_log::{RootBasis, Witnessed};
+use rtdb_log::RootBasis;
+use rtdb_domain::time::TimeWindow;
 use rtdb_reclaim_ledger::collection::RootRegister;
 use rtdb_value::codec::{CanonicalCodec as _, image};
 use rtdb_storage_encoding::schema::Schema as _;
@@ -1800,7 +1801,7 @@ pub fn malformed(detail: &str) -> Anomaly {
 /// Whoever finds the object asks [`born_object`] and not [`birth_object`].
 pub async fn put_birth_root(
     store: &UnitStore, child: Uuid, cold: &ColdImage,
-    witnessed: Option<Witnessed>,
+    witnessed: Option<TimeWindow>,
 ) -> Result<()> {
     let root = cold.decode()?;
     let (object, bytes) = cold.named_object(child, None)?;
@@ -1854,7 +1855,7 @@ struct BirthWrite<'a> {
     basis: &'a RootBasis,
     birth: Birth<Uuid, &'a ForkRoot>,
     version: Version,
-    witnessed: Option<Witnessed>,
+    witnessed: Option<TimeWindow>,
     borrowed: Option<(Uuid, u64, [u8; 32])>,
     object: Passthrough,
     bytes: Bytes,
@@ -2145,7 +2146,7 @@ async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version
 /// A regional replacement's successor inherits its imported root, naming `lost` and reading `lost`'s imported catalog.
 /// Each is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
 pub async fn put_unflushed_loss_successor(
-    store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed,
+    store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: TimeWindow,
 ) -> Result<ColdImage> {
     let birth = birth_object(store, lost).await?.ok_or_else(|| malformed("the lost database has no birth root"))?;
     let cold = match (birth.decode()?, &birth.basis) {
@@ -2153,11 +2154,11 @@ pub async fn put_unflushed_loss_successor(
             ColdImage::of(&ColdRoot::Empty { window, terms, lost: Some(lost) }, RootBasis::Empty)?,
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
             fork.birth_time = witnessed.upper();
-            fork.witnessed_floor = inherited_bound(fork.witnessed_floor, Some(witnessed.lower()));
+            fork.witnessed_floor = inherited_bound(fork.witnessed_floor, Some(witnessed.lower().timestamp()));
             ColdImage::of(&ColdRoot::Fork(fork.after_loss(lost)), birth.basis.clone())?
         }
         (ColdRoot::Imported(imported), RootBasis::Empty) => {
-            let witnessed_floor = inherited_bound(imported.witnessed_floor, Some(witnessed.lower()));
+            let witnessed_floor = inherited_bound(imported.witnessed_floor, Some(witnessed.lower().timestamp()));
             ColdImage::of(&ColdRoot::Imported(ImportedRoot { lost: Some(lost), witnessed_floor, ..imported }), RootBasis::Empty)?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
@@ -2667,7 +2668,7 @@ pub(crate) mod tests {
             };
             let root = RootRef { history: Default::default(), root_publish: published, through: physical, last_masking: Lsn(0), depth: 0, owed: Vec::new() };
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
-            let checkpoint = writer.checkpoint(physical, logkeeper_contract::root_digest(&bytes)).unwrap();
+            let checkpoint = writer.checkpoint(physical, rtdb_log::root_digest(&bytes)).unwrap();
             publication::put_unstaged_root(store.as_ref(), parent, 1, &root, checkpoint.clone()).await.unwrap();
             CollectionRecords::new(store.as_ref()).wake_checkpoint(parent, AppendAuthority::fixture(1), (physical.0, [3; 32]), &checkpoint).await.unwrap().unwrap();
             let registered = crate::durable_roots::retained::RegisteredRetainedRoot::require(
@@ -2753,7 +2754,7 @@ pub(crate) mod tests {
 
         fn certified(writer: &dyn LogWriter, root: &RootRef) -> Checkpoint {
             let bytes = ColdRoot::Root(root.clone()).encode().unwrap();
-            writer.checkpoint(root.through, logkeeper_contract::root_digest(&bytes)).unwrap()
+            writer.checkpoint(root.through, rtdb_log::root_digest(&bytes)).unwrap()
         }
 
         /// The ledger's evidence for an object under `checkpoint`. Its bytes play no part in the register's decision.
@@ -3405,7 +3406,7 @@ pub(crate) mod tests {
                 [20, 21, 22, 23].map(Uuid::from_u128);
             let (store, log, writer) = seven_records(parent).await;
             let witnessed = rtdb_log::KeeperTime::new(&log).witness().await.unwrap();
-            assert!(witnessed.lower() > Timestamp(10));
+            assert!(witnessed.lower().timestamp() > Timestamp(10));
 
             let root = root_at(7, 3);
             let checkpoint = certified(writer.as_ref(), &root);
@@ -3423,7 +3424,7 @@ pub(crate) mod tests {
             put_birth_root(store.as_ref(), lost_fork, &lost_fork_birth, None).await.unwrap();
             let succ_cold = put_unflushed_loss_successor(store.as_ref(), lost_fork, fork_succ, witnessed).await.unwrap();
             let ColdRoot::Fork(succ_fork) = succ_cold.decode().unwrap() else { unreachable!() };
-            assert_eq!(succ_fork.witnessed_floor, Some(witnessed.lower()));
+            assert_eq!(succ_fork.witnessed_floor, Some(witnessed.lower().timestamp()));
 
             let mut twin = root.clone();
             twin.root_publish.writer_history_floor = 1;
@@ -3444,7 +3445,7 @@ pub(crate) mod tests {
                 crate::errors::BASIS_RETIRED,
             );
 
-            let higher = Timestamp(witnessed.lower().0.saturating_add(10_000_000));
+            let higher = Timestamp(witnessed.lower().timestamp().0.saturating_add(10_000_000));
             let high_fork_birth = ColdImage::of(&ColdRoot::Fork(ForkRoot {
                 witnessed_floor: Some(higher), ..base_fork
             }), basis).unwrap();
@@ -3459,7 +3460,7 @@ pub(crate) mod tests {
             put_birth_root(store.as_ref(), REPLACEMENT, &low_imp_birth, None).await.unwrap();
             let imp_succ_cold = put_unflushed_loss_successor(store.as_ref(), REPLACEMENT, imp_succ, witnessed).await.unwrap();
             let ColdRoot::Imported(succ_imp) = imp_succ_cold.decode().unwrap() else { unreachable!() };
-            assert_eq!(succ_imp.witnessed_floor, Some(witnessed.lower()));
+            assert_eq!(succ_imp.witnessed_floor, Some(witnessed.lower().timestamp()));
 
             let lowered_imp = ColdImage::of(&ColdRoot::Imported(ImportedRoot {
                 lost: Some(REPLACEMENT), witnessed_floor: Some(Timestamp(5)), ..low_imported
@@ -3632,7 +3633,7 @@ pub(crate) mod tests {
         assert_eq!(late().await, rtdb_unit_store::errors::LINEAGE_UNLINKED);
         assert!(birth_object(&store, db).await.unwrap().is_some(), "the disposal still reads the birth under its tombstone");
 
-        records.prepare_declared_loss_completion(db, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        records.prepare_declared_loss_completion(db, 7, rtdb_reclaim_ledger::deadline::Deadline::from_micros(20)).await.unwrap();
         rtdb_unit_store::lineage::remove(&store, db).await.unwrap();
         records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
         // The birth object and the record stand for what the late attempt wrote before it stopped.

@@ -70,6 +70,7 @@ mod unseen;
 pub(in crate::passes) mod upload_claim;
 pub(in crate::passes) mod walks;
 
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -85,7 +86,7 @@ use rtdb_keys::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
 use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Kind, Result}, timestamp::Timestamp}, rtdb_storage_encoding::object::ObjectName, rtdb_keys::names::UnitSeal};
-use rtdb_log::{DeadlineVerdict, KeeperTime};
+use rtdb_reclaim_ledger::deadline::Verdict;
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
@@ -1213,8 +1214,8 @@ fn an_interruption_keeps_each_blocked_current_and_unread_position_once() {
 
 /// Whether a fresh keeper upper bound puts `erase_by` within [`DEADLINE_MARGIN`].
 /// An unavailable round pages because the deadline may be near.
-pub(super) async fn within_margin(time: &KeeperTime, erase_by: Timestamp) -> bool {
-    deadline::pages(Some(paging_from(erase_by).0), time.witness_scope().await.ok().map(|now| now.upper().0))
+pub(super) async fn within_margin(time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, erase_by: Timestamp) -> bool {
+    deadline::pages(Some(paging_from(erase_by).0), time.observe().await.ok().map(|now| now.upper().0))
 }
 
 /// When work still owed to an erase due at `erase_by` starts to raise incidents.
@@ -1276,7 +1277,7 @@ mod member_due_tests {
 /// within [`DEADLINE_MARGIN`] of `erase_by`, the earliest deadline of the erases it holds open: its drop,
 /// which destroys its key, is what makes their erased plaintext unreadable. Answers whether it raised it.
 pub(super) async fn raise_if_suspended_segment_late(
-    incidents: &dyn rtdb_observe::IncidentSink, time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp,
+    incidents: &dyn rtdb_observe::IncidentSink, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: Timestamp,
 ) -> bool {
     if !within_margin(time, erase_by).await { return false; }
     ErasureIncident::SuspendedSegmentUnread { database, end, erase_by }.raise(incidents);
@@ -1869,7 +1870,7 @@ impl Collector {
         // Proved for every later root of each database, so it is kept even where this pass settles nothing. What an audit
         // proved is recorded only with its time. Without a witness the pass fails, and the next one audits again.
         if let Some(audited) = &audited {
-            let at_micros = self.time.witness_scope().await?.upper().0;
+            let at_micros = self.time.observe().await?.upper().0;
             self.record_judged(&facts, erased, audited, &outcome.reached, prior, at_micros).await?;
             self.record_walks(&facts, erased, pass, members, audited, &outcome.reached, prior, walks).await?;
         }
@@ -1878,7 +1879,7 @@ impl Collector {
         if let Some(retired) = self.settled_family_disposals(window_retired).await? {
             if let Some(closed) = self.close_scope(&facts, scope, members, source_cuts, erased, walks).await? {
                 // The purge receipt dates each settled surface from this record.
-                let at_micros = self.time.witness_scope().await?.upper().0;
+                let at_micros = self.time.observe().await?.upper().0;
                 let passed = outcome.audit.as_ref().is_some_and(EraseAudit::passed);
                 let attested = erasure_step::attests_mask(rewrite.audited_mask, passed);
                 let answers = Self::settled_answers(prior, pass, passed);
@@ -2089,14 +2090,14 @@ impl Collector {
             receipts.push((database, receipt));
         }
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
-        let now = self.time.witness_scope().await?;
-        if !receipts.iter().all(|(_, receipt)| receipt.lease_deadline.judge(now) == DeadlineVerdict::Past) { return Ok(None); }
+        let now = self.time.observe().await?;
+        if !receipts.iter().all(|(_, receipt)| receipt.lease_deadline.judge(now) == Verdict::Past) { return Ok(None); }
         self.cleared_disposals(receipts, now).await
     }
 
     /// Clears what each ended member can still store and credits its disposal, or `None` while one is not clear.
     async fn cleared_disposals(
-        &self, receipts: Vec<(Uuid, rtdb_reclaim_ledger::collection::DisposalSettled)>, now: rtdb_log::Witnessed,
+        &self, receipts: Vec<(Uuid, rtdb_reclaim_ledger::collection::DisposalSettled)>, now: rtdb_reclaim_ledger::deadline::Observation,
     ) -> Result<Option<BTreeMap<Uuid, u64>>> {
         let mut covered = BTreeMap::new();
         for (database, receipt) in &receipts {
@@ -2113,7 +2114,7 @@ impl Collector {
         let Some(disposed) = CollectionRecords::new(self.storage.store().as_ref()).disposal_settled(issuer).await? else {
             return Ok(None);
         };
-        let past = disposed.lease_deadline.judge(self.time.witness_scope().await?) == DeadlineVerdict::Past;
+        let past = disposed.lease_deadline.judge(self.time.observe().await?) == Verdict::Past;
         Ok(Some(match erasure_step::disposed_archive_action(past) {
             erasure_step::DisposedArchiveAction::Done => ArchiveVisit::Done,
             erasure_step::DisposedArchiveAction::Pending => ArchiveVisit::Pending,
@@ -2190,7 +2191,7 @@ impl Collector {
         let (offered, followed) = bijection_effects::join2(offer, self.confirm_recovery(issuer, position, &evidence, turn)).await;
         let (lost, members) = offered?;
         if !followed? { return Ok(false); }
-        let lower = self.time.witness_scope().await?.lower().0;
+        let lower = self.time.observe().await?.lower().0;
         if !evidence.reader_leases_expired(lower) { return Ok(false); }
         let current = records.evidence(issuer, position).await?;
         let current_lost = frames::lost_databases(store, issuer, current.covered.keys().copied()).await?;
@@ -2266,7 +2267,7 @@ impl Collector {
         if !evidence.recovery_settled() {
             self.record(issuer, position, &crate::progress::EraseProgress::RecoveryInStep {
                 keyrings: evidence.keyrings_digest(),
-                lease_until: rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?.as_micros(),
+                lease_until: rtdb_reclaim_ledger::deadline::Deadline::after_key_lease(self.time.observe().await?)?.as_micros(),
             }).await?;
         }
         // A new attempt on an existing ring also invalidates a reused confirmation.

@@ -747,7 +747,7 @@ impl LeaseWatch {
 /// which the caller passes:
 /// - witness leases (`LeaseProbe::observe`), granted `PROBE_LEASE_US` after the first witness's ceiling
 ///   (`Lease::grant`, `arm_deadline`): the generation lease (holder `rtdb_domain::lapse::before`, granter
-///   `WitnessedDeadline::judge` is `Past`) and the pin lease (holder `lapse::before` at the fence, granter
+///   `Deadline::judge` is `Past`) and the pin lease (holder `lapse::before` at the fence, granter
 ///   `rtdb_history::history_pin::past_fence`, `PinFenceSettlement`);
 /// - host-monotonic leases (`LeaseProbe::observe_monotonic`), armed at their send on the holder's own clock (X-5): the
 ///   head lease (`head_lease_rule`, the scalar of `logkeeper_law::head_lease_holds`) and the holder lease

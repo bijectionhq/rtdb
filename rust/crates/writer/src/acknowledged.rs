@@ -6,8 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_log::physical::Lsn;
-use rtdb_log::segment_log::retained_charge;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -35,7 +34,7 @@ impl<W> Frame<W> {
         out.charge == if bytes.len() == 0 { 1 } else { bytes.len() as u64 },
     ))]
     pub(crate) fn new(write: W, bytes: &[u8], digest: [u8; 32], commit: [u8; 32]) -> Self {
-        Self { write, charge: retained_charge(bytes.len()), digest, commit }
+        Self { write, charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }, digest, commit }
     }
 }
 

@@ -20,7 +20,8 @@ use bijection_effects::{Monotonic, RelayAnchor};
 use {logkeeper_proto::{BoxFuture, Cause, ReadResult}, logkeeper_law::rate_max_elapsed_us};
 use rtdb_cell_registers::records::{ControlRecords, STORE_ADMISSION_TERM_MICROS};
 use rtdb_domain::names::CellName;
-use rtdb_log::{KeeperTime, database_scope::CellWriteFence};
+use rtdb_domain::time::TimeOracle;
+use rtdb_log::database_scope::CellWriteFence;
 use rtdb_store::register::Cell;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
@@ -80,10 +81,10 @@ impl StoreAdmission {
 
     /// Observes the record once. The keeper round precedes the read, so an observation of an older generation holds a
     /// keeper time from before the newer one was recorded.
-    pub async fn observe(&self, time: &KeeperTime) -> Result<()> {
+    pub async fn observe(&self, time: &dyn TimeOracle) -> Result<()> {
         let begun = RelayAnchor::sample(&self.monotonic);
         let round = async {
-            let witnessed = time.witness().await?;
+            let witnessed = time.time_window().await?;
             Ok::<_, Anomaly>((witnessed, self.records.read_store_admission(&self.cell).await?))
         };
         let (witnessed, record) = tokio::select! {
@@ -94,16 +95,16 @@ impl StoreAdmission {
         };
         let generation = step::generation_of(record.as_ref().map(|record| record.generation));
         let admitted = step::is_admitted(record.map(|record| record.admits(&self.revision)));
-        let lives_us = step::lives_us(witnessed.lower().0, witnessed.upper().0, STORE_ADMISSION_TERM_MICROS);
-        let rate_ppm = witnessed.clock_bounds().max_rate_ppm;
+        let lives_us = step::lives_us(witnessed.lower().bound_us(), witnessed.upper().0, STORE_ADMISSION_TERM_MICROS);
+        let rate_ppm = rtdb_domain::lapse::HOST_SLOWEST_RATE_PPM;
         self.observed.send_replace(Some(Observation { generation, admitted, begun, lives_us, rate_ppm }));
         self.admitted.send_if_modified(|current| step::turns(std::mem::replace(current, admitted), admitted));
         Ok(())
     }
 
     /// Active Object: keeps the observation current until cancelled.
-    pub async fn run(&self, time: KeeperTime, cancellation: CancellationToken) {
-        let time = &time;
+    pub async fn run(&self, time: Arc<dyn TimeOracle>, cancellation: CancellationToken) {
+        let time = time.as_ref();
         run_job(Spaced::from_now(self.monotonic.as_ref(), OBSERVE_EVERY, || async move {
             if let Err(error) = self.observe(time).await {
                 tracing::warn!(code = %error.code.name, "The store admission could not be observed; writes stop when the last observation ends");

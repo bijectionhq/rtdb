@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use logkeeper_contract::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{DefinitionEvent, DefinitionKey, DefinitionRow, TableCatalog, TableMeta, publish::RootPublish};
 use rtdb_fold_persisted::{

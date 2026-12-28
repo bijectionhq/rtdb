@@ -1,31 +1,24 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::{Duration, SystemTime}};
 
 use aws_sdk_s3::config::{Credentials, SharedCredentialsProvider};
-use bytes::Bytes;
-use bijection_object_store::{Condition, Objects, RegisterError, Tag};
-use {logkeeper::head_annex_key, logkeeper_proto::locator::{HEAD_ROOT, head_key}};
-use logkeeper_contract::{ClusterId, GroupId, LogId, LogRef, OwnerGroup, ScopeId};
 use rtdb_blob::{ObjectKey, ReadContext};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
 use rtdb_identity_records::{ClientDomain, NodeSubject, PoolAddress};
-use rtdb_log::scoped_head::{EvidenceKind, HeadCensus, LastHead, ScopedHeadRegisters, delete_evidence};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
 use rtdb_store::register::{Register, RegisterStore};
-use rtdb_domain::{names::NodeId, placement::{DbRef, PoolId, Scope}};
+use rtdb_domain::names::NodeId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use super::{RegistersBucket, controls, log_objects};
+use super::{RegistersBucket, controls};
 
 const BUCKET: &str = "cell.registers";
 const LOG: &str = "cell.log";
 const REGION: &str = "eu-north-1";
 const ORIGIN: &str = "https://s3.example.test";
 const LIST: &str = "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>";
-/// The digest of the evidence that the fixture's bucket lists.
-const LISTED: &str = "0000000000000000000000000000000000000000000000000000000000000001";
 const LIFECYCLE: &str = concat!(
     "<LifecycleConfiguration><Rule><ID>abort</ID><Filter><Prefix></Prefix></Filter><Status>Enabled</Status>",
     "<AbortIncompleteMultipartUpload><DaysAfterInitiation>1</DaysAfterInitiation>",
@@ -60,38 +53,15 @@ impl SignedRequest {
     }
 }
 
-/// The database whose log is [`fixture_log`].
-fn fixture_database() -> DbRef {
-    let pool = PoolId::new("d1".to_owned().try_into().unwrap(), "p1".to_owned().try_into().unwrap());
-    Scope { cell: "c1".to_owned().try_into().unwrap(), pool }.db(uuid::Uuid::from_u128(1))
-}
-
-fn evidence_directory() -> String { format!("registers/rtdb/keepers/d1/{}/evidence/", fixture_database().db) }
-
-fn fixture_log() -> LogRef {
-    LogRef {
-        cluster: ClusterId::new("c1").unwrap(),
-        owner: GroupId::new(ScopeId::new("d1").unwrap(), OwnerGroup::new("p1").unwrap()),
-        log: LogId(1),
-    }
-}
-
 #[tokio::test]
-async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
-    let log_ref = fixture_log();
-    let head = head_key(&log_ref);
-    let cursor = head_annex_key(&log_ref, "retirement-after");
-    let hint = zone_root("c1");
+async fn control_requests_stay_in_the_cell_bucket() {
     let names = ControlFamily::NameIndex.declaration();
     let name = names.key("c1", &["ns", "ledger", "database"]).unwrap();
-    let requests = capture(&log_ref, &cursor, &hint, name.as_str()).await;
+    let requests = capture(name.as_str()).await;
     for request in &requests {
         request.assert_signing_region(REGION);
     }
-    let [
-        register_read, list_family, list_namespace, head_create, stale_swap, cursor_read, hint_read, census,
-        hint_write, missing_bucket, denied_head, evidence_create, evidence_read, evidence_list, evidence_delete,
-    ] = <[SignedRequest; 15]>::try_from(requests).ok().unwrap();
+    let [register_read, list_family, list_namespace] = <[SignedRequest; 3]>::try_from(requests).ok().unwrap();
     let register_key = format!("registers/{}", name.as_str());
     register_read.assert_object("GET", BUCKET, &register_key);
     let facts = rtdb_iam::Facts {
@@ -113,82 +83,14 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
     };
     let policy = rtdb_iam::concrete(rtdb_iam::Policy::Registers(rtdb_iam::Root::Cell), &facts).unwrap();
     let control = policy["control"].as_array().unwrap();
-    for (sid, key) in [
-        ("ControlCellCreateRead", format!("{}/registers/rtdb/cell/c1/cell-create/*", facts.registers)),
-        ("ControlHeadCensusRead", format!("{}/head/*", facts.log_registers)),
-        ("ControlDestroyedStoresRead", format!("{}/head-annex/d1/destroyed-stores/*", facts.log_registers)),
-        ("ControlDestroyedStoresWrite", format!("{}/head-annex/d1/destroyed-stores/*", facts.log_registers)),
-        ("ControlKeeperEvidence", format!("{}/registers/rtdb/keepers/*/evidence/*", facts.registers)),
-        ("ControlKeeperEvidenceDelete", format!("{}/registers/rtdb/keepers/*/evidence/*", facts.registers)),
-    ] {
-        let statement = control.iter().find(|statement| statement["Sid"] == sid).unwrap();
-        assert_eq!(statement["Resource"], serde_json::json!([key]));
-    }
+    let statement = control.iter().find(|statement| statement["Sid"] == "ControlCellCreateRead").unwrap();
+    let key = format!("{}/registers/rtdb/cell/c1/cell-create/*", facts.registers);
+    assert_eq!(statement["Resource"], serde_json::json!([key]));
     list_family.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell-records/name-index/"));
     list_namespace.assert_list(BUCKET, &format!("registers/rtdb/cell/c1/cell-create/rtdb-cell-records/name-index/ns/"));
-    head_create.assert_object("PUT", LOG, &head);
-    assert_eq!(head_create.headers["if-none-match"], "*");
-    assert!(!head_create.headers.contains_key("if-match"));
-    stale_swap.assert_object("PUT", LOG, &head);
-    assert_eq!(stale_swap.headers["if-match"], "\"stale\"");
-    assert!(!stale_swap.headers.contains_key("if-none-match"));
-    cursor_read.assert_object("GET", LOG, &cursor);
-    hint_read.assert_object("GET", LOG, &hint);
-    census.assert_list(LOG, HEAD_ROOT);
-    hint_write.assert_object("PUT", LOG, &hint);
-    assert_eq!(hint_write.headers["if-none-match"], "*");
-    let other = head_key(&LogRef { log: LogId(2), ..log_ref.clone() });
-    missing_bucket.assert_object("GET", LOG, &other);
-    denied_head.assert_object("GET", LOG, &other);
-    use logkeeper::{ClientRights, ClientStores, KeyCopy, client_statements, statements_json};
-    use logkeeper_proto::locator::Part;
-
-    let scope = ScopeId::new(facts.domain.as_str()).unwrap();
-    let stores = ClientStores {
-        partition: "aws", registers: LOG, cluster: Part::Id(&log_ref.cluster), scope: Part::Id(&scope),
-        primary: KeyCopy { bucket: "log-keys", kms_key: None },
-        secondary: KeyCopy { bucket: "log-keys-replica", kms_key: None },
-    };
-    for (rights, writes) in [(ClientRights::Writer, true), (ClientRights::Reader, false)] {
-        let statements = statements_json(&client_statements(rights, &stores));
-        let policy: Vec<serde_json::Value> = serde_json::from_str(&statements).unwrap();
-        let allows = |action: &str, key: &str| policy.iter().any(|statement| {
-            statement["Effect"] == "Allow" && statement["Action"] == serde_json::json!([action])
-                && statement["Resource"].as_array().unwrap().iter().any(|resource| {
-                    format!("{}/{key}", facts.log_registers).starts_with(resource.as_str().unwrap().trim_end_matches('*'))
-                })
-        });
-        for key in [&head, &cursor] {
-            assert!(allows("s3:GetObject", key));
-            assert_eq!(allows("s3:PutObject", key), writes);
-            assert!(!allows("s3:DeleteObject", key));
-            let foreign = key.replace("/d1/", "/d12/");
-            assert!(!allows("s3:GetObject", &foreign) && !allows("s3:PutObject", &foreign));
-        }
-        assert!(allows("s3:GetObject", &hint) && !allows("s3:PutObject", &hint));
-        assert!(!allows("s3:GetObject", &zone_root("c12")));
-        assert!(!statements.contains(&facts.registers));
-    }
-    let digest = EvidenceKind::Terminal.digest(b"order").bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-    let evidence = format!("{}{digest}", evidence_directory());
-    evidence_create.assert_object("PUT", BUCKET, &evidence);
-    assert_eq!(evidence_create.headers["if-none-match"], "*");
-    assert!(!evidence_create.headers.contains_key("if-match"));
-    evidence_read.assert_object("GET", BUCKET, &evidence);
-    evidence_list.assert_list(BUCKET, &evidence_directory());
-    evidence_delete.assert_object("DELETE", BUCKET, &format!("{}{LISTED}", evidence_directory()));
-    assert_eq!(evidence_delete.headers["if-match"], "\"kept\"");
-    assert!(head.starts_with("head/d1/"));
-    assert!(cursor.starts_with("head-annex/d1/"));
-    assert!(hint.starts_with("hint/c1/"));
 }
 
-/// The zone trie root a node's refresh reads first; a member lookup reads no keeper presence.
-fn zone_root(cell: &str) -> String {
-    logkeeper_proto::locator::hint_members_key(cell, &logkeeper_contract::Zone::new("euw1-az1").unwrap(), logkeeper_proto::HintBucket::ROOT)
-}
-
-async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, name_key: &str) -> Vec<SignedRequest> {
+async fn capture(name_key: &str) -> Vec<SignedRequest> {
     let timeout = Duration::from_secs(10);
     let effects = rtdb_effects::system::effects();
     let authority = LocalAuthority::serving(rtdb_effects::system::entropy().as_ref(),
@@ -219,13 +121,7 @@ async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, name_key: &str) -> 
         .endpoint_url(ORIGIN)
         .http_client(http.clone())
         .build();
-    let [location, log] = [BUCKET, LOG].map(|bucket| RegistersBucket { bucket: bucket.into() });
-
-    let evidence_listing = format!(
-        "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{}{LISTED}</Key>\
-         <LastModified>2026-01-01T00:00:00.000Z</LastModified><ETag>&quot;kept&quot;</ETag><Size>1</Size></Contents></ListBucketResult>",
-        evidence_directory(),
-    );
+    let location = RegistersBucket { bucket: BUCKET.into() };
     let serve = async {
         let mut connection = listener.accept().await.unwrap().secure_server(&acceptance, timeout).await.unwrap();
         let replies = [
@@ -235,18 +131,6 @@ async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, name_key: &str) -> 
             ("200 OK", "etag: \"fixture\"\r\n", "register"),
             ("200 OK", "", LIST),
             ("200 OK", "", LIST),
-            ("200 OK", "etag: \"fixture\"\r\n", ""),
-            ("412 Precondition Failed", "", "<Error><Code>PreconditionFailed</Code></Error>"),
-            ("200 OK", "etag: \"fixture\"\r\n", "cursor"),
-            ("200 OK", "etag: \"fixture\"\r\n", "hint"),
-            ("200 OK", "", LIST),
-            ("200 OK", "etag: \"fixture\"\r\n", ""),
-            ("404 Not Found", "", "<Error><Code>NoSuchBucket</Code></Error>"),
-            ("403 Forbidden", "", "<Error><Code>AccessDenied</Code></Error>"),
-            ("200 OK", "etag: \"kept\"\r\n", ""),
-            ("404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>"),
-            ("200 OK", "", evidence_listing.as_str()),
-            ("204 No Content", "", ""),
         ];
         let mut requests = Vec::new();
         for (status, response_headers, body) in replies {
@@ -278,7 +162,6 @@ async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, name_key: &str) -> 
     };
     let exercise = async {
         let registers = controls(&location, &effects, &aws_scope, sdk.endpoint_url()).await.unwrap();
-        let media = log_objects(&log, &sdk, &effects);
         assert!(registers.namespace().as_str().contains(&format!("{REGION}:{BUCKET}")));
         let key = ObjectKey::new(name_key).unwrap();
         assert_eq!(registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap().0, "register");
@@ -287,24 +170,6 @@ async fn capture(log_ref: &LogRef, cursor: &str, hint: &str, name_key: &str) -> 
             let prefix = family.prefix("c1", suffix).unwrap();
             assert!(family.list_page(&prefix, None, 1).await.unwrap().into_items().is_empty());
         }
-        let head = head_key(log_ref);
-        media.put_if(&head, Bytes::from_static(b"head"), Condition::Absent).await.unwrap();
-        let stale = media.put_if(&head, Bytes::from_static(b"head"), Condition::Matches(Tag("\"stale\"".into()))).await;
-        assert!(matches!(stale, Err(RegisterError::Lost)));
-        assert_eq!(media.get(cursor).await.unwrap().unwrap().0, "cursor");
-        assert_eq!(media.get(hint).await.unwrap().unwrap().0, "hint");
-        assert!(HeadCensus::new(media.clone()).keys().await.unwrap().is_empty());
-        media.put_if(hint, Bytes::from_static(b"hint"), Condition::Absent).await.unwrap();
-        let other = head_key(&LogRef { log: LogId(2), ..log_ref.clone() });
-        let read = media.get(&other).await;
-        assert!(matches!(read, Err(RegisterError::Failed(_))), "{read:?}");
-        assert_eq!(media.get(&other).await, Err(RegisterError::denied(bijection_object_store::ObjectOperation::Get, other.clone())));
-
-        let evidence = ScopedHeadRegisters::new(log_objects(&location, &sdk, &effects));
-        let database = fixture_database();
-        let digest = evidence.keep_evidence(&database, EvidenceKind::Terminal, Bytes::from_static(b"order")).await.unwrap();
-        evidence.evidence(&database, EvidenceKind::Terminal, digest).await.unwrap_err();
-        delete_evidence(&registers, &database, LastHead::Unborn).await.unwrap();
     };
     let (requests, ()) = tokio::time::timeout(timeout, async { tokio::join!(serve, exercise) }).await.unwrap();
     requests

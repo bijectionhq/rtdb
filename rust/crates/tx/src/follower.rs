@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_fold_persisted::{
     catalog::roots::Catalogs,
     head::HeadState,

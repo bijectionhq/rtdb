@@ -159,19 +159,6 @@ impl<H> KeyBuckets<H> {
     }
 }
 
-impl KeyBuckets<logkeeper_segment_keys::SegmentKeyHome> {
-    async fn segment_home(&self) -> Result<&logkeeper_segment_keys::SegmentKeyHome> {
-        self.home.get_or_try_init(|| async {
-            let secondary = self.secondary();
-            self.medium.check_open(self.primary.as_ref(), secondary.as_ref(), self.effects.monotonic().as_ref()).await
-                .map_err(|error| custody_error("log key home", error))?;
-            logkeeper_segment_keys::SegmentKeyHome::open(
-                self.domain.as_str(), Arc::clone(&self.primary), secondary, rtdb_keys::custody::SERVING_LOG, rtdb_keys::keyrings::key_runtime(&self.effects),
-            ).await.map_err(|error| custody_error("log key home", error))
-        }).await
-    }
-}
-
 impl KeyBuckets<Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
     async fn home(&self) -> Result<&Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
         self.home.get_or_try_init(|| async {
@@ -188,61 +175,8 @@ impl KeyBuckets<Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
     }
 }
 
-/// The key home of a storage domain's log: Logkeeper's own two key buckets and KMS key. The segment keys and the pools' keys
-/// that wrap them lie there and no key of RTDB's does, so the keepers hold no right on [`KeyHomeMedia`]. Only a process that
-/// seals or opens log records opens it.
-#[derive(Clone)]
-pub struct LogKeyMedia {
-    buckets: KeyBuckets<logkeeper_segment_keys::SegmentKeyHome>,
-    kms: Arc<rtdb_keys::custody::DomainKey>,
-}
-
-struct PoolGenerations(Arc<logkeeper_segment_keys::SegmentKeys>);
-
-#[async_trait::async_trait]
-impl rtdb_cell_custody::pool_kek::key_home::PoolKeyGenerations for PoolGenerations {
-    async fn newest(&self, pool: &str) -> Result<u32> {
-        self.0.group_kek_generation(pool).await.map_err(|error| custody_error(pool, error))
-    }
-
-    async fn rotate(&self, pool: &str, from: u32) -> Result<rtdb_keys::custody::PoolRotation> {
-        self.0.rotate_group_kek(pool, from).await.map(Into::into).map_err(|error| custody_error(pool, error))
-    }
-}
-
-impl LogKeyMedia {
-    /// Share the log client's generation cache so a rotation takes effect on its next seal.
-    pub fn pool_keks(keys: Arc<logkeeper_segment_keys::SegmentKeys>) -> Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks> {
-        Arc::new(rtdb_cell_custody::pool_kek::key_home::KeyHomePoolKeks(PoolGenerations(keys)))
-    }
-
-    /// The key home of `domain`'s log over its two key buckets, what `medium` says of them, and its KMS.
-    pub fn new(
-        domain: rtdb_domain::storage_domain::StorageDomain,
-        primary: Arc<dyn bijection_object_store::Bucket>,
-        secondary: Arc<dyn bijection_object_store::Bucket>,
-        medium: rtdb_keys::keyrings::HomeMedium,
-        kms: Arc<rtdb_keys::custody::DomainKey>,
-        effects: &rtdb_effects::Effects,
-    ) -> Self {
-        Self { buckets: KeyBuckets::new(domain, primary, secondary, medium, effects), kms }
-    }
-
-    /// The key home of a node, with what this process sees of its second bucket.
-    pub async fn node_home(&self) -> Result<NodeKeyHome> {
-        Ok(NodeKeyHome { repairs: self.buckets.segment_home().await?.home().clone(), second: Arc::clone(&self.buckets.secondary) })
-    }
-
-    /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in
-    /// this key home (IDEAL §0.1).
-    pub async fn segment_keys(&self) -> Result<Arc<logkeeper_segment_keys::SegmentKeys>> {
-        let segments = self.buckets.segment_home().await?.clone();
-        Ok(Arc::new(logkeeper_segment_keys::SegmentKeys::new(segments, self.kms.clone())))
-    }
-}
-
 /// A storage domain's key home: its two key buckets and its KMS. Every key-home service of RTDB in the domain (lineage keys,
-/// due signing keys, session-state keys) opens over the same media. The segment keys of the log are in [`LogKeyMedia`].
+/// due signing keys, session-state keys) opens over the same media.
 /// `rtdb-deploy` opens a real key home; memory media hold a memory one.
 #[derive(Clone)]
 pub struct KeyHomeMedia {

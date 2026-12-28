@@ -18,7 +18,7 @@
 use std::time::Duration;
 
 use bijection_effects::Tick;
-use rtdb_log::physical::{Lsn};
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_log::roll_bytes;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

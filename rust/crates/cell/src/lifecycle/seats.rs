@@ -31,7 +31,7 @@ use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::scoped_head::{HeadObservation, Named};
 use rtdb_log::writer_seal::WriterSeal;
-use rtdb_log::{DatabaseLog, EvidenceDigest, PoolLog, RootBasis, log_address, log_error, no_head, write_error};
+use rtdb_log::{DatabaseLog, EvidenceDigest, RootBasis, log_address, log_error, no_head, write_error};
 use rtdb_storage_encoding::coord::{SuspensionFence, TerminalCut, Version, WriterEpoch};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::register::CasOutcome;
@@ -55,12 +55,10 @@ mod hot_run;
 mod instant_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod leave_run;
-mod lose_run;
 mod loss;
 mod movement;
 mod park_run;
 mod parking;
-mod point_run;
 pub mod refused_open;
 mod restore;
 mod retire_run;
@@ -290,7 +288,7 @@ pub struct SeatsParts {
     pub node: NodeId,
     /// This node's writer key digest: what a `Open` head names it by.
     pub me: KeyDigest,
-    pub own: PoolLog,
+    pub own: rtdb_cell_registers::pool_logs::ScopedLog,
     pub databases: Arc<dyn WriterDatabases>,
     pub registers: DueStore,
     pub residency: Arc<Residency>,
@@ -302,7 +300,7 @@ pub struct Seats {
     pool: Pool,
     node: NodeId,
     me: KeyDigest,
-    own: PoolLog,
+    own: rtdb_cell_registers::pool_logs::ScopedLog,
     databases: Arc<dyn WriterDatabases>,
     registers: DueStore,
     records: ControlRecords,
@@ -343,7 +341,7 @@ impl Seats {
 
     pub fn pool(&self) -> &Pool { &self.pool }
 
-    pub fn pool_log(&self) -> &PoolLog { &self.own }
+    pub fn pool_log(&self) -> &rtdb_cell_registers::pool_logs::ScopedLog { &self.own }
 
     pub fn registers(&self) -> &DueStore { &self.registers }
 
@@ -666,7 +664,7 @@ impl Seats {
 
 /// The basis of an act decided over `standing` at writer epoch `epoch`. The digest is of the one encoding a head carries.
 fn standing_decision(epoch: u64, standing: &Standing) -> Result<Decision> {
-    Ok(Decision { epoch, basis: Basis::Standing(logkeeper_contract::root_digest(&standing.encode()?)) })
+    Ok(Decision { epoch, basis: Basis::Standing(rtdb_log::root_digest(&standing.encode()?)) })
 }
 
 /// The lowest writer epoch a seat over `standing` may land at: one past every retired epoch.

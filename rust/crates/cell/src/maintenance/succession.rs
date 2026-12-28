@@ -1,7 +1,7 @@
 //! Carry database maintenance across birth and pool movement.
 use super::due_queue::{DueMarker, DueKind};
 use rtdb_history::succession::{Succession, Timers, timers};
-use rtdb_log::DatabaseLog;
+use rtdb_domain::placement::DbRef;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use crate::maintenance::database_dues::DatabaseDue;
@@ -19,7 +19,7 @@ pub struct OwedAtBirth {
 
 /// Arms every timer that a database born by `succession` takes over ([`rtdb_history::succession`]).
 pub async fn arm_newborn(
-    registers: &DueStore, pool: &Pool, log: &DatabaseLog, succession: Succession, owed: &OwedAtBirth, armed_by: &str,
+    registers: &DueStore, pool: &Pool, log: &DbRef, succession: Succession, owed: &OwedAtBirth, armed_by: &str,
 ) -> Result<()> {
     let Timers { first_expiry, index_stages,
         report: _, // the birth reports it, or the first writer does
@@ -29,11 +29,11 @@ pub async fn arm_newborn(
 }
 
 async fn arm_newborn_dues(
-    registers: &DueStore, pool: &Pool, log: &DatabaseLog, (first_expiry, index_stages): (bool, bool),
+    registers: &DueStore, pool: &Pool, log: &DbRef, (first_expiry, index_stages): (bool, bool),
     owed: &OwedAtBirth, armed_by: &str,
 ) -> Result<()> {
-    let db = Db(log.database());
-    let cell = Cell::new(log.db.cell.as_str());
+    let db = Db(log.db);
+    let cell = Cell::new(log.cell.as_str());
     let mut dues = Vec::new();
     let (wake, stages) = succession_w46_step::at_birth(first_expiry, index_stages, owed.expiring_rows, &owed.index_stages);
     // Which row expires first is known once a writer read the rows. So it is woken once, and its park names the next time.

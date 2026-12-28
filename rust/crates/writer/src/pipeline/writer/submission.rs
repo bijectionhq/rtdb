@@ -2128,7 +2128,7 @@ mod tests {
         cell.create(DATABASE).await;
         let writer = cell.writer(DATABASE, 1).await;
         let cohort = RefreshCohort::new(writer.db_log.seat().cloned(), std::num::NonZeroUsize::new(2).unwrap());
-        let clock = &writer.seat.phase.serving().unwrap().keeper_time;
+        let clock = &writer.seat.phase.serving().unwrap().log;
         cell.at(10_000);
         let first = cohort.witness().await.unwrap();
         cell.at(20_000);

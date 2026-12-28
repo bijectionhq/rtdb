@@ -104,7 +104,7 @@ impl CollectionRecords<'_> {
     /// Release custody only once both regions hold the puncture or the enclosing keyring's retirement.
     /// Custody is the retry marker. A failed post-settlement arm must leave it discoverable.
     pub async fn retire_staged_payload(
-        &self, database: Uuid, payload: StagedPayloadKey, time: &rtdb_log::KeeperTime,
+        &self, database: Uuid, payload: StagedPayloadKey, time: &dyn crate::deadline::RetirementClock,
     ) -> Result<()> {
         self.witness_retirement(database, &[LeaseScope::Unbounded], time).await?;
         let ring = payload.seal.ring();

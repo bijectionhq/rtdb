@@ -1,12 +1,17 @@
 //! The stored record that ends a database, as the evidence that its log and its root register may go.
 
-use logkeeper_contract::Lsn;
 use rtdb_log::lost_end::LostEnd;
-use rtdb_log::release_evidence::{HistoryGivenUp, ending};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use super::{CollectionRecords, DisposalEnd, Tombstone, disposal_step, malformed_disposal};
+
+/// Evidence of a durable release. Only the disposal reader can issue it.
+pub struct HistoryRelease {
+    pub(super) database: Uuid,
+    pub(super) end: u64,
+    pub(super) successor: Option<Uuid>,
+}
 
 /// The ending of `database` that its disposal recorded. Only [`CollectionRecords::stored_ending`] makes one, from the
 /// final retirement or the tombstone it read back, so no caller ends a database on its own belief.
@@ -31,8 +36,8 @@ impl StoredEnding {
 
 /// The local history that a tombstone gives up. An unborn database has none, and a declared loss is released through
 /// [`CollectionRecords::released_loss`], which also needs its checked `End`.
-pub(super) fn given_up(tombstone: &Tombstone) -> Option<HistoryGivenUp> {
-    tombstone.ending().log_end().map(|end| ending::recorded(tombstone.database, Lsn(end)))
+pub(super) fn given_up(tombstone: &Tombstone) -> Option<HistoryRelease> {
+    tombstone.ending().log_end().map(|end| HistoryRelease { database: tombstone.database, end, successor: None })
 }
 
 impl CollectionRecords<'_> {
@@ -48,9 +53,9 @@ impl CollectionRecords<'_> {
 
     /// The stored release of a declared loss. Its successor then rests on its own published root or has ended, so no read
     /// goes to the lost log again. A record of any other ending is refused.
-    pub async fn released_loss(&self, lost: LostEnd) -> Result<Option<HistoryGivenUp>> {
+    pub async fn released_loss(&self, lost: LostEnd) -> Result<Option<HistoryRelease>> {
         let Some(stored) = self.stored_ending(lost.db()).await? else { return Ok(None) };
         let end = stored.ending.loss_end(lost.end()).map_err(|_| malformed_disposal())?;
-        Ok(Some(ending::recorded(stored.database, Lsn(end))))
+        Ok(Some(HistoryRelease { database: stored.database, end, successor: Some(lost.successor()) }))
     }
 }

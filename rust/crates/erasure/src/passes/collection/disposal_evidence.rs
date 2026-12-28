@@ -3,6 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disposal_evidence_w50_step;
 
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use super::{Reclamation, lineage};
 use rtdb_blob::key::ObjectKey;
 use rtdb_erase_ledger::masking_mark::ClosedMark;
@@ -646,7 +647,7 @@ impl Reader<'_, '_> {
         }
         let storage = &self.reclamation.storage;
         if birth_records::database_destroyed(storage.store(), storage.families(), database).await? { return Ok((true, None)); }
-        Ok((false, self.reclamation.time.witness_scope().await.ok()
+        Ok((false, self.reclamation.time.observe().await.ok()
             .map(|now| Witness { lower: now.lower(), upper: now.upper() })))
     }
 

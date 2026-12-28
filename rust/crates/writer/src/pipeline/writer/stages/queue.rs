@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::acknowledged::admits_entry;
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_storage_encoding::coord::WriterEpoch;
 use std::collections::VecDeque;
 #[cfg(verus_keep_ghost)]

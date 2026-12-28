@@ -1,3 +1,4 @@
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_gc::reach::{BirthEdges, OutsideReads, outside_scope};
 use super::super::collection::Disposal;
 use rtdb_reclaim::{CatalogRoot, OutsideMember, PunctureScope};
@@ -1041,7 +1042,7 @@ impl<'a> ErasePlan<'a> {
                 root.recheck_published(store).await?
             }
             (_, Some((at, digest))) => {
-                RegisteredRetainedRoot::require(store, database, rtdb_log::physical::Lsn(at), digest).await?
+                RegisteredRetainedRoot::require(store, database, rtdb_storage_encoding::coord::Lsn(at), digest).await?
             }
             _ => return Ok(None),
         };
@@ -1154,10 +1155,10 @@ impl<'a> ErasePlan<'a> {
     /// Disappearance is not a disposal receipt. Keep the timer while a root is missing,
     /// including the gap between removal of the final tombstone and settlement. A pass over the living relatives of an ended
     /// issuer ends nothing of what the issuer itself still owes, so it is asked after that pass too.
-    pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>, time: &rtdb_log::KeeperTime) -> Result<()> {
+    pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>) -> Result<()> {
         let store = self.storage.store().as_ref();
         if let Some(disposed) = CollectionRecords::new(store).disposal_settled(issuer).await?
-            && disposed.lease_deadline.judge(time.witness_scope().await?) == rtdb_log::DeadlineVerdict::Past
+            && disposed.lease_deadline.judge(time.observe().await?) == rtdb_reclaim_ledger::deadline::Verdict::Past
         {
             return Ok(());
         }

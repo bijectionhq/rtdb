@@ -45,7 +45,8 @@ verus = ["rtdb-identity-records/verus", "bijection-object-store/verus",
 [dependencies]
 rtdb-identity-records.workspace = true
 bijection-object-store = { workspace = true, features = ["s3", "fs", "gcs", "azure"] }
-rtdb-cell-custody.workspace = true
+rtdb-cell-custody = { workspace = true, features = ["keeper"] }
+rtdb-pool-feed.workspace = true
 rtdb-cell-ingress.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-deploy-config.workspace = true

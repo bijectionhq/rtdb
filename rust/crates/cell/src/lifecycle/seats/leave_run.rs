@@ -55,8 +55,6 @@ pub enum Act<O, H> {
     Read,
     /// Check that the database's family holds nothing that it issued, and read what the head says against the move.
     Weigh(O),
-    /// Hold this pool for the database's segments.
-    Hold(H),
     /// Park the writer under the fence.
     Park(H),
     /// Settle what a stopped writer left pending in the parked head.
@@ -71,7 +69,6 @@ pub enum Told<O, H, C, F> {
     Selected(C),
     Seen { place: Place, head: O },
     Weighed { stance: Stance, head: H },
-    Held(H),
     /// The head as the settlement left it, with the same standing.
     Settled(H),
     Fenced(C),
@@ -93,7 +90,6 @@ pub enum Unfinished<F> {
 pub enum Stage {
     Reading,
     Weighing { hot: bool },
-    Holding { hot: bool },
     Parking,
     Settling,
     Fencing,
@@ -116,8 +112,6 @@ verus! {
 pub uninterp spec fn here<O>(head: O) -> bool;
 /// Nothing on the head speaks against the move: no quarantine, no refusal of it, no Resume, and versions are left.
 pub uninterp spec fn clear<H>(head: H) -> bool;
-/// The pool cannot retire before the database's segments are dropped from its keepers.
-pub uninterp spec fn pool_held() -> bool;
 /// No writer's reservation is pending in the parked head.
 pub uninterp spec fn at_rest<H>(head: H) -> bool;
 /// The head is parked at this cut and selected this move.
@@ -138,7 +132,6 @@ pub open spec fn answered<O, H, C, F>(act: Act<O, H>, told: Told<O, H, C, F>) ->
         (Act::Read, Told::Selected(cut)) => fenced(cut),
         (Act::Read, Told::Seen { place, head }) => place is Hot || place is Parked ==> here(head),
         (Act::Weigh(_), Told::Weighed { stance, head }) => free(stance) ==> clear(head),
-        (Act::Hold(asked), Told::Held(head)) => pool_held() && head == asked,
         (Act::Settle(asked), Told::Settled(head)) => at_rest(head) && (clear(asked) ==> clear(head)),
         (Act::Park(_), Told::Fenced(cut)) => fenced(cut),
         (Act::Fence(_), Told::Fenced(cut)) => fenced(cut),
@@ -159,10 +152,9 @@ impl LeaveRun {
         match (self.stage, act) {
             (Stage::Reading, Act::Read) => true,
             (Stage::Weighing { .. }, Act::Weigh(head)) => here(head),
-            (Stage::Holding { .. }, Act::Hold(head)) => clear(head),
-            (Stage::Parking, Act::Park(head)) => clear(head) && pool_held(),
-            (Stage::Settling, Act::Settle(head)) => clear(head) && pool_held(),
-            (Stage::Fencing, Act::Fence(head)) => clear(head) && pool_held() && at_rest(head),
+            (Stage::Parking, Act::Park(head)) => clear(head),
+            (Stage::Settling, Act::Settle(head)) => clear(head),
+            (Stage::Fencing, Act::Fence(head)) => clear(head) && at_rest(head),
             _ => false,
         }
     }
@@ -171,7 +163,6 @@ impl LeaveRun {
         (0, match self.stage {
             Stage::Reading => 4,
             Stage::Weighing { .. } => 3,
-            Stage::Holding { .. } => 2,
             Stage::Settling => 1,
             _ => 0,
         })
@@ -257,15 +248,12 @@ impl LeaveRun {
                     _ => stops(out),
                 },
                 (Stage::Weighing { hot }, Told::Weighed { stance, head }) => if free(stance) {
-                    out == ask::<O, H, C, F>(Act::Hold(head), Stage::Holding { hot })
-                } else {
-                    stops(out)
-                },
-                (Stage::Holding { hot }, Told::Held(head)) => if hot {
-                    out == ask::<O, H, C, F>(Act::Park(head), Stage::Parking)
-                } else {
-                    out == ask::<O, H, C, F>(Act::Settle(head), Stage::Settling)
-                },
+                    if hot {
+                        out == ask::<O, H, C, F>(Act::Park(head), Stage::Parking)
+                    } else {
+                        out == ask::<O, H, C, F>(Act::Settle(head), Stage::Settling)
+                    }
+                } else { stops(out) },
                 (Stage::Settling, Told::Settled(head)) => out == ask::<O, H, C, F>(Act::Fence(head), Stage::Fencing),
                 (Stage::Parking | Stage::Fencing, Told::Fenced(cut)) => out == ends::<O, H, C, F>(Ok(cut)),
                 (_, Told::Failed(why)) => out == ends::<O, H, C, F>(Err(Unfinished::Failed(why))),
@@ -282,11 +270,9 @@ impl LeaveRun {
             },
             (Stage::Weighing { hot }, Told::Weighed { stance, head }) => match refusal(stance) {
                 Some(why) => Next::Done(Err(Unfinished::Refused(why))),
-                None => Next::Ask(Act::Hold(head), LeaveRun { stage: Stage::Holding { hot } }),
+                None if hot => Next::Ask(Act::Park(head), LeaveRun { stage: Stage::Parking }),
+                None => Next::Ask(Act::Settle(head), LeaveRun { stage: Stage::Settling }),
             },
-            (Stage::Holding { hot: true }, Told::Held(head)) => Next::Ask(Act::Park(head), LeaveRun { stage: Stage::Parking }),
-            (Stage::Holding { hot: false }, Told::Held(head)) =>
-                Next::Ask(Act::Settle(head), LeaveRun { stage: Stage::Settling }),
             (Stage::Settling, Told::Settled(head)) => Next::Ask(Act::Fence(head), LeaveRun { stage: Stage::Fencing }),
             (Stage::Parking | Stage::Fencing, Told::Fenced(cut)) => Next::Done(Ok(cut)),
             (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),

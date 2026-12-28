@@ -5,7 +5,7 @@
 use rtdb_history::basis::marker_bytes;
 #[cfg(verus_keep_ghost)]
 use rtdb_history::lineage::RestoreMark;
-use logkeeper_contract::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::big_endian as word;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

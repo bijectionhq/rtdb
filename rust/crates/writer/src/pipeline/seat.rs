@@ -484,7 +484,7 @@ impl WriterCore {
             },
         };
         let birth = ForkedBirth::imported(
-            self.options.database.into(), predecessor.into(), point, rtdb_log::physical::root_digest(&cold.encode()?),
+            self.options.database.into(), predecessor.into(), point, rtdb_log::root_digest(&cold.encode()?),
             imported.terms,
         )?;
         self.db_log.set_fork_birth(birth);
@@ -1141,7 +1141,7 @@ impl SeatLifecycle<'_> {
                     ),
                     _ => false,
                 };
-                if parent.opaque_root_digest != rtdb_log::physical::root_digest(&image.root) || !inherited {
+                if parent.opaque_root_digest != rtdb_log::root_digest(&image.root) || !inherited {
                     return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
                 Ok(())

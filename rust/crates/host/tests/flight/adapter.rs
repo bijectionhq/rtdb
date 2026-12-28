@@ -1247,7 +1247,7 @@ mod pool_desk {
             writer_node: NodeId(1),
             segment_key: signer.public_key(),
             base: Lsn(1),
-            predecessor: Predecessor::Empty { opaque_root_digest: logkeeper_contract::root_digest(b"birth") },
+            predecessor: Predecessor::Empty { opaque_root_digest: rtdb_log::root_digest(b"birth") },
             members,
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS),

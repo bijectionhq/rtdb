@@ -2,7 +2,7 @@ use crate::cell::heads::collaborators::CellHeadsCollaborators;
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
-use {logkeeper_contract::Lsn, logkeeper_proto::Next};
+use {rtdb_storage_encoding::coord::Lsn, logkeeper_proto::Next};
 use prost::Message as _;
 use crate::cell::heads::route::{refused, test_fixtures::{
     Fixture, address, configured_reader, evidence_record, evidence_record_at, footprint_reader,
@@ -483,7 +483,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert!(crate::verbs::directory::restore_chain_reply(full_req, &missing_end, &rtdb_frame_evidence::frame_facts::AlignedFacts).is_err());
 
     // Raising the restorable floor above marker 4 ends the chain with typed End::Floor carrying authenticated floor evidence.
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, rtdb_storage_encoding::coord::Lsn(6)).await.unwrap();
     let floored_page = route.restore_chain(full_req).await.unwrap();
     crate::verbs::directory::restore_chain_reply(full_req, &floored_page, &rtdb_frame_evidence::frame_facts::AlignedFacts).unwrap();
     assert_eq!(floored_page.entries.len(), 1);
@@ -514,7 +514,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     writer.as_ref().unwrap().send(Lsn(1), vec![evidence_record(writer.as_ref().unwrap().segment().id, b"at floor")]).unwrap().await.unwrap();
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let floor = rtdb_log::restorable_floor::RestorableFloor { position: 1, time_micros: Some(5) };
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, rtdb_storage_encoding::coord::Lsn(floor.position)).await.unwrap();
 
     let id = query(db).database_id;
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
@@ -650,7 +650,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
 
     // Raised to 6, above both caps: the live incarnation takes the floor, the incarnation the restore at 7 retired
     // takes that restore's cap, and birth, retired at 4, lies wholly below the floor and is not listed.
-    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, logkeeper_contract::Lsn(6)).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }, rtdb_storage_encoding::coord::Lsn(6)).await.unwrap();
     let floors = route.restorable_floors(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     crate::verbs::directory::restorable_floors_reply(&id, &floors).unwrap();
     assert_eq!(floors.database_floor, cut(6));

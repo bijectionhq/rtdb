@@ -9,12 +9,11 @@ pub(super) mod providers_step;
 
 use std::sync::Arc;
 
-use {logkeeper_contract::EvidenceVerifier, logkeeper_proto::SegmentKeys};
 use rtdb_blob::RegisterSpace;
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Renewal, Standing};
 use rtdb_keys::{KeyService, service::KeyRetirement};
-use rtdb_log::keeper::KeeperBoundary;
+use rtdb_cell_custody::pools::Directory;
 use rtdb_net::Network;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::session_state::SessionStateKeys;
@@ -57,16 +56,8 @@ pub struct NodeProviders {
     pub certification: Certification,
     /// The cell's control records.
     pub registers: RegisterSpace,
-    /// Logkeeper's conditional head objects.
-    pub heads: Arc<dyn bijection_object_store::Objects>,
-    /// The process's keeper port and its placement source.
-    pub log: KeeperBoundary,
-    /// Verifies the keepers' fence certificates.
-    pub keeper_verifier: Arc<dyn EvidenceVerifier>,
-    /// Where the log client keeps each segment's data key.
-    pub segment_keys: Arc<dyn SegmentKeys>,
-    /// The key home that holds those keys, which is Logkeeper's own.
-    pub log_key_home: crate::NodeKeyHome,
+    /// Pool-scoped clients, including the credential renewal policy.
+    pub logs: Arc<dyn Directory>,
     /// The KEK generations that wrap those data keys, which Control may read and rotate through this node.
     pub pool_keks: Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks>,
     /// The pool's storage domain media.
@@ -103,16 +94,8 @@ pub struct FollowerProviders {
     pub certification: Certification,
     /// The cell's control records.
     pub registers: RegisterSpace,
-    /// Logkeeper's conditional head objects.
-    pub heads: Arc<dyn bijection_object_store::Objects>,
-    /// The process's keeper port and its placement source.
-    pub log: KeeperBoundary,
-    /// Verifies the keepers' fence certificates.
-    pub keeper_verifier: Arc<dyn EvidenceVerifier>,
-    /// Where the log client keeps each segment's data key.
-    pub segment_keys: Arc<dyn SegmentKeys>,
-    /// The key home that holds those keys, which is Logkeeper's own.
-    pub log_key_home: crate::NodeKeyHome,
+    /// Pool-scoped clients, including the credential renewal policy.
+    pub logs: Arc<dyn Directory>,
     /// The pool's storage domain objects and shared key service.
     pub storage: StorageMedia,
     /// The pool's due-ticket signing keys, which the grant-root follower opens.
@@ -143,8 +126,6 @@ pub struct ControlProviders {
     pub certification: Certification,
     /// The cell's register space (`route/`, `name/`, `member/`, `due/`, grant roots).
     pub registers: RegisterSpace,
-    /// Durable Logkeeper heads, for the fence recovery census.
-    pub heads: rtdb_log::scoped_head::HeadCensus,
     /// A partner Cell's Control recovery ports, mounted only once the recovery activation opens: the source Cell's
     /// witness view and loss fence, and the pool of the designated recovery node Control dials.
     pub region_recovery: Option<rtdb_cell::lifecycle::region_recovery::ControlRecoveryPorts>,

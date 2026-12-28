@@ -281,7 +281,7 @@ async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
     let predecessor = writer.apply_transaction(&erasable(2)).await.unwrap();
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
-    let time = writer.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
+    let time = writer.seat.phase.writer().unwrap().log.time_window().await.unwrap();
 
     let receipt = writer.apply_transaction(&erase(3, 1)).await.unwrap();
     assert_eq!(receipt.system_time, time.upper().max(predecessor.system_time.next().unwrap()));
@@ -325,7 +325,7 @@ async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor(
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
     let predecessor = writer.durable_transactions().unwrap().cut();
-    let time = writer.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
+    let time = writer.seat.phase.writer().unwrap().log.time_window().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
     } else {
@@ -348,7 +348,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
     let predecessor = writer.durable_transactions().unwrap().cut();
-    let time = writer.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
+    let time = writer.seat.phase.writer().unwrap().log.time_window().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
     } else {
@@ -749,7 +749,7 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     assert!(writer.seat.witnessed.latest_safe_lower().is_some_and(|append| append.as_micros() < 5_000));
 
     cell.logs.set_time(5_000);
-    let keepers = writer.seat.phase.writer().unwrap().keeper_time.clone();
+    let keepers = writer.seat.phase.writer().unwrap().log.clone();
     let signed = keepers.witness().await.unwrap();
     assert_eq!((signed.lower(), signed.upper()), (Timestamp(5_000 - CLOCK_BOUND), Timestamp(5_000 + CLOCK_LAG)));
 }
@@ -5355,7 +5355,7 @@ async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_r
     successor.writes().transact(&put(3, 3, "successor")).await.unwrap();
     successor.forks().retained_root(None).await.unwrap();
     let collection = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
-    collection.write_final_retirement(&rtdb_reclaim_ledger::collection::FinalRetirement::new(DATABASE, rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), Default::default())).await.unwrap();
+    collection.write_final_retirement(&rtdb_reclaim_ledger::collection::FinalRetirement::new(DATABASE, rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss, rtdb_reclaim_ledger::deadline::Deadline::from_micros(0), Default::default())).await.unwrap();
     assert!(collection.has_registered_root(DATABASE).await.unwrap(), "the stop left its roots registered");
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).release_lost(witness).await.unwrap();
     assert!(!collection.has_registered_root(DATABASE).await.unwrap(), "the retry finishes the release");
@@ -6641,7 +6641,7 @@ async fn a_seated_grant_cannot_precede_its_seed_rounds_not_durable_before() {
     let seat = db.db_log.seat().unwrap();
     let segment = seat.segment();
     let spec = db.seat.phase.writer().unwrap();
-    let (witnessed, seed) = bijection_effects::join2(spec.keeper_time.witness(), seat.log.segments().stamp(&segment)).await;
+    let (witnessed, seed) = bijection_effects::join2(spec.log.time_window(), seat.log.segments().stamp(&segment)).await;
     let (witnessed, seed) = (witnessed.unwrap(), seed.unwrap());
     let seed_upper = Timestamp(seed.latest().unwrap());
     assert!(seed_upper > witnessed.upper(), "one keeper signs the seed ahead of what the witness allows");
@@ -6665,7 +6665,7 @@ async fn witnessed_write_grant_advances_only_after_position_validation() {
     let mut db = cell.writer(DATABASE, 1).await;
     let stream = db.state().stream;
     let spec = db.seat.phase.writer_mut().expect("installed writer");
-    let witnessed = spec.keeper_time.witness().await.unwrap();
+    let witnessed = spec.log.time_window().await.unwrap();
     let before_next = spec.next;
     let before_last = spec.sequencer.last();
 
@@ -6774,7 +6774,7 @@ async fn persist_census_snapshot_refuses_expiring_or_expired_upload_lease_withou
     // An expired upload lease (`1`) and an expiring lease within `UPLOAD_COMMIT_MARGIN` must both refuse
     // without creating a `LogTail` claim and while keeping the leased `WriterEpoch` claim intact.
     let now = writer.keeper_time().await.unwrap();
-    let margin = rtdb_log::WitnessedDeadline::after(now, super::flush::UPLOAD_COMMIT_MARGIN)
+    let margin = rtdb_reclaim_ledger::deadline::Deadline::after(now, super::flush::UPLOAD_COMMIT_MARGIN)
         .unwrap()
         .as_micros();
     let expiring = u64::try_from(margin).unwrap();

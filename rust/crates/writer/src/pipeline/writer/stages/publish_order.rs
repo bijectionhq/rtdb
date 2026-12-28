@@ -13,7 +13,7 @@
 
 use super::{FullEvidence, PackSpan, RolledEvidence, packs_due};
 use crate::acknowledged::Settled;
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_log::seat::PacketsHeldNow;
 use rtdb_storage_encoding::coord::WriterEpoch;
 #[cfg(verus_keep_ghost)]

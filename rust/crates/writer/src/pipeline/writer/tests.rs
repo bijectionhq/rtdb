@@ -37,7 +37,7 @@ async fn an_open_write_takes_its_time_from_a_round_of_its_own() {
     cell.create(DATABASE).await;
     let database = cell.writer(DATABASE, 1).await;
     let seat = database.db_log.seat().unwrap().clone();
-    let clock = database.seat.phase.writer().unwrap().keeper_time.clone();
+    let clock = database.seat.phase.writer().unwrap().log.clone();
     let writer = WriterHandle::new(database);
     cell.at(1_000);
     cell.set_keeper_interval(ELEVEN_MINUTES, ELEVEN_MINUTES);
@@ -1561,7 +1561,7 @@ async fn grouped_witnessed_writes_take_successive_grant_versions_and_times() {
     cell.at(10_000);
     let speculation = writer.seat.phase.writer().unwrap();
     let first = speculation.next;
-    let upper = speculation.keeper_time.witness().await.unwrap().upper();
+    let upper = speculation.log.time_window().await.unwrap().upper();
     let time = upper.max(predecessor.system_time.next().unwrap());
     let stream = writer.state().stream;
     let writes = [put(2, 2, "first"), put(3, 3, "second")];

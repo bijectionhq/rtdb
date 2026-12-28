@@ -4,7 +4,7 @@
 
 use std::future::Future;
 
-use logkeeper_contract::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_value::error::{Anomaly, Result};
 

@@ -380,12 +380,6 @@ impl Seats {
                 };
                 Told::Weighed { stance, head: LeavingHead { observed, standing } }
             }
-            // The segments written here stay on this pool's keepers, which only this pool's nodes may ask to drop them. The
-            // route still names this pool, so it cannot have retired, and it cannot retire later while the hold stands.
-            Act::Hold(leaving) => {
-                self.records.hold_pool_segments(&self.pool, db).await?;
-                Told::Held(leaving)
-            }
             Act::Park(LeavingHead { observed, standing }) => {
                 let writer_epoch = observed.writer_epoch.0;
                 let purpose = ParkPurpose::Move {

@@ -47,31 +47,6 @@ async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_direc
 }
 
 #[tokio::test]
-async fn a_segment_key_lies_in_the_logs_own_key_home() {
-    use logkeeper_proto::SegmentKeys as _;
-    let directory = tempfile::tempdir().unwrap();
-    let deployment = local(directory.path());
-    let bound = Bound::open(&deployment, rtdb_effects::system::effects()).await.unwrap();
-    let keys = log_key_home(&bound).await.unwrap().segment_keys().await.unwrap();
-    let log = logkeeper_contract::LogRef {
-        cluster: logkeeper_contract::ClusterId::new("cell").unwrap(),
-        owner: logkeeper_contract::GroupId::new(
-            logkeeper_contract::ScopeId::new("local").unwrap(), logkeeper_contract::OwnerGroup::new("pool").unwrap(),
-        ),
-        log: logkeeper_contract::LogId(1),
-    };
-    let version = logkeeper_contract::HeadVersion(1);
-    use rtdb_effects::deterministic::{Seed, SeededEntropy};
-    let key = bijection_effects::Entropy::draw_key(&SeededEntropy::new(Seed(7))).unwrap();
-    keys.create(&log, logkeeper_contract::SegmentId(1), version, &key).await.unwrap();
-    let home = directory.path().join("keys");
-    for copy in ["primary", "secondary"] {
-        assert!(home.join("log").join(copy).exists(), "{copy}");
-        assert!(!home.join(copy).exists(), "RTDB's own key home stays untouched: {copy}");
-    }
-}
-
-#[tokio::test]
 async fn a_document_that_names_other_media_opens_none_of_them() {
     let directory = tempfile::tempdir().unwrap();
     let right = local(directory.path());

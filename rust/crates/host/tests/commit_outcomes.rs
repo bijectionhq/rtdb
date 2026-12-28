@@ -303,7 +303,7 @@ async fn every_write_of_a_failed_burst_is_told_as_its_log_shows() {
 }
 
 /// Waits until the keepers hold more of `database`'s log than `before`.
-async fn stored(cell: &HostedCell, database: Uuid, before: logkeeper_contract::Lsn) {
+async fn stored(cell: &HostedCell, database: Uuid, before: rtdb_storage_encoding::coord::Lsn) {
     tokio::time::timeout(Duration::from_secs(10), async {
         while cell.logs().committed(database).await.unwrap() <= before { tokio::time::sleep(Duration::from_millis(2)).await; }
     }).await.expect("the keepers store the append");

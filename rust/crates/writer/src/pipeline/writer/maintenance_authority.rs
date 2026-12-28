@@ -66,7 +66,7 @@ impl WriterCore {
     /// decided from what is stored then.
     async fn page_key(&self) -> Result<RetryIdentity> {
         let history = self.history_window()?;
-        let lower = self.keeper_time().await?.lower();
+        let lower = self.keeper_time().await?.lower().timestamp();
         let mut nonce = [0; 32];
         self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(|_| rtdb_value::errors::entropy_failed())?;
         rtdb_typed_model::submit::maintenance_key(Timestamp(lower.0), history, nonce)

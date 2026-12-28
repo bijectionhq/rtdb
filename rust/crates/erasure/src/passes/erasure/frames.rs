@@ -1,15 +1,14 @@
 //! Whether the log frames an erase covers are destroyed.
 //!
 //! An erase is logical once every member's mask admits it, and logged once every member's log carries its `Punctured`.
-//! Neither destroys a frame written before it: that takes the key of each segment holding one, tombstoned in both regions with
-//! its leases past, and the segment's copy in the recovery history. The log retirement of the member says how far both are gone
-//! ([`LogRetirement`]). A decision that is recorded there proves nothing by itself. A ciphertext that a silent keeper still
-//! holds opens no more, so it holds no erase. A settled disposal, or the retirement of a log that ended, covers the whole log.
-//!
+//! Only confirmed logical retirement covers the corresponding positions.
+//! A pending request never establishes that history has been destroyed.
 
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_log::physical::{Head, Cause, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
-use rtdb_log::{DatabaseLog, Witnessed};
+use rtdb_log::DatabaseLog;
+use rtdb_reclaim_ledger::deadline::Observation;
 use rtdb_reclaim_ledger::collection::{Held, LogRetirement, RetainedFrame};
 
 use super::{extent::{self, Evidence, Kept, LogState}, frame_bound::{BoundingRoot, Unbounded, bound}, *};
@@ -42,7 +41,7 @@ pub use super::member_due::{Drive, FrameDrive, frame_drive_step};
 pub type FrameStanding = Standing<FramesHeld>;
 
 impl<H> Standing<H> {
-    pub(super) fn owed(held: H, due: MemberDue, now: Witnessed) -> Self {
+    pub(super) fn owed(held: H, due: MemberDue, now: Observation) -> Self {
         let MemberDue { erase_by, due } = due;
         // The next review is armed by the one rule; refused past the timestamp range, the review
         // is where the work or the paging starts.
@@ -54,7 +53,7 @@ impl<H> Standing<H> {
 
 /// Judges the frames at or below `through` against the retirement of the log. A refusal carries the first frame that can still
 /// be read, from that same observation.
-pub(crate) fn frames_destroyed(through: u64, now: Witnessed, row: &LogRetirement) -> std::result::Result<(), RetainedFrame> {
+pub(crate) fn frames_destroyed(through: u64, now: Observation, row: &LogRetirement) -> std::result::Result<(), RetainedFrame> {
     let first = row.first_retained(now);
     extent::destroyed(Evidence::Dropped { through, standing: first.position }).map(|_| ()).map_err(|_| first)
 }
@@ -74,8 +73,8 @@ fn log_state(head: Option<&Head>) -> LogState {
 }
 
 /// A record that every key of a log through `end` is destroyed, with its leases judged at `now`.
-fn whole(end: u64, leases: rtdb_log::WitnessedDeadline, now: Witnessed) -> extent::Whole {
-    extent::Whole { end, leased: leases.judge(now) != DeadlineVerdict::Past }
+fn whole(end: u64, leases: rtdb_reclaim_ledger::deadline::Deadline, now: Observation) -> extent::Whole {
+    extent::Whole { end, leased: leases.judge(now) != Verdict::Past }
 }
 
 /// What the evidence shows, or what holds the frames.
@@ -111,7 +110,6 @@ async fn head_of(log: &DatabaseLog) -> Result<Option<Versioned<Head>>> {
 fn standing_held(head: Option<&Head>, first: RetainedFrame) -> FramesHeld {
     match first.held {
         Held::Retiring => FramesHeld::KeyTombstone,
-        Held::Leased => FramesHeld::KeyLease,
         Held::Kept => {
             let open_from = head.filter(|head| matches!(head, Head::Open { .. }))
                 .map(|head| rtdb_storage_encoding::counter::next_or_last(head.recorded().0));
@@ -180,7 +178,7 @@ impl Collector {
         if CollectionRecords::new(store).disposal_admitted(issuer).await? { return Ok(Standing::Settled); }
         let outstanding = LostRegions::read(store, issuer).await?.outstanding;
         if outstanding.is_empty() { return Ok(Standing::Settled); }
-        Ok(Standing::owed(outstanding, MemberDue::of(&entry, issuer), self.time.witness_scope().await?))
+        Ok(Standing::owed(outstanding, MemberDue::of(&entry, issuer), self.time.observe().await?))
     }
 
     /// Tells an operator of an erase that waits for `regions` within its deadline margin. That is no failure of the review:
@@ -196,7 +194,7 @@ impl Collector {
             Ok(Some(entry)) => entry,
             Ok(None) => {
                 if let Some(disposal) = CollectionRecords::new(store).disposal_settled(issuer).await?
-                    && disposal.lease_deadline.judge(self.time.witness_scope().await?) == DeadlineVerdict::Past
+                    && disposal.lease_deadline.judge(self.time.observe().await?) == Verdict::Past
                 {
                     return Ok(None);
                 }
@@ -223,7 +221,7 @@ impl Collector {
         }
         // The witness is read before the head: a frame above a closed head is appended after this read, so it is later
         // than the witnessed time. Read the other way round, a frame committed between the two could be earlier.
-        let now = self.time.witness_scope().await?;
+        let now = self.time.observe().await?;
         let head = head_of(log).await?;
         let covered = evidence.covered_from.get(&member).copied();
         let held = match self.frames_through(log, head.as_ref(), (issuer, position, entry.t_e), covered, now).await? {
@@ -243,7 +241,7 @@ impl Collector {
 
     /// Records what holds the frames of `member`. The finding only explains the pending receipt, so failing to store it must
     /// not stop the review that raises it.
-    async fn record_held(&self, issuer: Uuid, position: u64, member: Uuid, held: FramesHeld, now: Witnessed) {
+    async fn record_held(&self, issuer: Uuid, position: u64, member: Uuid, held: FramesHeld, now: Observation) {
         let finding = EraseProgress::FramesHeld { db: *member.as_bytes(), held, since_micros: now.upper().0 };
         if let Err(error) = self.record(issuer, position, &finding).await {
             tracing::warn!(%issuer, position, database = %member, ?held, code = %error.code.name,
@@ -273,7 +271,7 @@ impl Collector {
         if frames_step::rewrites_marker(left == PunctureLeft::MarkerAndRecord, evidence.recovery_settled()) {
             self.storage.mark_punctured(issuer, position).await?;
         }
-        Ok(Standing::owed(FramesHeld::Unlogged, MemberDue::of(entry, member), self.time.witness_scope().await?))
+        Ok(Standing::owed(FramesHeld::Unlogged, MemberDue::of(entry, member), self.time.observe().await?))
     }
 
     async fn puncture_left(&self, issuer: Uuid, position: u64, member: Uuid, evidence: &EraseEvidence) -> Result<PunctureLeft> {
@@ -289,7 +287,7 @@ impl Collector {
 
     /// The position that bounds the member's frames the erase covers, once every one of them is destroyed.
     async fn frames_through(
-        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, erase: (Uuid, u64, Timestamp), covered: Option<u64>, now: Witnessed,
+        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, erase: (Uuid, u64, Timestamp), covered: Option<u64>, now: Observation,
     ) -> Result<std::result::Result<u64, FramesHeld>> {
         let through = self.destroyed_extent(log, head, erase, covered, now).await?;
         // The other keys of the member, those of its keyrings, have leases of their own.
@@ -333,7 +331,7 @@ impl Collector {
     }
 
     async fn destroyed_extent(
-        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, erase: (Uuid, u64, Timestamp), covered: Option<u64>, now: Witnessed,
+        &self, log: &DatabaseLog, head: Option<&Versioned<Head>>, erase: (Uuid, u64, Timestamp), covered: Option<u64>, now: Observation,
     ) -> Result<std::result::Result<u64, FramesHeld>> {
         let (store, member) = (self.storage.store().as_ref(), log.database());
         let records = CollectionRecords::new(store);
@@ -362,7 +360,7 @@ impl Collector {
     /// The extent that the retirement of the member's log shows, up to the bound of what the erase covers.
     async fn retired_extent(
         &self, member: Uuid, head: Option<&Versioned<Head>>, row: &LogRetirement, erase: (Uuid, u64, Timestamp),
-        covered: Option<u64>, now: Witnessed,
+        covered: Option<u64>, now: Observation,
     ) -> Result<std::result::Result<u64, FramesHeld>> {
         let state = log_state(head.map(|head| &head.value));
         let (lower, erased) = (now.lower().0, erase.2.0);

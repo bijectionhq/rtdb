@@ -26,7 +26,7 @@ use self::root_basis::{
 use self::root_place::Placed;
 use self::root_run::{Ask, Named, Refusal, RootRun, Told};
 use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs, parks_as_it_is};
-use self::drop_scope::{Boundary, Rest, drop_end, drop_through, owes_retirement, rests_on};
+use self::drop_scope::owes_retirement;
 use self::idle_root::{IdleRoot, NewestRoot, first_root_due, idle_root, leaves_tail, may_cut_catalog};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
@@ -44,7 +44,7 @@ use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedOb
 use rtdb_unit_store::publication::{UploadTag, ending::{self, EndMark}};
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_keys::keyrings::PublicationKeys;
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use {
     rtdb_storage_encoding::{id::StatsSeed, coord::Version},
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
@@ -2176,120 +2176,31 @@ impl FlushWriter<'_> {
         Ok(())
     }
 
-    /// Gives up the segment that a park ended, before the writer that woke from it admits a write. The seal's own root replaces it.
-    ///
-    /// Nothing here keeps the writer out. What this leaves, for a silent keeper or for a record that the archive lacks, the
-    /// writer's own pass takes up ([`Self::cover_rolled`]).
     pub(super) async fn give_up_parked(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        let stand = self.database.db_log.seat().ok_or_else(no_writer)?.stand();
-        if !matches!(stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor, rtdb_log::physical::Predecessor::Checkpoint(_)) {
-            return Ok(());
-        }
-        // A park that stopped between its seal and its register write left this root pending.
         self.database.flush_read().register_roots(writer_epoch, None).await?;
-        if let Err(error) = self.give_up_covered(writer_epoch, None).await {
-            tracing::warn!(database = %self.database.options.database, code = %error.code.name,
-                "The segment that the park ended stays for a later pass");
-        }
-        Ok(())
+        self.give_up_covered(writer_epoch, None).await
     }
 
-    /// Gives up the ended segments that `carried`, the writer's newest root, or else the seal of its park replaces
-    /// ([`give_up_through`](super::writer::WriteView::give_up_through)). A successor's seal ended each of them, so no append lands in one.
     async fn give_up_covered(&mut self, writer_epoch: AppendAuthority, carried: Option<PublishedCheckpoint>) -> Result<()> {
-        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let (stand, log) = (seat.stand(), &seat.log);
-        let parked = parked_checkpoint(&stand, &log.db);
+        self.database.flush_read().require_settled_root(writer_epoch)?;
+        let log = self.database.keeper_time_source().ok_or_else(no_writer)?;
         let options = &self.database.options;
+        let id = rtdb_storage_encoding::coord::DatabaseId::from(options.database);
+        let Some(root) = log.durable_root(id).await.map_err(rtdb_log::StorageRefusal::anomaly)? else { return Ok(()) };
+        let through = root.cursor().through();
+        if through.0 == 0 || through > self.database.drop_limit()? { return Ok(()); }
         let records = CollectionRecords::new(self.database.store.as_ref());
-        let register = records.read_root_register(options.database).await?;
-        let Some((coverage, evidence)) = trim_coverage(carried.as_ref(), parked, register.as_ref()) else { return Ok(()) };
-        let boundaries = drop_boundaries(&stand, &log.db, register.as_ref());
-        let limit = drop_end(coverage.0, self.database.drop_limit()?.0);
         let row = records.log_retirement(options.database).await?;
-        let boundary = drop_through(&boundaries, limit);
-        let Some(end) = drop_scope::retirement_step(row.is_owed(), boundary, row.through().0) else {
-            seat.writer.forget(&given_up(&stand, row.through()));
-            return Ok(());
+        if !row.is_owed() && row.through() >= through { return Ok(()); }
+        let evidence = match carried {
+            Some(published) => published.trim_evidence(root).ok_or_else(|| super::cut_evidence::records_kept(TrimRefusal::Unnamed))?,
+            None => TrimEvidence::Parked(root),
         };
-        if log.scoped_heads().is_some() {
-            let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-            self.database.require_settled_restore(&observed)?;
-        }
-        let decided = records.trim_basis(log, evidence, options.parent_roots.as_ref()).await?;
-        let basis = match decided {
-            Ok(basis) => basis,
-            // The records stay under this root for good. A root cut now lies in the head's own segment, which names it.
-            Err(TrimRefusal::Unnamed) if carried.is_some() => {
-                self.database.unnamed_root = self.database.require_prefix()?.newest_root().map(|root| root.at);
-                return Ok(());
-            }
-            Err(refusal) => return Err(super::cut_evidence::records_kept(refusal)),
-        };
-        self.give_up_range(writer_epoch, seat, &stand, parked, basis, (row.through(), Lsn(end))).await
-    }
-
-    async fn give_up_range(
-        &self, writer_epoch: AppendAuthority, seat: &rtdb_log::segment_log::SeatedLog, stand: &rtdb_log::seat::Stand,
-        parked: Option<&rtdb_log::physical::Checkpoint>, basis: rtdb_log::TrimBasis, (from, through): (Lsn, Lsn),
-    ) -> Result<()> {
-        let log = &seat.log;
-        // Another node can have given up more under a newer root than this writer has seen.
-        if !basis.covers(&rtdb_log::log_address::log_ref(&log.db), through) { return Ok(()); }
-        let writes = self.database.write_view();
-        for (ended, end) in log.ended_segments(from, through).await?.iter().rev() {
-            if drop_scope::archive_step(parked.map(|seal| seal.genesis().id().0), ended.id.0) {
-                writes.keep_segment_evidence(writer_epoch, log, ended, *end).await?;
-            }
-        }
-        let row = writes.give_up_through(log, &basis, through).await?;
-        seat.writer.forget(&given_up(stand, row.through()));
+        let basis = records.trim_basis(log.as_ref(), evidence, options.parent_roots.as_ref()).await?
+            .map_err(super::cut_evidence::records_kept)?;
+        self.database.write_view().trim_history(log.as_ref(), &basis).await?;
         Ok(())
     }
-}
-
-/// The checkpoint of the park this writer woke from can cover the tail before its first publication.
-fn parked_checkpoint<'a>(
-    stand: &'a rtdb_log::seat::Stand, db: &rtdb_domain::placement::DbRef,
-) -> Option<&'a rtdb_log::physical::Checkpoint> {
-    match &stand.tail.first().unwrap_or(&stand.segment).genesis.predecessor {
-        rtdb_log::physical::Predecessor::Checkpoint(seal) if rtdb_log::log_address::names(&seal.log_ref, db) => Some(seal.as_ref()),
-        _ => None,
-    }
-}
-
-fn trim_coverage(
-    carried: Option<&PublishedCheckpoint>, parked: Option<&rtdb_log::physical::Checkpoint>,
-    register: Option<&rtdb_reclaim_ledger::collection::RootRegister>,
-) -> Option<(Lsn, TrimEvidence)> {
-    let registered = carried.map(|published| register.is_some_and(|register| published.published_cut(register).is_some()));
-    let sealed = parked.map(|seal| register.is_some_and(|register| register.selects_seal(seal)));
-    match rests_on(registered, sealed) {
-        Rest::Root => carried.map(|published| (published.checkpoint().through, published.trim_evidence())),
-        Rest::Seal => parked.map(|seal| (seal.through, TrimEvidence::Parked(seal.clone()))),
-        Rest::Nothing => None,
-    }
-}
-
-fn drop_boundaries(
-    stand: &rtdb_log::seat::Stand, db: &rtdb_domain::placement::DbRef,
-    register: Option<&rtdb_reclaim_ledger::collection::RootRegister>,
-) -> Vec<Boundary> {
-    let protected: BTreeSet<_> = register.into_iter().flat_map(|register| register.root_published()).map(|(through, _)| through).collect();
-    // The writer's log already begins above its tail's predecessor, so this boundary moves no floor.
-    let below = covered_predecessor_end(stand, db).map(|end| Boundary { end: end.0, protected: true });
-    below.into_iter().chain(tail_ends(stand).map(|(_, end)| Boundary { end: end.0, protected: protected.contains(&end.0) })).collect()
-}
-
-/// The rolled segments of a writer, the oldest first, and where each ends.
-fn tail_ends(stand: &rtdb_log::seat::Stand) -> impl Iterator<Item = (rtdb_log::physical::SegmentId, Lsn)> + '_ {
-    let nexts = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment));
-    stand.tail.iter().zip(nexts).map(|(segment, next)| (segment.id, next.genesis.predecessor_end()))
-}
-
-/// The rolled segments that the row says are given up.
-fn given_up(stand: &rtdb_log::seat::Stand, through: Lsn) -> Vec<rtdb_log::physical::SegmentId> {
-    tail_ends(stand).take_while(|(_, end)| *end <= through).map(|(segment, _)| segment).collect()
 }
 
 fn misplaced_drain_step() -> Anomaly {
@@ -2535,7 +2446,7 @@ async fn certify_root(
     root: RootRef,
 ) -> Result<CertifiedRoot> {
     let through = root.through;
-    let digest = rtdb_log::physical::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
+    let digest = rtdb_log::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
     let refused = |error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error));
     let checkpoint = match certificate(tip.and_then(boundary_end).map(|end| end.0), through.0) {
         Certificate::Sealed => boundary_checkpoint(seat, through, digest).await?,
@@ -2727,7 +2638,7 @@ impl FlushRead<'_> {
     /// [`Self::upload_lease_expires`], with the answer of the keepers that it counts from.
     async fn upload_lease(&self) -> Result<(rtdb_log::Witnessed, u64)> {
         let now = self.upload_time()?.witness_scope().await?;
-        let deadline = rtdb_log::WitnessedDeadline::after(now, WRITER_UPLOAD_LEASE)?.as_micros();
+        let deadline = rtdb_reclaim_ledger::deadline::Deadline::after(now, WRITER_UPLOAD_LEASE)?.as_micros();
         let expires = u64::try_from(deadline).ok().filter(|expires| *expires > 0).ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH,
             "Keeper time gives an upload no positive deadline"))?;
         Ok((now, expires))
@@ -2757,7 +2668,7 @@ impl FlushRead<'_> {
     async fn commit_margin(&self, expires: u64) -> Result<i64> {
         if expires == 0 { return Ok(0); }
         let now = self.upload_time()?.witness_scope().await?;
-        Ok(rtdb_log::WitnessedDeadline::after(now, UPLOAD_COMMIT_MARGIN)?.as_micros())
+        Ok(rtdb_reclaim_ledger::deadline::Deadline::after(now, UPLOAD_COMMIT_MARGIN)?.as_micros())
     }
 
     /// The single log's retirement owner, including an unavailable Home before it has a seated job root.

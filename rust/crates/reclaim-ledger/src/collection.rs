@@ -28,9 +28,9 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
-use {logkeeper_proto::Cause, logkeeper_contract::Lsn};
+use {logkeeper_proto::Cause, rtdb_storage_encoding::coord::Lsn};
 use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
-use rtdb_log::{AppendAuthority, settled_children::SettledChildren};
+use rtdb_log::AppendAuthority;
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_reclaim::decide_late_birth;
@@ -91,7 +91,7 @@ pub use edit::{ParkAdmission, StagedRoot};
 pub use parked::ParkedObject;
 use drop_step::RecordAttempt;
 use edit::{Edited, Refused, RootEdit};
-pub use trim::TrimRefusal;
+pub use trim::{RootReadBack, TrimBasis, TrimRefusal};
 
 /// Lowercase hex encoding helper used for fixed-width storage key segments.
 pub fn hex(bytes: &[u8]) -> String {
@@ -741,19 +741,19 @@ pub struct FinalRetirement {
     pub database: Uuid,
     pub ending: DisposalEnd,
     /// Every lease that the database's fenced writer held ends by then. It was taken after the log had ended.
-    pub lease_deadline: rtdb_log::WitnessedDeadline,
+    pub lease_deadline: crate::deadline::Deadline,
     pub retired: BTreeSet<RetiredObject>,
 }
 
 impl FinalRetirement {
     pub fn new(
-        database: Uuid, ending: DisposalEnd, lease_deadline: rtdb_log::WitnessedDeadline, retired: BTreeSet<RetiredObject>,
+        database: Uuid, ending: DisposalEnd, lease_deadline: crate::deadline::Deadline, retired: BTreeSet<RetiredObject>,
     ) -> Self {
         Self { format: COLLECTION_FORMAT, database, ending, lease_deadline, retired }
     }
 
     pub fn from_keys(
-        database: Uuid, ending: DisposalEnd, lease_deadline: rtdb_log::WitnessedDeadline,
+        database: Uuid, ending: DisposalEnd, lease_deadline: crate::deadline::Deadline,
         retired: impl IntoIterator<Item = ObjectKey>,
     ) -> Result<Self> {
         let retired = retired.into_iter().map(RetiredObject::from_key).collect::<Result<BTreeSet<_>>>()?;
@@ -836,12 +836,12 @@ struct DisposalAdmission {
 #[serde(deny_unknown_fields)]
 pub struct DisposalSettled {
     pub end: u64,
-    pub lease_deadline: rtdb_log::WitnessedDeadline,
+    pub lease_deadline: crate::deadline::Deadline,
 }
 
 impl From<Completion> for DisposalSettled {
     fn from(made: Completion) -> Self {
-        Self { end: made.end, lease_deadline: rtdb_log::WitnessedDeadline::from_micros(made.until) }
+        Self { end: made.end, lease_deadline: crate::deadline::Deadline::from_micros(made.until) }
     }
 }
 
@@ -881,7 +881,7 @@ pub use disposal_step::DisposalEnd;
 use disposal_step::{Completion, LateRoot, Receipt};
 use object_names::Joined;
 mod ending;
-pub use ending::StoredEnding;
+pub use ending::{HistoryRelease, StoredEnding};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_leases;
@@ -912,17 +912,6 @@ mod object_names;
 mod staged_payload;
 pub use lost_cut::{LostCut, MAX_LOST_PINS, PinsLost};
 pub use staged_payload::StagedPayloadKey;
-
-/// The databases that go on from the ended log of `head`.
-fn named_successors(head: &logkeeper_proto::Versioned<logkeeper_proto::Head>) -> Result<Vec<Uuid>> {
-    use rtdb_log::ended::{HeadEnd, head_end};
-
-    match head_end(head).map_err(rtdb_log::log_error)? {
-        Some(HeadEnd::Lost { successor }) => Ok(successor.into_iter().map(|successor| successor.db).collect()),
-        Some(HeadEnd::Dropped | HeadEnd::Decided(_)) => Ok(Vec::new()),
-        None => Err(rtdb_log::log_error(Cause::InvalidBasis)),
-    }
-}
 
 use rtdb_unit_store::ephemeral::WitnessChange;
 
@@ -1150,7 +1139,7 @@ impl<'a> CollectionRecords<'a> {
     /// Removes the root register of a database whose ending is stored.
     /// A disposal tombstone authorizes puncture of the former writer's staged payloads before its birth record goes. Those of
     /// a declared loss wait until its cut is recorded, and a later call retires them.
-    pub async fn delete_root_register(&self, ended: &StoredEnding, time: &rtdb_log::KeeperTime) -> Result<()> {
+    pub async fn delete_root_register(&self, ended: &StoredEnding, time: &dyn crate::deadline::RetirementClock) -> Result<()> {
         let database = ended.database();
         let disposed = self.is_disposed(database).await?;
         if disposed && key_step::should_retire_disposed_payloads(disposed, self.awaits_lost_cut(ended).await?) {
@@ -1160,7 +1149,7 @@ impl<'a> CollectionRecords<'a> {
         delete_missing_ok(self.store, &key).await
     }
 
-    async fn retire_disposed_payloads(&self, database: Uuid, time: &rtdb_log::KeeperTime) -> Result<()> {
+    async fn retire_disposed_payloads(&self, database: Uuid, time: &dyn crate::deadline::RetirementClock) -> Result<()> {
         let mut walk = rtdb_blob::ListingWalk::begin();
         let mut lineage = None;
         while let Some(page) = self.staged_payload_page(database, &mut walk).await? {
@@ -1245,30 +1234,14 @@ impl<'a> CollectionRecords<'a> {
         Ok(Some(RetirementSettlement { store: self.store, at: current.at, key: key.clone(), tag, seals: current.seals.into_iter().collect() }))
     }
 
-    /// Whether every successor that the end of `parent`'s log in `head` names, a child of a split or the successor of a declared
-    /// loss, has a covered root of its own or is disposed. `Busy` while one is not, or cannot be read. A drop names none, so
-    /// it settles without a read, and an ordinary fork never counts: it reads the patches of `parent` and never its log.
-    pub async fn settled_children(
-        &self, parent: Uuid, head: &logkeeper_proto::Versioned<logkeeper_proto::Head>,
-    ) -> Result<SettledChildren> {
-        use rtdb_unit_store::lineage::settled_children::{ChildStanding, children_to_judge, judge_children};
-        use rtdb_log::settled_children;
+    async fn require_independent_child(&self, child: Uuid) -> Result<()> {
+        use lineage::settled_children::{ChildStanding, children_to_judge, judge_children};
 
-        let children = children_to_judge(named_successors(head)?);
-        let mut shown = BTreeMap::new();
-        for child in &children {
-            match self.show_successor(*child).await {
-                Ok(seen) => { shown.insert(*child, seen); }
-                Err(error) => tracing::warn!(database = %parent, successor = %child, code = %error.code,
-                    "Could not read a successor of an ended database, so its segment keys stay"),
-            }
+        let shown = BTreeMap::from([(child, self.show_successor(child).await?)]);
+        match judge_children(&children_to_judge([child]), &shown).as_slice() {
+            [(_, ChildStanding::OwnRoot { .. } | ChildStanding::Disposed)] => Ok(()),
+            _ => Err(Anomaly::from_code(rtdb_log::errors::LOG_BUSY, "The successor still depends on the lost log")),
         }
-        let edges: Vec<_> = judge_children(&children, &shown).into_iter().map(|(child, standing)| (child, match standing {
-            ChildStanding::OwnRoot { through } => settled_children::ChildStanding::OwnRoot { through: Lsn(through) },
-            ChildStanding::Disposed => settled_children::ChildStanding::Disposed,
-            ChildStanding::Unsettled => settled_children::ChildStanding::Unsettled,
-        })).collect();
-        SettledChildren::of(parent, head, &edges).map_err(rtdb_log::log_error)
     }
 
     /// What the records of the successor `child` show. Its disposal takes its root register away, so the disposal is read last.
@@ -1282,10 +1255,10 @@ impl<'a> CollectionRecords<'a> {
     /// has no log, and that of a declared loss waits for its release ([`Self::released_loss`]) and its recorded cut
     /// ([`Self::record_lost_cut`]).
     pub async fn retire_dropped_log(
-        &self, log: &rtdb_log::DatabaseLog, ending: &Tombstone, children: &SettledChildren,
+        &self, log: &dyn rtdb_log::RtdbLog, ending: &Tombstone,
     ) -> Result<LogRetirement> {
         match ending::given_up(ending) {
-            Some(given_up) => self.retire_ended_log(log, &given_up, children).await,
+            Some(given_up) => self.retire_ended_log(log, &given_up).await,
             None => self.log_retirement(ending.database).await,
         }
     }
@@ -1313,11 +1286,11 @@ impl<'a> CollectionRecords<'a> {
 
     /// One fresh arm per durable boundary. No projection evidence means every erase is held.
     pub async fn witness_retirement(
-        &self, database: Uuid, scopes: &[LeaseScope], time: &rtdb_log::KeeperTime,
+        &self, database: Uuid, scopes: &[LeaseScope], time: &dyn crate::deadline::RetirementClock,
     ) -> Result<()> {
         let scopes = LeaseScope::covering(scopes);
-        let now = time.witness_scope().await?;
-        let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease(now)?;
+        let now = time.observe().await?;
+        let lease_deadline = crate::deadline::Deadline::after_key_lease(now)?;
         let leases: Vec<_> = scopes.iter().copied().map(|scope| RetiredKeyLease { scope, lease_deadline }).collect();
         self.record_retired_key_leases(database, &leases, Some(now)).await
     }
@@ -1328,7 +1301,7 @@ impl<'a> CollectionRecords<'a> {
         &self,
         database: Uuid,
         leases: &[RetiredKeyLease],
-        now: Option<rtdb_log::Witnessed>,
+        now: Option<crate::deadline::Observation>,
     ) -> Result<()> {
         if !key_step::has_retired_leases_to_write(leases.is_empty()) {
             return Ok(());
@@ -1710,7 +1683,7 @@ impl<'a> CollectionRecords<'a> {
     /// Prepares the permanent disposal completion receipt for a declared-loss database once its lost log has settled,
     /// folding any running `RetiredKeyLeases` into `lease_deadline`.
     pub async fn prepare_declared_loss_completion(
-        &self, database: Uuid, end: u64, log_deadline: rtdb_log::WitnessedDeadline,
+        &self, database: Uuid, end: u64, log_deadline: crate::deadline::Deadline,
     ) -> Result<()> {
         let leases = self.retired_key_leases(database).await?.last_micros();
         let made = Completion { end, until: log_deadline.as_micros() }.joined(leases);
@@ -1848,10 +1821,10 @@ impl<'a> CollectionRecords<'a> {
 const MAX_LEASE_CAS_ATTEMPTS: usize = 8;
 
 /// One key lease of a database, with the keeper's witnessed deadline.
-pub type RetiredKeyLease = key_leases::Lease<rtdb_log::WitnessedDeadline>;
+pub type RetiredKeyLease = key_leases::Lease<crate::deadline::Deadline>;
 
-fn is_past(now: rtdb_log::Witnessed) -> impl Fn(rtdb_log::WitnessedDeadline) -> bool {
-    move |until| until.judge(now) == rtdb_log::DeadlineVerdict::Past
+fn is_past(now: crate::deadline::Observation) -> impl Fn(crate::deadline::Deadline) -> bool {
+    move |until| until.judge(now) == crate::deadline::Verdict::Past
 }
 
 /// Bounded monotone set of retired key-lease deadlines for one database (`collection/retired-key-leases/<db>`).
@@ -1880,23 +1853,23 @@ impl LeaseRow {
 }
 
 impl RetiredKeyLeases {
-    pub fn merge(&mut self, incoming: &[RetiredKeyLease], now: Option<rtdb_log::Witnessed>) {
+    pub fn merge(&mut self, incoming: &[RetiredKeyLease], now: Option<crate::deadline::Observation>) {
         self.entries = key_leases::merged(
-            &self.entries, incoming, |until| now.is_some_and(|now| is_past(now)(until)), rtdb_log::WitnessedDeadline::as_micros,
+            &self.entries, incoming, |until| now.is_some_and(|now| is_past(now)(until)), crate::deadline::Deadline::as_micros,
         );
     }
 
-    pub fn max_deadline(&self) -> Option<rtdb_log::WitnessedDeadline> {
-        key_leases::latest(&self.entries, rtdb_log::WitnessedDeadline::as_micros)
+    pub fn max_deadline(&self) -> Option<crate::deadline::Deadline> {
+        key_leases::latest(&self.entries, crate::deadline::Deadline::as_micros)
     }
 
-    fn last_micros(&self) -> Option<i64> { self.max_deadline().map(rtdb_log::WitnessedDeadline::as_micros) }
+    fn last_micros(&self) -> Option<i64> { self.max_deadline().map(crate::deadline::Deadline::as_micros) }
 
-    pub fn holds_erase(&self, reflected_at: u64, bound: u64, now: rtdb_log::Witnessed) -> bool {
+    pub fn holds_erase(&self, reflected_at: u64, bound: u64, now: crate::deadline::Observation) -> bool {
         key_leases::erase_waits(&self.entries, reflected_at, bound, is_past(now))
     }
 
-    pub fn holds_unbounded(&self, now: rtdb_log::Witnessed) -> bool {
+    pub fn holds_unbounded(&self, now: crate::deadline::Observation) -> bool {
         key_leases::every_erase_waits(&self.entries, is_past(now))
     }
 }
@@ -2060,14 +2033,14 @@ mod tests {
         let (lost, dropped) = (Uuid::from_u128(1), Uuid::from_u128(2));
         assert_eq!(records.stored_ending(lost).await.unwrap(), None);
 
-        records.write_final_retirement(&FinalRetirement::from_keys(lost, DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
+        records.write_final_retirement(&FinalRetirement::from_keys(lost, DisposalEnd::DeclaredLoss, crate::deadline::Deadline::from_micros(0), []).unwrap()).await.unwrap();
         let ended = records.stored_ending(lost).await.unwrap().unwrap();
         records.write_tombstone(lost, None, DisposalEnd::DeclaredLoss).await.unwrap();
         assert_eq!(records.stored_ending(lost).await.unwrap(), Some(ended));
         records.delete_final_retirement(lost).await.unwrap();
         assert_eq!(records.stored_ending(lost).await.unwrap(), Some(ended), "the tombstone answers once the retirement is gone");
 
-        records.write_final_retirement(&FinalRetirement::from_keys(dropped, DisposalEnd::Dropped { end: 4 }, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
+        records.write_final_retirement(&FinalRetirement::from_keys(dropped, DisposalEnd::Dropped { end: 4 }, crate::deadline::Deadline::from_micros(0), []).unwrap()).await.unwrap();
         records.write_tombstone(dropped, None, DisposalEnd::Dropped { end: 5 }).await.unwrap();
         assert!(records.stored_ending(dropped).await.is_err());
     }
@@ -2093,20 +2066,7 @@ mod tests {
             units: ProtectedUnits::new(BTreeSet::from([KeyId([4; 32])])).unwrap(),
         }).await.unwrap();
 
-        use rtdb_domain::lapse::ClockBounds;
-        let mut clock = AuthenticTestClock::new(ClockBounds::DEFAULT);
-        clock.refuse_round = Some(2);
-        let clock = Arc::new(clock);
-        clock.set_target_lower(10);
-        let scope = placed_in("cell");
-        let log = rtdb_log::DatabaseLog::over(
-            std::sync::Arc::new(bijection_effects::Host::new()),
-            Arc::clone(&clock),
-            Arc::clone(&clock) as Arc<dyn logkeeper_proto::SegmentKeys>,
-            Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
-            rtdb_log::CellLimits::TEST_DEFAULT, &scope, db,
-        );
-        let time = rtdb_log::KeeperTime::new(&log);
+        let time = RetirementRounds(std::sync::Mutex::new([Some(10), None].into()));
         assert_eq!(records.stored_ending(db).await.unwrap(), None, "a live database gives nothing to delete its register with");
         assert_eq!(records.staged_payload_page(db, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().len(), 1);
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_ok());
@@ -2135,8 +2095,8 @@ mod tests {
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());
         assert_eq!(records.staged_payload_page(db, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().len(), 1);
         let before = records.retired_key_leases(db).await.unwrap().max_deadline().unwrap();
-        clock.set_target_lower(1_000_000_000);
-        let restarted = rtdb_log::KeeperTime::new(&log);
+        assert!(time.0.lock().unwrap().is_empty());
+        let restarted = RetirementRounds(std::sync::Mutex::new([Some(1_000_000_000), Some(1_000_000_001)].into()));
         records.delete_root_register(&ended, &restarted).await.unwrap();
         assert!(records.retired_key_leases(db).await.unwrap().max_deadline().unwrap() > before);
         assert!(records.staged_payload_page(db, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().is_empty());
@@ -2150,13 +2110,13 @@ mod tests {
         let db = Uuid::from_u128(1);
         let ending = DisposalEnd::DeclaredLoss;
         assert!(!records.disposal_started(db).await.unwrap());
-        records.write_final_retirement(&FinalRetirement::from_keys(db, ending, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap()).await.unwrap();
+        records.write_final_retirement(&FinalRetirement::from_keys(db, ending, crate::deadline::Deadline::from_micros(0), []).unwrap()).await.unwrap();
         assert!(!records.disposal_admitted(db).await.unwrap());
         assert!(records.disposal_started(db).await.unwrap());
         records.write_tombstone(db, None, ending).await.unwrap();
         records.delete_final_retirement(db).await.unwrap();
         assert!(records.disposal_started(db).await.unwrap());
-        records.prepare_declared_loss_completion(db, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        records.prepare_declared_loss_completion(db, 7, crate::deadline::Deadline::from_micros(20)).await.unwrap();
         records.forget_tombstones(records.tombstones(db).await.unwrap()).await.unwrap();
         let reopened = CollectionRecords::new(&store);
         assert!(reopened.disposal_started(db).await.unwrap());
@@ -2182,7 +2142,7 @@ mod tests {
             birth_records::has_birth(&store, db).await.unwrap(),
         );
         records.write_tombstone(db, None, DisposalEnd::DeclaredLoss).await.unwrap();
-        records.prepare_declared_loss_completion(db, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        records.prepare_declared_loss_completion(db, 7, crate::deadline::Deadline::from_micros(20)).await.unwrap();
         late().await;
         assert!(records.finish_disposal(db, &retirement).await.unwrap().is_none());
         assert_eq!(born().await, (true, true), "the disposal still reads both under its tombstone");
@@ -2207,7 +2167,7 @@ mod tests {
         let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let (parent, child, unborn) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        let deadline = rtdb_log::WitnessedDeadline::from_micros(20);
+        let deadline = crate::deadline::Deadline::from_micros(20);
         records.prepare_declared_loss_completion(child, 7, deadline).await.unwrap();
         let birth = Passthrough::birth_root(child).unwrap();
         birth.write(&store, Bytes::from_static(b"late")).await.unwrap();
@@ -2224,7 +2184,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_disposal_is_ready_once_the_keys_are_gone_and_settled_once_the_keepers_are_too() {
-        use rtdb_log::WitnessedDeadline;
+        use crate::deadline::Deadline;
 
         let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let db = Uuid::from_u128(1);
@@ -2234,16 +2194,13 @@ mod tests {
         let tombstone = records.tombstones(db).await.unwrap().pop().unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap(), "nothing says that the log is given up");
 
-        records.end_log_for_test(db, 15, None, false).await;
-        assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap(), "a key is left");
-        let last = WitnessedDeadline::from_micros(40);
-        records.end_log_for_test(db, 15, Some(last), false).await;
+        records.end_log_for_test(db, 15, None).await;
+        assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap(), "retirement is still pending");
+        let last = Deadline::from_micros(40);
+        records.end_log_for_test(db, 15, Some(last)).await;
         assert!(records.prepare_disposal_completion(&tombstone).await.unwrap());
         assert!(records.finish_disposal(db, &retirement).await.unwrap().is_none());
         records.delete_tombstone(tombstone).await.unwrap();
-        assert!(records.finish_disposal(db, &retirement).await.unwrap().is_none(), "a keeper still has a copy");
-
-        records.end_log_for_test(db, 15, Some(last), true).await;
         let reopened = CollectionRecords::new(&store);
         let expected = DisposalSettled { end: 15, lease_deadline: last };
         assert_eq!(reopened.finish_disposal(db, &retirement).await.unwrap(), Some(expected));
@@ -2977,7 +2934,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(2);
-        let final_record = FinalRetirement::from_keys(db, DisposalEnd::Unborn, rtdb_log::WitnessedDeadline::from_micros(0), [data]).unwrap();
+        let final_record = FinalRetirement::from_keys(db, DisposalEnd::Unborn, crate::deadline::Deadline::from_micros(0), [data]).unwrap();
         let foreign = Uuid::from_u128(db.as_u128() ^ (1u128 << 127));
         assert!(FinalRetirement::decode(&final_record.encode().unwrap(), foreign).is_err());
         records.write_final_retirement(&final_record).await.unwrap();
@@ -3072,323 +3029,14 @@ mod tests {
         assert_eq!(records.tombstones(db).await.unwrap_err().code.name, "rtdb/collection-key");
     }
 
-    fn placed_in(cell: &str) -> rtdb_domain::placement::Scope {
-        rtdb_domain::placement::Scope {
-            cell: cell.to_owned().try_into().unwrap(),
-            pool: rtdb_domain::placement::PoolId::new("dom".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
-        }
-    }
+    struct RetirementRounds(std::sync::Mutex<std::collections::VecDeque<Option<i64>>>);
 
-    /// Authentic test clock that signs real Ed25519 3-zone `SignedWitness` quorums
-    /// and feeds them through `DatabaseLog::over` -> `KeeperTime::witness_scope()`
-    /// so tests exercise the real production verification pipeline with zero legacy
-    /// `Witnessed` constructors or visibility overrides (F14-07).
-    struct AuthenticTestClock {
-        keepers: [(logkeeper_contract::KeeperId, logkeeper_contract::Zone, logkeeper_contract::Signer); 3],
-        clock_bounds: rtdb_domain::lapse::ClockBounds,
-        raw_at_us: std::sync::atomic::AtomicI64,
-        next_nonce: std::sync::atomic::AtomicU64,
-        refuse_round: Option<u64>,
-    }
-
-    struct TestKeeperSigner<'a> {
-        id: logkeeper_contract::KeeperId,
-        signer: &'a logkeeper_contract::Signer,
-    }
-
-    impl logkeeper_contract::IdentitySigner for TestKeeperSigner<'_> {
-        fn node(&self) -> logkeeper_contract::NodeId {
-            logkeeper_contract::NodeId(self.id.0)
-        }
-
-        fn sign(
-            &self,
-            kind: logkeeper_contract::SignKind,
-            bytes: &[u8],
-        ) -> std::io::Result<logkeeper_contract::IdentitySignature> {
-            logkeeper_contract::IdentitySignature::new(
-                logkeeper_contract::SignerCredential::RawPublicKey(self.signer.public_key()),
-                logkeeper_contract::ED25519,
-                self.signer.sign(kind, bytes).to_vec(),
-            )
-        }
-    }
-
-    impl AuthenticTestClock {
-        fn new(clock_bounds: rtdb_domain::lapse::ClockBounds) -> Self {
-            use logkeeper_contract::{KeeperId, Signer, Zone};
-            Self {
-                keepers: [
-                    (KeeperId(1), Zone::new("az1").unwrap(), Signer::from_seed(&[1u8; 32])),
-                    (KeeperId(2), Zone::new("az2").unwrap(), Signer::from_seed(&[2u8; 32])),
-                    (KeeperId(3), Zone::new("az3").unwrap(), Signer::from_seed(&[3u8; 32])),
-                ],
-                clock_bounds,
-                raw_at_us: std::sync::atomic::AtomicI64::new(0),
-                next_nonce: std::sync::atomic::AtomicU64::new(1),
-                refuse_round: None,
-            }
-        }
-
-        fn set_target_lower(&self, lower_us: i64) {
-            let ahead = i64::try_from(self.clock_bounds.max_ahead_us).unwrap();
-            self.raw_at_us.store(lower_us + ahead, std::sync::atomic::Ordering::Relaxed);
-        }
-    }
-
-    impl logkeeper_contract::IdentityVerifier for AuthenticTestClock {
-        fn replication(&self) -> logkeeper_contract::Replication {
-            logkeeper_contract::Replication::Standard
-        }
-
-        fn verify_identity(
-            &self,
-            keeper: logkeeper_contract::KeeperId,
-            _at_ms: u64,
-            kind: logkeeper_contract::SignKind,
-            bytes: &[u8],
-            signature: &logkeeper_contract::IdentitySignature,
-        ) -> Option<logkeeper_contract::Zone> {
-            let (_, zone, signer) = self.keepers.iter().find(|(id, _, _)| *id == keeper)?;
-            if signature.scheme != logkeeper_contract::ED25519 {
-                return None;
-            }
-            let sig = <&[u8; 64]>::try_from(signature.signature()).ok()?;
-            logkeeper_contract::verify_signature(&signer.public_key(), kind, bytes, sig)
-                .then(|| zone.clone())
-        }
-
-        fn verify_keeper_node(
-            &self,
-            _keeper: logkeeper_contract::KeeperId,
-            _cluster: &logkeeper_contract::ClusterId,
-            _at_ms: u64,
-            _kind: logkeeper_contract::SignKind,
-            _bytes: &[u8],
-            _signature: &logkeeper_contract::IdentitySignature,
-        ) -> bool {
-            false
-        }
-
-        fn verify_caller(
-            &self,
-            _at_ms: u64,
-            _kind: logkeeper_contract::SignKind,
-            _bytes: &[u8],
-            _signature: &logkeeper_contract::IdentitySignature,
-        ) -> Option<logkeeper_contract::Caller> {
-            None
-        }
-
-        fn snapshot(&self) -> Option<Arc<dyn logkeeper_contract::IdentityVerifier>> { None }
-    }
-
-    impl logkeeper_proto::Clock for AuthenticTestClock {
-        fn witness<'a>(
-            &'a self,
-            group: &'a logkeeper_contract::GroupRef,
-        ) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Witnessed>> {
-            let at_us = self.raw_at_us.load(std::sync::atomic::Ordering::Relaxed);
-            let seq = self.next_nonce.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if self.refuse_round == Some(seq) {
-                return Box::pin(async { Err(logkeeper_proto::Cause::Unreachable) });
-            }
-            let mut nonce = [0u8; 32];
-            nonce[..8].copy_from_slice(&seq.to_be_bytes());
-            let answers: Vec<logkeeper_proto::SignedWitness> = self
-                .keepers
-                .iter()
-                .map(|(id, zone, signer)| {
-                    logkeeper_proto::SignedWitness::sign(
-                        &TestKeeperSigner { id: *id, signer },
-                        logkeeper_contract::StoreIncarnation::volatile(*id),
-                        &group.cluster,
-                        zone,
-                        at_us,
-                        self.clock_bounds,
-                        &nonce,
-                    )
-                    .expect("valid Ed25519 witness signature")
-                })
-                .collect();
-            Box::pin(async move { Ok(logkeeper_proto::Witnessed::of(nonce, answers)) })
-        }
-    }
-
-    impl logkeeper_contract::LogNode for AuthenticTestClock {
-        fn log_node(&self) -> logkeeper_contract::NodeId { logkeeper_contract::NodeId(1) }
-    }
-
-    impl logkeeper_proto::Heads for AuthenticTestClock {
-        fn birth<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_proto::Birth)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::Versioned<logkeeper_proto::Head>>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn seal(&self, _: logkeeper_proto::SealEnvelope)
-            -> logkeeper_proto::BoxFuture<'_, logkeeper_proto::WriteResult<logkeeper_proto::Sealed>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn set_annex<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::HeadVersion, _: Bytes)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::Versioned<logkeeper_proto::Head>>> {
-            unimplemented!("clock-only witness test harness")
-        }
-    }
-
-    impl logkeeper_proto::HeadReads for AuthenticTestClock {
-        fn head<'a>(&'a self, _: &'a logkeeper_contract::LogRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<logkeeper_proto::Versioned<logkeeper_proto::Head>>>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn fresh<'a>(&'a self, _: &'a logkeeper_contract::LogRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Fresh>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn feed<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::Lsn, _: usize)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Feed>> {
-            unimplemented!("clock-only witness test harness")
-        }
-    }
-
-    impl logkeeper_proto::SegmentReads for AuthenticTestClock {
-        fn query<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Query>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn read<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef, _: logkeeper_contract::Lsn, _: usize)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::AcceptedPage>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn read_sealed<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef, _: &'a logkeeper_proto::NamedCheckpoint, _: logkeeper_contract::Lsn, _: usize)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::AcceptedPage>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn predecessor<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<logkeeper_proto::SegmentRef>>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn genesis<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId, _: &'a [logkeeper_contract::Member])
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::SegmentRef>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn latest_seal<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<logkeeper_contract::BatchSeal>>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn seals_after<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef, _: logkeeper_contract::Lsn, _: logkeeper_contract::Lsn, _: usize)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Vec<logkeeper_contract::BatchSeal>>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn seal_holding<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef, _: logkeeper_contract::Lsn)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn plain_batch<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef, _: logkeeper_contract::Lsn)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::PlainBatch>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn plain_batch_sealed<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef, _: &'a logkeeper_proto::NamedCheckpoint, _: logkeeper_contract::Lsn)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::PlainBatch>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn recovery_bound<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef, _: &'a logkeeper_contract::BatchSeal)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_contract::BatchSeal>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn stamp<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::Stamps>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn open_votes<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef, _: usize)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<Option<(logkeeper_contract::Lsn, logkeeper_proto::HeldVotes)>>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn quorum_fence<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::QuorumFenceOutcome>> {
-            unimplemented!("clock-only witness test harness")
-        }
-    }
-
-    impl logkeeper_proto::Maintenance for AuthenticTestClock {
-        fn fence<'a>(&'a self, _: &'a logkeeper_proto::SegmentRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_contract::FenceCertificate>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn trim_through<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: Lsn, _: &'a logkeeper_proto::NamedCheckpoint)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::Trimmed>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn dispose_log<'a>(&'a self, _: &'a logkeeper_contract::LogRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::Disposed>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn attest_store_destroyed<'a>(&'a self, _: &'a logkeeper_proto::StoreDestroyed)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::WriteResult<()>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn shred_through<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: Lsn)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::ShredAttestation>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn shred_ended<'a>(&'a self, _: &'a logkeeper_contract::LogRef)
-            -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::WriteResult<logkeeper_proto::ShredAttestation>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn certify_unreadable<'a>(
-            &'a self, _: &'a logkeeper_contract::LogRef, _: std::ops::RangeInclusive<Lsn>, _: &'a [logkeeper_proto::StoreDestroyed],
-        ) -> logkeeper_proto::BoxFuture<'a, logkeeper_proto::ReadResult<logkeeper_proto::UnreadableProof>> {
-            unimplemented!("clock-only witness test harness")
-        }
-    }
-
-    impl logkeeper_proto::SegmentKeys for AuthenticTestClock {
-        fn retirement_log<'a>(
-            &'a self, _: &'a logkeeper_contract::ScopeId, _: Option<logkeeper_contract::LogId>,
-        ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_proto::SegmentKeyObservationError>> {
-            panic!("unexpected retirement_log in isolated test port")
-        }
-
-        fn list_page<'a>(
-            &'a self, _: logkeeper_contract::LogId, _: Option<logkeeper_contract::SegmentId>, _: usize, _: std::time::Duration,
-        ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<logkeeper_proto::ListedSegmentKeyPage, logkeeper_proto::SegmentKeyError>> {
-            panic!("unexpected list_page in isolated test port")
-        }
-
-        fn inspect_live<'a>(
-            &'a self, _: logkeeper_contract::LogId, _: logkeeper_contract::SegmentId,
-        ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<logkeeper_proto::ListedSegmentKey>, logkeeper_proto::SegmentKeyError>> {
-            panic!("unexpected inspect_live in isolated test port")
-        }
-
-        fn retirement_candidates<'a>(
-            &'a self, _: &'a logkeeper_contract::ScopeId, _: logkeeper_contract::LogId, _: Option<logkeeper_contract::SegmentId>, _: usize,
-        ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_proto::SegmentKeyObservationError>> {
-            panic!("unexpected retirement_candidates in isolated test port")
-        }
-
-        fn create<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId, _: logkeeper_contract::HeadVersion, _: &'a bijection_effects::Key32)
-            -> logkeeper_proto::BoxFuture<'a, std::result::Result<(), logkeeper_proto::SegmentKeyError>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn get<'a>(&'a self, _: &'a logkeeper_contract::LogRef, _: logkeeper_contract::SegmentId)
-            -> logkeeper_proto::BoxFuture<'a, std::result::Result<logkeeper_proto::SegmentKey, logkeeper_proto::SegmentKeyError>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn delete<'a>(&'a self, _: &'a logkeeper_proto::DeadKey)
-            -> logkeeper_proto::BoxFuture<'a, std::result::Result<(), logkeeper_proto::SegmentKeyError>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn follow_retirement<'a>(&'a self, _: &'a logkeeper_contract::ScopeId, _: logkeeper_contract::LogId, _: logkeeper_contract::SegmentId)
-            -> logkeeper_proto::BoxFuture<'a, std::result::Result<bool, logkeeper_proto::SegmentKeyObservationError>> {
-            unimplemented!("clock-only witness test harness")
-        }
-
-        fn observe_retirement<'a>(&'a self, _: &'a logkeeper_contract::ScopeId, _: logkeeper_contract::LogId, _: logkeeper_contract::SegmentId)
-            -> logkeeper_proto::BoxFuture<'a, std::result::Result<logkeeper_proto::SegmentKeyRetirement, logkeeper_proto::SegmentKeyObservationError>> {
-            unimplemented!("clock-only witness test harness")
-        }
-        fn list<'a>(&'a self, _: logkeeper_contract::LogId)
-            -> logkeeper_proto::BoxFuture<'a, std::result::Result<Vec<logkeeper_proto::ListedSegmentKey>, logkeeper_proto::SegmentKeyError>> {
-            unimplemented!("clock-only witness test harness")
+    #[async_trait::async_trait]
+    impl crate::deadline::RetirementClock for RetirementRounds {
+        async fn observe(&self) -> Result<crate::deadline::Observation> {
+            self.0.lock().unwrap().pop_front().expect("unexpected clock request")
+                .map(crate::deadline::Observation::exact)
+                .ok_or_else(|| rtdb_log::StorageRefusal::Transient.anomaly())
         }
     }
 
@@ -3396,39 +3044,13 @@ mod tests {
     /// and collapse conservatively to `Unbounded` above MAX_RETIRED_KEY_LEASES.
     #[tokio::test]
     async fn retired_key_leases_merge_prune_and_bound_entries() {
-        use rtdb_domain::lapse::ClockBounds;
-        use rtdb_value::timestamp::Timestamp;
-
         let db = Uuid::from_u128(9);
-        let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
-        let scope = placed_in("cell");
-        let db_log = rtdb_log::DatabaseLog::over(
-            std::sync::Arc::new(bijection_effects::Host::new()),
-            Arc::clone(&clock),
-            Arc::clone(&clock) as Arc<dyn logkeeper_proto::SegmentKeys>,
-            Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
-            rtdb_log::CellLimits::TEST_DEFAULT,
-            &scope,
-            db,
-        );
-        let keeper_time = rtdb_log::KeeperTime::new(&db_log);
-        let witness_at = |target_lower: i64| {
-            let clock = Arc::clone(&clock);
-            let keeper_time = keeper_time.clone();
-            async move {
-                clock.set_target_lower(target_lower);
-                let witnessed = keeper_time.witness_scope().await.unwrap();
-                assert_eq!(witnessed.lower(), Timestamp(target_lower));
-                assert!(witnessed.is_online());
-                witnessed
-            }
-        };
-
-        let until = rtdb_log::WitnessedDeadline::from_micros;
+        let witness_at = crate::deadline::Observation::exact;
+        let until = crate::deadline::Deadline::from_micros;
         let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
 
-        let w100 = witness_at(100).await;
+        let w100 = witness_at(100);
         records.record_retired_key_leases(db, &[
             RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: 5 }, lease_deadline: until(200) },
             RetiredKeyLease { scope: LeaseScope::RetirementAt { at: 10 }, lease_deadline: until(150) },
@@ -3438,10 +3060,10 @@ mod tests {
         assert!(!stored.holds_erase(5, 8, w100), "projected 5 >= reflected 5 and retirement 10 > bound 8");
         assert!(!stored.holds_unbounded(w100));
 
-        let w200 = witness_at(200).await;
+        let w200 = witness_at(200);
         assert!(!stored.holds_erase(10, 12, w200), "once keeper lower bound reaches deadline, lease is past");
 
-        let w250 = witness_at(250).await;
+        let w250 = witness_at(250);
         let overflow: Vec<_> = (1..=(MAX_RETIRED_KEY_LEASES as u64 + 5))
             .map(|i| RetiredKeyLease { scope: LeaseScope::OrphanProjected { projected: i }, lease_deadline: until(300 + i as i64) })
             .collect();
@@ -3459,8 +3081,8 @@ mod tests {
         ], None).await.unwrap();
         let reopened = records.retired_key_leases(db).await.unwrap();
         assert_eq!(reopened.max_deadline(), Some(until(later)));
-        assert!(reopened.holds_unbounded(witness_at(later - 1).await));
-        let elapsed = witness_at(later).await;
+        assert!(reopened.holds_unbounded(witness_at(later - 1)));
+        let elapsed = witness_at(later);
         assert!(!reopened.holds_unbounded(elapsed));
         let lease_key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
         let (stale, tag) = records.tagged_lease_row(&lease_key).await.unwrap();
@@ -3472,7 +3094,7 @@ mod tests {
         assert!(!records.publish_lease_row(&lease_key, tag.as_ref(), stale).await.unwrap());
         let current = CollectionRecords::new(&store).retired_key_leases(db).await.unwrap();
         assert_eq!(current.max_deadline(), Some(until(later + 1)));
-        let after_extension = witness_at(later + 1).await;
+        let after_extension = witness_at(later + 1);
         assert!(!current.holds_unbounded(after_extension));
 
         let child = Uuid::from_u128(10);
@@ -3506,9 +3128,9 @@ mod tests {
         let key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
         let (_, tag) = records.tagged_lease_row(&key).await.unwrap();
         assert!(tag.is_none());
-        let late = RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: rtdb_log::WitnessedDeadline::from_micros(900) };
+        let late = RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: crate::deadline::Deadline::from_micros(900) };
         let delayed = LeaseRow::Open(RetiredKeyLeases { entries: vec![late] });
-        records.prepare_declared_loss_completion(db, 3, rtdb_log::WitnessedDeadline::from_micros(200)).await.unwrap();
+        records.prepare_declared_loss_completion(db, 3, crate::deadline::Deadline::from_micros(200)).await.unwrap();
         assert!(records.finish_disposal(db, &retirement).await.unwrap().is_some());
         assert!(!records.publish_lease_row(&key, tag.as_ref(), delayed).await.unwrap());
         assert!(matches!(records.tagged_lease_row(&key).await.unwrap().0, LeaseRow::Sealed));
@@ -3528,16 +3150,16 @@ mod tests {
 
     #[tokio::test]
     async fn disposal_ready_retry_is_idempotent_and_monotone_across_key_lease_changes() {
-        use rtdb_log::WitnessedDeadline;
+        use crate::deadline::Deadline;
 
-        let until = WitnessedDeadline::from_micros;
+        let until = Deadline::from_micros;
         let (store, retirement) = rtdb_unit_store::memory::units_and_retirement();
         let records = CollectionRecords::new(&store);
         let db = Uuid::from_u128(19);
         records.write_tombstone(db, None, DisposalEnd::Dropped { end: 10 }).await.unwrap();
         let tombstone = records.tombstones(db).await.unwrap().pop().unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone).await.unwrap());
-        records.end_log_for_test(db, 10, Some(until(50)), true).await;
+        records.end_log_for_test(db, 10, Some(until(50))).await;
 
         // First prepare records key lease 100.
         records.record_retired_key_leases(db, &[

@@ -27,6 +27,16 @@ pub enum OperatorError {
     Unavailable,
 }
 
+/// Canonical operator signing bytes for Logkeeper's StoreDestroyed statement.
+/// Logkeeper verifies the signature before it records the declaration.
+pub fn destruction_message(cell: &CellName, source: SourceId, store: StoreId) -> Vec<u8> {
+    let mut bytes = b"logkeeper/store-destroyed/v1\0".to_vec();
+    bytes.extend_from_slice(&source.0.to_be_bytes());
+    bytes.extend_from_slice(&store.0.to_be_bytes());
+    bytes.extend_from_slice(cell.as_str().as_bytes());
+    bytes
+}
+
 struct Authority(Arc<dyn Operator>);
 
 impl logkeeper::StoreDestructionAuthority for Authority {

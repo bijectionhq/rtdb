@@ -53,6 +53,7 @@ PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
+    'bijection-effects',
     'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-log', 'rtdb-storage-encoding',
     'rtdb-query', 'rtdb-typed-model', 'rtdb-value',
     'rtdb-arrow-ipc', 'rtdb-format',
@@ -62,8 +63,7 @@ EMBEDDED_USES = {
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
-    'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-log', 'rtdb-storage-encoding', 'rtdb-value',
-    'bijection-effects',
+    'rtdb-effects', 'rtdb-log', 'rtdb-value', 'bijection-effects',
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
 # its database in memory, the session and the owner principal of its ephemeral database.
@@ -119,6 +119,7 @@ USES = {
     'record-payload': 'blob keys unit-store',
     'token-issuer': 'blob keys store unit-store',
     'lineage': '',
+    'served': 'log',
     'reclaim-ledger': 'blob keys log reclaim store unit-store',
     's3': 'blob identity-records outbound',
     'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
@@ -165,7 +166,7 @@ EXCLUSIVE = {
 # A public module that only these crates may name, in tests either. It holds functions that make a value which its own crate
 # trusts and cannot check. Cargo sees no module, so the sources are read: the name of the module stands in no other crate.
 EXCLUSIVE_MODULES = {
-    ('log', 'release_evidence'): {'reclaim-ledger'},  # What lets the log destroy records and keys.
+    ('log', 'release_evidence'): set(),
 }
 # The SDK names the declarations of typed-model. Only RTDB executes the operators.
 CLIENT_INTERNAL_MODULES = {'algebra', 'maintained', 'planning', 'seek', 'replication', 'workspace'}
@@ -466,7 +467,8 @@ def permits(src_crate, dst_crate, kind):
     if src == 'cli' and kind != 'dev':
         return dst in CLI_USES
     if src == 'testkit':
-        return kind == 'normal' and dst in {'auth', 'cell-registers', 'client', 'effects', 'host', 'log', 'net'}
+        return (kind == 'normal' and dst in {'auth', 'cell-registers', 'client', 'effects', 'host', 'log', 'net'}
+                or kind == 'dev' and dst in {'domain', 'storage-encoding'})
     if src == 'sim' and kind != 'dev':
         return dst in SIM_USES
     if dst in EXCLUSIVE:
@@ -684,6 +686,9 @@ def module_uses(packages, repo):
         crate = Path(package['manifest_path']).parent.resolve()
         guarded = {(owner, module): re.compile(rf'\b{module}\b') for (owner, module), users in EXCLUSIVE_MODULES.items()
                    if name.removeprefix('rtdb-') not in users | {owner}}
+        guarded['log', 'physical'] = re.compile(r'\brtdb_log\s*::\s*(?:\{[^;]*?\b)?physical\b')
+        if name == 'rtdb-log':
+            guarded['log', 'physical'] = re.compile(r'\bpub\s+mod\s+physical\b')
         if name == 'rtdb-client-api':
             for module in CLIENT_INTERNAL_MODULES:
                 guarded['typed-model', module] = re.compile(rf'(?:\buse\s+[^;]*?\b|\bmod\s+|::\s*){module}\b')

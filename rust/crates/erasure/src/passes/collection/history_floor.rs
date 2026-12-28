@@ -1,3 +1,4 @@
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_log::physical::{Head, Versioned};
 use rtdb_fold_persisted::{durable_roots::{ColdRoot, RootRef, StoredRoots}, history::{DbHead, RaisedFloor}};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
@@ -45,7 +46,7 @@ impl ByReachability {
         let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
         if history_floor_step::caught_up(history.in_force.position, history.collected_before) { return Ok(HistoryWriter::NotNeeded); }
         let Some(ColdRoot::Root(root)) = covered else { return Ok(HistoryWriter::NotNeeded) };
-        let reader = Reclamation::over(storage, KeeperTime::new(log));
+        let reader = Reclamation::over(storage, Arc::clone(&log.log));
         reader.writer_for_root(log, head, &root, history).await
     }
 }
@@ -63,25 +64,26 @@ impl Reclamation<'_> {
         if history_floor_step::writer_must_prune(serves, meta.fork_edge().is_some()) {
             return Ok(HistoryWriter::Prune);
         }
-        self.parked_writer(log, head).await
+        self.parked_writer(log.database()).await
     }
 
-    async fn parked_writer(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<HistoryWriter> {
+    async fn parked_writer(&self, database: Uuid) -> Result<HistoryWriter> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        let row = records.log_retirement(log.database()).await?;
-        let check = match head.value.checkpoint() {
-            Some(checkpoint) if matches!(head.value, Head::Sealed { .. }) => {
-                if row.through() >= checkpoint.through { return Ok(HistoryWriter::NotNeeded); }
-                let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
-                    store, self.storage.domain_name(), log.database(), log.verifier.now().replication(),
-                );
-                let accounted = archive.accounted_below(checkpoint.through).await?.is_some();
-                let named = accounted
-                    && records.trim_basis(log, TrimEvidence::Parked(checkpoint.clone()), &StoredRoots(store)).await?.is_ok();
+        let row = records.log_retirement(database).await?;
+        let check = match self.parked_root(database).await? {
+            Some(root) => {
+                let through = root.cursor().through();
+                if row.through() >= through && !row.is_owed() { return Ok(HistoryWriter::NotNeeded); }
+                let accounted = rtdb_reclaim_ledger::seal_archive::AccountedHistory::read(
+                    store, self.storage.domain_name(), database, through,
+                ).await?.is_some();
+                let named = accounted && records.trim_basis(
+                    self.time.as_ref(), TrimEvidence::Parked(root), &StoredRoots(store),
+                ).await?.is_ok();
                 LogCheck::Parked { accounted, named }
             }
-            _ => LogCheck::Open { owed: row.is_owed() },
+            None => LogCheck::Open { owed: row.is_owed() },
         };
         Ok(if prune_log(check) { HistoryWriter::Prune } else { HistoryWriter::NotNeeded })
     }
@@ -214,7 +216,7 @@ impl Reclamation<'_> {
         let HistoryPass { log, head, history, register, .. } = pass;
         let db = log.database();
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        let now = self.time.witness_scope().await?;
+        let now = self.time.observe().await?;
         if records.retired_key_leases(db).await?.holds_unbounded(now) {
             return Ok(true);
         }

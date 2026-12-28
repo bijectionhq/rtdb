@@ -42,7 +42,7 @@ use rtdb_tx::{log_entry::{DecodedEntry, RecordLog}, replay::Committed};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_storage_encoding::{coord::{Lsn as RootLsn, Version, WriterEpoch}, schema::Schema as _};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_log::RootBasis;
 
 use crate::recovery::answered_erases;

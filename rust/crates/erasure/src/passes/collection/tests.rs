@@ -1,3 +1,4 @@
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::DisposalEnd, collection::FinalRetirement, collection::Retirement};
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_unit_store::{birth_records, lineage};
@@ -21,26 +22,25 @@ use super::{Collected, Disposal, Reclamation, RetirementProbe, RetirementState, 
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
-/// P5-10-log-frame-destruction, C10-1 and C10-2: a log that was given up destroys nothing until its keys are gone in both regions
-/// and their leases are past, and a pass that restarts reads the same answer from the stored row.
 #[tokio::test]
-async fn only_retired_keys_past_their_leases_destroy_the_frames_an_erase_covers() {
-    use rtdb_log::WitnessedDeadline;
+async fn retirement_must_be_confirmed_and_the_confirmation_time_reached() {
+    use rtdb_domain::time::TimeWindow;
+    use rtdb_reclaim_ledger::deadline::{Deadline, Observation};
     use rtdb_reclaim_ledger::collection::{Held, RetainedFrame};
     use crate::passes::erasure::frames::frames_destroyed;
 
-    let (cell, store) = fixture();
+    let (_, store) = fixture();
     let records = CollectionRecords::new(store.as_ref());
-    let now = cell.keeper_time(DATABASE).witness().await.unwrap();
-    let judge = async |through| frames_destroyed(through, now, &records.log_retirement(DATABASE).await.unwrap());
-
-    assert_eq!(judge(12).await, Err(RetainedFrame { held: Held::Kept, position: 1 }));
-    records.end_log_for_test(DATABASE, 12, None, false).await;
-    assert_eq!(judge(5).await, Err(RetainedFrame { held: Held::Retiring, position: 1 }), "a decision is no acknowledged tombstone");
-    records.end_log_for_test(DATABASE, 12, Some(WitnessedDeadline::from_micros(i64::MAX)), false).await;
-    assert_eq!(judge(12).await, Err(RetainedFrame { held: Held::Leased, position: 1 }));
-    records.end_log_for_test(DATABASE, 12, Some(WitnessedDeadline::from_micros(0)), false).await;
-    assert_eq!(judge(12).await, Ok(()), "a keeper that still owes its ciphertext holds no erase");
+    let judge = async |at| {
+        let now = Observation::from(TimeWindow::from_readings(at, at, 0, 0).unwrap());
+        frames_destroyed(12, now, &records.log_retirement(DATABASE).await.unwrap())
+    };
+    assert_eq!(judge(10).await, Err(RetainedFrame { held: Held::Kept, position: 1 }));
+    records.end_log_for_test(DATABASE, 12, None).await;
+    assert_eq!(judge(10).await, Err(RetainedFrame { held: Held::Retiring, position: 1 }));
+    records.end_log_for_test(DATABASE, 12, Some(Deadline::from_micros(20))).await;
+    assert_eq!(judge(19).await, Err(RetainedFrame { held: Held::Retiring, position: 1 }));
+    assert_eq!(judge(20).await, Ok(()));
 }
 
 #[tokio::test]
@@ -50,7 +50,7 @@ async fn a_database_without_a_head_stays_due_while_its_log_is_owed() {
     let records = CollectionRecords::new(store.as_ref());
     assert_eq!(reclamation.collect_db(&log).await.unwrap(), Collected::default());
 
-    records.end_log_for_test(DATABASE, 12, None, false).await;
+    records.end_log_for_test(DATABASE, 12, None).await;
     assert_eq!(reclamation.collect_db(&log).await.unwrap(), Collected { deleted: 0, pending: 1, revisit: None });
     assert!(records.log_retirement(DATABASE).await.unwrap().is_owed(), "a missing head ends no retirement");
 }
@@ -167,8 +167,8 @@ impl Fixture {
         Reclamation::over(&self.erasure, self.keeper_time(db)).with_retirement(&self.key_retirement)
     }
 
-    fn keeper_time(&self, db: Uuid) -> rtdb_log::KeeperTime {
-        rtdb_log::KeeperTime::new(&self.observer(db))
+    fn keeper_time(&self, db: Uuid) -> std::sync::Arc<dyn rtdb_log::RtdbLog> {
+        Arc::clone(&self.observer(db).log)
     }
 
     fn cold() -> rtdb_fold_persisted::durable_roots::ColdImage {
@@ -329,7 +329,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         let (cell, store) = fixture();
         let records = CollectionRecords::new(&store);
         birth_records::write_birth(&store, CHILD, CHILD).await.unwrap();
-        records.prepare_declared_loss_completion(CHILD, 1, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        records.prepare_declared_loss_completion(CHILD, 1, rtdb_reclaim_ledger::deadline::Deadline::from_micros(20)).await.unwrap();
         let settled = records.finish_disposal(CHILD, cell.erasure.object_retirement()).await.unwrap().unwrap();
 
         let family = LineageId(CHILD.into_bytes());
@@ -369,7 +369,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
 
         let clear = async || {
             let time = cell.keeper_time(DATABASE);
-            let now = time.witness_scope().await.unwrap();
+            let now = time.observe().await.unwrap();
             crate::Collector::over(&cell.erasure, time).clear_late_writes(CHILD, &settled, now).await.unwrap()
         };
         witness_from(&cell.world, 120_000_000);
@@ -1011,7 +1011,7 @@ async fn one_lost_erase_reply_does_not_block_an_independent_closed_name() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;
     let names = [1, 2, 3].map(|publisher| {
-        rtdb_fold_persisted::durable_roots::root_object(CHILD, logkeeper_contract::Lsn(7), publisher, [1; 32], b"root")
+        rtdb_fold_persisted::durable_roots::root_object(CHILD, rtdb_storage_encoding::coord::Lsn(7), publisher, [1; 32], b"root")
             .unwrap().key().clone()
     });
     for key in &names {
@@ -1039,7 +1039,7 @@ async fn one_lost_erase_reply_does_not_block_an_independent_closed_name() {
     assert!(remaining.contains(&names[2]));
     store.admit_object(&names[2]).await.unwrap();
     assert!(store.admit_object(&names[0]).await.is_err());
-    let missing = rtdb_fold_persisted::durable_roots::root_object(CHILD, logkeeper_contract::Lsn(7), 4, [1; 32], b"root")
+    let missing = rtdb_fold_persisted::durable_roots::root_object(CHILD, rtdb_storage_encoding::coord::Lsn(7), 4, [1; 32], b"root")
         .unwrap().key().clone();
     assert!(uncertain.resume_if_owed(&store, &missing).await.is_err());
     assert!(store.retirement_state(&missing).await.is_err());
@@ -1240,7 +1240,7 @@ async fn a_damaged_object_of_a_released_root_stops_no_pass() {
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
-    let damaged = rtdb_fold_persisted::durable_roots::root_key(CHILD, logkeeper_contract::Lsn(9), 1, [6; 32], b"whole").unwrap();
+    let damaged = rtdb_fold_persisted::durable_roots::root_key(CHILD, rtdb_storage_encoding::coord::Lsn(9), 1, [6; 32], b"whole").unwrap();
     store.admit_object(&damaged).await.unwrap();
     store.put(&damaged, Bytes::from_static(b"damaged")).await.unwrap();
     let page = ObjectKey::new(format!("~objects/{}/page", CHILD.simple())).unwrap();
@@ -1257,7 +1257,7 @@ async fn a_damaged_object_of_a_released_root_stops_no_pass() {
     assert_eq!((collected.deleted, collected.pending), (2, 0));
     assert!(!cell.raw.holds(&page).await);
 
-    let held = rtdb_fold_persisted::durable_roots::root_key(CHILD, logkeeper_contract::Lsn(9), 2, [7; 32], b"whole").unwrap();
+    let held = rtdb_fold_persisted::durable_roots::root_key(CHILD, rtdb_storage_encoding::coord::Lsn(9), 2, [7; 32], b"whole").unwrap();
     store.admit_object(&held).await.unwrap();
     store.put(&held, Bytes::from_static(b"damaged")).await.unwrap();
     records.write_root_register(CHILD, 2, [], Some((9, [7; 32]))).await.unwrap();
@@ -1422,7 +1422,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     let birth = rtdb_lineage::Birth::Fork { at: 1, as_of: None };
     lineage::record_child(store.as_ref(), DATABASE, CHILD, birth, None, rtdb_lineage::BornOn::default()).await.unwrap();
     lineage::record_child(store.as_ref(), DATABASE, sibling, birth, None, rtdb_lineage::BornOn::default()).await.unwrap();
-    let corrupt = rtdb_fold_persisted::durable_roots::root_key(sibling, logkeeper_contract::Lsn(1), 1, [0; 32], b"fixture").unwrap();
+    let corrupt = rtdb_fold_persisted::durable_roots::root_key(sibling, rtdb_storage_encoding::coord::Lsn(1), 1, [0; 32], b"fixture").unwrap();
     store.put(&corrupt, Bytes::from_static(b"bad root")).await.unwrap();
 
     let collection = CollectionRecords::new(store.as_ref());
@@ -1560,8 +1560,8 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
 #[test]
 fn a_disposal_deletes_its_root_objects_before_the_files_they_name() {
     let page = ObjectKey::new(format!("catalog/{}/page", CHILD.simple())).unwrap();
-    let foreign = rtdb_fold_persisted::durable_roots::root_key(DATABASE, logkeeper_contract::Lsn(2), 1, [2; 32], b"foreign").unwrap();
-    let root = |at: u64| rtdb_fold_persisted::durable_roots::root_key(CHILD, logkeeper_contract::Lsn(at), 1, [1; 32], b"root").unwrap();
+    let foreign = rtdb_fold_persisted::durable_roots::root_key(DATABASE, rtdb_storage_encoding::coord::Lsn(2), 1, [2; 32], b"foreign").unwrap();
+    let root = |at: u64| rtdb_fold_persisted::durable_roots::root_key(CHILD, rtdb_storage_encoding::coord::Lsn(at), 1, [1; 32], b"root").unwrap();
     let mut keys = vec![page.clone(), root(1), foreign.clone(), root(2)];
     super::roots_first(CHILD, &mut keys);
     assert_eq!(keys, [root(1), root(2), page, foreign]);
@@ -1600,13 +1600,13 @@ async fn a_retirement_of_a_foreign_database_or_object_is_refused() {
     cell.create(DATABASE).await;
     cell.create(CHILD).await;
     let store_ref = store.as_ref();
-    let foreign_root = rtdb_fold_persisted::durable_roots::root_key(DATABASE, logkeeper_contract::Lsn(1), 1, [0; 32], b"fixture").unwrap();
+    let foreign_root = rtdb_fold_persisted::durable_roots::root_key(DATABASE, rtdb_storage_encoding::coord::Lsn(1), 1, [0; 32], b"fixture").unwrap();
     store_ref.put(&foreign_root, Bytes::from_static(b"parent-root")).await.unwrap();
 
     let reclamation = cell.reclamation(DATABASE);
     let mut family = super::Reachability::of(&reclamation, CHILD).await.unwrap();
 
-    let foreign_record = FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), [foreign_root.clone()]).unwrap();
+    let foreign_record = FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, rtdb_reclaim_ledger::deadline::Deadline::from_micros(0), [foreign_root.clone()]).unwrap();
     let err = reclamation
         .settle_final_retirement(&mut family, CHILD, &foreign_record)
         .await
@@ -2115,7 +2115,7 @@ async fn a_reader_without_a_root_owes_its_rewrite_until_its_end_is_recorded() {
         if tombstone_stands {
             records.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::Dropped { end: 7 }).await.unwrap();
         } else {
-            records.prepare_declared_loss_completion(CHILD, 1, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+            records.prepare_declared_loss_completion(CHILD, 1, rtdb_reclaim_ledger::deadline::Deadline::from_micros(20)).await.unwrap();
         }
         assert!(!owed().await);
     }
@@ -2643,7 +2643,7 @@ async fn parent_retries_prepared_children_past_a_held_prefix_and_survives_lost_r
     let later = Uuid::from_u128(u128::MAX);
     for child in [CHILD, later] {
         lineage::hold_disposing_child(store, DATABASE, child).await.unwrap();
-        records.prepare_declared_loss_completion(child, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        records.prepare_declared_loss_completion(child, 7, rtdb_reclaim_ledger::deadline::Deadline::from_micros(20)).await.unwrap();
     }
     records.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::DeclaredLoss).await.unwrap();
     let reclamation = cell.reclamation(DATABASE);
@@ -2705,13 +2705,13 @@ mod erase_retirement {
 
     async fn end_images(cell: &Fixture, member: Uuid, end: u64) {
         CollectionRecords::new(&cell.store).write_final_retirement(
-            &FinalRetirement::from_keys(member, DisposalEnd::Dropped { end }, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap(),
+            &FinalRetirement::from_keys(member, DisposalEnd::Dropped { end }, rtdb_reclaim_ledger::deadline::Deadline::from_micros(0), []).unwrap(),
         ).await.unwrap();
     }
 
     async fn settle_disposal(cell: &Fixture, member: Uuid, end: u64) {
         let records = CollectionRecords::new(&cell.store);
-        records.prepare_declared_loss_completion(member, end, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+        records.prepare_declared_loss_completion(member, end, rtdb_reclaim_ledger::deadline::Deadline::from_micros(20)).await.unwrap();
         assert_eq!(records.finish_disposal(member, cell.erasure.object_retirement()).await.unwrap().unwrap().end, end);
     }
 
@@ -3542,12 +3542,12 @@ mod erase_retirement {
         let log = cell.observer(CHILD);
         let collector = crate::Collector::over(&cell.erasure, cell.keeper_time(CHILD));
         let records = CollectionRecords::new(&cell.store);
-        let deadline = rtdb_log::WitnessedDeadline::from_micros(20);
+        let deadline = rtdb_reclaim_ledger::deadline::Deadline::from_micros(20);
         witness_from(&cell.world, EXPIRED);
         records.prepare_declared_loss_completion(CHILD, 7, deadline).await.unwrap();
         assert!(records.finish_disposal(CHILD, cell.erasure.object_retirement()).await.unwrap().is_some());
         assert!(collector.review_frames(&log, DATABASE, 4).await.is_err());
-        let until = rtdb_log::WitnessedDeadline::from_micros(EXPIRED * 2);
+        let until = rtdb_reclaim_ledger::deadline::Deadline::from_micros(EXPIRED * 2);
         records.prepare_declared_loss_completion(DATABASE, 7, until).await.unwrap();
         assert!(collector.review_images(&log, DATABASE, 4).await.is_err());
         assert!(records.finish_disposal(DATABASE, cell.erasure.object_retirement()).await.unwrap().is_some());
@@ -3566,7 +3566,7 @@ mod erase_retirement {
         let run = || crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE));
         witness_from(&cell.world, EXPIRED);
         assert!(run().run_erasures(DATABASE).await.is_err());
-        let until = rtdb_log::WitnessedDeadline::from_micros(EXPIRED * 2);
+        let until = rtdb_reclaim_ledger::deadline::Deadline::from_micros(EXPIRED * 2);
         records.prepare_declared_loss_completion(DATABASE, 7, until).await.unwrap();
         assert!(run().run_erasures(DATABASE).await.is_err());
         assert!(records.finish_disposal(DATABASE, cell.erasure.object_retirement()).await.unwrap().is_some());
@@ -3587,7 +3587,7 @@ mod erase_retirement {
         assert!(evidence(8).await.owes_a_root());
 
         let records = CollectionRecords::new(&cell.store);
-        records.prepare_declared_loss_completion(DATABASE, 9, rtdb_log::WitnessedDeadline::from_micros(EXPIRED)).await.unwrap();
+        records.prepare_declared_loss_completion(DATABASE, 9, rtdb_reclaim_ledger::deadline::Deadline::from_micros(EXPIRED)).await.unwrap();
         let leases = records.finish_disposal(DATABASE, cell.erasure.object_retirement()).await.unwrap().unwrap().lease_deadline;
         witness_from(&cell.world, leases.as_micros() + 1);
         assert!(run().run_erasures(DATABASE).await.unwrap().is_empty());
@@ -3889,7 +3889,7 @@ mod erase_retirement {
         witness_from(&cell.world, until + 1);
         assert_eq!(restart().resume_archive(issuer, position, 0).await.unwrap(), ArchiveVisit::Pending);
         CollectionRecords::new(&cell.store).write_final_retirement(
-            &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap(),
+            &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, rtdb_reclaim_ledger::deadline::Deadline::from_micros(0), []).unwrap(),
         ).await.unwrap();
         for _ in 0..2 {
             assert_eq!(restart().resume_archive(issuer, position, 0).await.unwrap(), ArchiveVisit::Reviewed);
@@ -3908,8 +3908,8 @@ mod erase_retirement {
         let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&cell.store), issuer, position);
         let (late_keys, late) = cell.store.as_ref().clone().confined_to(LineageId(issuer.into_bytes())).publication(tag);
         assert!(closed.settle_keyrings(&cell.store, 3).await.unwrap());
-        let sample = cell.keeper_time(issuer).witness_scope().await.unwrap();
-        let latest = rtdb_log::WitnessedDeadline::after_key_lease(sample).unwrap().as_micros();
+        let sample = cell.keeper_time(issuer).observe().await.unwrap();
+        let latest = rtdb_reclaim_ledger::deadline::Deadline::after_key_lease(sample).unwrap().as_micros();
         assert!(latest > until + 1);
         EraseProgressRecords::new(&late, DOMAIN).write(issuer, position,
             &EraseProgress::RecoveryInStep { keyrings: repaired.keyrings_digest(), lease_until: latest }).await.unwrap();
@@ -4131,7 +4131,7 @@ mod erase_retirement {
         assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
         CollectionRecords::new(&cell.store).write_final_retirement(
-            &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, rtdb_log::WitnessedDeadline::from_micros(0), []).unwrap(),
+            &FinalRetirement::from_keys(DATABASE, DisposalEnd::Dropped { end: position }, rtdb_reclaim_ledger::deadline::Deadline::from_micros(0), []).unwrap(),
         ).await.unwrap();
         record_child_clear(&cell, position, until + 1).await;
         settle_disposal(&cell, CHILD, 1).await;

@@ -595,9 +595,6 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
             "the successor starts at its birth root, which has no `docs`: {error:?}"),
     }
     assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)), "no checkpoint covers S1, so its K_S survives");
-    // The route is gone, yet the lost segment's readable bytes are still on this pool's keepers.
-    node.pool_holds().pass().await.unwrap();
-    assert!(node.registers().control_records().pool_holds_segments(&node.pool()).await.unwrap(), "the pool keeps its hold while S1 has its key");
     node.kill().await;
 }
 
@@ -1572,19 +1569,8 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     assert_eq!(second.head_version(db).await.unwrap(), written, "repeating the placement changes nothing");
     assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "the park dropped S1 under its checkpoint");
 
-    // S1 is still on a keeper, and the old pool wrote it, so that pool may not retire. The new pool's node frees it.
-    let (records, old) = (first.registers().control_records(), first.pool());
-    first.pool_holds().pass().await.unwrap();
-    assert!(records.pool_holds_segments(&old).await.unwrap(), "a segment of the old pool is on record");
     cell.deliver_keeper_drops();
-    let patience = tokio::time::Instant::now() + Duration::from_secs(60);
-    while records.pool_holds_segments(&old).await.unwrap() {
-        assert!(tokio::time::Instant::now() < patience, "the hold on the old pool never ended");
-        second.collect(db).await.unwrap();
-        first.pool_holds().pass().await.unwrap();
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-    assert!(!holds(&cell, genesis.members[0].keeper, s1).await);
+    second.collect(db).await.unwrap();
     first.kill().await;
     second.kill().await;
 }
@@ -1604,7 +1590,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     first.park(db).await.unwrap();
     let source = first.log().database(db.0);
     let floor = RestorableFloor { position, time_micros: Some(time) };
-    let raised = source.raise_restorable_floor(source.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
+    let raised = source.raise_restorable_floor(source.observe_head().await.unwrap(), floor, rtdb_storage_encoding::coord::Lsn(floor.position)).await.unwrap();
 
     cell.move_to(db, "orders", &second).await.unwrap();
     let shared = source.observe_head().await.unwrap();

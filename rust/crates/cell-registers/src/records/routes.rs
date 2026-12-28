@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::standing::ReceiptKey;
 use super::bounds_step::{follows_in_page, kept_from};
-use super::{ControlFamily, ControlRecords, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, Undecoded, damaged::{Indexed, indexed, told_apart}, move_claim::Place};
+use super::{ControlFamily, ControlRecords, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, Undecoded, damaged::{Indexed, indexed, told_apart}, move_claim::Place};
 
 mod feed;
 pub(crate) mod appender;
@@ -869,9 +869,6 @@ impl ControlRecords {
         if let Some(timer) = self.armed_timer(pool).await? { return Ok(Some(timer)); }
         // A moving database's hold was written while its route still named the pool, so this read, which follows the
         // empty route index, sees it.
-        if self.pool_holds_segments(pool).await? {
-            return Ok(left(PoolWork::Segments, self.held_pool_segments(pool, None, 1).await?.0.first().map(HeldPoolSegments::database)));
-        }
         Ok(None)
     }
 

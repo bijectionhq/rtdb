@@ -7,7 +7,8 @@ use rtdb_value::error::public;
 use std::{collections::BTreeMap, sync::Arc};
 
 use {logkeeper_contract::Checkpoint, logkeeper_proto::{Head, Cause, Versioned}};
-use rtdb_log::{DeadlineVerdict, KeeperTime, LastHead, PoolLog, WitnessedDeadline, log_error};
+use rtdb_log::{KeeperTime, LastHead, PoolLog, log_error};
+use rtdb_reclaim_ledger::deadline::{Deadline, Verdict};
 use rtdb_log::{ended::{HeadEnd, LogEnded}, log_address, refusal::is_retired_unborn};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use {bijection_effects::WallClock, rtdb_value::{error::Result, timestamp::Timestamp}};
@@ -350,7 +351,7 @@ pub(super) async fn collect_drop_record(
     let next = crate::maintenance::due_runner::drop_expiry_at(&record);
     if let Some(at) = disposal_step::expiry_wait(now, next) { return Ok(Some(at)); }
     let witnessed = time.witness().await?;
-    if !matches!(WitnessedDeadline::from_micros(disposal_step::after_retention(retain_through)).judge(witnessed), DeadlineVerdict::Past) {
+    if !matches!(Deadline::from_micros(disposal_step::after_retention(retain_through)).judge(witnessed), Verdict::Past) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
@@ -886,7 +887,7 @@ pub(super) fn drop_end() -> Head { closed_end(bytes::Bytes::new()) }
 
 #[cfg(test)]
 fn closed_end(memo: bytes::Bytes) -> Head {
-    use {logkeeper_proto::{DurablePoint, EndCause, SealedCut}, logkeeper_contract::Lsn};
+    use {logkeeper_proto::{DurablePoint, EndCause, SealedCut}, rtdb_storage_encoding::coord::Lsn};
     Head::Ended {
         cut: SealedCut { through: Lsn(5), ..SealedCut::empty(logkeeper_contract::NO_ROOT) },
         cause: EndCause::Closed { proof: DurablePoint::Empty, last: None, held: None, memo },

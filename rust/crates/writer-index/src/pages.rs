@@ -6,7 +6,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_cow_tree::{AllocatedPageStore, PageReader, StagedPageStore, cow_page::{PageDescriptor, RootRef}};
 use rtdb_fold_persisted::history::StagingPageReader;
 use rtdb_keys::keyrings::PublicationKeys;
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, StagedPayloadKey};
 use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
 use rtdb_storage_encoding::{key_id::ProtectedUnits, object::PhysicalObjectName};

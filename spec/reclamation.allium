@@ -271,54 +271,19 @@ entity ReclamationState {
 
 ---- Rules
 
-entity PoolSegmentHold {
-    -- A pool writes this record for a database before it lets the database move away or declares it lost, while the route still names the pool.
-    -- The pool may not retire while the record stands, because segments that it wrote are still on record there.
-    -- Whoever holds the database now trims or disposes of them. Any node of the storage domain can.
-    -- A node of the former pool judges each hold every 30 seconds and destroys nothing.
-    -- A hold ends once Logkeeper has no segment of the database on record that this pool wrote, or once nothing of the log is left (LogRetirement gone).
-    -- Logkeeper forgets a segment only when its key and every store of it are settled.
-    -- An error is no answer, and the hold stands.
-    -- A database that came back and left again wrote the hold anew. A release names the write that it judged and leaves a later one.
-    database: history/DatabaseId
-    on_record: Boolean
-}
-
 entity LogRetirement {
-    -- Logkeeper destroys the segments of a log and keeps its own record of each until it is gone.
-    -- What RTDB decided, and what an erase may conclude from it, is one row per database at collection/log-retirement/<db>.
-    -- The decision is stored first, with the segments that can have a copy in the recovery history. Any node goes on from it.
-    -- Then the keys go. From the end of their lease on nobody reads the records, wherever a ciphertext is still kept.
-    -- Then the keepers' copies go. A keeper that is away holds up this step alone.
-    -- The copies in the recovery history go last, oldest first, at most 16 windows in one pass, and each only once its key is gone.
-    -- The keys go first, in both regions, and any node of the domain can ask for it.
-    -- Whether a store holds nothing more, and whether an operator's word stands for a store that is gone, is Logkeeper's to decide.
-    -- RTDB keeps no list of keepers, asks no keeper for its bytes and records no answer of one.
-    -- An operator's word that a store was destroyed is signed with the operator key and handed to Logkeeper (attest_store_destroyed).
-    -- A live log is given up to the end of a segment, and what was given up stays given up (log_retirement_step given_up_through).
-    -- That needs a trim basis that covers the position, and an archive that answers for every record at or below it.
-    -- The basis is decided again for each pass. A row that another node raised past it waits for a pass with a newer basis.
-    -- The head can still need one of the segments. Logkeeper then refuses the trim, and the row stays owed.
-    -- Each edit is compared with the row that was read and made again on every winner of a race.
-    -- The row names at most 16 key leases, in ascending order.
-    -- No lease covers a positive position until the first receipt, and a receipt at or below the last covered position leaves the row unchanged.
-    -- An advancing receipt keeps the latest expired lease and every later lease that fits (log_retirement_step lease_window).
-    -- If the list is still full, the new receipt replaces the last lease.
-    -- A record can no longer be read once the lease of its key has passed and no copy at or below it is owed (log_retirement_step frontier).
-    -- A deadline that the witnessed time does not settle counts as running.
-    -- A record that can still be read is kept, retiring or leased: nothing gave it up, its key or its copy is not confirmed gone, or a lease on its key runs.
-    -- An ended log is given up as a whole, once its head shows the recorded end and nobody reads through it: every segment, and every attempt that lost its compare-and-set, the lost segment of a declared loss among them.
-    -- One row belongs to one end of a log. Another end is refused.
-    -- An ended log is gone once Logkeeper has no record of it and no copy is left in the recovery history.
-    -- The row stays for ever. A node that was suspended over the whole disposal finds the log ended and gone, and decides nothing again.
-    -- Nothing walks the rows for one that a crash left alone. A caller that no stored due of the database runs arms a Collect due before anything goes and again once the row stands.
-    -- A due that fired before the row was there found nothing to do and ended, so the second arm is needed.
-    -- A running writer gives up its own log below its newest root. A collection of a hot database only wakes that writer (Maintenance), because only the writer knows a root that is new enough.
-    -- Any node gives up the log of a parked database below the root that it parked on, and nobody wakes the database for it.
-    -- The log of an ended database goes in its disposal, and that of a lost database in the release of the loss.
-    -- A collection counts what the row still owes, so the due stays until nothing is owed.
-    -- An archive that misses a record, or a root that the register does not select, leaves the log as it is and lets the rest of the pass go on.
-    -- Before the row is stored, the keys of the single records go one by one, while the keepers still describe each segment. After a crash there the archive answers for those records.
+    -- RTDB records one logical retirement per database at collection/log-retirement/<db>.
+    -- The writer arms collection before and after the conditional write that raises the requested position.
+    -- Each retry reads a fresh root object, checks its database and position, and compares its digest with the installed root.
+    -- The archive must account for the whole requested prefix.
+    -- A trim confirms only the exact cursor and digest that the administrative handle returned.
+    -- A refusal, lost reply or later request leaves the outstanding prefix due.
+    -- A terminal request requires recorded disposal evidence and an independent or disposed successor when loss named one.
+    -- An end below a request or different from an existing end is refused.
+    -- Only a successful retire_log acknowledges the whole logical log.
+    -- The post-confirmation upper time bound is the earliest deadline for which a fresh lower bound proves retirement.
+    -- Logkeeper owns all physical inventory, key disposal and store acknowledgements.
+    -- Operator statements go through Admin.declare_store_destroyed.
     -- C10-1, a drop rests on a published root: a live writer drop's coverage is the checkpoint carried by the object of the newest root whose RootPublish the writer applied and whose exact identity the replay fold covers (durable_roots::publication::PublishedCheckpoint, read by the writer's SegmentScan).
     -- An opening at the covered position has no applied control of its own.
     -- The ordinary scan requires a matching journalled RootPublish above its through position and at or below the applied tip.
@@ -353,42 +318,22 @@ entity LogRetirement {
     -- Each retry repeats the join on its newly observed register and keeps independently acquired physical holds.
     -- An earlier scan of a same-catalog sibling cannot discharge that seal.
     -- A certified root object whose RootPublish never landed (an erase overtook it) is listed with the others, but leaves with its writer epoch's upload tag, so it covers no drop.
-    -- The dropped extent also ends at or below a predecessor end the root register records as covered.
-    -- A parked drop rests on the Cold head's own checkpoint, whose root object must be readable before the segment's records are punctured.
-    -- Once a later root is registered it rests on that root, and the keepers still read the segment under the parked seal.
-    -- One decision admits every puncture and every trim: the register selects the published catalog or the park's exact seal, the checkpoint's object opens as this database's root, and nothing above its cut goes.
-    -- That head's seal is the publication, so a parked drop needs neither a RootPublish nor a RootCovered row.
-    -- It still needs the register to select that checkpoint's exact sealed object, and a pending root, another object at the cut or a catalog-only entry does not.
-    -- A park that stopped between its seal and its register write leaves the root pending, so a wake or a restore registers the seal before it drops the parked segment.
-    -- A park stores its root object and reads it back before its seal, so a sealed head always names an object that was stored.
-    -- A park that stopped between its root object and its seal leaves the head as it was and an object that no head names, which goes with its upload claim.
-    -- A restore drops the parked segment before it claims its private view. A pending claim makes the public head unreadable, so a resumed claim relies on the drop its first attempt made.
-    -- The writer's own pass over a deferred parked segment requires the same selection before its first root is published.
-    -- A successor that opens over a deferred parked segment never waits for that selection. When the register has moved past the park's seal, it opens and gives the segment up under its own newer root.
-    -- The trim decision ends with Logkeeper's NamedCheckpoint, and every puncture and trim takes that one value.
-    -- The log's own puncture and trim refuse a segment or a position that the decision does not cover.
-    -- A park admission names the writer epoch that asked, and the next writer cannot seal or register with it.
-    -- When the head cannot name the newest root's checkpoint, since a segment between them is gone, nothing goes and one new root is due.
-    -- A parked probe whose root is replaced or cannot be named leaves the segment undropped for the newer root and fails no wake.
-    -- For a drop, Logkeeper authenticates the checkpoint before lookup and checks the independently stored basis and bytes against that exact request (K6).
-    -- Neither a completed miss nor an unavailable lookup authorizes a drop.
-    -- RTDB separately establishes publication from its register.
-    -- Destruction has one evidence form: the row of the log retirement. A row that owes a key, a punctured record, a logged Punctured section and the refusal of a provider are each evidence of nothing destroyed.
+    -- A parked trim requires the exact sealed object in the register and the installed durable root.
+    -- A pending root or a catalog-only entry cannot establish a parked trim.
     database: history/DatabaseId
-    given_up_through: Integer
-    trimmed_through: Integer
-    keys_gone_through: Integer
-    copies: List<Bytes>
+    requested: Integer
+    confirmed: Integer
     ended_at: Integer?
+    confirmed_at: Integer?
     coverage_through: Integer
     coverage_root_published: Boolean
 
     invariant GivenUpBeforeItGoes {
-        trimmed_through <= given_up_through and keys_gone_through <= given_up_through
+        confirmed <= requested
     }
 
     invariant DropRestsOnAPublishedRoot {
-        ended_at == null implies coverage_root_published and given_up_through <= coverage_through
+        ended_at == null and requested > 0 implies coverage_root_published and requested <= coverage_through
     }
 }
 
@@ -418,7 +363,7 @@ entity LogRetirement {
 --   fork: an open lineage edge pins the parent root it reads, and an incoming birth reference pins the birth root until the child publishes its own root or is disposed; owner the lineage manifest (05 reads the edge set for its loss floor).
 --   receipt: an adapter receipt and its publication keys hold until their witnessed lapse; owner the receipt ledger (07, 08).
 --   lease: a history pin, cursor hold or reader lease holds its root until its witnessed lapse, and the published reader lease floor bounds root retirement; owner the fold's pins and the RootPublish.
---   reclamation: a trim rests on a published root (LogRetirement.DropRestsOnAPublishedRoot); a segment key's leases hold its plaintext until the witnessed deadline on the row of the log retirement.
+--   reclamation: a trim rests on a published root (LogRetirement.DropRestsOnAPublishedRoot); a pending trim establishes no destruction.
 -- The root register is one durable register command (Rust CollectionRecords::edit_roots, Lean RTDB.System.Multi.DurableRegister).
 -- One function decides every edit (Rust RootRegister::edited). An edit that would lower the newest covered cut is refused before any send and the stored register stands, so a trim decided on an entry keeps a covered root at or beyond its cut.
 -- A park or a restore registers its root after its seal. It asks for its admission first (Rust CollectionRecords::admit_park), a park before its fence and a restore before its claim and its record, and its object is stored before the register names it.

@@ -901,13 +901,13 @@ impl HostedDatabase {
     /// A fresh keeper witness `(floor, ceiling)` of this database's log, µs, of a round joined after this call: what a
     /// routed answer read here caps its window from once the read is done.
     pub async fn keeper_round(&self) -> Result<(i64, i64)> {
-        let now = self.handle.writes.keeper_time().await?.witness().await?;
-        Ok((now.lower().0, now.upper().0))
+        let now = self.handle.writes.keeper_time().await?.time_window().await?;
+        Ok((now.lower().timestamp().0, now.upper().0))
     }
 
     /// A fresh keeper witness's true-time lower bound (X-7): the only time a live feed lapses a clock premise at.
-    pub async fn adapter_witnessed_lower(&self) -> Result<Timestamp> {
-        Ok(self.handle.writes.keeper_time().await?.witness().await?.lower())
+    pub async fn adapter_trusted_time(&self) -> Result<rtdb_domain::time::TrustedTime> {
+        self.handle.writes.keeper_time().await?.trusted_time().await
     }
 
     pub async fn admitted_feed_head(&self) -> Result<CapturedHead> {

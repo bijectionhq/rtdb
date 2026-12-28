@@ -118,17 +118,17 @@ impl FeedPort {
 
     async fn witness_round(
         &self, interests: &InterestIndex<ReadCall>, wall: WallTime, cut: Timestamp,
-    ) -> (WitnessClock, Timestamp) {
+    ) -> (DeadlineWake, Timestamp) {
         // Beyond the ordered cut only a fresh keeper floor can lapse a premise.
         // One due wake requests a round for the entire deadline index.
         let due = interests.next_witness_wake().map(|wake| wake.as_micros());
         let clock = if change_feed_step::witness_due(due, wall.as_micros()) {
-            match self.opened.attachment().adapter_witnessed_lower().await {
-                Ok(lower) => WitnessClock::Witnessed { lower, wall },
-                Err(_) => WitnessClock::Unwitnessed { wall },
+            match self.opened.attachment().adapter_trusted_time().await {
+                Ok(time) => DeadlineWake::Witnessed { lower: time.timestamp(), wall },
+                Err(_) => DeadlineWake::Unwitnessed { wall },
             }
         } else {
-            WitnessClock::Unasked { wall }
+            DeadlineWake::Unasked { wall }
         };
         (clock, clock.stamp(cut))
     }
@@ -181,7 +181,7 @@ impl FeedPort {
 
 /// The time a feed judges its live witnesses at, and how the node clock it sleeps on waits for the next recheck.
 #[derive(Clone, Copy)]
-enum WitnessClock {
+enum DeadlineWake {
     /// An unchanged premise keeps its calibrated wake. A new one needs a keeper round.
     Unasked { wall: WallTime },
     /// A fresh keeper witness: judge at its lower bound, and wake when the node clock, which leads that bound by
@@ -194,7 +194,7 @@ enum WitnessClock {
 /// How long a feed waits before asking the keepers again for a premise that no witness could judge.
 const UNWITNESSED_RECHECK_MICROS: u32 = 1_000_000;
 
-impl WitnessClock {
+impl DeadlineWake {
     /// The keeper lower bound this round passed premises at; `None` when no keeper was asked or none answered, and
     /// then no premise is due by the clock.
     fn judged(self) -> Option<Timestamp> {
@@ -450,24 +450,24 @@ mod tenant_admission_tests {
 
     #[test]
     fn a_clock_premise_is_judged_at_the_keeper_lower_bound_and_rewoken_on_the_node_clock_after_it() {
-        use super::{UNWITNESSED_RECHECK_MICROS, WitnessClock};
+        use super::{UNWITNESSED_RECHECK_MICROS, DeadlineWake};
 
         let cut = Timestamp(50);
-        let leading = WitnessClock::Witnessed { lower: Timestamp(100), wall: WallTime::from_micros(1_600) };
+        let leading = DeadlineWake::Witnessed { lower: Timestamp(100), wall: WallTime::from_micros(1_600) };
         assert_eq!(leading.stamp(cut), Timestamp(100), "a node clock ahead of the keepers never lapses a premise early");
         assert_eq!(leading.wake_at(Timestamp(200), None), WallTime::from_micros(1_700));
-        let trailing = WitnessClock::Witnessed { lower: Timestamp(1_000), wall: WallTime::from_micros(900) };
+        let trailing = DeadlineWake::Witnessed { lower: Timestamp(1_000), wall: WallTime::from_micros(900) };
         assert_eq!(trailing.stamp(cut), Timestamp(1_000));
         assert_eq!(trailing.wake_at(Timestamp(1_200), None), WallTime::from_micros(1_100), "a trailing node clock wakes before it reads the premise");
 
-        let silent = WitnessClock::Unwitnessed { wall: WallTime::from_micros(1_000) };
+        let silent = DeadlineWake::Unwitnessed { wall: WallTime::from_micros(1_000) };
         assert_eq!(silent.stamp(cut), cut, "silence lapses nothing");
         let pause = i64::from(UNWITNESSED_RECHECK_MICROS);
         assert_eq!(silent.wake_at(Timestamp(500), None), WallTime::from_micros(1_000 + pause));
         assert_eq!(silent.wake_at(Timestamp(5_000_000), None), WallTime::from_micros(1_000 + pause));
 
         let wall = WallTime::from_micros(1_000);
-        let unasked = WitnessClock::Unasked { wall };
+        let unasked = DeadlineWake::Unasked { wall };
         let premise = Timestamp(1_200);
         let prior = Some(super::Recheck { premise, wake: trailing.wake_at(premise, None) });
         assert_eq!(unasked.stamp(cut), cut);
@@ -475,12 +475,12 @@ mod tenant_admission_tests {
         assert_eq!(unasked.wake_at(premise, prior), WallTime::from_micros(1_100));
         assert_eq!(silent.wake_at(premise, prior), WallTime::from_micros(1_100));
         assert_eq!(unasked.wake_at(Timestamp(1_201), prior), wall);
-        let extreme = WitnessClock::Witnessed { lower: Timestamp(i64::MIN), wall };
+        let extreme = DeadlineWake::Witnessed { lower: Timestamp(i64::MIN), wall };
         assert_eq!(extreme.wake_at(Timestamp(i64::MIN + 1), None), WallTime::from_micros(1_001));
         assert_eq!(extreme.wake_at(Timestamp(i64::MAX), None), WallTime::from_micros(i64::MAX));
         let past = Some(super::Recheck { premise, wake: wall });
         assert_eq!(silent.wake_at(premise, past), WallTime::from_micros(1_000 + pause));
-        let last = WitnessClock::Unwitnessed { wall: WallTime::from_micros(i64::MAX - 1) };
+        let last = DeadlineWake::Unwitnessed { wall: WallTime::from_micros(i64::MAX - 1) };
         assert_eq!(last.wake_at(premise, None), WallTime::from_micros(i64::MAX));
     }
 

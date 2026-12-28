@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_catalog::Successors;
 use rtdb_fold_persisted::{catalog::roots::{FollowedSuccessors, SuccessorSource}, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim}};
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, physical::{Head, Versioned}, restorable_floor::RestorableFloor};
+use rtdb_log::{DatabaseLog, PoolLog, physical::{Head, Versioned}, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
 use rtdb_log::ended::LogEnded;
 use rtdb_store::register::Db;
@@ -106,7 +106,7 @@ impl DomainCollection {
 
     /// The collection passes that a test runs by hand over `erasure`, with the capability of the domain.
     #[cfg(feature = "test-support")]
-    pub fn reclamation<'a>(&'a self, erasure: &'a ErasureStorage, time: KeeperTime) -> crate::Reclamation<'a> {
+    pub fn reclamation<'a>(&'a self, erasure: &'a ErasureStorage, time: std::sync::Arc<dyn rtdb_log::RtdbLog>) -> crate::Reclamation<'a> {
         self.reach.reclamation(erasure, time)
     }
 
@@ -120,7 +120,7 @@ impl DomainCollection {
     }
 
     /// The collector of the erases that this process issued. What it leaves to do is armed through the reporter of `floor`.
-    pub fn erase_collector(&self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime) -> crate::Collector {
+    pub fn erase_collector(&self, floor: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>) -> crate::Collector {
         let collector = crate::Collector::over(&self.erasure_for(floor), time.clone());
         match floor.due_reporter() {
             Some(reporter) => collector.with_follow_ups(Arc::new(FollowUpDues {
@@ -172,12 +172,12 @@ impl DomainCollection {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).withdraw_late_birth(db, &self.objects).await
     }
 
-    pub async fn page_unfinished_drop(&self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
+    pub async fn page_unfinished_drop(&self, floor: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, db: Uuid, deadline: Option<Timestamp>) {
         self.reach.page_unfinished_drop(&self.erasure_for(floor), time, db, deadline).await;
     }
 
     pub async fn clear_late_writes(
-        &self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, db: Uuid, settled: &rtdb_reclaim_ledger::collection::DisposalSettled,
+        &self, floor: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, db: Uuid, settled: &rtdb_reclaim_ledger::collection::DisposalSettled,
     ) -> Result<bool> {
         self.reach.clear_late_writes(&self.erasure_for(floor), time, db, settled).await
     }
@@ -197,7 +197,7 @@ impl DomainReclaim for DomainCollection {
         self.reach.collect(&self.erasure_for(floor), log, head).await
     }
 
-    async fn run_erasures(&self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, issuer: Uuid) -> Result<()> {
+    async fn run_erasures(&self, floor: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()> {
         self.erase_collector(floor, time).run_erasures(issuer).await.map(drop)
     }
 
@@ -207,7 +207,7 @@ impl DomainReclaim for DomainCollection {
         self.erasure_for(floor).owe_root(issuer, database, root, masked).await
     }
 
-    async fn page_kept_suspension(&self, floor: &Arc<dyn DomainFloor>, time: &KeeperTime, database: Uuid, end: u64, erase_by: Timestamp) {
+    async fn page_kept_suspension(&self, floor: &Arc<dyn DomainFloor>, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, database: Uuid, end: u64, erase_by: Timestamp) {
         self.reach.page_kept_suspension(&self.erasure_for(floor), time, database, end, erase_by).await;
     }
 

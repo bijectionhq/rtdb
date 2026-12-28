@@ -918,11 +918,11 @@ mod tests {
             reader_lease_floor: Timestamp::MIN,
             writer_history_floor: 0,
         };
-        let through = logkeeper_contract::Lsn(root_lsn.0);
+        let through = rtdb_storage_encoding::coord::Lsn(root_lsn.0);
         let image = crate::durable_roots::tests::births::certified_image(
             PARENT, crate::durable_roots::RootRef {
                 history: Default::default(),
-                root_publish: publish, through, last_masking: logkeeper_contract::Lsn(0), depth: meta.fork_depth(),
+                root_publish: publish, through, last_masking: rtdb_storage_encoding::coord::Lsn(0), depth: meta.fork_depth(),
                 owed: Vec::new(),
             },
         ).await;
@@ -936,7 +936,7 @@ mod tests {
 
     async fn open_pinned_fork(pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
         let registered = RegisteredRetainedRoot::require(
-            catalogs.store.as_ref(), PARENT, logkeeper_contract::Lsn(pin.root_lsn.0), pin.root,
+            catalogs.store.as_ref(), PARENT, rtdb_storage_encoding::coord::Lsn(pin.root_lsn.0), pin.root,
         ).await?;
         open_fork(CHILD, registered, pin.cap, pin.exact, None, Timestamp(900), catalogs).await.map(|(head, _)| head)
     }

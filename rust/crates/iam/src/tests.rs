@@ -73,7 +73,7 @@ fn only_control_can_write_route_state_and_name_bindings_remain_cell_create_only(
 
     for family in [ControlFamily::Route, ControlFamily::RouteName, ControlFamily::RouteJournal, ControlFamily::RouteJournalBounds,
         ControlFamily::RoutePoolClosure, ControlFamily::RoutePoolReference, ControlFamily::FounderAuthority, ControlFamily::FounderTrust, ControlFamily::ReservationLimits,
-        ControlFamily::StoreAdmission, ControlFamily::PoolClockStatement]
+        ControlFamily::StoreAdmission, ControlFamily::PoolClockPolicy]
     {
         let declaration = family.declaration();
         assert_eq!((declaration.scope_kind(), declaration.grant_class()), (ScopeKind::Cell, GrantClass::CellAdmin), "{family:?}");
@@ -1006,7 +1006,6 @@ fn a_node_may_do_all_that_a_pool_move_asks_of_it() {
         (ControlFamily::Name, false, false),
         (ControlFamily::NameIndex, false, false),
         // The guard of a move of a prepared fork, and the pool that is asked for a due of an attached one.
-        (ControlFamily::PoolSegmentHold, false, false),
         (ControlFamily::DueReport, false, false),
         (ControlFamily::DueTimeIndex, false, false),
         (ControlFamily::DueBuckets, false, false),

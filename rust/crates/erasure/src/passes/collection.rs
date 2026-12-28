@@ -21,6 +21,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection_w50_step;
 
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_value::error::public;
 use crate::storage::{DisposalStep, ErasureStorage};
 
@@ -56,7 +57,7 @@ use rtdb_reclaim::counted_roots::Counted;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims, RingKept};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded, Shipment}, retirement::{RetirementProbe, RetirementState, Retired}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp}, rtdb_storage_encoding::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
-use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
+use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, PrimarySuccessors, images::holder, upload_claim}};
@@ -352,7 +353,7 @@ enum FamilyWait {
 
 pub struct Reclamation<'a> {
     storage: &'a ErasureStorage,
-    time: KeeperTime,
+    time: std::sync::Arc<dyn rtdb_log::RtdbLog>,
     retirement: Option<&'a rtdb_keys::KeyRetirement>,
 }
 
@@ -377,7 +378,7 @@ impl ByReachability {
     }
 
     /// The collection passes over `storage`, with the capability of this executor.
-    pub fn reclamation<'a>(&'a self, storage: &'a ErasureStorage, time: KeeperTime) -> Reclamation<'a> {
+    pub fn reclamation<'a>(&'a self, storage: &'a ErasureStorage, time: std::sync::Arc<dyn rtdb_log::RtdbLog>) -> Reclamation<'a> {
         Reclamation::over(storage, time).with_retirement_opt(self.retirement.as_ref())
     }
 
@@ -437,7 +438,7 @@ impl ByReachability {
     ) -> Result<DisposalStep> {
         let retirement = series_retirement(self.retirement.as_ref())?;
         let log = pool.database(ended.db());
-        let time = KeeperTime::new(&log);
+        let time = Arc::clone(&pool.log);
         let reclamation = Reclamation::over(storage, time.clone()).with_retirement(retirement);
         let collector = Collector::over(storage, time);
         if let Some(until) = collector.retained_disposal_until(ended).await {
@@ -480,7 +481,7 @@ impl ByReachability {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Collected>> + Send + 'a>> {
         Box::pin(async move {
         let log = pool.database(db);
-        let reclamation = Reclamation::over(storage, KeeperTime::new(&log)).with_retirement_opt(self.retirement.as_ref());
+        let reclamation = Reclamation::over(storage, Arc::clone(&pool.log)).with_retirement_opt(self.retirement.as_ref());
         let mut collected = reclamation.collect_db(&log).await?;
         match reclamation.audit(db).await {
             Ok(audit) => report(storage.domain().as_str(), db, &audit),
@@ -507,7 +508,7 @@ impl ByReachability {
 
     pub fn close_fork_edge<'a>(&'a self, storage: &'a ErasureStorage, parent: &'a DatabaseLog, child: Uuid) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'a>> {
         Box::pin(async move {
-            Reclamation::over(storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
+            Reclamation::over(storage, Arc::clone(&parent.log)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
         })
     }
 
@@ -515,37 +516,37 @@ impl ByReachability {
         &'a self, storage: &'a ErasureStorage, parent: &'a DatabaseLog, child: Uuid, attempt: Uuid, lower: rtdb_domain::lapse::WitnessedLower,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool>> + Send + 'a>> {
         Box::pin(async move {
-            Reclamation::over(storage, KeeperTime::new(parent))
+            Reclamation::over(storage, Arc::clone(&parent.log))
                 .with_retirement_opt(self.retirement.as_ref())
                 .close_fork_edge_attempt(parent, child, attempt, lower)
                 .await
         })
     }
 
-    pub async fn page_unfinished_drop(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
+    pub async fn page_unfinished_drop(&self, storage: &ErasureStorage, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, db: Uuid, deadline: Option<Timestamp>) {
         Collector::over(storage, time.clone()).page_unfinished_drop(db, deadline).await;
     }
 
     /// Whether what the cut-off writer of the disposed `db` stored after the last sweep is destroyed, once it can store no more.
     pub async fn clear_late_writes(
-        &self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, settled: &rtdb_reclaim_ledger::collection::DisposalSettled,
+        &self, storage: &ErasureStorage, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, db: Uuid, settled: &rtdb_reclaim_ledger::collection::DisposalSettled,
     ) -> Result<bool> {
-        let now = time.witness_scope().await?;
+        let now = time.observe().await?;
         Ok(Collector::over(storage, time.clone()).clear_late_writes(db, settled, now).await?.is_some())
     }
 
-    pub async fn page_kept_suspension(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, end: u64, erase_by: Timestamp) {
+    pub async fn page_kept_suspension(&self, storage: &ErasureStorage, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, db: Uuid, end: u64, erase_by: Timestamp) {
         super::erasure::raise_if_suspended_segment_late(storage.incidents(), time, db, end, erase_by).await;
     }
 
     pub async fn collect(
         &self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>,
     ) -> Result<()> {
-        Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head).await.map(drop)
+        Reclamation::over(storage, Arc::clone(&log.log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head).await.map(drop)
     }
 
 
-    pub async fn run_erasures(&self, storage: &ErasureStorage, time: &KeeperTime, issuer: Uuid) -> Result<()> {
+    pub async fn run_erasures(&self, storage: &ErasureStorage, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>, issuer: Uuid) -> Result<()> {
         Collector::over(storage, time.clone()).run_erasures(issuer).await.map(drop)
     }
 
@@ -586,7 +587,7 @@ fn report(domain: &str, db: uuid::Uuid, audit: &Audit) {
 }
 
 impl<'a> Reclamation<'a> {
-    pub fn over(storage: &'a ErasureStorage, time: KeeperTime) -> Self {
+    pub fn over(storage: &'a ErasureStorage, time: std::sync::Arc<dyn rtdb_log::RtdbLog>) -> Self {
         Self { storage, time, retirement: None }
     }
 
@@ -1983,45 +1984,32 @@ impl Reclamation<'_> {
         }
     }
 
-    /// Takes the log of a parked database as far below its root as it goes now, and answers whether a part that was given up is
-    /// still owed. Any node can do that, so nobody wakes the database for it. The log of a running writer is left to that
-    /// writer, and one that ended to its disposal.
-    async fn retire_parked_log(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<bool> {
-        let records = CollectionRecords::new(self.storage.store().as_ref());
-        let row = records.log_retirement(log.database()).await?;
-        let checkpoint = match &head.value {
-            Head::Ended { .. } => return Ok(false),
-            Head::Open { .. } => return Ok(row.is_owed()),
-            Head::Sealed { .. } => head.value.checkpoint(),
-        };
-        let Some(checkpoint) = checkpoint.filter(|checkpoint| collection_w50_step::retire_checkpoint(row.is_owed(), row.through().0, checkpoint.through.0)) else {
-            return Ok(row.is_owed());
-        };
-        match self.retire_below(log, checkpoint).await {
-            Ok(retired) => Ok(retired.unwrap_or(row).is_owed()),
-            // The rest of the pass does not rest on it, so an outage or a damaged root stops nothing else.
-            Err(error) => {
-                tracing::warn!(database = %log.database(), code = %error.code.name, "Could not retire the log below a parked root");
-                Ok(true)
-            }
-        }
+    /// Recheck both the parked position and its digest before requesting a trim.
+    async fn parked_root(&self, database: Uuid) -> Result<Option<rtdb_log::DurableRoot>> {
+        let id = rtdb_storage_encoding::coord::DatabaseId::from(database);
+        let Some(rtdb_log::State::Parked { through, digest }) = self.time.state(id).await
+            .map_err(rtdb_log::StorageRefusal::anomaly)? else { return Ok(None) };
+        let root = self.time.durable_root(id).await.map_err(rtdb_log::StorageRefusal::anomaly)?;
+        Ok(root.filter(|root| root.cursor().database() == id && root.cursor().through() == through && root.digest() == digest))
     }
 
-    /// `None` where the archive misses a record, or the checkpoint cannot stand for the records now.
-    async fn retire_below(
-        &self, log: &DatabaseLog, checkpoint: &rtdb_log::physical::Checkpoint,
-    ) -> Result<Option<rtdb_reclaim_ledger::collection::LogRetirement>> {
+    async fn retire_parked_log(&self, database: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
-        let through = checkpoint.through;
-        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
-            store, self.storage.domain_name(), log.database(), log.verifier.now().replication(),
-        );
-        let Some(accounted) = archive.accounted_below(through).await? else { return Ok(None) };
         let records = CollectionRecords::new(store);
-        match records.trim_basis(log, TrimEvidence::Parked(checkpoint.clone()), &durable_roots::StoredRoots(store)).await? {
-            Ok(basis) => records.retire_through(log, &basis, &accounted, through).await.map(Some),
-            Err(_) => Ok(None),
+        let row = records.log_retirement(database).await?;
+        let Some(root) = self.parked_root(database).await? else { return Ok(row.is_owed()) };
+        let through = root.cursor().through();
+        if !collection_w50_step::retire_checkpoint(row.is_owed(), row.through().0, through.0) {
+            return Ok(row.is_owed());
         }
+        let Some(accounted) = rtdb_reclaim_ledger::seal_archive::AccountedHistory::read(
+            store, self.storage.domain_name(), database, through,
+        ).await? else { return Ok(true) };
+        let log = self.time.as_ref();
+        let Ok(basis) = records.trim_basis(log, TrimEvidence::Parked(root), &durable_roots::StoredRoots(store)).await? else {
+            return Ok(true);
+        };
+        Ok(records.retire_through(log, &basis, &accounted).await?.is_owed())
     }
 
     /// The loss as far as its log survives, with the slot of its issuer settled.
@@ -2043,7 +2031,7 @@ impl Reclamation<'_> {
 
     /// The pass over a database that has no successor of a loss.
     async fn collect_standing(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Collected> {
-        let pending_keys = usize::from(self.retire_parked_log(log, head).await?);
+        let pending_keys = usize::from(self.retire_parked_log(log.database()).await?);
         if !matches!(head.value, Head::Ended { .. }) {
             match self.ship_recovery_checkpoint(log).await {
                 Ok(true) => {}
@@ -2083,7 +2071,7 @@ impl Reclamation<'_> {
         // after its end while relatives still read its ledger.
         self.storage.active_erases(log.database()).await?;
         if self.storage.raise_silent_ledger(log.database()).await? {
-            let again = self.time.witness_scope().await?.upper().after_at_the_latest(SILENT_LEDGER_REPEAT.as_micros() as u64);
+            let again = self.time.observe().await?.upper().after_at_the_latest(SILENT_LEDGER_REPEAT.as_micros() as u64);
             collected.revisit = Some(Timestamp(disposal_plan::earliest_timestamp(collected.revisit.map(|at| at.0), again.0)));
         }
         if !matches!(head.value, Head::Ended { .. }) {
@@ -2406,8 +2394,8 @@ impl Reclamation<'_> {
     /// A fresh keeper lower bound judges pin expiry without waking the database. `None` where the round fails:
     /// only the database's folded witness judges its pins then, which retires late, never early.
     async fn witnessed_lower(&self, db: Uuid) -> Option<rtdb_domain::lapse::WitnessedLower> {
-        match self.time.witness_scope().await {
-            Ok(witnessed) => Some(witnessed.witnessed_lower()),
+        match self.time.observe().await {
+            Ok(witnessed) => Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(witnessed.lower())),
             Err(error) => {
                 tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for collection; pins are judged by the folded one");
                 None
@@ -3750,8 +3738,8 @@ impl Reclamation<'_> {
         let Some(settled) = collection.finish_disposal(db_id, self.storage.object_retirement()).await? else {
             return Ok(DisposalProgress::Remaining { until: self.next_disposal_pass() });
         };
-        let now = self.time.witness_scope().await?;
-        if settled.lease_deadline.judge(now) == rtdb_log::DeadlineVerdict::Past {
+        let now = self.time.observe().await?;
+        if settled.lease_deadline.judge(now) == rtdb_reclaim_ledger::deadline::Verdict::Past {
             Ok(DisposalProgress::Gone(settled))
         } else {
             Ok(DisposalProgress::Remaining {
@@ -4011,7 +3999,7 @@ impl Reclamation<'_> {
                 retired.extend(durable_roots::root_keys(store, db_id).await?);
             }
             // The log has ended, so its writer has no lease from after this round.
-            let leases = rtdb_log::WitnessedDeadline::after_key_lease(self.time.witness_scope().await?)?;
+            let leases = rtdb_reclaim_ledger::deadline::Deadline::after_key_lease(self.time.observe().await?)?;
             let record = FinalRetirement::from_keys(db_id, ending, leases, retired)?;
             records.write_final_retirement(&record).await?;
         }
@@ -4065,13 +4053,11 @@ impl Reclamation<'_> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         if !records.has_lost_cut(lost).await? { records.record_lost_cut(lost, log.loss_line(&head).await?).await?; }
         records.release_lost_pins(lost.db()).await?;
-        let children = match records.settled_children(log.database(), &head).await {
-            Ok(children) => children,
-            // The successor still needs the log, or its records could not be read, so a later pass asks again.
-            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Busy => return Ok(LostLog::SuccessorReads),
-            Err(error) => return Err(error),
-        };
-        records.retire_ended_log(log, &released, &children).await.map(LostLog::GivenUp)
+        match records.retire_ended_log(self.time.as_ref(), &released).await {
+            Ok(row) => Ok(LostLog::GivenUp(row)),
+            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Busy => Ok(LostLog::SuccessorReads),
+            Err(error) => Err(error),
+        }
     }
 
     /// `read`, what a pass read of the declared loss of `database`, and a notice when it does not say where the successor
@@ -4760,7 +4746,7 @@ impl Reclamation<'_> {
                 return Err(Anomaly::from_code(rtdb_unit_store::errors::BIRTH_RECORD, format!("The imported family of {founder} names no lost region")));
             };
             let window = ImportWindow::until(images_end);
-            let now = Dated::read(self.time.witness_scope()).await?;
+            let now = Dated::read(self.time.observe()).await?;
             if !window.has_ended(now.lower(), now.upper()) {
                 return Ok(Err(FamilyWait::Until(Timestamp(collection_step::later_of(images_end.0, self.next_disposal_pass().0)))));
             }

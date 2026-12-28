@@ -126,8 +126,6 @@ pub enum ControlFamily {
     RegionImport,
     /// The RTDB builds that may write in one cell, by generation.
     StoreAdmission,
-    /// Pool-scoped record that a moved database may still have segments on record that this pool wrote.
-    PoolSegmentHold,
     /// Cell-scoped end of a database whose birth record disposal deleted.
     EndedDatabase,
     /// Cell-scoped trace of a birth that ended before its database was born.
@@ -135,7 +133,7 @@ pub enum ControlFamily {
     /// Who ordered the replacement of one KEK generation of a pool. Control alone reads and writes it.
     PoolKekOrder,
     /// What Control waits for in one pool before it deletes expired receipts, copied to where nodes may read it.
-    PoolClockStatement,
+    PoolClockPolicy,
     /// Pool-scoped record that a node keeps logs of its own on the pool's keepers, written before the first one is born.
     ServedLog,
     /// The last node of a pool that ended itself because its served log was lost.
@@ -157,7 +155,7 @@ impl ControlFamily {
             | Self::RoutePoolClosure | Self::RoutePoolDrain | Self::RoutePoolReference
             | Self::PoolClassBalance | Self::GenesisDatabase | Self::GrantRoots
             | Self::FounderAuthority | Self::FounderTrust | Self::ReservationLimits
-            | Self::StoreAdmission | Self::PoolClockStatement | Self::ServedLogGivenUp => GrantClass::CellAdmin,
+            | Self::StoreAdmission | Self::PoolClockPolicy | Self::ServedLogGivenUp => GrantClass::CellAdmin,
             Self::ReceiptSweep | Self::PrincipalReceiptBirth | Self::PrincipalReceiptBirthFloor
             | Self::AuthorityCut | Self::RegionImport | Self::PoolKekOrder => GrantClass::CellControlOnly,
             Self::TerminalPrincipalRevocation => GrantClass::CellTrustCreateOnly,
@@ -169,7 +167,7 @@ impl ControlFamily {
             Self::Name | Self::DropEvidence | Self::ControlMembers | Self::MembershipHistory(_)
             | Self::MembershipSummary | Self::DueReport | Self::DueTimeIndex | Self::DueBuckets
             | Self::DueItemState | Self::Receipt | Self::ReceiptWatermark | Self::PoolSigner
-            | Self::LifecycleRetry | Self::PoolSegmentHold | Self::ServedLog | Self::ServedExit => GrantClass::PoolMutable,
+            | Self::LifecycleRetry | Self::ServedLog | Self::ServedExit => GrantClass::PoolMutable,
         }
     }
 
@@ -187,11 +185,10 @@ impl ControlFamily {
             | Self::ControlMembers | Self::MembershipSummary | Self::DueBuckets | Self::ReceiptWatermark
             | Self::ReceiptSweep | Self::GrantRoots | Self::PrincipalReceiptBirthFloor | Self::AuthorityCut
             | Self::FounderAuthority | Self::FounderTrust | Self::PoolSigner | Self::ReservationLimits
-            | Self::RegionImport | Self::StoreAdmission | Self::PoolKekOrder | Self::PoolClockStatement
+            | Self::RegionImport | Self::StoreAdmission | Self::PoolKekOrder | Self::PoolClockPolicy
             | Self::ServedExit | Self::DatabaseStanding => WriteDiscipline::Cas,
             Self::Route | Self::Name | Self::Member | Self::DueReport | Self::DueItemState | Self::Receipt
-            | Self::RestoreTimeFence | Self::ParkedSeal | Self::Quarantine | Self::LifecycleRetry
-            | Self::PoolSegmentHold => WriteDiscipline::CasThenDelete,
+            | Self::RestoreTimeFence | Self::ParkedSeal | Self::Quarantine | Self::LifecycleRetry => WriteDiscipline::CasThenDelete,
         }
     }
 
@@ -203,8 +200,8 @@ impl ControlFamily {
             | Self::DueReport | Self::DueTimeIndex | Self::DueBuckets | Self::DueItemState
             | Self::ReceiptWatermark | Self::RestoreTimeFence | Self::NameIndex | Self::Quarantine
             | Self::TerminalPrincipalRevocation | Self::AuthorityCut | Self::FounderTrust | Self::PoolSigner
-            | Self::StoreAdmission | Self::PoolSegmentHold | Self::EndedDatabase | Self::UnbornBirth
-            | Self::PoolKekOrder | Self::PoolClockStatement | Self::ServedLog | Self::ServedExit
+            | Self::StoreAdmission | Self::EndedDatabase | Self::UnbornBirth
+            | Self::PoolKekOrder | Self::PoolClockPolicy | Self::ServedLog | Self::ServedExit
             | Self::ServedLogGivenUp | Self::DatabaseStanding => 1,
             Self::RoutePoolClosure | Self::RoutePoolReference | Self::Name | Self::TerminalSealEvidence
             | Self::QuarantineEvidence | Self::MembershipSummary | Self::Receipt | Self::ParkedSeal
@@ -307,8 +304,6 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
         Some(ControlFamily::RegionImport)
     } else if word == "store-admission"@ {
         Some(ControlFamily::StoreAdmission)
-    } else if word == "pool-segment-hold"@ {
-        Some(ControlFamily::PoolSegmentHold)
     } else if word == "ended-database"@ {
         Some(ControlFamily::EndedDatabase)
     } else if word == "unborn-birth"@ {
@@ -316,7 +311,7 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
     } else if word == "pool-kek-order"@ {
         Some(ControlFamily::PoolKekOrder)
     } else if word == "pool-clock-statement"@ {
-        Some(ControlFamily::PoolClockStatement)
+        Some(ControlFamily::PoolClockPolicy)
     } else if word == "served-log"@ {
         Some(ControlFamily::ServedLog)
     } else if word == "served-exit"@ {
@@ -429,11 +424,10 @@ impl ControlFamily {
             Self::ReservationLimits => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "reservation-limits", 2),
             Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 2),
             Self::StoreAdmission => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "store-admission", 1),
-            Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "pool-segment-hold", 1),
             Self::EndedDatabase => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "ended-database", 1),
             Self::UnbornBirth => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "unborn-birth", 1),
             Self::PoolKekOrder => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "pool-kek-order", 1),
-            Self::PoolClockStatement => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-clock-statement", 1),
+            Self::PoolClockPolicy => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-clock-statement", 1),
             Self::ServedLog => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "served-log", 1),
             Self::ServedExit => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "served-exit", 1),
             Self::ServedLogGivenUp => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "served-log-given-up", 1),

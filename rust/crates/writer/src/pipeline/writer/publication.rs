@@ -1,7 +1,7 @@
 use rtdb_value::error::public;
 use std::{collections::BTreeSet, convert::Infallible, sync::Arc};
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_writer_index::pages::PublicationPages;
 use rtdb_fold_persisted::history::{StagingDisposition, StagingPageReader, StagingRelease, StagingRoot, StagingRootEdit};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -187,7 +187,7 @@ impl WriterCore {
         let has_dir = self.durable_transactions()?.head().meta.staging_root().directory().is_some();
         if publication_flow_step::discard_over_skipped(self.leaves_lapses(), has_dir) { return Ok(0); }
         let Some(epoch) = self.flush_read().settled_authority()? else { return Ok(0) };
-        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
+        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.log.time_window().await?;
         let at = self.publication_decision_time(witnessed.upper())?;
         let pages = self.publication_pages().await?;
         let root = self.require_prefix()?.transactions.head().meta.staging_root().clone();
@@ -216,7 +216,7 @@ impl WriterCore {
         };
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
-        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
+        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.log.time_window().await?;
         if !may_lease(rtdb_domain::lapse::before(until, witnessed.witnessed_upper()), until.0, witnessed.lower().0) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A stage lease must expire after the keeper witness and within thirty seconds"));
@@ -303,7 +303,7 @@ impl WriterCore {
     /// The end of the longest lease that a Stage may ask for now.
     #[cfg(test)]
     pub(in crate::pipeline) async fn longest_lease(&self) -> Timestamp {
-        let witnessed = self.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
+        let witnessed = self.seat.phase.writer().unwrap().log.time_window().await.unwrap();
         Timestamp(witnessed.lower().0 + rtdb_writer_index::publication_step::LONGEST_LEASE)
     }
 
@@ -408,7 +408,7 @@ impl WriterCore {
         let pages = self.publication_pages().await?;
         let directory = Directory::new(&pages, &self.options.memory);
         let meta = &self.require_prefix()?.transactions.head().meta;
-        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
+        let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.log.time_window().await?;
         let at = self.publication_decision_time(witnessed.upper())?;
         let position = self.require_prefix()?.stream.version(pages.next_position())?.0;
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, position, at).await?;
@@ -662,7 +662,7 @@ impl WriterCore {
     ) -> Result<rtdb_fold_persisted::history::StagingRootEdit> {
         match install {
             StagingRootInstall::Stage { lease_until, lease_cutoff, .. } => {
-                let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
+                let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.log.time_window().await?;
                 let at = self.publication_decision_time(witnessed.upper())?;
                 self.require_live_publication_time(at, lease_cutoff).await?;
                 if !within_longest(lease_until.0, witnessed.lower().0) {

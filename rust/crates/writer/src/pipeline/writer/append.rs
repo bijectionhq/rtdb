@@ -965,7 +965,6 @@ impl PublicationClaim {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
         }
         if let Some(writer) = database.seat.phase.writer() {
-            writer.keeper_time.observe_append();
         }
         Ok(observed)
     }
@@ -1628,7 +1627,7 @@ mod tests {
         assert_eq!(frames.len(), records.len());
         for (i, (at, record)) in records.iter().enumerate() {
             assert_eq!(frames[i].write.at, *at);
-            assert_eq!(frames[i].charge, rtdb_log::segment_log::retained_charge(record.bytes.len()));
+            assert_eq!(frames[i].charge, record.bytes.len().max(1) as u64);
             assert_eq!(frames[i].digest, digests[i]);
         }
         assert_eq!(cell.committed(DATABASE).await, records.last().unwrap().0);

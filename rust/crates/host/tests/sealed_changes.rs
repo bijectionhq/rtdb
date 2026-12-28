@@ -10,7 +10,7 @@ use rtdb_domain::scope::DecisionScope;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
-use {logkeeper_proto::Head, logkeeper_contract::Lsn};
+use {logkeeper_proto::Head, rtdb_storage_encoding::coord::Lsn};
 use rtdb_adapter_services::protocol::{
     decode::data::{DecodedRead, DecodedSealedChanges},
     proto::{
@@ -1059,7 +1059,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     let log = cell.logs().observer(db.0);
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor {
         position: floor, time_micros: Some(newer.system_time.0),
-    }, logkeeper_contract::Lsn(floor)).await.unwrap();
+    }, rtdb_storage_encoding::coord::Lsn(floor)).await.unwrap();
 
     assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_fold_persisted::errors::CUT_RETIRED);
     let (_, current, live, position) = capture().await.unwrap();

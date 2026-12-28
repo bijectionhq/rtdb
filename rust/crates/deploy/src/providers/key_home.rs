@@ -1,12 +1,11 @@
-//! A storage domain's two key homes, RTDB's and that of the log. Each has two key buckets and a KMS of its own, cloud (S3
-//! buckets under multi-Region AWS KMS keys) or local (directories under one path, with a file KMS).
+//! RTDB publication and lifecycle keys in the domain key home.
 
 use std::sync::Arc;
 
 use bijection_object_store::Versioning;
 use rtdb_keys::custody::DomainKey;
 use bijection_object_store::s3::S3Objects;
-use rtdb_host::{KeyHomeMedia, LogKeyMedia};
+use rtdb_host::KeyHomeMedia;
 use rtdb_identity_aws::network::{Aws, AwsService};
 use rtdb_keys::{BucketKeyService, KeyBucket, keyrings::{HomeMedium, custody_error}};
 use rtdb_domain::storage_domain::StorageDomain;
@@ -19,10 +18,6 @@ use crate::deployment::{Cloud, Deployment, KmsKeyArn, KmsKeyHome};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_home_step;
 use key_home_step as step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod key_home_w41_step;
-use key_home_w41_step::Holder;
-
 mod companion;
 use companion::CompanionBucket;
 
@@ -32,35 +27,11 @@ pub(super) async fn open(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
 }
 
 pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Result<KeyHomeMedia> {
-    let (primary, secondary, medium, kms) = home_of(bound, &domain, Holder::Domain)?;
+    let (primary, secondary, medium, kms) = distinct(match bound.deployment() {
+        Deployment::Local(local) => local_home(bound, &local.keys.directory)?,
+        Deployment::Cloud(cloud) => cloud_home(bound, &cloud.keys, &domain)?,
+    })?;
     Ok(KeyHomeMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
-}
-
-/// The key home of the log of `deployment`'s storage domain. Only a process that seals or opens log records has rights
-/// there, so no other one calls this.
-pub(super) async fn open_log(bound: &Bound<'_>) -> Result<LogKeyMedia> {
-    let domain = StorageDomain::new(bound.deployment().domain())?;
-    let (primary, secondary, medium, kms) = home_of(bound, &domain, Holder::Log)?;
-    Ok(LogKeyMedia::new(domain, primary, secondary, medium, kms, bound.effects()))
-}
-
-/// The home of `holder` on the media of the deployment, once its two buckets are known to be two.
-fn home_of(bound: &Bound<'_>, domain: &StorageDomain, holder: Holder) -> Result<Home> {
-    distinct(match bound.deployment() {
-        Deployment::Local(local) => local_home(bound, &directory(&local.keys.directory, holder))?,
-        Deployment::Cloud(cloud) => cloud_home(bound, cloud_keys(cloud, holder), domain)?,
-    })
-}
-
-fn directory(named: &std::path::Path, holder: Holder) -> std::path::PathBuf {
-    if key_home_w41_step::lies_below(holder) { named.join(step::log_directory()) } else { named.to_path_buf() }
-}
-
-fn cloud_keys(cloud: &Cloud, holder: Holder) -> &KmsKeyHome {
-    match holder {
-        Holder::Domain => &cloud.keys,
-        Holder::Log => &cloud.log.keys,
-    }
 }
 
 fn distinct(home: Home) -> Result<Home> {

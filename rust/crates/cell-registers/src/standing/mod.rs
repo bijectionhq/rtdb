@@ -2,8 +2,8 @@
 //! T5a, and binding Amendment 8).
 //!
 //! [`Standing`] replaces the separate `suspension/`, `quarantine/` (status), and `terminal/`
-//! (decision) CAS registers. It is written with a seal or via an annex-only CAS on a `Hot` head
-//! under the database's turn, and [`Standing::step`] is total over [`Standing::Live`] and refuses
+//! (decision) CAS registers. Each change replaces the exact observed cell register revision.
+//! [`Standing::step`] is total over [`Standing::Live`] and refuses
 //! every event on [`Standing::Ended`]. [`lawful_step`] and [`carried_step`] judge what it answers.
 //!
 //! A record that this build does not read in full is refused: a field that it does not know, or a mark that the record leaves out,

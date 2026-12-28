@@ -568,7 +568,6 @@ struct Placed {
 
 impl Placed {
     fn over(base: &Versioned<Head>, scope: RestoreScopeChange, standing: Option<bytes::Bytes>) -> Result<Self> {
-        rtdb_log::head_annex::HeadAnnex::decode(&base.annex).ok_or_else(|| log_anomaly(Cause::Corrupted))?;
         let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
         let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
         let at = next(base.value.recorded())?;
@@ -2232,7 +2231,7 @@ impl ForkHistory<'_> {
         let genesis = &birth.witness.genesis;
         Ok(LossRoot::Imported {
             signed: cut.agrees(
-                rtdb_log::physical::root_digest(&cold.root), log.database().into_bytes(),
+                rtdb_log::root_digest(&cold.root), log.database().into_bytes(),
                 imported.predecessor().into_bytes(), imported.birth_version().0, imported.root_publish.t_through.0,
             ),
             placed: fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?.place()).is_some(),

@@ -2482,7 +2482,7 @@ fn seals_after_requires_a_start_and_the_same_database() {
     };
     let decoded = DecodedSealsAfter::try_from(genesis.clone()).unwrap();
     assert!(matches!(decoded.start, Ok(rtdb_seal_history::HistoryStart::Genesis {
-        segment: logkeeper_contract::SegmentId(segment), chain, position: logkeeper_contract::Lsn(0),
+        segment: logkeeper_contract::SegmentId(segment), chain, position: rtdb_storage_encoding::coord::Lsn(0),
     }) if segment.to_be_bytes() == [1; 16] && chain == [2; 32]));
     assert!(DecodedSealsAfter::try_from(proto::SealsAfterRequest { start: None, ..genesis }).is_err());
     let other = proto::SealsAfterRequest { database_id: head_query(2).database_id, ..request };

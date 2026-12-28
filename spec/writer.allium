@@ -658,7 +658,10 @@ entity SpeculativeReadAfterDecided {
 
 entity WriterState {
     database: history/DatabaseId
-    seat: log/SeatWriter
+    -- Recover from the installed durable root and the contiguous committed suffix.
+    -- An unresolved packet stays with the caller across a failed attempt.
+    -- Publish only after rechecking the same generation and root.
+    seat: log/Writer
     active: Boolean
     head_version: history/Version
     staged_rows: List<StagedRow>

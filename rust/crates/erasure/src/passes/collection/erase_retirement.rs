@@ -1,12 +1,13 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_retirement_w50_step;
 
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_erase_ledger::{
     closed_units, erase_ledger::{self, Entry}, purge_archive::ArchivedPurge,
     retirement::{self, EligibleRetirement, EnabledRetirement, Retirement}, settled::{self, Joined, ReadRoots, Review, Settled, Step},
 };
 use rtdb_fold_core::erasure::ErasedSubjects;
-use rtdb_log::Witnessed;
+use rtdb_reclaim_ledger::deadline::Observation;
 use rtdb_lineage::Birth;
 use rtdb_unit_store::lineage::{Ancestry, fence_forks};
 use rtdb_storage_encoding::coord::DatabaseId;
@@ -206,7 +207,7 @@ impl Reclamation<'_> {
             *held = Some((position, HeldBy::NamedErase));
             if !self.ancestors_retired(&entry).await? { return Ok(Progress::Pending); }
         }
-        let now = self.time.witness_scope().await?;
+        let now = self.time.observe().await?;
         *held = Some((position, HeldBy::Receipt));
         let Some(receipt) = &archived else { return Ok(Progress::Pending) };
         let covered = retirement::is_covered(issuer, position, &entry, &subjects, receipt);
@@ -231,7 +232,7 @@ impl Reclamation<'_> {
 
     async fn review_sources(
         &self, records: &ErasureRecords<'_>, receipt: &ArchivedPurge, issuer: Uuid, position: u64,
-        entry: &Entry, now: Witnessed, review: Review, held: &mut Option<(u64, HeldBy)>,
+        entry: &Entry, now: Observation, review: Review, held: &mut Option<(u64, HeldBy)>,
     ) -> Result<Option<ReviewedSources>> {
         let scope = crate::passes::erasure::erase_scope(self.storage, issuer).await?;
         *held = Some((position, HeldBy::Sources));
@@ -247,11 +248,11 @@ impl Reclamation<'_> {
     async fn review_window(
         &self, collector: &crate::Collector, records: &ErasureRecords<'_>, issuer: Uuid, position: u64,
         entry: &Entry, subjects: &ErasedSubjects, archived: Option<&ArchivedPurge>, enabled: Option<EnabledRetirement>,
-        now: Witnessed, previous: Option<Retirement>, sources: ReviewedSources, held: &mut Option<(u64, HeldBy)>,
+        now: Observation, previous: Option<Retirement>, sources: ReviewedSources, held: &mut Option<(u64, HeldBy)>,
     ) -> Result<Progress> {
         let retiring = if let Some(enabled) = enabled {
             *held = Some((position, HeldBy::Window));
-            let Some(eligible) = retirement::retire_through(issuer, position, entry, subjects, archived, enabled, now.witnessed_lower(), previous)
+            let Some(eligible) = retirement::retire_through(issuer, position, entry, subjects, archived, enabled, rtdb_domain::lapse::WitnessedLower::from_persisted_widened(now.lower()), previous)
                 else { return Ok(Progress::Pending) };
             Some(eligible)
         } else { None };
@@ -326,7 +327,7 @@ impl Reclamation<'_> {
 
     async fn read_family(
         &self, collector: &crate::Collector, records: &ErasureRecords<'_>, issuer: Uuid, position: u64,
-        entry: &Entry, now: Witnessed, scope: &[Uuid], images: BTreeMap<u64, BTreeSet<Uuid>>,
+        entry: &Entry, now: Observation, scope: &[Uuid], images: BTreeMap<u64, BTreeSet<Uuid>>,
     ) -> Result<Option<Vec<ReadRoots>>> {
         let fenced: BTreeSet<_> = scope.iter().copied().collect();
         let mut family = Vec::new();
@@ -357,7 +358,7 @@ impl Reclamation<'_> {
 
     // Read staging before the live inventory, even after an archive review of the same name.
     async fn read_members(
-        &self, collector: &crate::Collector, issuer: Uuid, at: u64, now: Witnessed, units: &[[u8; 32]],
+        &self, collector: &crate::Collector, issuer: Uuid, at: u64, now: Observation, units: &[[u8; 32]],
         members: BTreeSet<Uuid>, fenced: &BTreeSet<Uuid>, family: &mut Vec<ReadRoots>,
     ) -> Result<bool> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());

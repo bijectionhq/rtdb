@@ -140,8 +140,8 @@ impl Simulation {
     pub fn create(&self) -> io::Result<Site> { self.create_as(Profile::Standalone) }
     pub fn open(&self) -> io::Result<Site> { self.open_as(Profile::Standalone) }
 
-    pub fn create_registered(&self, kind: crate::site::Kind) -> io::Result<Site> { self.create_as(kind.into()) }
-    pub fn open_registered(&self, kind: crate::site::Kind) -> io::Result<Site> { self.open_as(kind.into()) }
+    pub fn create_registered(&self, kind: crate::site::Kind) -> io::Result<Site> { self.create_as(crate::site::registered_profile(kind)) }
+    pub fn open_registered(&self, kind: crate::site::Kind) -> io::Result<Site> { self.open_as(crate::site::registered_profile(kind)) }
 
     pub(crate) fn create_as(&self, profile: Profile) -> io::Result<Site> {
         let session = self.disk.sessions.lock()?;

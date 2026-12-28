@@ -3,7 +3,6 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_primitives::digest_eq;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
@@ -15,7 +14,7 @@ pub type RegisteredRoot = (u64, [u8; 32]);
 /// Publication, retirement joins and listed records must agree on the entire root identity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (held == requested)))]
 pub(super) fn same_root(held: RegisteredRoot, requested: RegisteredRoot) -> bool {
-    held.0 == requested.0 && digest_eq(&held.1, &requested.1)
+    held.0 == requested.0 && held.1 == requested.1
 }
 
 #[derive(Clone, Copy)]
@@ -431,7 +430,7 @@ impl<'a> PublishedRoot<'a> {
     ))]
     fn admits(self, object: &[u8; 32]) -> bool {
         let Some(held) = self.object() else { return true; };
-        digest_eq(&held, object)
+        &held == object
     }
 }
 
@@ -499,27 +498,27 @@ impl RootRegister {
 
     /// Whether a covered entry holds the whole-image seal of `checkpoint`'s own object at its cut. A pending root,
     /// another object at that cut and a catalog-only entry do not.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.seals(checkpoint.through.0, checkpoint.opaque_root_digest)))]
-    pub fn selects_seal(&self, checkpoint: &logkeeper_contract::Checkpoint) -> bool {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.seals(checkpoint.cursor().through().0, checkpoint.digest())))]
+    pub fn selects_seal(&self, checkpoint: &rtdb_log::DurableRoot) -> bool {
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= self.covered@.len(),
-                forall|j: int| 0 <= j < i ==> !self.sealed_at(checkpoint.through.0, checkpoint.opaque_root_digest, j),
+                forall|j: int| 0 <= j < i ==> !self.sealed_at(checkpoint.cursor().through().0, checkpoint.digest(), j),
             decreases self.covered@.len() - i,
         ))]
         while i < self.covered.len() {
             let entry = PublishedRoot(&self.covered[i]);
-            let own = match entry.object() { Some(held) => digest_eq(&held, &checkpoint.opaque_root_digest), None => false };
-            if own && entry.root().0 == checkpoint.through.0 {
+            let own = match entry.object() { Some(held) => held == checkpoint.digest(), None => false };
+            if own && entry.root().0 == checkpoint.cursor().through().0 {
                 #[cfg(verus_keep_ghost)]
-                proof! { assert(self.sealed_at(checkpoint.through.0, checkpoint.opaque_root_digest, i as int)); }
+                proof! { assert(self.sealed_at(checkpoint.cursor().through().0, checkpoint.digest(), i as int)); }
                 return true;
             }
             i += 1;
         }
         #[cfg(verus_keep_ghost)]
-        proof! { assert forall|j: int| !self.sealed_at(checkpoint.through.0, checkpoint.opaque_root_digest, j) by {} }
+        proof! { assert forall|j: int| !self.sealed_at(checkpoint.cursor().through().0, checkpoint.digest(), j) by {} }
         false
     }
 }

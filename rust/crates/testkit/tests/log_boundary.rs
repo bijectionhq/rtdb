@@ -25,6 +25,11 @@ async fn hosted_proof_binds_the_database_position_and_every_control() {
     };
     let frames = [frame("decision"), frame("control")];
     let packet = AppendBatch::new(Lsn(1), &frames).unwrap();
+    let mut stale = frame("stale");
+    stale.epoch.0 ^= 1;
+    let rejected = writer.append_on(generation, AppendBatch::new(Lsn(1), &[stale]).unwrap()).await;
+    assert!(matches!(rejected, AppendOutcome::Refused(rtdb_log::StorageRefusal::Invalid)));
+    assert_eq!(log.tip(db).await.unwrap(), Lsn(0));
     let AppendOutcome::Committed(receipt) = writer.append_on(generation, packet.clone()).await else {
         panic!("a new writer must commit at its first position")
     };

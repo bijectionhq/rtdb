@@ -52,7 +52,7 @@ pub async fn seal_with_hold(
     let parked = match floor {
         Some((position, time_micros)) => {
             let observed = log.observe_head().await.unwrap();
-            log.raise_restorable_floor(observed, RestorableFloor { position, time_micros: Some(time_micros) }, logkeeper_contract::Lsn(position)).await.unwrap()
+            log.raise_restorable_floor(observed, RestorableFloor { position, time_micros: Some(time_micros) }, rtdb_storage_encoding::coord::Lsn(position)).await.unwrap()
         }
         None => log.head().await.unwrap(),
     };

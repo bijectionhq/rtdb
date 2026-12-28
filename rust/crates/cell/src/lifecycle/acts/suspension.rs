@@ -190,7 +190,7 @@ impl LifecycleActs {
                 current.require_unquarantined(db)?;
                 let retired_through = service.retired_through();
                 identity.admit_resume(db, suspension, *relied_on, retired_through, fence, &self.pool, &self.cell)?;
-                let head = stands.line()?.version(logkeeper_contract::Lsn(view.position.0))?;
+                let head = stands.line()?.version(rtdb_storage_encoding::coord::Lsn(view.position.0))?;
                 if expected_cut != (TerminalCut { position: head.0, time_micros: view.time_micros }) {
                     return Err(Anomaly::head_moved(&MovedHead {
                         database: *db.0.as_bytes(), position: head.0, time_micros: view.time_micros, version: view.version,

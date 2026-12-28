@@ -194,7 +194,7 @@ impl crate::CertifyPark for ParkExport {
         assert!(exported.suffix.is_empty());
         assert!(!exported.base.units.is_empty());
         assert_eq!(exported.base.position, image.root.through.0);
-        let root = rtdb_log::physical::root_digest(&ColdRoot::Root(image.root.clone()).encode()?);
+        let root = rtdb_log::root_digest(&ColdRoot::Root(image.root.clone()).encode()?);
         self.captured.lock().unwrap().push((
             image.epoch, image.segment, image.root.through, exported.base.cut.system_time, root,
         ));

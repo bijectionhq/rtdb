@@ -5,11 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::{Checkpoint, Lsn};
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use rtdb_log::release_evidence::trim_cut::{self, TrimCut};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::trim_cut::{self, TrimCut};
+use rtdb_log::DurableRoot;
 
 use super::register::RootRegister;
 #[cfg(verus_keep_ghost)]
@@ -22,18 +18,18 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TrimEvidence {
     /// A root this log published. The register names its catalog, and its object too once one was sealed.
-    Published { catalog: [u8; 32], checkpoint: Checkpoint },
+    Published { catalog: [u8; 32], checkpoint: DurableRoot },
     /// A park's seal, which has no publication of its own. Only its exact sealed object counts.
-    Parked(Checkpoint),
+    Parked(DurableRoot),
 }
 
 /// A checkpoint that the register selects. Its object has not been opened yet.
-pub(super) struct Selected { checkpoint: Checkpoint }
+pub(super) struct Selected { checkpoint: DurableRoot }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 impl TrimEvidence {
-    pub open spec fn named(self) -> Checkpoint {
+    pub open spec fn named(self) -> DurableRoot {
         match self {
             TrimEvidence::Published { checkpoint, .. } => checkpoint,
             TrimEvidence::Parked(checkpoint) => checkpoint,
@@ -43,14 +39,14 @@ impl TrimEvidence {
     pub(super) open spec fn selected_by(self, register: RootRegister) -> bool {
         match self {
             TrimEvidence::Published { catalog, checkpoint } =>
-                allows(register.lookup((checkpoint.through.0, catalog)), checkpoint.opaque_root_digest),
-            TrimEvidence::Parked(checkpoint) => register.seals(checkpoint.through.0, checkpoint.opaque_root_digest),
+                allows(register.lookup((checkpoint.cursor().through().0, catalog)), checkpoint.digest()),
+            TrimEvidence::Parked(checkpoint) => register.seals(checkpoint.cursor().through().0, checkpoint.digest()),
         }
     }
 }
 
 impl Selected {
-    pub(super) closed spec fn named(self) -> Checkpoint { self.checkpoint }
+    pub(super) closed spec fn named(self) -> DurableRoot { self.checkpoint }
 }
 
 pub(super) proof fn lower(entries: Seq<RegisteredEntry>, at: u64, below: u64)
@@ -137,7 +133,7 @@ pub(super) proof fn never_released(edits: Seq<Seq<RegisteredEntry>>, held: int, 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TrimEvidence {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.named()))]
-    pub fn checkpoint(&self) -> &Checkpoint {
+    pub fn checkpoint(&self) -> &DurableRoot {
         match self { Self::Published { checkpoint, .. } => checkpoint, Self::Parked(checkpoint) => checkpoint }
     }
 }
@@ -148,22 +144,22 @@ impl RootRegister {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.is_some() == evidence.selected_by(*self),
         out matches Some(selected) ==> selected.named() == evidence.named()
-            && answers(self.covered@, Some(evidence.named().through.0)),
+            && answers(self.covered@, Some(evidence.named().cursor().through().0)),
     ))]
     pub(super) fn select(&self, evidence: TrimEvidence) -> Option<Selected> {
         match evidence {
             TrimEvidence::Published { catalog, checkpoint } => {
-                let root = (checkpoint.through.0, catalog);
+                let root = (checkpoint.cursor().through().0, catalog);
                 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 let mut inspected = verus_exec_expr! { Ghost(0nat) };
-                if self.published_image(root, &checkpoint.opaque_root_digest, #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_none() {
+                if self.published_image(root, &checkpoint.digest(), #[cfg(all(verus_keep_ghost, not(feature = "verus")))] &mut inspected).is_none() {
                     return None;
                 }
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     self.occurrence(root);
                     let i = choose|i: int| 0 <= i < self.covered@.len() && self.covered@[i].root == root;
-                    assert(checkpoint.through.0 <= self.covered@[i].root.0);
+                    assert(checkpoint.cursor().through().0 <= self.covered@[i].root.0);
                 }
                 Some(Selected { checkpoint })
             }
@@ -171,10 +167,10 @@ impl RootRegister {
                 if !self.selects_seal(&checkpoint) { return None; }
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    self.seal_covers(checkpoint.through.0, checkpoint.opaque_root_digest);
+                    self.seal_covers(checkpoint.cursor().through().0, checkpoint.digest());
                     let i = choose|i: int| 0 <= i < self.covered@.len()
-                        && (#[trigger] self.covered@[i]).root.0 == checkpoint.through.0;
-                    assert(checkpoint.through.0 <= self.covered@[i].root.0);
+                        && (#[trigger] self.covered@[i]).root.0 == checkpoint.cursor().through().0;
+                    assert(checkpoint.cursor().through().0 <= self.covered@[i].root.0);
                 }
                 Some(Selected { checkpoint })
             }
@@ -185,12 +181,7 @@ impl RootRegister {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Selected {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.named()))]
-    pub(super) fn checkpoint(&self) -> &Checkpoint { &self.checkpoint }
+    pub(super) fn checkpoint(&self) -> &DurableRoot { &self.checkpoint }
 
-    /// The one call of [`trim_cut::held`]. `opened` is the cut that the checkpoint's stored object holds.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.is_some() == (opened.0 == self.named().through.0),
-        out matches Some(cut) ==> cut.named() == self.named(),
-    ))]
-    pub(super) fn basis(self, opened: Lsn) -> Option<TrimCut> { trim_cut::held(self.checkpoint, opened) }
+    pub(super) fn into_root(self) -> DurableRoot { self.checkpoint }
 }

@@ -2,7 +2,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use {logkeeper_contract::{Checkpoint, Digest32, LogRef, Lsn}, logkeeper_primitives::digest_eq};
+use logkeeper_contract::{Checkpoint, Digest32, LogRef};
+use rtdb_storage_encoding::coord::Lsn;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::collection::{CoveredRoot, ParkAdmission, RegisteredRoot};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -81,8 +82,8 @@ impl ParkedObject {
         };
         if !admission.names(database, epoch, root.0) { return Err(ParkRefusal::Admission); }
         if self.database != database || self.epoch != epoch || self.log_ref != checkpoint.log_ref
-            || self.through.0 != checkpoint.through.0 || !digest_eq(&self.chain, &checkpoint.chain)
-            || !digest_eq(&self.root, &checkpoint.opaque_root_digest)
+            || self.through.0 != checkpoint.through.0 || self.chain != checkpoint.chain
+            || self.root != checkpoint.opaque_root_digest
         {
             return Err(ParkRefusal::Storage);
         }

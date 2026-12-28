@@ -7,6 +7,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod collection;
+pub mod deadline;
 pub mod errors;
 pub mod held_answers;
 pub mod receipt_seals;

@@ -262,7 +262,7 @@ fn full_evidence_refuses_new_client_work_and_nothing_owed() {
 struct Speculation {
     writer_epoch: AppendAuthority,
     pipeline: SpeculativeHead,
-    keeper_time: rtdb_log::KeeperTime,
+    log: Arc<dyn rtdb_log::RtdbLog>,
     /// The time that a census of the parked database promised, as the open read it. No batch of this writer is timed below.
     restore_time_fence: Timestamp,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
@@ -1023,36 +1023,21 @@ impl WriterCore {
         Ok(())
     }
 
-    pub(super) fn keeper_time_source(&self) -> Option<rtdb_log::KeeperTime> {
-        let writer = self.seat.phase.writer();
-        let seat = self.db_log.seat();
-        let has_installed = seat.is_some_and(|s| s.stand().installed_head.is_some());
-        match pipeline_step::keeper_time_source_kind(writer.is_some(), seat.is_some(), has_installed, self.seat.fresh.is_some()) {
-            pipeline_step::KeeperTimeSourceKind::Writer => writer.map(|w| w.keeper_time.clone()),
-            // A read-only seat never held a writer capability. It can ask the cell
-            // for time, but cannot consume a prepared writer challenge.
-            pipeline_step::KeeperTimeSourceKind::SeatUninstalled => seat.map(|s| rtdb_log::KeeperTime::new(&s.log)),
-            pipeline_step::KeeperTimeSourceKind::SeatInstalled => seat.map(rtdb_log::KeeperTime::seated),
-            pipeline_step::KeeperTimeSourceKind::Fresh => self.seat.fresh.as_ref().map(|fresh| rtdb_log::KeeperTime::new(fresh.log())),
-            pipeline_step::KeeperTimeSourceKind::None => None,
-        }
+    pub(super) fn keeper_time_source(&self) -> Option<Arc<dyn rtdb_log::RtdbLog>> {
+        self.seat.phase.writer().map(|writer| Arc::clone(&writer.log))
+            .or_else(|| self.db_log.seat().map(|seat| Arc::clone(&seat.log)))
+            .or_else(|| self.seat.fresh.as_ref().map(|fresh| Arc::clone(fresh.log())))
     }
 
-    /// The time that a deadline stored here counts from: this host's wall clock, held to the keepers' time
-    /// ([`rtdb_log::KeeperTime::wall_time`]). A database with no log of its own has only its wall.
     async fn stored_now(&self) -> Result<Timestamp> {
-        let wall = self.options.wall.now().as_micros();
-        match self.keeper_time_source() {
-            Some(keepers) => keepers.wall_time(wall).await,
-            None => Ok(Timestamp(wall)),
-        }
+        let wall = Timestamp(self.options.wall.now().as_micros());
+        let Some(log) = self.keeper_time_source() else { return Ok(wall) };
+        let window = log.time_window().await?;
+        Ok(wall.clamp(window.lower().timestamp(), window.upper()))
     }
 
-    /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower() >= T`, a before-T one
-    /// `upper() < T`.
-    pub async fn keeper_time(&self) -> Result<rtdb_log::Witnessed> {
-        let keepers = self.keeper_time_source().ok_or_else(no_writer)?;
-        keepers.witness().await
+    pub async fn keeper_time(&self) -> Result<rtdb_domain::time::TimeWindow> {
+        self.keeper_time_source().ok_or_else(no_writer)?.time_window().await
     }
 
     /// The database followed by its lineage chain through the ancestors of `descent`, nearest first, declared losses

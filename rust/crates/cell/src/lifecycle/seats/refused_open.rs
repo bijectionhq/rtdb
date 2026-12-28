@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn a_refused_record_is_told_with_its_position() {
         let (opens, now) = start();
-        let replay = rtdb_tx::replay::refused_at(refused(rtdb_tx_contract::errors::MULTI_REPLAY), logkeeper_contract::Lsn(4711));
+        let replay = rtdb_tx::replay::refused_at(refused(rtdb_tx_contract::errors::MULTI_REPLAY), rtdb_storage_encoding::coord::Lsn(4711));
         let told = opens.opening(DB, &replay, now).expect("the refusal is told");
         assert_eq!(told.code, rtdb_tx_contract::errors::MULTI_REPLAY.name);
         assert!(told.detail.contains("position 4711") && told.detail.contains("Do not reset"));

@@ -113,23 +113,23 @@ pub struct NodeDomain {
     pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
 
-/// A failed refresh leaves the previous hints in place.
-pub(crate) async fn run_keepers(logs: &PoolCustody, cancellation: tokio_util::sync::CancellationToken) {
-    const KEEPER_HINTS_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
-    loop {
-        tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => return,
-            _ = logs.tier().monotonic().sleep(KEEPER_HINTS_EVERY) => {}
-        }
-        logs.report_acknowledgements();
-        if let Err(error) = logs.tier().refresh_keepers().await.map_err(rtdb_log::log_error) {
-            tracing::warn!(code = %error.code.name, "The keeper hints could not be read; segments go on the last ones read");
-        }
+pub(crate) async fn connect_pool(
+    cell: &rtdb_store::register::Cell, pool: &rtdb_store::register::Pool,
+    domain: &rtdb_domain::storage_domain::StorageDomain,
+    directory: Arc<dyn rtdb_cell_custody::pools::Directory>,
+    records: rtdb_cell_registers::records::ControlRecords, effects: &rtdb_effects::Effects,
+) -> Result<Arc<PoolCustody>> {
+    let scope = rtdb_domain::placement::Scope {
+        cell: rtdb_domain::names::CellName::try_from(cell.as_str().to_owned())?,
+        pool: records.log_pool(pool).await?,
+    };
+    if scope.pool.domain.as_str() != domain.as_str() {
+        return Err(rtdb_log::StorageRefusal::Unauthorized.anomaly());
     }
+    let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
+    PoolCustody::connect(scope, directory, records, Arc::clone(effects.monotonic()), roots).await.map(Arc::new)
 }
 
-/// The one resolver of the process, which [`PoolCustody::over`] makes with the verifier of its log.
 pub(crate) fn root_resolver(logs: &rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>) -> Result<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>> {
     logs.parent_roots.clone().ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::LOG_TIER_INPUT, "The logs of the process name no resolver of roots"))
 }
@@ -427,8 +427,6 @@ struct NodeSettings {
     registers: rtdb_cell::maintenance::due_store::DueStore,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     logs: rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>,
-    /// The process's Logkeeper client, whose counts the node exports.
-    log_client: Arc<logkeeper::Log>,
     /// Reaches the served logs of nodes of the pool that ended.
     node_logs: Arc<PoolCustody>,
     /// Watches this node's served log. `None` in a process that keeps none.
@@ -436,10 +434,8 @@ struct NodeSettings {
     /// Shows other nodes of the pool that its keepers take a new segment.
     keeper_probe: Option<Arc<rtdb_cell_registers::probe::NodeProbe>>,
     access: rtdb_cell::head_access::HeadAccess,
-    own_log: rtdb_log::PoolLog,
+    own_log: rtdb_cell_registers::pool_logs::ScopedLog,
     pool_keks: Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks>,
-    /// Logkeeper's own key home, whose health the node exports.
-    log_key_home: crate::NodeKeyHome,
     recovery_coverage: Option<Arc<dyn rtdb_recovery_proof::cell::CellCoverageRead>>,
     /// A source Cell's recovery shipping on every node: its held images, and on the Cell's one designated recovery
     /// node, the pass coordination, the bucket lifecycle and a partner Cell's import plane.
@@ -719,8 +715,8 @@ impl rtdb_auth::PolicyLookup for CellTrustRoots {
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
-        effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, pool_keks,
-        log_key_home, domain, region_recovery, network,
+        effects, cloudwatch, identity, certification, registers: store, logs: directory, pool_keks,
+        domain, region_recovery, network,
     } = providers;
     // The node presents its own identity to clients; the certification held below keeps it renewed.
     let client_tls = Arc::new(identity.client_listener_config()?);
@@ -763,17 +759,16 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     } else {
         None
     };
-    let logs = PoolCustody::over(&identity, &domain.storage.domain, log, heads, records, limits, scale, keeper_verifier, segment_keys,
-        domain.storage.recovery_history.clone(),
-        Some(admission.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
-        runtime.frame_facts(), &effects, readers.clone().map(|readers| readers as Arc<dyn rtdb_log::served::PoolClaims>))?;
-    if let Err(error) = logs.tier().refresh_keepers().await.map_err(rtdb_log::log_error) {
-        tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
-    }
-    if let Some(readers) = &readers {
-        // The reader writes nothing: it does not start until a node of its pool can keep what it serves.
+    let logs = connect_pool(&cell, &pool, &domain.storage.domain, directory, records, &effects).await?;
+    let claims = if let Some(readers) = &readers {
         readers.open().await?;
-    }
+        None
+    } else {
+        let node = rtdb_store::register::NodeId::new(identity.node().to_string());
+        Some(logs.open_served(&node).await?)
+    };
+    let served_watch = claims.as_ref().map(|own| own.watch.clone());
+    let keeper_probe = claims.as_ref().map(|own| own.probe.clone());
     let lifecycle_logs = logs.lifecycle_logs();
     let own_log = lifecycle_logs.pools.of(&pool).await?;
     // A node may write only its own pool's queue, so it asks the others for theirs.
@@ -782,8 +777,8 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         Dialer::new(network.clone(), identity.clone(), rtdb_cell_registers::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
     );
     let registers = registers.with_peers(Arc::new(other_pools));
-    let admission_time = rtdb_log::KeeperTime::new(&own_log.database(uuid::Uuid::nil()));
-    if let Err(error) = admission.observe(&admission_time).await {
+    let admission_time = Arc::clone(&own_log.log);
+    if let Err(error) = admission.observe(admission_time.as_ref()).await {
         tracing::warn!(code = %error.code.name, "The store admission could not be observed at startup; the node writes nothing until it is");
     }
     let store_admitted = admission.admitted();
@@ -803,7 +798,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, node_logs: logs.clone(), served_watch: logs.served_watch().cloned(), keeper_probe: logs.keeper_probe().cloned(), access, own_log, pool_keks, log_key_home, runtime, standing, store_admitted, configuration, damaged_receipts, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, node_logs: logs.clone(), served_watch: served_watch.clone(), keeper_probe, access, own_log, pool_keks, runtime, standing, store_admitted, configuration, damaged_receipts, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
@@ -830,24 +825,9 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         let cancellation = cancellation.clone();
         driver.watch(async move { region.run(cancellation).await });
     }
-    if let Some(watch) = logs.served_watch().cloned() {
-        let cancellation = cancellation.clone();
+    if let Some(watch) = served_watch {
         driver.watch(async move { watch.run(cancellation).await });
     }
-    if !stateless_analytical {
-        let (served, cancellation) = (Arc::clone(&logs), cancellation.clone());
-        driver.spawn(async move {
-            // Restart: what this node served before it died is in its served log; the claims still open are settled now.
-            // The log's end is in the pool's storage domain, so this waits for the entry like every other write.
-            // Nothing is served from an unended tail until the log is replayed, so a failure here only delays the first read.
-            if let Err(error) = served.recover_served().await {
-                tracing::warn!(code = %error.code.name, "The served log could not be replayed at startup; the first serve opens it");
-            }
-            served.run_served(cancellation).await
-        });
-    }
-    // The store admission asks the keepers for the time, so their addresses are followed from the start.
-    driver.watch(async move { crate::process::run_keepers(&logs, cancellation).await });
     driver.hold(certification);
     Ok((handle, driver))
 }
@@ -948,7 +928,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     #[cfg(not(feature = "servers"))]
     let _ = (settings.pool_limits, settings.history_policy, settings.follower_read_target, &settings.access, &settings.client_tls, settings.client);
     let session_state = session_state_keyring(&domain.session_state).await?;
-    let key_homes = vec![domain.storage.key_home.clone(), settings.log_key_home.clone()];
+    let key_homes = vec![domain.storage.key_home.clone()];
     let opened = domain.storage.opened.clone();
     let ((server, mut server_driver), (heads, databases, roots, demand_registration, (units, families), cold_tier_policy, views)) =
         Box::pin(ServerDriver::open_hosted_application_with(
@@ -977,7 +957,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     },
                     parent_roots,
                     Arc::clone(&incidents),
-                    Arc::new(rtdb_writer::erasure_time::KeeperErasureTime::over(own_log.clone())),
+                    Arc::new(rtdb_writer::erasure_time::ErasureTime(own_log.log.clone())),
                     &settings.runtime,
                     Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(
                         rtdb_cell::lifecycle::pool_heads::PoolHeads::new(
@@ -996,10 +976,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let read_demand = ();
                 let demand_registration = (
                     read_demand,
-                    own_log.append_capacity().map(|capacity| {
-                        rtdb_cell_custody::pools::register_append_metrics(metrics, &cell, &pool, Arc::clone(capacity))
-                    }).transpose()?,
-                    rtdb_cell_custody::pools::register_writer_key(metrics, Arc::clone(&settings.log_client))?,
                     settings.served_watch.as_ref().map(|watch| watch.register(metrics, Arc::clone(metrics.memory()))).transpose()?,
                     crate::meters::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
                     own_log.wall_gap().map(|gap| crate::meters::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
@@ -1112,13 +1088,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         let clock = Arc::clone(effects.monotonic());
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
-    }
-    {
-        let holds = rtdb_cell::pool_holds::PoolHolds::new(
-            pool.clone(), settings.own_log.clone(), Arc::clone(databases.opener().store()), settings.registers.control_records(),
-        );
-        let (effects, cancellation) = (effects.clone(), cancellation.clone());
-        driver.spawn(async move { holds.run(effects, cancellation).await; Ok(()) });
     }
     let recovery_databases = recovery_shipping.as_ref().map(|_| Arc::clone(&databases));
     let recovery_pools = Arc::clone(&settings.logs.pools);
@@ -1306,7 +1275,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     }
     {
         let ended = rtdb_cell_custody::pools::EndedNodes {
-            logs: Arc::clone(&settings.node_logs), own_log: settings.own_log.clone(),
+            logs: Arc::clone(&settings.node_logs),
             records: registers.control_records(), membership: Arc::clone(&membership),
             cell: agent.seats().cell().clone(), pool: pool.clone(), node: rtdb_store::register::NodeId::new(agent.node_id()),
             wall: Arc::clone(effects.wall()), clock: Arc::clone(effects.monotonic()),
@@ -1620,7 +1589,7 @@ async fn stateless_analytical_node(
         node_id.clone(), pool.as_str().to_owned(), Arc::clone(&pool_reads),
     ));
     let session_state = staged_session_state_keyring(&domain.session_state).await?;
-    let key_homes = vec![domain.storage.key_home.clone(), settings.log_key_home.clone()];
+    let key_homes = vec![domain.storage.key_home.clone()];
     let opened = domain.storage.opened.clone();
     let ((server, mut server_driver), (heads, views, roots)) =
         Box::pin(ServerDriver::open_hosted_application_with(

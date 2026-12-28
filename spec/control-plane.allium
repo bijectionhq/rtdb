@@ -38,7 +38,7 @@
 -- A held route returns an empty page when the deadline and a page notification become ready together.
 -- The node polls its joined services in declaration order, and a membership probe polls authority before the direct read on each turn.
 -- Fork and loss-successor adoption read the exact root bytes and basis from the current registered fork birth.
--- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
+-- Control-plane subsystem: class-based registers, Standing in cell registers, LifecycleDesk
 -- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
 -- NodeDueExecutor, MembershipAgent and the published PoolView's three-valued lookups, the pool membership log, restore with writer epoch handoff,
 -- suspension, the pool feed over single keepers' commits,
@@ -671,8 +671,10 @@ rule HandoffConsumesExactPredecessor {
 }
 
 rule SeatKeepsTheStandingItWasDecidedOn {
-    -- A wake, takeover or resume judges its grant from the Standing it reads in the head annex.
-    -- Its Hot seal follows an annex edit that leaves the control section unchanged.
+    -- A wake, takeover or resume reads the standing from the cell register for this database.
+    -- Birth creates revision one and each conditional edit increments that revision without wrapping.
+    -- A feed brackets its log observation with two reads of the same revision.
+    -- A missing, foreign, malformed or changed record authorizes no lifecycle judgement.
     -- A changed control section, such as a quarantine the replaced writer recorded late, refuses the seal as HeadMoved before anything is sent, and the wake judges the new Standing.
     -- A seat never writes Standing, so it cannot erase an incident, a suspension or a retired epoch.
     -- A held seat answers a wake or settles a forwarded act only while its writer occupies it, the head names its tenure and the head is not quarantined.
@@ -1762,7 +1764,7 @@ rule DeclareLostSealsAfterTheLeaseAndCleansUpOnNotLost {
     -- The successor's birth preserves the lost database's effective tenant access.
     -- Sealing the loss needs no read above that durable cut.
     -- The exact due report replaces the predecessor's standing dues after the seal.
-    -- The End CAS checks that the exact head annex it replaces is well formed, including on an annex-only retry.
+    -- The terminal decision checks the exact standing revision before replacing it.
     -- The lost database's due report uses EndDisposition.moved so declared loss does not arm disposal on the lost database.
     -- The operator supplies a retry key: 8 big-endian bytes with its issue time in Unix milliseconds, then 24 random bytes. A call without a key does not decode.
     -- A key whose first 8 bytes are no time after 1970, or one too far ahead of the control process, is refused LossRetryKey before any record or act, never as expired. No key of a loss expires.
@@ -2301,11 +2303,10 @@ entity RoutePool {
     pool: String
     -- Counts occupied routes, successor admissions, and admitted moves referencing this pool.
     route_references: Integer
-    segment_holds: Integer
     state: RoutePoolState
 
     invariant AClosedRoutePoolIsEmpty {
-        state == closed implies route_references == 0 and segment_holds == 0
+        state == closed implies route_references == 0
     }
 }
 
@@ -2320,22 +2321,16 @@ rule RetirePoolAtTheSettledRouteTip {
     -- The refusal says which kind of work was found first, when a timer that was found fires next, and whether the pool drains.
     -- It names the database only to a chain that also covers every pool and reads the whole cell, as the route journal asks for.
     -- An empty result from the pool's reference prefix authorizes closure only under that same pool's journal CAS tag.
-    -- A database that moved away leaves its earlier segments on this pool's keepers, and only this pool's nodes may ask for them to be dropped.
-    -- The source node records a hold under the pool before it fences the database for the move, while the route still names the pool.
-    -- The hold covers every segment of the database that this pool wrote and Logkeeper still has on record, including attempts that never reached the public chain.
-    -- Logkeeper keeps that record (its segment inventory), and forgets a segment only when its key and every store of it are settled. RTDB keeps no list of installed keepers.
-    -- A node of the pool judges every hold each 30 seconds and destroys nothing (cell/src/pool_holds.rs). Whoever holds the database now trims or disposes of the segments.
-    -- It lifts the hold once no segment that this pool wrote is on record, or once nothing of the log is left.
-    -- A read that fails is no answer, and the hold stands.
-    -- A declared loss records the same hold before its End, because the lost segment stays on this pool's keepers after the route is gone.
-    -- Each leaving writes the hold anew, and a release removes only the hold that it read before it found the pool empty, so a release that lands late leaves the hold of a later leaving.
-    -- A pool with such a hold refuses PoolNotEmpty too, and this check follows the one of the route references.
+    -- Logkeeper owns retention after a move or loss and keeps its physical inventory private.
+    -- Cell standing reserves a single loss order against a specific revision before declaration.
+    -- A competing standing transition cannot supersede the reservation.
+    -- The verified backend loss cursor must name the same database and surviving position before the cell publishes the successor.
     -- A pool with an armed timer refuses PoolNotEmpty. The timer of a reserved birth stays armed until the birth is finished or its id is fenced, so no pool closes over a birth that is only reserved.
     -- The pool drains before the scan that lets it close, and a reservation reads the drain after it armed its timer, so one of the two sees the other.
     -- PoolClosed is a permanent closure and is published in RouteChanges without a database identity.
     -- RouteSnapshot retains closures after their journal entries expire.
     when: PoolRetired(pool, journal, position)
-    requires: pool.state == open and pool.route_references == 0 and pool.segment_holds == 0
+    requires: pool.state == open and pool.route_references == 0
         and journal.pool == pool.pool and journal.settled == journal.tip and position == journal.tip + 1
 
     ensures:

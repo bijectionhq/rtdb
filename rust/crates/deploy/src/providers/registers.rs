@@ -1,4 +1,4 @@
-//! Opens the cell's control registers and Logkeeper's own registers, each in a bucket of its own.
+//! Only the cell owns these control registers.
 
 #[path = "registers_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -7,7 +7,9 @@ use registers_step as step;
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use {logkeeper_contract::{KeeperId, Signer, StoreIncarnation}, logkeeper_proto::StoreDestroyed};
+use rtdb_log::{Admin, MutationError, Operator, OperatorError, SourceId, StorageRefusal, StoreId};
+use rtdb_crypto::{Signer, SigningKey};
+use crate::deployment::KeeperBounds;
 use rtdb_blob::StorageRoot;
 use rtdb_cell_registers::records::{ControlRecords, Pool};
 use rtdb_effects::Effects;
@@ -30,39 +32,48 @@ pub async fn bind_pool_domain(deployment: &Deployment, name: &str, effects: &Eff
     records.bind_pool_domain(&pool, &deployment.binding()?).await
 }
 
-/// Signs with the operator's key at `seed` that `store` of `keeper` was destroyed, and keeps that word for every node of the
-/// deployment's storage domain in `cell`. A word is never taken back, and saying it again changes nothing.
+/// Bind a one-operation signer to exactly the declaration the operator requested.
 pub async fn attest_destroyed_store(
-    deployment: &Deployment, cell: &str, keeper: Uuid, store: Uuid, seed: &std::path::Path, effects: &Effects,
+    admin: Admin, deployment: &Deployment, cell: &str, keeper: Uuid, store: Uuid, seed: &std::path::Path,
 ) -> Result<()> {
     let cell = CellName::try_from(cell.to_owned())?;
     let domain = DomainName::try_from(deployment.domain().to_owned())?;
-    let word = destroyed_word(deployment.keepers().resolved_operator_key()?, &cell, keeper.as_u128(), store.as_u128(), &crate::secret::file(seed)?)?;
-    let bound = Bound::open(deployment, effects.clone()).await?;
-    let (_, objects, _) = with_log_objects(&bound).await?;
-    let key = logkeeper::destroyed_store_key(&rtdb_log::log_address::scope_id(&domain), word.keeper, word.store);
-    match bijection_object_store::create_idempotent(objects.as_ref(), &key, word.bytes().into()).await {
-        Ok(None) => Ok(()),
-        Ok(Some(_)) => Err(crate::deployment::invalid("Another operator key signed for this store before. That word stands")),
-        Err(bijection_object_store::RegisterError::Denied { operation, object }) => Err(rtdb_log::refusal::storage_denied(operation, object)),
-        Err(error) => Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, format!("The word was not kept for certain: {error:?}. Say it again"))),
+    let operator = deployment.keepers().resolved_operator_key()?
+        .ok_or_else(|| crate::deployment::invalid("The deployment names no operator key"))?;
+    let secret = crate::secret::file(seed)?;
+    let seed = zeroize::Zeroizing::new(rtdb_storage_encoding::ordered_hex::parse_hex_bytes::<32>(secret.expose())
+        .ok_or_else(|| crate::deployment::invalid("Expected a 32-byte Ed25519 seed in lowercase hex"))?);
+    let key = SigningKey::from_ed25519_seed(&seed);
+    if key.public_key().raw() != operator {
+        return Err(crate::deployment::invalid("The key does not match keepers.operatorKey"));
     }
+    let source = SourceId(keeper.as_u128());
+    let store = StoreId(store.as_u128());
+    let authority = Declaration { cell, domain: domain.clone(), source, store, key };
+    admin.with_operator(Arc::new(authority)).map_err(StorageRefusal::anomaly)?
+        .declare_store_destroyed(&domain, source, store).await.map_err(MutationError::anomaly)
 }
 
-/// The word that the nodes of this deployment count: signed for its cell, by the operator whose public key it names.
-fn destroyed_word(
-    operator: Option<[u8; 32]>, cell: &CellName, keeper: u128, store: u128, seed: &crate::secret::Secret,
-) -> Result<StoreDestroyed> {
-    let operator = operator.ok_or_else(|| crate::deployment::invalid("The deployment names no keepers.operatorKey, so its nodes count no such word"))?;
-    let seed = zeroize::Zeroizing::new(rtdb_storage_encoding::ordered_hex::parse_hex_bytes::<32>(seed.expose())
-        .ok_or_else(|| crate::deployment::invalid("The operator's key file must hold an Ed25519 seed in 64 lowercase hex digits"))?);
-    let word = StoreDestroyed::sign(
-        rtdb_log::log_address::cluster(cell), KeeperId(keeper), StoreIncarnation(store), &Signer::from_seed(&seed),
-    );
-    if !word.verifies(&operator) {
-        return Err(crate::deployment::invalid("The operator's key file is not the key of keepers.operatorKey"));
+struct Declaration {
+    cell: CellName,
+    domain: DomainName,
+    source: SourceId,
+    store: StoreId,
+    key: SigningKey,
+}
+
+#[async_trait::async_trait]
+impl Operator for Declaration {
+    async fn destruction_signature(
+        &self, cell: &CellName, domain: &DomainName, source: SourceId, store: StoreId,
+    ) -> std::result::Result<[u8; 64], OperatorError> {
+        if (&self.cell, &self.domain, self.source, self.store) != (cell, domain, source, store) {
+            return Err(OperatorError::Unauthorized);
+        }
+        let message = rtdb_log::destruction_message(cell, source, store);
+        self.key.sign(&message).map_err(|_| OperatorError::Unavailable)?
+            .try_into().map_err(|_| OperatorError::Unavailable)
     }
-    Ok(word)
 }
 
 /// Gives `from`'s storage domain the media `to` names, after the operator stopped every pool of it and copied the media.
@@ -105,39 +116,6 @@ async fn bound_domains(records: &ControlRecords, pools: Vec<Pool>) -> Result<BTr
     Ok(bindings)
 }
 
-/// Opens the RTDB control records and the Logkeeper objects used by the process.
-pub(super) async fn with_log_objects(
-    bound: &Bound<'_>,
-) -> Result<(rtdb_blob::RegisterSpace, Arc<dyn bijection_object_store::Bucket>, Arc<dyn bijection_object_store::Objects>)> {
-    match bound.deployment() {
-        Deployment::Cloud(cloud) => {
-            let aws = bound.aws()?;
-            let controls = s3(&cloud.registers, bound.effects(), aws).await?;
-            let log = &cloud.log.registers;
-            let objects = log_objects(log, &aws.sdk_config(AwsService::S3 { bucket: &log.bucket }, aws.region()?)?, bound.effects());
-            Ok((controls, objects.clone(), objects))
-        }
-        Deployment::Local(local) => {
-            let controls = super::register_store(bound).await?;
-            let root = local.directory.join("logkeeper");
-            let heads = Arc::new(rtdb_store_fs::bucket::FileBucket::new(
-                "logkeeper-heads",
-                &root,
-                super::apple_sync()?,
-                Arc::clone(bound.effects().monotonic()),
-            ));
-            let hints = Arc::new(HintReader(bijection_object_store::fs::FileObjects::new(root, Arc::clone(bound.effects().monotonic()))));
-            Ok((controls, heads, hints))
-        }
-    }
-}
-
-/// Logkeeper's objects at the root of its own bucket: the heads, which this process puts under a condition, and the
-/// keepers' hints. One handle serves both, so a head and the judge of its next version read one bucket.
-fn log_objects(location: &RegistersBucket, sdk: &aws_config::SdkConfig, effects: &Effects) -> Arc<bijection_object_store::s3::S3Objects> {
-    Arc::new(bijection_object_store::s3::S3Objects::new(aws_sdk_s3::Client::new(sdk), &location.bucket, Arc::clone(effects.monotonic())))
-}
-
 /// The RTDB control registers at the register bucket's root, in the process's region and scoped to that bucket.
 pub(super) async fn s3(location: &RegistersBucket, effects: &Effects, aws: &Aws) -> Result<rtdb_blob::RegisterSpace> {
     let scope = aws.scope(AwsService::S3 { bucket: &location.bucket }, aws.region()?)?;
@@ -154,62 +132,26 @@ async fn controls(
     Ok(opened.registers)
 }
 
-/// Logkeeper owns the on-disk format and publication. RTDB only discovers keepers.
-struct HintReader(bijection_object_store::fs::FileObjects);
-
-impl bijection_object_store::Objects for HintReader {
-    fn get<'a>(
-        &'a self, key: &'a str,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
-        bijection_object_store::Objects::get(&self.0, key)
-    }
-
-    fn put_if<'a>(
-        &'a self, key: &'a str, _: bytes::Bytes, _: bijection_object_store::Condition,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
-        Box::pin(async move { Err(bijection_object_store::RegisterError::denied(bijection_object_store::ObjectOperation::Put, key)) })
-    }
-}
-
 #[cfg(test)]
 mod iam_parity;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bijection_object_store::Objects as _;
     use rtdb_store::register::RegisterStore;
 
     #[tokio::test]
-    async fn local_discovery_reads_the_keepers_hint_but_cannot_replace_it() {
-        let directory = tempfile::tempdir().unwrap();
-        let objects = || bijection_object_store::fs::FileObjects::new(directory.path().to_owned(), Arc::clone(rtdb_effects::system::effects().monotonic()));
-        let hints = HintReader(objects());
-        let key = "hint/c1/_admission";
-        let bytes = bytes::Bytes::from_static(b"raw");
-        let tag = objects().put_if(key, bytes.clone(), bijection_object_store::Condition::Absent).await.unwrap();
-        assert_eq!(hints.get(key).await.unwrap(), Some((bytes.clone(), tag)));
-        assert!(hints.get("hint/c1/_keepers/none").await.unwrap().is_none());
-        assert_eq!(
-            hints.put_if(key, bytes, bijection_object_store::Condition::Absent).await,
-            Err(bijection_object_store::RegisterError::denied(bijection_object_store::ObjectOperation::Put, key)),
-        );
-    }
-
-    #[test]
-    fn a_word_counts_only_from_the_operator_and_for_the_store_that_it_names() {
-        use rtdb_storage_encoding::ordered_hex::hex_bytes;
-
-        let cell = CellName::try_from("c1".to_owned()).unwrap();
-        let operator = Signer::from_seed(&[7; 32]).public_key();
-        let seed = |byte: u8| crate::secret::Secret::new(hex_bytes(&[byte; 32]));
-        let word = destroyed_word(Some(operator), &cell, 3, 9, &seed(7)).unwrap();
-        assert!(word.verifies(&operator));
-        assert_eq!((word.keeper, word.store, word.cluster.as_str()), (KeeperId(3), StoreIncarnation(9), "c1"));
-        assert_eq!(StoreDestroyed::decode(&word.bytes()), Some(word));
-        assert!(destroyed_word(Some(operator), &cell, 3, 9, &seed(8)).is_err(), "another key");
-        assert!(destroyed_word(None, &cell, 3, 9, &seed(7)).is_err(), "nobody would count it");
-        assert!(destroyed_word(Some(operator), &cell, 3, 9, &crate::secret::Secret::new("no key")).is_err());
+    async fn a_declaration_cannot_sign_for_another_scope_or_incarnation() {
+        let declaration = Declaration {
+            cell: "cell".to_owned().try_into().unwrap(),
+            domain: "storage".to_owned().try_into().unwrap(),
+            source: SourceId(3), store: StoreId(4), key: SigningKey::from_ed25519_seed(&[7; 32]),
+        };
+        let other = "other".to_owned().try_into().unwrap();
+        let sign = |domain, store| declaration.destruction_signature(&declaration.cell, domain, declaration.source, store);
+        assert!(sign(&declaration.domain, declaration.store).await.is_ok());
+        assert!(matches!(sign(&other, declaration.store).await, Err(OperatorError::Unauthorized)));
+        assert!(matches!(sign(&declaration.domain, StoreId(5)).await, Err(OperatorError::Unauthorized)));
     }
 
     #[tokio::test]

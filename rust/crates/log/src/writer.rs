@@ -99,6 +99,7 @@ impl Writer {
     /// A generation-bound decision must be reconsidered by the caller after a roll.
     pub async fn append_on(&self, expected: Generation, batch: AppendBatch) -> AppendOutcome {
         if batch.database != self.database() { return AppendOutcome::Refused(StorageRefusal::Invalid); }
+        if batch.epoch() != expected.epoch() { return AppendOutcome::Refused(StorageRefusal::Invalid); }
         self.0.append_on(expected.0, logkeeper::Lsn(batch.at.0), batch.payloads).await.into()
     }
 

@@ -26,7 +26,7 @@ struct Bearing<'a> {
 /// The fork edge of an attempt. A database that starts empty has none.
 type Edge = Option<super::fork::ArmedForkEdge>;
 type BearAct = bear_run::Act<Edge, RootImage>;
-type BearTold = bear_run::Told<Edge, RootImage, HeadObservation, Anomaly>;
+type BearTold = bear_run::Told<Edge, RootImage, rtdb_log::State, Anomaly>;
 
 /// What the birth of `plan` starts from.
 fn kind_of(plan: &crate::lifecycle::acts::BirthPlan) -> BirthKind {
@@ -180,53 +180,39 @@ impl Seats {
         }
     }
 
-    /// Creates the cold head over the birth image. A replay finds the head that stands. The inner error says that this
-    /// attempt bears nothing, and the outer one that the head was not read.
-    async fn found_birth(&self, bearing: Bearing<'_>, image: RootImage) -> Result<Result<HeadObservation>> {
-        let Bearing { db, succession, .. } = bearing;
-        let log = self.log(db);
-        let created = async {
-            match image.basis {
-                RootBasis::Empty => {
-                    Ok(log.create_with_standing(image.root, unpublished(&log)?).ours().await)
-                }
-                _ => {
-                    // A database created empty has no basis to be a fork of.
-                    let succession = succession.ok_or_else(|| log_error(Cause::Corrupted))?;
-                    let registered = self.registered_fork_image(db, &image).await?;
-                    let folded = self.fold_fork_birth(&registered).await?;
-                    Ok(log.create_with_standing(image.root, unpublished(&log)?).ours().await)
-                }
-            }
-        }.await;
-        self.founded(bearing, created).await
-    }
-
-
-    /// The head that stands once the log answered `created`. The errors are those of [`Self::found_birth`].
-    async fn founded<T>(
-        &self, Bearing { db, admission, .. }: Bearing<'_>, created: Result<std::result::Result<T, WriteFailure>>,
-    ) -> Result<Result<HeadObservation>> {
-        use crate::lifecycle::acts::BirthAdmission;
-        Ok(match created {
-            Err(why) => Err(why),
-            Ok(Ok(_)) => Ok(self.observe(db).await?.ok_or_else(|| log_error(Cause::Corrupted))?),
-            Ok(Err(WriteFailure::Definite(Cause::Exists))) => {
-                let existing = self.observe(db).await?.ok_or_else(|| log_error(Cause::Corrupted))?;
-                if admission == BirthAdmission::Fresh || matches!(existing.head.value, Head::Ended { .. }) {
-                    Err(decide::claim_refused(&db.to_string(), db, &existing.head.value))
-                } else {
-                    // The record of the id and the birth root were compared before, so the head is this order's own.
-                    crate::lifecycle::may_stand();
-                    Ok(existing)
+    async fn found_birth(&self, bearing: Bearing<'_>, image: RootImage) -> Result<Result<rtdb_log::State>> {
+        use rtdb_log::{MutationError, State, StorageRefusal};
+        let db = bearing.db;
+        let id = DatabaseId::from(db.0);
+        let digest = rtdb_log::root_digest(&image.root);
+        if !matches!(image.basis, RootBasis::Empty) {
+            bearing.succession.ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())?;
+            let registered = self.registered_fork_image(db, &image).await?;
+            self.fold_fork_birth(&registered).await?;
+        }
+        let log = self.own.log.as_ref();
+        match log.birth(id, digest).await {
+            Ok(()) => {}
+            Err(MutationError::Refused(StorageRefusal::AlreadyExists))
+                if bearing.admission != crate::lifecycle::acts::BirthAdmission::Fresh => {}
+            Err(error) => return Err(error.anomaly()),
+        }
+        let state = log.state(id).await.map_err(StorageRefusal::anomaly)?.ok_or_else(no_head)?;
+        if !matches!(state, State::Parked { through, digest: installed } if through.0 == 0 && installed == digest) {
+            return Ok(Err(StorageRefusal::AlreadyExists.anomaly()));
+        }
+        match self.records.create_standing(&self.cell, db, None, &Standing::at_birth()).await? {
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => {
+                let current = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?;
+                if current.value.standing()? != Standing::at_birth() || current.value.loss().is_some() {
+                    return Ok(Err(StorageRefusal::AlreadyExists.anomaly()));
                 }
             }
-            Ok(Err(error)) => Err(write_error(error)),
-        })
+        }
+        Ok(Ok(state))
     }
 
-    /// Arms a durable `DueKind::Unbound` timer before a birth begins, with a keeper-witnessed expiry deadline so an
-    /// abandoned admitted birth (whether or not its head was created) is fenced unborn or dropped and disposed.
     pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<crate::maintenance::due_queue::ArmedTimer> {
         const UNBOUND_BIRTH_BOUND: std::time::Duration = super::BIRTH_BOUND;
 
@@ -292,27 +278,21 @@ impl Seats {
     }
 
     pub async fn birth_evidence(&self, db: Db) -> Result<Option<Vec<u8>>> {
-        let Some(observed) = self.observe(db).await? else { return Ok(None) };
-        self.log(db).birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()
+        Ok(self.records.read_standing(&self.cell, db).await?.and_then(|row| row.value.birth().map(<[u8]>::to_vec)))
     }
 
-    /// The confirmed birth of `db`, which goes on by `succession`. A database created empty goes on from nothing.
-    pub(super) async fn born(
-        &self, db: Db, observed: HeadObservation, succession: Option<Succession>,
+    async fn born(
+        &self, db: Db, state: rtdb_log::State, succession: Option<Succession>,
     ) -> Result<crate::lifecycle::acts::Born> {
-        let log = self.log(db);
         if let Some(succession) = succession {
             crate::lifecycle::birth_maintenance::arm(
-                &self.registers, self.databases.as_ref(), &log, &observed.head, succession, self.node.as_str(),
+                &self.registers, self.databases.as_ref(), &self.own.scope.db(db.0), &state, succession, self.node.as_str(),
             ).await?;
         }
-        let birth = log.birth_evidence(&observed.head.value).await?;
-        let birth_bytes = birth.as_ref().map(|birth| birth.encode()).transpose()?.unwrap_or_default();
+        let record = self.records.read_standing(&self.cell, db).await?.ok_or_else(no_head)?.value;
         Ok(crate::lifecycle::acts::Born {
-            version: observed.head.version.0,
-            lsn: observed.head.value.recorded().0,
-            writer_epoch: observed.writer_epoch.0,
-            birth_bytes, loss_cut: None,
+            version: record.revision(), lsn: 0, writer_epoch: 0,
+            birth_bytes: record.birth().unwrap_or_default().to_vec(), loss_cut: None,
         })
     }
 
@@ -323,8 +303,7 @@ impl Seats {
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let store = buffers.object_store();
-        let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-            .witness().await?;
+        let witnessed = self.own.log.time_window().await?;
         match rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), child.0, &cold, Some(witnessed)).await {
             Ok(()) => Ok(cold),
             Err(error) => {
@@ -338,14 +317,6 @@ impl Seats {
             }
         }
     }
-}
-
-pub(super) fn unpublished(
-    log: &rtdb_log::DatabaseLog,
-) -> Result<rtdb_log::scoped_head::BirthAnnex> {
-    if log.scoped_heads().is_none() { return Ok(rtdb_log::scoped_head::BirthAnnex::default()); }
-    let standing = rtdb_cell_registers::standing::Standing::at_birth().encode()?;
-    Ok(rtdb_log::scoped_head::BirthAnnex { standing })
 }
 
 /// Arms the timer that takes back what an attempt to bear `db` writes after the disposal of `db` ([`DueKind::LateBirth`]). It

@@ -1,6 +1,6 @@
 //! Checks on data replies (`rtdb.v1.tables`), including submit receipts, and read and change feed pages.
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use tonic::Status;
 

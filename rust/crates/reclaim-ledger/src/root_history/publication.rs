@@ -3,7 +3,6 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_primitives::digest_eq;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::collection::RegisteredRoot;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -248,7 +247,7 @@ pub(super) fn trim(entries: &mut Vec<Publication>, floor: u64) {
 pub(super) fn refers_to(entries: &[Publication], wanted: Publication) -> bool {
     if entries.is_empty() { return false; }
     let previous = entries[entries.len() - 1];
-    previous.0 == wanted.0 && previous.1.0 == wanted.1.0 && digest_eq(&previous.1.1, &wanted.1.1)
+    previous.0 == wanted.0 && previous.1.0 == wanted.1.0 && previous.1.1 == wanted.1.1
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

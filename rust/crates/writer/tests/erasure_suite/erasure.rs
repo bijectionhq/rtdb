@@ -73,7 +73,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     cell.child(DATABASE, at, root).await;
 
     lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, rtdb_lineage::Birth::Fork { at, as_of: None }, None, rtdb_lineage::BornOn::default()).await.unwrap();
-    let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, rtdb_log::physical::Lsn(at), 1, [0; 32], b"fixture").unwrap();
+    let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, rtdb_storage_encoding::coord::Lsn(at), 1, [0; 32], b"fixture").unwrap();
     cell.plant(&key, bytes::Bytes::from_static(b"bad independent root")).await;
 
     let mut child = cell.writer(CHILD, 1).await;
@@ -323,7 +323,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
     drop(parent);
     // A root object no node could read, for each database outside the family: a domain-wide pass would refuse on it.
     for n in 0..32u128 {
-        let root = rtdb_fold_persisted::durable_roots::root_key(Uuid::from_u128(0x9000 + n), rtdb_log::physical::Lsn(1), 1, [0; 32], b"fixture").unwrap();
+        let root = rtdb_fold_persisted::durable_roots::root_key(Uuid::from_u128(0x9000 + n), rtdb_storage_encoding::coord::Lsn(1), 1, [0; 32], b"fixture").unwrap();
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 
@@ -3983,7 +3983,7 @@ async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_fi
     let names = cell.erasure().object_names(DATABASE).await.unwrap();
     let private_top = rtdb_catalog::page_names::root_key(&catalog, &names).unwrap();
     cell.lose(&private_top).await;
-    assert!(rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, rtdb_log::physical::Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(digest)).await.is_ok());
+    assert!(rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, rtdb_storage_encoding::coord::Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(digest)).await.is_ok());
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
@@ -5620,7 +5620,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     records.claim_staged_payload(DATABASE, StagedPayloadKey {
         address, epoch: 1, seal, units: ProtectedUnits::new(BTreeSet::from([unit])).unwrap(),
     }).await.unwrap();
-    records.write_final_retirement(&FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, rtdb_log::WitnessedDeadline::from_micros(0), std::iter::empty()).unwrap()).await.unwrap();
+    records.write_final_retirement(&FinalRetirement::from_keys(DATABASE, DisposalEnd::DeclaredLoss, rtdb_reclaim_ledger::deadline::Deadline::from_micros(0), std::iter::empty()).unwrap()).await.unwrap();
 
     // Successor issues an erase of raw_unit: blocked by ERASE_STAGING_HELD while the lost DB holds the payload key.
     let mut successor = cell.writer(CHILD, 1).await;
@@ -5687,7 +5687,7 @@ async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit()
     let blocked = Collector::over(&cell.erasure(), cell.keeper_time(CHILD)).run_erasures(CHILD).await.unwrap_err();
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
 
-    records.claim_log_tail(DATABASE, rtdb_log::physical::Lsn(at + 1), std::slice::from_ref(&payload_key)).await.unwrap();
+    records.claim_log_tail(DATABASE, rtdb_storage_encoding::coord::Lsn(at + 1), std::slice::from_ref(&payload_key)).await.unwrap();
     let standing = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE))
         .review_images(&cell.logs.observer(DATABASE), CHILD, position).await.unwrap();
     assert!(matches!(standing, ImageStanding::Owed { .. }), "{standing:?}");
@@ -6030,7 +6030,7 @@ async fn a_send_that_outlives_the_close_of_its_name_is_not_published() {
 async fn unanswered_root(cell: &Cell, database: Uuid, epoch: u64, cause: Unanswered) -> rtdb_blob::key::ObjectKey {
     use rtdb_unit_store::publication::claims::Claimant;
 
-    let lost = rtdb_fold_persisted::durable_roots::root_key(database, rtdb_log::physical::Lsn(1), epoch, [7; 32], b"lost").unwrap();
+    let lost = rtdb_fold_persisted::durable_roots::root_key(database, rtdb_storage_encoding::coord::Lsn(1), epoch, [7; 32], b"lost").unwrap();
     let claimant = Claimant::WriterEpoch { epoch: WriterEpoch(epoch), projected: Version(0), expires: 50_000 };
     rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref())
         .claim(database, claimant, None, lost.clone()).await.unwrap();
@@ -6188,7 +6188,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     ).await.unwrap();
     let census_ring = census_keys.ring().unwrap();
     census_keys.publish().await.unwrap();
-    records.claim_projected_log_tail(DATABASE, rtdb_log::physical::Lsn(through), rtdb_storage_encoding::coord::Version(position), Some(census_ring), &[census_page.clone()]).await.unwrap();
+    records.claim_projected_log_tail(DATABASE, rtdb_storage_encoding::coord::Lsn(through), rtdb_storage_encoding::coord::Version(position), Some(census_ring), &[census_page.clone()]).await.unwrap();
     census_tag.release_all().await.unwrap();
 
     // (b) Late-completed ciphertext catalog page whose upload keyring is already retired in both regions.
@@ -6207,7 +6207,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     late_tag.release_all().await.unwrap();
     cell.storage.units().keys().retire(late_ring).await.unwrap();
     let now = cell.keeper_time(DATABASE).witness_scope().await.unwrap();
-    let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease(now).unwrap();
+    let lease_deadline = rtdb_reclaim_ledger::deadline::Deadline::after_key_lease(now).unwrap();
     records.record_retired_key_leases(DATABASE, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now)).await.unwrap();
 
     // Before L_KEY expires: review_images holds on KeyLease (NOT Unregistered and NOT Upload).

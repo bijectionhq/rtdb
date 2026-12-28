@@ -12960,3 +12960,14 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Run `for module in rtdb-cell rtdb-cell/modules/store-endpoint rtdb-pool rtdb-pool/modules/member-network; do terraform -chdir=aws/terraform/$module init -backend=false && terraform -chdir=aws/terraform/$module validate && terraform -chdir=aws/terraform/$module test || exit 1; done` and `python3 verification/verify_queue.py --plan` followed by the affected IAM Verus, trust and log proof and shell jobs.
   Qualify the dedicated plan-time group, initial apply, keeper mTLS and renewal, hint discovery in three AZ IDs, storage grants and external metrics collection in AWS.
   Review the issuer trust boundary before deployment. The pinned cluster lets the keeper role request end-entity certificates directly on the shared CA and checks placement on the host.
+
+
+- refactor(log): finish the scoped backend cutover and logical retirement (incomplete, unverified)
+  Source inspection found remaining references to deleted log modules and removed dependencies in production code and tests.
+  Finish writer, custody, recovery, control, identity integration, hosted startup and test harness conversion before qualifying this branch.
+  Resolve production bootstrap, signing identity and key-provider construction through a public Logkeeper API at the requested revision.
+  Reconcile the lockfile with the resolved dependency graph and verify features for both embedded and hosted builds.
+  Exercise fresh trusted time, asymmetric skew, append settlement, replay, loss reservation and restart, mismatched successor cuts, scope erasure, store attestation, archival coverage and concurrent trim confirmation.
+  Check the ledger deadline, storage deletion, writer and lifecycle specifications against the implementation.
+  Retarget the verification mounts for the deleted Rust steps, update the inventory when verification sources change, and rerun the affected proofs and simulations.
+  No build, test, lint, code generation, type check or formal verification ran for this cutover.

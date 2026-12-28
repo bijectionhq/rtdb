@@ -175,21 +175,7 @@ pub(super) enum PreparedTerminal {
         predecessor: u64, database: Db, cut: u64, held: Option<Vec<u8>>, incident: Option<Box<QuarantineEvidenceRecord>>,
         evidence: DropEvidence,
     },
-    Loss {
-        predecessor: u64,
-        database: Db,
-        cut: rtdb_cell_registers::standing::ParkedCut,
-        order: Box<super::acts::LossOrder>,
-        /// What the collector destroys once the successor is rooted ([`rtdb_log::DatabaseLog::lost_segment`]).
-        segment: rtdb_log::lost_end::LostSegment,
-        /// The version that the position of `survivor` has. Clients name versions, and the log counts positions
-        /// ([`rtdb_log::DatabaseLog::loss_line`]).
-        start_version: rtdb_storage_encoding::coord::Version,
-        /// Where the successor was born to start. The End alone does not show it when it has no root.
-        survivor: rtdb_log::lost_end::Survivor,
-        /// What is lost of the segment before the lost one, when it is given up as well.
-        given_up: Option<rtdb_log::lost_end::GivenUp>,
-    },
+
 }
 
 /// Why nobody can finish the restore that a Drop ended with the database. The End keeps it.
@@ -774,12 +760,9 @@ impl PoolHeads {
             self.open_drop(db, &observed.head).await?;
         }
         if matches!(end, Some(HeadEnd::Lost { .. })) {
-            // The head itself names the successor. Whoever needs the order is told that its record is damaged.
-            if let Err(unread) = self.open_loss(db, &observed.head).await
-                    && unread.code != rtdb_cell_registers::errors::TERMINAL_EVIDENCE_DAMAGED
-            {
-                return Err(unread);
-            }
+            let record = self.records.read_standing(&self.cell, db).await?.ok_or_else(terminal_unsettled)?;
+            self.selected_loss(db, record.value.revision()).await?;
+            return record.value.standing();
         }
         let standing: Standing = {
             let sealed = open_sealed_terminal(&log, db, &observed.head).await?.map(|evidence| evidence.digest());
@@ -818,29 +801,17 @@ impl PoolHeads {
         decode_drop_envelope(&log.db, head, &bytes).map(|(evidence, _)| evidence)
     }
 
-    async fn open_loss(&self, db: Db, head: &Versioned<Head>) -> Result<super::acts::LossOrder> {
-        let Some(HeadEnd::Lost { successor: Some(successor) }) = head_end(head).map_err(log_error)? else {
-            return Err(terminal_unsettled());
-        };
-        let bytes = self.log(db).terminal_evidence(head).await.map_err(terminal_unread)?;
-        let PreparedTerminal::Loss { predecessor, database, cut, order, segment: _, start_version: _, survivor: _, given_up: _ } =
-            serde_json::from_slice(&bytes).map_err(|_| terminal_unsettled())?
-        else {
-            return Err(terminal_unsettled());
-        };
-        if !pool_heads_step::loss_header(
-            database == db, follows(head.version.0, predecessor), predecessor, cut.head_version, order.successor.0 == successor.db,
-        )
-            || !pool_heads_step::loss_envelope_tail_valid(successor.pool == log_address::pool_id(&head.owner)?, order.evidence.is_complete())
-        {
+    pub(super) async fn selected_loss(&self, db: Db, version: u64) -> Result<super::acts::LossOrder> {
+        let row = self.records.read_standing(&self.cell, db).await?.ok_or_else(terminal_unsettled)?.value;
+        let intent = row.loss().ok_or_else(terminal_unsettled)?;
+        let order: super::acts::LossOrder = serde_json::from_slice(&intent.order).map_err(|_| terminal_unsettled())?;
+        let expected = Standing::Ended(rtdb_cell_registers::standing::TerminalDecision::Lost {
+            successor: intent.successor.0, end_position: intent.through,
+        });
+        if row.revision() != version || row.standing()? != expected || order.successor != intent.successor || !order.evidence.is_complete() {
             return Err(terminal_unsettled());
         }
-        Ok(*order)
-    }
-
-    pub(super) async fn selected_loss(&self, db: Db, version: u64) -> Result<super::acts::LossOrder> {
-        let committed = self.expect(db, version).await?;
-        self.open_loss(db, &committed.head).await
+        Ok(order)
     }
 
     pub(crate) async fn selected_drop(&self, db: Db, version: u64) -> Result<super::acts::DropEvidence> {
@@ -2427,14 +2398,8 @@ mod tests {
             },
             born: crate::lifecycle::acts::Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None },
         };
-        let segment: rtdb_log::lost_end::LostSegment = serde_json::from_str("[1]").unwrap();
-        let survivor = rtdb_log::lost_end::Survivor::of(&rtdb_log::RootBasis::Empty).unwrap();
-        let bytes = encode_terminal(&PreparedTerminal::Loss {
-            predecessor: 4, database: Db(uuid::Uuid::from_u128(1)),
-            cut: ParkedCut { head_position: 3, head_version: 4, time_micros: None, frame_digest: None },
-            order: Box::new(order.clone()), segment, start_version: Version(100), survivor, given_up: None,
-        }).unwrap();
-        assert!(matches!(serde_json::from_slice(&bytes), Ok(PreparedTerminal::Loss { order: kept, .. }) if *kept == order));
+        let bytes = serde_json::to_vec(&order).unwrap();
+        assert_eq!(serde_json::from_slice::<crate::lifecycle::acts::LossOrder>(&bytes).unwrap(), order);
     }
 
     #[tokio::test(start_paused = true)]

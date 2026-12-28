@@ -18,8 +18,6 @@ pub enum PoolWork {
     Attach,
     /// A timer is armed in the pool.
     Timer,
-    /// A database that left the pool still has segments on its keepers.
-    Segments,
 }
 
 /// The first work that was found left in a pool.
@@ -70,7 +68,7 @@ mod tests {
         let refusal = Anomaly::from_code(public::POOL_NOT_EMPTY.code(), "refused");
         assert_eq!(PoolNeed::of(&refusal), None);
         assert_eq!(PoolNeed::without_database(refusal.clone()), refusal);
-        for work in [PoolWork::Route, PoolWork::Attach, PoolWork::Timer, PoolWork::Segments] {
+        for work in [PoolWork::Route, PoolWork::Attach, PoolWork::Timer] {
             let need = PoolNeed { work, database: Some([7; 16]), next_at_micros: Some(9), draining: true };
             let sent = serde_json::to_vec(&need.on(refusal.clone())).unwrap();
             let received: Anomaly = serde_json::from_slice(&sent).unwrap();

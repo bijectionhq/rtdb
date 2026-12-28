@@ -32,7 +32,7 @@ use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{Restore};
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_log::{ends::FreshEnd, SegmentLogError};
 use rtdb_history::lineage::ForkedBirth;
 use rtdb_storage_encoding::coord::WriterEpoch;
@@ -1296,7 +1296,7 @@ impl Committed {
     ) -> Result<Self> {
         let head = rtdb_fold_persisted::catalog::roots::open_imported_birth(database, imported, catalogs).await?;
         let mut state = Self::over_published(head, catalogs, receipt_retention, imported_root(imported)).await?;
-        state.imported_digest = Some(rtdb_log::physical::root_digest(&cold.encode()?));
+        state.imported_digest = Some(rtdb_log::root_digest(&cold.encode()?));
         state.inherit_roots(rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(imported.root_publish.root));
         state.require_depth(cold)?;
         Ok(state)
@@ -1675,7 +1675,7 @@ impl Committed {
     ) -> std::result::Result<(), ReplayError> {
         self.opened_before_publish = before_publish;
         if let Some(cold) = imported && let Some(birth) = cold.imported() {
-            self.imported_digest = Some(rtdb_log::physical::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));
+            self.imported_digest = Some(rtdb_log::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));
             self.inherit_roots(rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(birth.root_publish.root));
         }
         // The only remaining birth at the beginning of the log is an ordinary zero-offset genesis.

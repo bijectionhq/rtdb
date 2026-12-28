@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_frame_evidence::frame_header::RestoredControlFields;
 use rtdb_storage_encoding::coord::Version;
 #[cfg(verus_keep_ghost)]

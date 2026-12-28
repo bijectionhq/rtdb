@@ -1092,14 +1092,14 @@ impl World {
 
     /// Takes one keeper-witnessed interval for the database and judges the probe's deadlines against it by
     /// `storage_law::DeadlineProbe` (`RTDB.System.Sim.timeWatch`): the production judgement
-    /// (`rtdb_log::WitnessedDeadline::judge`) of the fresh witness, and the rule over the witness accumulated so far.
+    /// (`rtdb_reclaim_ledger::deadline::Deadline::judge`) of the fresh witness, and the rule over the witness accumulated so far.
     /// True time is the keepers' manual clock, which `sync_keeper_clock` holds at `[t, t + 1]`: the round began no
     /// earlier than the reading before it and ended no later than one past the reading after it. A round that does not
     /// complete is not judged.
     ///
     /// The same witness drives `storage_law::LeaseProbe` (`RTDB.System.Sim.leaseWatch`): a lease granted on the first
     /// witness is judged by the holder's production rule (the generation lease's `rtdb_domain::lapse::before` at the
-    /// witnessed upper bound) and the granter's (`WitnessedDeadline::judge` is `Past`), with this process's own clock
+    /// witnessed upper bound) and the granter's (`Deadline::judge` is `Past`), with this process's own clock
     /// (`started.elapsed()`, which runs at its own rate and is never synchronised to the keepers) recorded as the host
     /// reading no rule may read, and every restart judged as a reboot that forgets the ceiling (`World::restart`). A
     /// host-monotonic holder (the head lease's rule, `storage_law::head_lease_rule`) sent at the first judgement after
@@ -1116,7 +1116,7 @@ impl World {
             witness.upper().0,
             begun,
             decided_at,
-            |deadline| rtdb_log::WitnessedDeadline::from_micros(deadline).judge(witness),
+            |deadline| rtdb_reclaim_ledger::deadline::Deadline::from_micros(deadline).judge(witness),
         );
         self.verdict(phase, verdict);
         let verdict = self.lease.lock().unwrap().observe(
@@ -1128,7 +1128,7 @@ impl World {
             begun,
             decided_at,
             |fence| rtdb_domain::lapse::before(Timestamp(fence), witness.witnessed_upper()),
-            |fence| rtdb_log::WitnessedDeadline::from_micros(fence).judge(witness) == logkeeper_law::DeadlineVerdict::Past,
+            |fence| rtdb_reclaim_ledger::deadline::Deadline::from_micros(fence).judge(witness) == logkeeper_law::DeadlineVerdict::Past,
         );
         self.verdict(phase, verdict);
         let verdict = self.lease.lock().unwrap().observe(

@@ -27,7 +27,7 @@ use rtdb_maintenance::{MergeConfig, jobs::{DomainJobs, JobDispatcher, JobReply, 
 use rtdb_observe::{Incident, IncidentSink};
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, erasure_time::KeeperErasureTime};
+use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerInterpreters, OpenerParts, PoolPorts, erasure_time::ErasureTime};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -253,7 +253,7 @@ impl Storage {
             Arc::new(rtdb_erasure::ProgressCoverage), ErasurePolicy::new(inflight), opener.masking_marks().cloned(),
         ).with_head_codec(opener.head_codec())
             .with_observer(Arc::new(rtdb_maintenance::incidents::CompactionIncidents::new(incidents)))
-            .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), Arc::new(KeeperErasureTime::over(pool.clone())));
+            .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), Arc::new(ErasureTime(pool.log.clone())));
         Ok(Self {
             database: uuid::Builder::from_random_bytes(random(effects.entropy().as_ref())?).into_uuid(),
             pool, opener, collection,

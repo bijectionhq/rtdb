@@ -9,12 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use logkeeper_contract::Replication;
 use rtdb_crypto::{PublicKey, SignatureAlgorithm};
 use rtdb_dr_recovery::family_head::recovery::witness::tenure::PoolSignerKeys;
 use rtdb_identity::{Trust, UrnSubjectCodec};
 use rtdb_identity_records::issuer_records::{MediaNames, StorageBinding};
-use rtdb_log::keeper::Zones;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 use rtdb_deploy_config::{CertificateFiles, ClockBoundsConfig, Keepers, Local};
@@ -525,7 +523,7 @@ impl Deployment {
             Self::Cloud(cloud) => cloud.validate()?,
             Self::Local(local) => local.validate_paths().map_err(invalid)?,
         }
-        self.keeper_topology().map(|_| ())
+        self.validate_log_policy()
     }
 
     /// The storage domain's name.
@@ -609,7 +607,7 @@ impl Deployment {
         }
     }
 
-    pub(crate) fn keeper_topology(&self) -> Result<(Zones, Replication)> {
+    fn validate_log_policy(&self) -> Result<()> {
         let keepers = self.keepers();
         keepers.resolved_operator_key()?;
         if keepers.quiet_ms == 0 {
@@ -618,17 +616,15 @@ impl Deployment {
         rtdb_cell::decide::QuietWindow::admit(std::time::Duration::from_millis(keepers.quiet_ms))
             .map_err(|refusal| invalid(format!("keepers.quietMs: {}", refusal.message.unwrap_or_default())))?;
         keepers.resolved_clock_bounds()?;
-        let replication = if step::single_keeper(matches!(self, Self::Local(_)), keepers.zones.len()) {
-            Replication::LocalSingleKeeper
-        } else {
-            Replication::Standard
-        };
-        let zones = crate::providers::keeper_zones(keepers.zones.iter().cloned())?;
-        let minimum_zones = replication.members();
-        if !step::zones_suffice(zones.names().len(), minimum_zones) {
+        let zones = keepers.zones.iter().map(|name| {
+            rtdb_domain::names::AvailabilityZoneId::parse(name)
+                .map(|_| name).ok_or_else(|| invalid("Invalid Availability Zone ID"))
+        }).collect::<Result<std::collections::BTreeSet<_>>>()?;
+        let minimum_zones = if step::single_keeper(matches!(self, Self::Local(_)), keepers.zones.len()) { 1 } else { 3 };
+        if !step::zones_suffice(zones.len(), minimum_zones) {
             return Err(invalid(format!("keepers.zones must name at least {minimum_zones} distinct zones")));
         }
-        Ok((zones, replication))
+        Ok(())
     }
 }
 

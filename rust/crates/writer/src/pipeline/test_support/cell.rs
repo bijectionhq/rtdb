@@ -7,7 +7,7 @@ use rtdb_fold_persisted::domain_reclaim::{DisposalProgress, DomainFloor, DomainR
 
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_catalog::Limits;
 use rtdb_keys::keyrings::UnitKeyrings;

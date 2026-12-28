@@ -5,7 +5,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::atomic::{AtomicI64, AtomicUsize, Ordering}, time::Duration};
 
-use logkeeper_contract::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use parking_lot::Mutex;
 use crate::maintenance::due_store::DueStore;
 use rtdb_cell_registers::records::NamedRecord;

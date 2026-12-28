@@ -1186,7 +1186,7 @@ source = "git+https://github.com/bijectionhq/logkeeper.git?rev=d622055cc0f20113f
 [[package]]
 name = "bijection-sim-wire"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=1e02ba4444fdb8ab8c6f71ca7d86179deb7518f5#1e02ba4444fdb8ab8c6f71ca7d86179deb7518f5"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=d622055cc0f20113fecd4c92452520caec03dea5#d622055cc0f20113fecd4c92452520caec03dea5"
 dependencies = [
  "parking_lot",
  "tokio",
@@ -4516,6 +4516,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-net",
  "rtdb-outbound",
+ "rtdb-pool-feed",
  "rtdb-recovery-proof",
  "rtdb-s3",
  "rtdb-storage-encoding",

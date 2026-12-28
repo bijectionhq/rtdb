@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_tx::system_time::TimeRefusal;
 

@@ -7,9 +7,11 @@
 //! the database's pages, its upload claims, its roots and its retirement records, in that order, which is the order an
 //! object moves through them, so an object that moves during the review is seen in at least one.
 
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_erase_ledger::settled::{self, NoOlderUploads, ReadRoots};
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
-use rtdb_log::{DatabaseLog, Witnessed};
+use rtdb_log::DatabaseLog;
+use rtdb_reclaim_ledger::deadline::Observation;
 use sha2::{Digest, Sha256};
 use rtdb_catalog::page_names::{database_id, page_directory, root_ref};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache}, durable_roots::{self}, history::DbHead};
@@ -170,7 +172,7 @@ struct Asked {
     member: Uuid,
     issuer: Uuid,
     position: u64,
-    now: Witnessed,
+    now: Observation,
 }
 
 /// What a review read of the erase, and what it needs to say that the member still owes it.
@@ -422,7 +424,7 @@ impl Collector {
             return Ok(Standing::Settled);
         }
         let due = MemberDue::of(&entry, member);
-        let now = self.time.witness_scope().await?;
+        let now = self.time.observe().await?;
         if !evidence.audits.passed() {
             return Ok(Standing::owed(ImagesHeld::Unaudited, due, now));
         }
@@ -526,7 +528,7 @@ impl Collector {
     /// A day before the incident whatever holds the erase is tried again, but only in a member that the erase's pass covered:
     /// one born after the erase settled owes it nothing.
     pub async fn writer_due(&self, member: Uuid) -> Result<bool> {
-        let now = self.time.witness_scope().await?;
+        let now = self.time.observe().await?;
         let mut issuers = self.ancestors(member).await?;
         issuers.insert(member);
         for issuer in issuers {
@@ -538,7 +540,7 @@ impl Collector {
     }
 
     /// As [`Self::writer_due`], for the erase at `position` of `issuer` alone.
-    async fn writer_due_at(&self, issuer: Uuid, position: u64, member: Uuid, now: Witnessed) -> Result<bool> {
+    async fn writer_due_at(&self, issuer: Uuid, position: u64, member: Uuid, now: Observation) -> Result<bool> {
         let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { return Ok(false) };
         let destroyed = step::state_destroyed(evidence.frames_destroyed(member), evidence.images_retired(member));
         if destroyed && !self.owes_puncture_record(issuer, position, member).await? { return Ok(false); }
@@ -557,7 +559,7 @@ impl Collector {
     /// Whether an erase that `member` owes waits only for objects that collection takes, and whether the incident of one of
     /// those erases is due already. `None` where no such erase is within a day of its incident.
     pub(in crate::passes) async fn waits_for_collection(&self, member: Uuid) -> Result<Option<bool>> {
-        let now = self.time.witness_scope().await?;
+        let now = self.time.observe().await?;
         let mut issuers = self.ancestors(member).await?;
         issuers.insert(member);
         let mut waits = None;
@@ -572,7 +574,7 @@ impl Collector {
     }
 
     /// As [`Self::waits_for_collection`], for the erase at `position` of `issuer` alone.
-    async fn collection_late(&self, issuer: Uuid, position: u64, member: Uuid, now: Witnessed) -> Result<Option<bool>> {
+    async fn collection_late(&self, issuer: Uuid, position: u64, member: Uuid, now: Observation) -> Result<Option<bool>> {
         let Some((entry, evidence)) = self.reviewed(issuer, position).await? else { return Ok(None) };
         if !step::asks_collection(
             evidence.images_retired(member), evidence.covered.contains_key(&member), evidence.audits.passed(),
@@ -611,14 +613,14 @@ impl Collector {
 
     /// What a member whose disposal settled still stores: nothing, once each lease on its keys is past.
     async fn disposed_images(
-        &self, member: Uuid, disposal: DisposalSettled, now: Witnessed,
+        &self, member: Uuid, disposal: DisposalSettled, now: Observation,
     ) -> Result<std::result::Result<KeptImages, ImagesHeld>> {
         // The terminal receipt seals the maximum lease. A remaining
         // birth claim is independently observable even after that seal.
         if CollectionRecords::new(self.storage.store().as_ref()).any_writer_claim_before(member, 1).await? {
             return Ok(Err(ImagesHeld::Upload));
         }
-        if disposal.lease_deadline.judge(now) != DeadlineVerdict::Past { return Ok(Err(ImagesHeld::KeyLease)); }
+        if disposal.lease_deadline.judge(now) != Verdict::Past { return Ok(Err(ImagesHeld::KeyLease)); }
         Ok(Ok(KeptImages {
             through: disposal.end, oldest: None, reflected_at: disposal.end,
             inventory: image_inventory(member, &BTreeSet::new(), BTreeSet::new()), read: None,
@@ -779,7 +781,7 @@ impl Collector {
 
     /// What `member` keeps, once everything it stores reflects the erase.
     pub(in crate::passes) async fn images_through(
-        &self, member: Uuid, issuer: Uuid, position: u64, now: Witnessed, units: &[[u8; 32]],
+        &self, member: Uuid, issuer: Uuid, position: u64, now: Observation, units: &[[u8; 32]],
     ) -> Result<std::result::Result<KeptImages, ImagesHeld>> {
         let asked = Asked { member, issuer, position, now };
         let records = CollectionRecords::new(self.storage.store().as_ref());

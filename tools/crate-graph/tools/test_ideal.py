@@ -36,8 +36,8 @@ QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`
 
 
 class Architecture(unittest.TestCase):
-    def test_local_writer_uses_only_the_local_log_port(self):
-        dep = dict(name='rtdb-log', kind=None, rename='journal', features=['local'])
+    def test_local_writer_uses_only_the_default_log_port(self):
+        dep = dict(name='rtdb-log', kind=None, rename='journal', features=[])
         adapter = dict(dependencies=[dep])
         packages = {'rtdb-local-log': adapter, 'rtdb-log': package()}
         self.assertEqual(ideal.inversions(packages), set())
@@ -109,8 +109,8 @@ class Architecture(unittest.TestCase):
     def test_charged_dispatch_is_separate_from_services_and_served_positions(self):
         for name in ('adapter-server', 'adapter-services', 'served'):
             self.assertIn(f'rtdb-{name}', third_party.purity.DECIDING)
-        self.assertTrue(ideal.permits('rtdb-log', 'rtdb-served', 'normal'))
-        self.assertFalse(ideal.permits('rtdb-served', 'rtdb-log', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-log', 'rtdb-served', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-served', 'rtdb-log', 'normal'))
         self.assertTrue(ideal.permits('rtdb-adapter-services', 'rtdb-adapter-server', 'normal'))
         for target in ('database', 'session', 'adapter-services', 'adapter-feeds', 'cell'):
             self.assertFalse(ideal.permits('rtdb-adapter-server', f'rtdb-{target}', 'normal'))
@@ -401,14 +401,16 @@ class Architecture(unittest.TestCase):
                 self.assertEqual(ideal.module_uses(packages, repo), {edge})
                 self.assertEqual(ideal.outright_reason(edge), ideal.CLIENT_MODULE_REASON)
 
-    def test_only_the_ledger_names_what_releases_log_records(self):
+    def test_physical_imports_and_old_release_module_are_forbidden(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
             packages = {}
             for name, text in {
-                'log': 'pub mod release_evidence;',
+                'log': 'pub mod physical;',
+                'cell': 'use rtdb_log::{Admin, physical as raw};',
+                'history': 'use rtdb_log::physical::Lsn;',
                 'reclaim-ledger': 'use rtdb_log::release_evidence::trim_cut;',
-                'writer': '// `release_evidence` is for the ledger.\nconst NAME: &str = "release_evidence";',
+                'writer': '// `release_evidence` is gone.\nconst NAME: &str = "release_evidence";',
                 'erasure': 'use rtdb_log::{TrimCut, release_evidence as made};',
                 'host': 'use rtdb_log as log;\nfn f() { log::release_evidence::keeper_journaled(()); }',
             }.items():
@@ -418,6 +420,10 @@ class Architecture(unittest.TestCase):
                 packages[f'rtdb-{name}'] = dict(manifest_path=str(repo / name / 'Cargo.toml'))
             found = ideal.module_uses(packages, repo)
         self.assertEqual(found, {
+            ('module', 'log/src/lib.rs', 'rtdb-log::physical'),
+            ('module', 'cell/src/lib.rs', 'rtdb-log::physical'),
+            ('module', 'history/src/lib.rs', 'rtdb-log::physical'),
+            ('module', 'reclaim-ledger/src/lib.rs', 'rtdb-log::release_evidence'),
             ('module', 'erasure/src/lib.rs', 'rtdb-log::release_evidence'),
             ('module', 'host/tests/held.rs', 'rtdb-log::release_evidence'),
         })

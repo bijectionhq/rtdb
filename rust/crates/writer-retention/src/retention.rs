@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_fold_persisted::{head::HeadState, persisted::{first_surviving_version_at_or_after, retention_version_at, surviving_data_time}};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_unit_store::cache::BufferPool;

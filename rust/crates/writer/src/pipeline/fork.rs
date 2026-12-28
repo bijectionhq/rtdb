@@ -377,7 +377,7 @@ impl Forks<'_> {
             let PinnedFork { owner, frontier, parent, owed, selection: ForkSelection { cap, exact, window, .. } } = self.open_pinned_fork(registered, child, from, Some(frontier)).await?;
             let witnessed = self.database.keeper_time().await?;
             let birth_time = witnessed.upper();
-            let witnessed_floor = inherited_bound(parent_witnessed, Some(witnessed.lower()));
+            let witnessed_floor = inherited_bound(parent_witnessed, Some(witnessed.lower().timestamp()));
             let exact = exact.map(|(version, time)| ExactFork { version, time, valid_time });
             Ok(ChildBasis { child, owner, point: PinnedRoot { at: at.0, frontier, root, cap, depth, window }, parent, exact, birth_time, witnessed_floor, owed })
         }).await
@@ -406,40 +406,34 @@ impl Forks<'_> {
         self.shared_birth(child, &basis, window, terms).await
     }
 
-    /// The root object that the checkpoint of the lost database names.
-    async fn lost_image(&self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint) -> Result<ColdImage> {
-        StoredRoots(self.database.store.as_ref()).image(&lost.db, &checkpoint_cut(durable)).await?
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object that the lost database's checkpoint names is not stored"))
-    }
-
     /// Inherits the lost database's newest authenticated checkpoint at its durable cut. It opens an edge to `child`, which
     /// the caller closes once the child has its head, and for which it armed a due item first. Where an earlier attempt had the
     /// birth admitted on another root of the same version, the successor inherits that one. A root of another version is no
     /// such root, and the register refuses the newest.
     pub async fn fork_lost(
-        &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp,
+        &mut self, lost: &dyn rtdb_log::RtdbLog, durable: &rtdb_log::DurableRoot, child: Uuid, birth_time: Timestamp,
         terms: BirthTerms,
     ) -> Result<ColdImage> {
         Box::pin(async move {
-            if !step::is_lost_parent(durable.log_ref.log.0, lost.database().as_u128(), self.database.options.database.as_u128()) {
-                return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
+            let database = self.database.options.database;
+            let id = durable.cursor().database();
+            if id.uuid() != database || lost.durable_root(id).await.map_err(rtdb_log::StorageRefusal::anomaly)?.as_ref() != Some(durable) {
+                return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor requires the installed root of its parent"));
             }
-            let image = self.lost_image(lost, durable).await?;
+            let image = rtdb_fold_persisted::durable_roots::object_at(
+                self.database.store.as_ref(), database, durable.cursor().through(),
+                rtdb_fold_persisted::durable_roots::RootNamed::Object(durable.digest()),
+            ).await?;
+            if !durable.matches(&image.root) { return Err(unrooted()); }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            let (mut image, mut durable) = (image, durable.clone());
-            let mut registered = RegisteredRetainedRoot::require_published(
+            let durable = checkpoint(image.clone())?;
+            let registered = RegisteredRetainedRoot::require_published(
                 self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,
             ).await?;
-            if let Some(admitted) = RegisteredRetainedRoot::of_unfinished_birth(self.database.store.as_ref(), self.database.options.database, child).await? {
-                let (held, source) = admitted.image(self.database.store.as_ref()).await?;
-                if source.root_publish.frontier == root.root_publish.frontier {
-                    (registered, durable, image) = (admitted, checkpoint(held.clone())?, held);
-                }
-            }
             let (point, PinnedFork { owner, owed, .. }) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
-            let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
+            let witnessed = lost.time_window().await?;
             let basis = ChildBasis {
-                child, owner, point, parent: durable, exact: None, birth_time, witnessed_floor: Some(witnessed.lower()), owed,
+                child, owner, point, parent: durable, exact: None, birth_time, witnessed_floor: Some(witnessed.lower().timestamp()), owed,
             };
             basis.registered(self.database.store.as_ref(), child).await?;
             // The successor continues the lost database's history, so it keeps its window.

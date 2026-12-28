@@ -1,6 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod swap_w50_step;
 
+use rtdb_reclaim_ledger::deadline::RetirementClock;
 use rtdb_value::error::public;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, ops::ControlFlow, num::NonZeroU64, sync::Arc};
@@ -26,7 +27,7 @@ use {
 };
 use rtdb_effects::plan::{drive, lent};
 use bijection_effects::Tick;
-use rtdb_log::{KeeperTime, Witnessed, WitnessedDeadline};
+use rtdb_reclaim_ledger::deadline::{Deadline, Observation};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, NameEvidence, PuncturePlan, PunctureScope, RingClaims, RingKept, Witness, classify_deadline_incident, judge_deadline};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
 use uuid::Uuid;
@@ -273,7 +274,7 @@ impl PunctureIntent<'_> {
 struct Attempt {
     uploads: UploadTag,
     /// A peer's higher closure floor can extend claim retention, never the time allowed to send.
-    held: Hold<WitnessedDeadline>,
+    held: Hold<Deadline>,
     /// How long the attempt may take for one piece: every end that it asks for lies so far ahead.
     lease: std::time::Duration,
     /// When the rewrite asks for a later end. It only paces the renewals: keeper time judges every end.
@@ -397,7 +398,7 @@ type Originals<'a> = BTreeMap<ObjectName, &'a Arc<publication::File>>;
 
 pub(super) struct EraseSwap<'a> {
     storage: &'a ErasureStorage,
-    time: &'a KeeperTime,
+    time: &'a std::sync::Arc<dyn rtdb_log::RtdbLog>,
     /// The lowest swap generation this job may still use: one above the highest closed floor any target keyring
     /// refused under ([`rtdb_blob::error::Error::SwapGenerationClosed`]). A floor only rises, so it holds for every later
     /// erase of the job: a consecutive erase starts above it instead of spending a refused attempt to learn it again.
@@ -405,12 +406,12 @@ pub(super) struct EraseSwap<'a> {
 }
 
 impl<'a> EraseSwap<'a> {
-    pub(super) fn over(storage: &'a ErasureStorage, time: &'a KeeperTime) -> Self {
+    pub(super) fn over(storage: &'a ErasureStorage, time: &'a std::sync::Arc<dyn rtdb_log::RtdbLog>) -> Self {
         Self { storage, time, above_closed: SwapFloor::default() }
     }
 
     async fn open_attempt(&self, erased: &Erased<'_>, outlasted: bool) -> Result<Attempt> {
-        let now = self.time.witness_scope().await?;
+        let now = self.time.observe().await?;
         let lease_secs = swap_step::lease_duration_select(outlasted, ERASE_ATTEMPT_LEASE.as_secs(), LONG_ATTEMPT_LEASE.as_secs());
         let lease = std::time::Duration::from_secs(lease_secs);
         let lease_duration = if rtdb_buggify::buggify!("erasure.swap.tight_lease_margin", 150_000) {
@@ -477,8 +478,8 @@ impl<'a> EraseSwap<'a> {
     }
 
     /// The time to send in, and the end of the claims for it, `duration` after `now`.
-    fn lease_from(&self, now: Witnessed, duration: std::time::Duration) -> Result<(WitnessedDeadline, u64)> {
-        let send_deadline = WitnessedDeadline::after(now, duration)?;
+    fn lease_from(&self, now: Observation, duration: std::time::Duration) -> Result<(Deadline, u64)> {
+        let send_deadline = Deadline::after(now, duration)?;
         let natural_lease = swap_step::natural_lease_positive(send_deadline.as_micros())
             .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Invalid erase lease deadline"))?;
         Ok((send_deadline, self.above_closed.lease(natural_lease)))
@@ -496,11 +497,11 @@ impl<'a> EraseSwap<'a> {
             attempt.at = Some(format!("{piece:?}"));
             return Ok(true);
         }
-        let (send_deadline, lease_until) = self.lease_from(self.time.witness_scope().await?, attempt.lease)?;
+        let (send_deadline, lease_until) = self.lease_from(self.time.observe().await?, attempt.lease)?;
         // Under a floor far ahead the claims already end late enough, and only the time to send moves.
         if attempt.uploads.lease_expires() < lease_until { attempt.uploads.renew(lease_until).await?; }
-        let claimed = self.time.witness_scope().await?;
-        let former_ahead = rtdb_domain::lapse::before(attempt.held.until().as_timestamp(), claimed.witnessed_upper());
+        let claimed = self.time.observe().await?;
+        let former_ahead = rtdb_domain::lapse::before(attempt.held.until().as_timestamp(), WitnessedUpper::from_widened(claimed.upper()));
         attempt.renew_at = asked.saturating_add(RENEW_EVERY);
         // Where the end passed, `at` still names the piece before this one, which took the time.
         if !attempt.held.move_to(send_deadline, former_ahead) { return Ok(false); }
@@ -1125,8 +1126,8 @@ impl<'a> EraseSwap<'a> {
         &mut self, attempt: &Attempt, ring: KeyringId, swap: &RingSwap, ring_edits: &[(KeyringId, RingSwap)],
         generation: NonZeroU64, after_metadata: &BTreeSet<ObjectKey>, landed: &mut LandedSwaps, ambiguous: &mut BTreeSet<ObjectKey>,
     ) -> Result<Option<SwapAttempt>> {
-        let now = self.time.witness_scope().await?;
-        if !matches!(admit_swap(attempt.held.until(), now.witnessed_upper())?, SwapAdmission::Send) {
+        let now = self.time.observe().await?;
+        if !matches!(admit_swap(attempt.held.until(), WitnessedUpper::from_widened(now.upper()))?, SwapAdmission::Send) {
             return Ok(Some(SwapAttempt::MarginSpent));
         }
         let closed = self.commit_ring(ring, swap, ring_edits, generation, after_metadata, landed, ambiguous).await?;
@@ -1261,7 +1262,7 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<()> {
         let unjudged = EraseProgressRecords::new(self.storage.store().as_ref(), domain).unjudged(issuer, position).await?;
         if swap_w29_step::all_judged(outcome.punctured, unjudged.len()) { return Ok(()); }
-        let witnessed = self.time.witness_scope().await;
+        let witnessed = self.time.observe().await;
         let progress = EraseProgressRecords::new(marking, domain);
         let sample = witnessed.ok();
         let witness = sample.map(|now| Witness { lower: now.lower(), upper: now.upper() });
@@ -1558,7 +1559,7 @@ fn outlasts_lease(issuer: Uuid, position: u64, last: Option<&str>) -> Anomaly {
 
 /// Whether a swap may be sent under `deadline`. One that passed is no different from one that is near: the attempt is spent and
 /// the next one has the longer lease.
-fn admit_swap(deadline: WitnessedDeadline, upper: WitnessedUpper) -> Result<SwapAdmission> {
+fn admit_swap(deadline: Deadline, upper: WitnessedUpper) -> Result<SwapAdmission> {
     use rtdb_domain::lapse::{arm, before};
     let minimum = arm(upper.as_timestamp(), SWAP_LEASE_MARGIN).ok_or_else(|| {
         Anomaly::from_code(rtdb_log::errors::DEADLINE_OVERFLOW, "The swap margin exceeds the timestamp range")
@@ -1594,13 +1595,13 @@ async fn discard_refuses_a_ring_that_also_covers_another_unit() {
 #[test]
 fn swap_needs_a_strict_remaining_upload_margin() {
     let margin = i64::try_from(SWAP_LEASE_MARGIN.as_micros()).unwrap();
-    let deadline = WitnessedDeadline::from_micros(margin + 100);
+    let deadline = Deadline::from_micros(margin + 100);
     let at = |micros| WitnessedUpper::from_widened(Timestamp(micros));
     assert_eq!(admit_swap(deadline, at(99)).unwrap(), SwapAdmission::Send);
     for upper in [100, 101, margin + 99, margin + 100, margin + 101, 9 * margin] {
         assert_eq!(admit_swap(deadline, at(upper)).unwrap(), SwapAdmission::Rebuild);
     }
-    let overflow = admit_swap(WitnessedDeadline::from_micros(i64::MAX), at(i64::MAX - 1)).unwrap_err();
+    let overflow = admit_swap(Deadline::from_micros(i64::MAX), at(i64::MAX - 1)).unwrap_err();
     assert_eq!(overflow.code, rtdb_log::errors::DEADLINE_OVERFLOW);
 }
 

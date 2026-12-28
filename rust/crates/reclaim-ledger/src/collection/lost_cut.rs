@@ -139,7 +139,7 @@ impl CollectionRecords<'_> {
     /// slot of its family, so every pin of it is on the record of its lineage and no later one can come.
     pub async fn record_lost_cut(&self, lost: LostEnd, line: FrameCoordinates) -> Result<()> {
         let end_at = end_at(lost)?;
-        let end_version = line.version(logkeeper_contract::Lsn(end_at))?;
+        let end_version = line.version(rtdb_storage_encoding::coord::Lsn(end_at))?;
         let (kept, readable) = UnconfirmedHolds::seen(self.store, lost.db()).await?.lost_requests();
         let cut = LostCut {
             database: lost.db(), successor: lost.successor(), end_at, end_version, sealed_at_end: lost.sealed_at_end(),

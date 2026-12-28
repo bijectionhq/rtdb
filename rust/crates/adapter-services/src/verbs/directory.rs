@@ -6,7 +6,7 @@ use rtdb_adapter_api::evidence::recovery_certificate::{self, CellCoverageRead};
 use crate::cell::heads::route::BoundHeads;
 use crate::protocol::{Verb, release::UnaryAnswer, status::RefusalVerbExt};
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_frame_evidence::frame_facts::FrameFacts;
 use tonic::Status;

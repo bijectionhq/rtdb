@@ -76,8 +76,11 @@ impl PublishedCheckpoint {
     pub fn into_checkpoint(self) -> Checkpoint { self.checkpoint }
 
     /// What the ledger's trim decision checks against the register.
-    pub fn trim_evidence(&self) -> TrimEvidence {
-        TrimEvidence::Published { catalog: self.catalog, checkpoint: self.checkpoint.clone() }
+    pub fn trim_evidence(&self, root: rtdb_log::DurableRoot) -> Option<TrimEvidence> {
+        (root.cursor().database().uuid().as_u128() == self.checkpoint.log_ref.log.0
+            && root.cursor().through().0 == self.checkpoint.through.0
+            && root.digest() == self.checkpoint.opaque_root_digest)
+            .then_some(TrimEvidence::Published { catalog: self.catalog, checkpoint: root })
     }
 
     /// Recheck this database's current registration before retirement.

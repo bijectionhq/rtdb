@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

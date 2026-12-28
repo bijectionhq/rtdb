@@ -104,7 +104,7 @@ use rtdb_catalog::{Admission, Decision as CatalogDecision, PublicationRequest, U
 use rtdb_maintenance::CapRewrite;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_log::physical::Lsn as LogPosition;
+use rtdb_storage_encoding::coord::Lsn as LogPosition;
 use {
     rtdb_domain::scope::{DecisionScope},
     rtdb_storage_encoding::coord::{Version, Cut as Basis},
@@ -3376,7 +3376,7 @@ impl WriteView<'_> {
             }
             return Err(no_writer());
         };
-        writer.keeper_time.witness().await.map(Some)
+        writer.log.time_window().await.map(Some)
     }
 }
 
@@ -3493,7 +3493,7 @@ impl Writes<'_> {
         let admission = admit_router(&view, &kernel, erases)?;
         let authority = self.database.settled_prefix()?.authority;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
-        let witnessed = writer.keeper_time.witness().await?;
+        let witnessed = writer.log.time_window().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper())?;
         let stream = self.database.require_prefix()?.stream;
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
@@ -3616,7 +3616,7 @@ impl Writes<'_> {
         let writer = Speculation {
             writer_epoch,
             pipeline,
-            keeper_time: rtdb_log::KeeperTime::seated(&seat),
+            log: Arc::clone(&seat.log),
             restore_time_fence,
             idle_since: self.database.options.monotonic.now(),
             answered: self.database.options.monotonic.now(),

@@ -3,7 +3,7 @@
 //! The field of [`CutRoot`] is private to this module, so nothing outside it parks the head on a root that
 //! [`FlushWriter::cut_root`] did not cut.
 
-use rtdb_log::physical::root_digest;
+use rtdb_log::root_digest;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, StoredRoots, publication::put_cold};
 
 use super::*;

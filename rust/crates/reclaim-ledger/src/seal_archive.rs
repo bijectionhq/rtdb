@@ -8,9 +8,9 @@ use logkeeper_contract::Replication;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use {
-    rtdb_storage_encoding::coord::Version,
+    rtdb_storage_encoding::coord::{Lsn, Version},
     rtdb_value::{codec::{image, read_image}, error::Result, timestamp::Timestamp}, rtdb_domain::{lapse, retry_identity::RECEIPT_RETENTION},
-    rtdb_log::{seal_pack, sealed_frame::{FrameProof, Lsn, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
+    rtdb_log::{seal_pack, sealed_frame::{FrameProof, SealedFrame, SealedFrames, find_home_frame}, writer_seal::WriterSeal},
     rtdb_keys::names::UnitSeal,
     rtdb_blob::key::ObjectKey,
 };
@@ -34,6 +34,24 @@ use kept::{Entry, first_missing, whole_prefix, whole_through};
 mod index_step;
 use index_step::Place;
 mod stored;
+
+/// Issued only after the archive covers every required position.
+pub struct AccountedHistory { database: Uuid, through: Lsn }
+
+impl AccountedHistory {
+    /// The manifest must account for the complete interval the backend would trim.
+    pub async fn read(store: &UnitStore, domain: &str, database: Uuid, through: Lsn) -> Result<Option<Self>> {
+        let key = receipt_seals::prefix(domain, database)?.object("manifest")?;
+        let (manifest, _) = read_manifest(store, &key).await?;
+        Ok(whole_through(&manifest.packs, manifest.retired_through, through)
+            .then_some(Self { database, through }))
+    }
+
+    pub fn covers(&self, database: Uuid, through: Lsn) -> bool {
+        self.database == database && through <= self.through
+    }
+}
+
 
 pub struct Archive<'a> {
     store: &'a UnitStore,
@@ -117,6 +135,13 @@ impl Manifest {
     }
 }
 
+async fn read_manifest(store: &UnitStore, key: &ObjectKey) -> Result<(Manifest, Option<Tag>)> {
+        match store.get_tagged(key).await? {
+            Some((bytes, tag)) => Ok((Manifest::decode(&bytes)?, Some(tag))),
+            None => Ok((Manifest::default(), None)),
+        }
+    }
+
 impl<'a> Archive<'a> {
     pub fn new(store: &'a UnitStore, domain: &'a str, database: Uuid, replication: Replication) -> Self {
         Self { store, domain, database, replication }
@@ -140,10 +165,7 @@ impl<'a> Archive<'a> {
     }
 
     async fn manifest(&self) -> Result<(Manifest, Option<Tag>)> {
-        match self.store.get_tagged(&self.manifest_key()?).await? {
-            Some((bytes, tag)) => Ok((Manifest::decode(&bytes)?, Some(tag))),
-            None => Ok((Manifest::default(), None)),
-        }
+        read_manifest(self.store, &self.manifest_key()?).await
     }
 
     async fn replace_manifest(&self, manifest: &Manifest, tag: Option<Tag>) -> Result<bool> {
@@ -180,14 +202,6 @@ impl<'a> Archive<'a> {
     pub async fn kept(&self, range: SegmentRange) -> Result<Option<KeptRecords>> {
         let (manifest, _) = self.manifest().await?;
         Ok(KeptRecords::of(&manifest.packs, manifest.retired_through, range))
-    }
-
-    /// The account that lets a key sweep below a barrier delete keys whose segments it cannot place, or `None` while the
-    /// index misses a record at or below `through`.
-    pub async fn accounted_below(&self, through: Lsn) -> Result<Option<rtdb_log::AccountedHistory>> {
-        let (manifest, _) = self.manifest().await?;
-        Ok(whole_through(&manifest.packs, manifest.retired_through, through)
-            .then(|| rtdb_log::release_evidence::account::by_archive(self.database, through)))
     }
 
     /// Keeps `bytes` as the pack of `range`, or answers the pack an interrupted attempt already kept for it. A batch signed
@@ -571,11 +585,11 @@ mod tests {
         assert_eq!(archive.certified_ranges().await.unwrap(), (Lsn(0), vec![(Lsn(1), Lsn(4)), (Lsn(8), Lsn(9))]));
         archive.forget_deleted(&all.iter().collect()).await.unwrap();
         assert_eq!(archive.certified_ranges().await.unwrap(), (Lsn(4), vec![(Lsn(8), Lsn(9))]));
-        assert!(archive.accounted_below(Lsn(4)).await.unwrap().is_some_and(|kept| kept.covers(Uuid::nil(), Lsn(4))
+        assert!(AccountedHistory::read(archive.store, archive.domain, archive.database, Lsn(4)).await.unwrap().is_some_and(|kept| kept.covers(Uuid::nil(), Lsn(4))
             && !kept.covers(Uuid::nil(), Lsn(5)) && !kept.covers(Uuid::from_u128(1), Lsn(4))));
-        assert!(archive.accounted_below(Lsn(9)).await.unwrap().is_none());
+        assert!(AccountedHistory::read(archive.store, archive.domain, archive.database, Lsn(9)).await.unwrap().is_none());
         archive.index(pack(5, 7)).await.unwrap();
-        assert!(archive.accounted_below(Lsn(9)).await.unwrap().is_some());
+        assert!(AccountedHistory::read(archive.store, archive.domain, archive.database, Lsn(9)).await.unwrap().is_some());
         assert_eq!(archive.evidence_bound(Lsn(20), None).await.unwrap().before, Lsn(10));
     }
 

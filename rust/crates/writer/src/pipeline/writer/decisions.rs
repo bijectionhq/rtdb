@@ -594,7 +594,7 @@ impl Writes<'_> {
         let authority = self.database.settled_prefix()?.authority;
         self.database.erasure().require_predecessor_told().await?;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
-        let witnessed = writer.keeper_time.witness().await?;
+        let witnessed = writer.log.time_window().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper())?;
         let stream = self.database.require_prefix()?.stream;
         let family_mask_read = self.database.family_hold_mask_read()?;
@@ -789,7 +789,7 @@ impl Writes<'_> {
     ) -> Result<Planned> {
         let now = match witnessed {
             Some(time) => time.lower(),
-            None if request.window.not_before.is_some() || request.retry_horizon().is_some() => self.database.keeper_time().await?.lower(),
+            None if request.window.not_before.is_some() || request.retry_horizon().is_some() => self.database.keeper_time().await?.lower().timestamp(),
             None => self.database.durable_transactions()?.cut().system_time,
         };
         let mut validating = match self.database.seat.phase.serving() {
@@ -1936,7 +1936,7 @@ pub(super) mod tests {
         other.create(DATABASE).await;
         let second = other.writer(DATABASE, 1).await;
         assert!(second.seat.phase.serving().unwrap().keeper_time.consume(foreign).is_none());
-        let keeper = &writer.seat.phase.serving().unwrap().keeper_time;
+        let keeper = &writer.seat.phase.serving().unwrap().log;
         cell.at(20_000);
         let newer = keeper.witness().await.unwrap();
         let delivered = keeper.consume(stale).unwrap();
@@ -2383,7 +2383,7 @@ pub(super) mod tests {
         let writer = database.seat.phase.writer().unwrap();
         let snapshot = writer.pipeline.decision_snapshot().unwrap();
         let next = writer.next;
-        let witnessed = writer.keeper_time.witness().await.unwrap();
+        let witnessed = writer.log.time_window().await.unwrap();
         let grant = writer.grant_witnessed(stream, &witnessed, witnessed.upper(), rtdb_tx::time_window::TimeWindow::OPEN).unwrap();
         let reservation = rtdb_typed_model::reservation::Check { lapse: Some(grant.time.assigned().unwrap()), ..Default::default() };
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, None).unwrap();

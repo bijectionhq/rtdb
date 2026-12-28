@@ -136,7 +136,7 @@ impl WriterCore {
         let now = self.options.wall.now().as_micros();
         if !owner_step::has_come(next, now) { return Ok(false); }
 
-        let through = self.keeper_time().await?.lower().0;
+        let through = self.keeper_time().await?.lower().timestamp().0;
         let mut deadlines = self.expiry_page(through, self.row_expiry.stuck.as_ref()).await?;
         if owner_step::starts_over(deadlines.len(), self.row_expiry.stuck.is_some()) {
             self.row_expiry.stuck = None;

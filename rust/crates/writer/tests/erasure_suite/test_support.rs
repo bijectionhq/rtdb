@@ -3,7 +3,7 @@
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use bijection_effects::{Monotonic, Pause, Tick};
-use rtdb_log::physical::{Lsn};
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_catalog::Limits;
 use rtdb_keys::keyrings::UnitKeyrings;

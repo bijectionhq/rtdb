@@ -55,26 +55,26 @@ impl RecordProtection for StoppedKeys {
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> { self.keys.coordinates(header) }
 
     fn validate_retained_operation(
-        &self, record: &rtdb_format_keys::log_record::Record, header: &FrameHeader, at: rtdb_log::physical::Lsn,
+        &self, record: &rtdb_format_keys::log_record::Record, header: &FrameHeader, at: rtdb_storage_encoding::coord::Lsn,
     ) -> Result<()> {
         self.keys.validate_retained_operation(record, header, at)
     }
 
     async fn seal(
-        &self, at: rtdb_log::physical::Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
+        &self, at: rtdb_storage_encoding::coord::Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, bytes::Bytes, Option<RestoredRecordOpening>)> {
         self.keys.seal(at, address, header, plain).await
     }
 
     async fn open(
-        &self, at: rtdb_log::physical::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+        &self, at: rtdb_storage_encoding::coord::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
         facts: &dyn rtdb_format_keys::log_record::RecordFacts, purpose: OpeningPurpose,
     ) -> Result<Option<bytes::Bytes>> {
         self.keys.open(at, opening, commit, sealed, facts, purpose).await
     }
 
     async fn open_restore_opening(
-        &self, at: rtdb_log::physical::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+        &self, at: rtdb_storage_encoding::coord::Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
         facts: &dyn rtdb_format_keys::log_record::RecordFacts,
     ) -> Result<Option<RestoredRecordOpening>> {
         self.keys.open_restore_opening(at, opening, commit, sealed, facts).await
@@ -91,11 +91,11 @@ impl RecordProtection for StoppedKeys {
         self.keys.puncture(released, opening, sealed, facts).await
     }
 
-    async fn fault(&self, segment: &SegmentRef, at: rtdb_log::physical::Lsn, seal: BatchSeal) {
+    async fn fault(&self, segment: &SegmentRef, at: rtdb_storage_encoding::coord::Lsn, seal: BatchSeal) {
         self.keys.fault(segment, at, seal).await;
     }
 
-    async fn split_history(&self, at: rtdb_log::physical::Lsn, found: &rtdb_frame_evidence::frame_header::SplitHistory) {
+    async fn split_history(&self, at: rtdb_storage_encoding::coord::Lsn, found: &rtdb_frame_evidence::frame_header::SplitHistory) {
         self.keys.split_history(at, found).await;
     }
 }
@@ -278,7 +278,7 @@ impl World {
             position: kept.basis.position(), time_micros: Some(kept.system_time.0),
         };
         let observed = self.handle.observe_head().await.unwrap();
-        self.handle.raise_restorable_floor(observed, floor, rtdb_log::physical::Lsn(floor.position)).await.map(drop).map_err(told)
+        self.handle.raise_restorable_floor(observed, floor, rtdb_storage_encoding::coord::Lsn(floor.position)).await.map(drop).map_err(told)
     }
 
     /// Ends the node that ran the act, brings its services back, and opens the database on another node. Then compares the

@@ -1,4 +1,7 @@
 -- allium: 3
+-- A staged payload keeps its custody record across a failed post-retirement clock round.
+-- Arm key retention from the upper endpoint after puncture and release only at the trusted lower endpoint.
+-- A declared loss without its recorded cut cannot authorize disposal.
 -- Erasure specifies version selection, family-wide closure and masking, physical settlement, and retirement of erase evidence.
 -- Unit erases select attached versions, while SQL ERASE selects whole rows resolved for the decision.
 -- Read admission and delivery are specified in read.allium.

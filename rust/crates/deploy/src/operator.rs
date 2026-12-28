@@ -111,9 +111,9 @@ pub async fn activate_due_signing_key(
 
 /// Signs with the operator's key at `seed` that `store` of `keeper` was destroyed, and keeps that word for the nodes of `cell`.
 pub async fn attest_destroyed_store(
-    deployment: &Deployment, cell: &str, keeper: Uuid, store: Uuid, seed: &Path, effects: &Effects,
+    admin: rtdb_log::Admin, deployment: &Deployment, cell: &str, keeper: Uuid, store: Uuid, seed: &Path,
 ) -> Result<()> {
-    providers::attest_destroyed_store(deployment, cell, keeper, store, seed, effects).await
+    providers::attest_destroyed_store(admin, deployment, cell, keeper, store, seed).await
 }
 
 /// Records an operator's statement that what the logs of an ended node still held is given up.

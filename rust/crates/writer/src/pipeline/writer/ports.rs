@@ -62,9 +62,9 @@ pub(super) enum WriterControl {
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
     EraseInflight {
         held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-        reply: Reply<(Arc<DbHead>, Option<Timestamp>, Option<rtdb_log::KeeperTime>)>,
+        reply: Reply<(Arc<DbHead>, Option<Timestamp>, Option<Arc<dyn rtdb_log::RtdbLog>>)>,
     },
-    KeeperTime(Reply<rtdb_log::KeeperTime>),
+    KeeperTime(Reply<Arc<dyn rtdb_log::RtdbLog>>),
     AdapterWriter(Reply<AdapterWriter>),
     AdapterTipSeal(Reply<Option<CommittedTip>>),
     ReopenAdapterFrame { receipt: Receipt, requirement: CommitRequirement, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
@@ -113,7 +113,7 @@ pub(super) enum WriterControl {
     PendingLineageMasks(Reply<bool>),
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
-    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
+    ForkLost { log: Arc<dyn rtdb_log::RtdbLog>, durable: rtdb_log::DurableRoot, child: Uuid, birth_time: Timestamp, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
     ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
     RestoreColdCut {
@@ -367,7 +367,7 @@ impl WriterControl {
 
     async fn exec_erase_inflight(
         db: &mut WriterCore, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Option<rtdb_log::KeeperTime>)> {
+    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Option<Arc<dyn rtdb_log::RtdbLog>>)> {
         db.refresh_for_delivery().await?;
         let head = db.applied_head()?;
         let own = head.erases_since(held, restore)?;
@@ -623,7 +623,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::ForkLost { log, durable, child, birth_time, terms, reply } => {
-                let result = db.forks().fork_lost(&log, &durable, child, birth_time, terms).await;
+                let result = db.forks().fork_lost(log.as_ref(), &durable, child, birth_time, terms).await;
                 finish(db, status, reply, result);
             }
             other => return Some(other),
@@ -988,12 +988,12 @@ impl WriterHandle {
 
     pub async fn erase_inflight(
         &self, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Option<rtdb_log::KeeperTime>)> {
+    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Option<Arc<dyn rtdb_log::RtdbLog>>)> {
         self.call_control(|reply| WriterControl::EraseInflight { held, restore, reply }).await
     }
 
     /// Captures the log's verified clock; the keeper round runs on the caller's task.
-    pub async fn keeper_time(&self) -> Result<rtdb_log::KeeperTime> {
+    pub async fn keeper_time(&self) -> Result<Arc<dyn rtdb_log::RtdbLog>> {
         self.call_control(WriterControl::KeeperTime).await
     }
 
@@ -1427,10 +1427,10 @@ impl WriterHandle {
 
     /// The declared-loss successor born on the newest authenticated checkpoint.
     pub async fn fork_lost(
-        &self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp,
+        &self, log: Arc<dyn rtdb_log::RtdbLog>, durable: &rtdb_log::DurableRoot, child: Uuid, birth_time: Timestamp,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
-        let (log, durable) = (log.clone(), durable.clone());
+        let durable = durable.clone();
         self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, terms, reply }).await
     }
 

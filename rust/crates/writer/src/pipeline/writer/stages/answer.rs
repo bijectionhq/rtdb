@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::publish_order::Released;
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_storage_encoding::coord::Cut;

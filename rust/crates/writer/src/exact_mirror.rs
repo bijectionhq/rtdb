@@ -7,7 +7,7 @@ use exact_mirror_step as step;
 
 use std::sync::{Arc, OnceLock, RwLock};
 
-use rtdb_log::physical::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_erase_ledger::erase_ledger::{EraseLedger, ErasureReader, ExactMasking};
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_log::FreshProbe;

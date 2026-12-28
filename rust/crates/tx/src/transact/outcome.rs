@@ -1010,7 +1010,7 @@ mod tests {
     async fn a_dated_unit_cannot_be_sealed_in_an_untimed_restore_frame() {
         use std::num::NonZeroU64;
         use crate::log_entry::RecordLog;
-        use logkeeper_contract::Lsn;
+        use rtdb_storage_encoding::coord::Lsn;
         use rtdb_format_keys::log_record::ContinuingRecord;
         use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::Restored};
         use rtdb_log::segment_log::{Entry, SegmentLog};

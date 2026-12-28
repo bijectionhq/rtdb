@@ -86,8 +86,8 @@ fn object_error(error: RegisterError) -> Anomaly {
             public::OUTCOME_UNKNOWN.code(),
             "The key bucket write has an unknown outcome",
         ),
-        RegisterError::Denied { operation, object } => rtdb_log::log_error(
-            logkeeper_proto::Cause::StorageDenied { access: logkeeper_proto::StorageAccess::of(operation.changes()), object },
+        RegisterError::Denied { operation, object } => Anomaly::from_code(
+            rtdb_log::errors::LOG_SCOPE, format!("Access denied for {operation:?} on {object}"),
         ),
         RegisterError::Unprovisioned { object } => posture_error(format!("Required key bucket object {object} is missing")),
         RegisterError::Failed(message) => posture_error(message),

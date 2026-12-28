@@ -1431,13 +1431,6 @@ impl Node {
     /// This node's Logkeeper log for its own pool.
     pub fn log(&self) -> &PoolLog { self.agent.seats().pool_log() }
 
-    /// This node's part in ending the holds on its own pool, which the host runs on a timer.
-    pub fn pool_holds(&self) -> rtdb_cell::pool_holds::PoolHolds {
-        rtdb_cell::pool_holds::PoolHolds::new(
-            self.pool(), self.log().clone(), Arc::clone(self.storage().store()), self.registers().control_records(),
-        )
-    }
-
     /// This node's registers handle.
     pub fn registers(&self) -> &DueStore { self.agent.seats().registers() }
 
