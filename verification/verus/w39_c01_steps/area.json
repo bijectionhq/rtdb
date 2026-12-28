@@ -1,12 +1,11 @@
 {
-  "summary": "Pure decisions for joins over held relations, the pages of a series catalog, series checkpoints, kept views, embedded reads, instant series reads and refused scan pages.",
+  "summary": "Pure decisions for joins over held relations, the pages of a series catalog, series checkpoints, kept views, instant series reads and refused scan pages.",
   "caller_sources": [
     "rust/crates/typed-engine/src/query/join_read.rs",
     "rust/crates/typed-model/src/query/join_read.rs",
     "rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
     "rust/crates/client-api/src/view.rs",
-    "rust/crates/embedded/src/session.rs",
     "rust/crates/client/src/arrow.rs",
     "rust/crates/typed-model/src/read/series.rs"
   ],
@@ -54,8 +53,6 @@
     "proof::values_step::reaches_all": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
     "proof::view_step::is_filled": "rust/crates/client-api/src/view/view_step.rs",
     "proof::arrow_w39_step::told": "rust/crates/client/src/arrow/arrow_w39_step.rs",
-    "proof::session_w40_step::answers_times": "rust/crates/embedded/src/session/session_w40_step.rs",
-    "proof::session_w40_step::continues_commit": "rust/crates/embedded/src/session/session_w40_step.rs",
     "proof::series_w40_step::prior_end": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::series_w40_step::meets_window": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::series_w40_step::committed_at": "rust/crates/typed-model/src/read/series/series_w40_step.rs",

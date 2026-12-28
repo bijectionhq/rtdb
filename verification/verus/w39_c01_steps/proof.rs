@@ -10,8 +10,6 @@ mod values_step;
 mod view_step;
 #[path = "../../../rust/crates/client/src/arrow/arrow_w39_step.rs"]
 mod arrow_w39_step;
-#[path = "../../../rust/crates/embedded/src/session/session_w40_step.rs"]
-mod session_w40_step;
 #[path = "../../../rust/crates/typed-model/src/read/series/series_w40_step.rs"]
 mod series_w40_step;
 #[path = "../../../rust/crates/typed-model/src/read/series/step.rs"]
