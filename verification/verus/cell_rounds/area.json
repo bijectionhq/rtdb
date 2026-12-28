@@ -85,6 +85,40 @@
         }
       ]
     },
+    "a_new_discovery_erases_a_pending_follow": {
+      "defect": "A discovery request clears a follow request that arrived during the same round.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "(Self::Running { round, discover: true, follow }, None)",
+          "replace": "(Self::Running { round, discover: true, follow: false }, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_step_dispatches_the_wrong_kind": {
+      "defect": "The actor dispatches a discovery in place of a follow while preserving the number of effects.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "find": "let started = rounds_step::started(starts);",
+          "replace": "let started = rounds_step::started(match starts { Some(_) => Some(Round::Discover), None => None });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/rounds.rs",
+          "function": "step",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_step_drops_the_requested_round": {
       "defect": "The actor records a running round but dispatches no effect for it.",
       "mutate": [

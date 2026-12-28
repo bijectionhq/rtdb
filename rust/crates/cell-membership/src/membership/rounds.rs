@@ -85,6 +85,13 @@ impl Rounds {
             news is Due ==> out.0.runs() == self.runs() + (if out.1 is Some { 1nat } else { 0nat }),
             news is Ended && self.runs() == 1 ==> out.0.runs() == (if out.1 is Some { 1nat } else { 0nat }),
             news matches RoundNews::Due(round) ==> out.1 == Some(round) || out.0.keeps(round),
+            news matches RoundNews::Due(due) ==> (self matches Rounds::Running { round, discover, follow }
+                ==> out.0 == (Rounds::Running {
+                    round,
+                    discover: discover || due is Discover,
+                    follow: follow || due is Follow,
+                }) && out.1 is None),
+            out.1 matches Some(start) ==> (out.0 matches Rounds::Running { round, .. } && round == start),
             news is Ended ==> forall|round: Round| #[trigger] self.keeps(round) ==> out.1 == Some(round) || out.0.keeps(round),
             news is Ended ==> (self matches Rounds::Running { round, .. }
                 ==> forall|other: Round| other != round && #[trigger] self.keeps(other) ==> out.1 == Some(other)),
@@ -132,10 +139,14 @@ impl ActorCore<RoundNews, Round> for Rounds {
     fn step(self, message: RoundNews) -> (Self, Vec<Round>) {
         let (next, starts) = self.turn(message);
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost begins = starts is Some; }
+        proof_decl! {
+            let ghost begins = starts is Some;
+            let ghost expected = rounds_step::effects(starts);
+        }
         let started = rounds_step::started(starts);
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert(started@ == expected);
             assert(started@.len() == (if begins { 1nat } else { 0nat }));
             assert(started@.to_multiset().len() == started@.len());
             assert forall|running: Multiset<Round>| #[trigger] self.holds(running) && Self::arrives(message)

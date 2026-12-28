@@ -27,6 +27,18 @@ fn the_kind_that_did_not_run_last_goes_first() {
     assert_eq!(started(&[Due(Follow), Due(Follow), Due(Discover), Ended, Ended]), [Follow, Discover, Follow]);
 }
 
+#[test]
+fn a_new_request_preserves_the_other_pending_kind() {
+    use Round::{Discover, Follow};
+    use RoundNews::{Due, Ended};
+    for (running, other) in [(Discover, Follow), (Follow, Discover)] {
+        assert_eq!(
+            started(&[Due(running), Due(other), Due(running), Ended, Ended, Ended]),
+            [running, other, running],
+        );
+    }
+}
+
 impl Tla for Round {
     fn tla(&self) -> String {
         match self {
