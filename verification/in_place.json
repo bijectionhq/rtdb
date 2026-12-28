@@ -69105,6 +69105,12 @@
           "find": "    from == base && records != 0\n",
           "replace": "    records != 0\n"
         },
+        "log_foreign_frame_page": {
+          "function": "rtdb_log::segment_log::frame_step::page",
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if !birth_page(got, from, segment, at) {",
+          "replace": "if !birth_page(got, from, got, at) {"
+        },
         "log_incomplete_birth_page": {
           "function": "rtdb_log::segment_log::frame_step::birth_page",
           "file": "rust/crates/log/src/segment_log/frame_step.rs",

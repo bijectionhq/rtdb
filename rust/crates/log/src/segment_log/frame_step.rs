@@ -18,11 +18,12 @@ pub(super) enum Page {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Holds <==> same_segment && from == at && committed >= at,
-        out is NotYet <==> same_segment && from == at && committed < at,
+        out is Foreign <==> got != segment || from != at,
+        out is Holds <==> got == segment && from == at && committed >= at,
+        out is NotYet <==> got == segment && from == at && committed < at,
 ))]
-pub(super) fn page(same_segment: bool, from: u64, committed: u64, at: u64) -> Page {
-    if !same_segment || from != at {
+pub(super) fn page(got: u128, from: u64, committed: u64, segment: u128, at: u64) -> Page {
+    if !birth_page(got, from, segment, at) {
         Page::Foreign
     } else if committed < at {
         Page::NotYet
@@ -131,7 +132,7 @@ pub(super) fn hot_source(segment: u128, opened: u128, same_writer: bool, same_da
     same_database && same_writer && segment == opened
 }
 
-/// The first record of a page is the requested birth only at the genesis position.
+/// A page must start at the requested segment and position, the genesis base for a birth.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (page == segment && start == base),
 ))]

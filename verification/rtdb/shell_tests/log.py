@@ -10,6 +10,12 @@ from shell_tests.base import ShellCase
 
 
 class LogShellTests(ShellCase):
+    def test_a_floor_retry_keeps_the_archive_boundary(self):
+        self.check_rejected_replacements(
+            "restorable-floor", "an open floor raise stages the floor and archive boundary on the same head",
+            "annex.floor_lsn = archive_boundary;", ("annex.floor_lsn = None;",),
+        )
+
     def test_a_held_tail_opens_the_exact_signed_span(self):
         for original, replacement in (
             ("retained_frame_batch(&segment, at, Some(self.end))", "retained_frame_batch(&segment, at, None)"),

@@ -489,8 +489,7 @@ impl crate::DatabaseLog {
         -> std::result::Result<AcceptedPage, FrameBatchError>
     {
         let page = self.segments().read(segment, at, 1).await.map_err(FrameBatchError::Keeper)?;
-        let same = commitment_step::page_segment(page.segment.0, segment.id.0);
-        match frame_step::page(same, page.from.0, page.committed.0, at.0) {
+        match frame_step::page(page.segment.0, page.from.0, page.committed.0, segment.id.0, at.0) {
             frame_step::Page::Holds => Ok(page),
             frame_step::Page::NotYet => Err(FrameBatchError::Keeper(logkeeper_proto::Cause::Uncommitted { commit: page.committed })),
             frame_step::Page::Foreign => Err(invalid().into()),
@@ -564,6 +563,15 @@ mod tests {
         assert!(frame_step::birth_page(4, 6, 4, 6));
         assert!(!frame_step::birth_page(5, 6, 4, 6));
         assert!(!frame_step::birth_page(4, 7, 4, 6));
+    }
+
+    #[test]
+    fn a_foreign_page_cannot_report_commitment_or_delay() {
+        use frame_step::Page;
+        assert!(matches!(frame_step::page(4, 6, 6, 4, 6), Page::Holds));
+        assert!(matches!(frame_step::page(4, 6, 5, 4, 6), Page::NotYet));
+        assert!(matches!(frame_step::page(5, 6, 6, 4, 6), Page::Foreign));
+        assert!(matches!(frame_step::page(4, 7, 5, 4, 6), Page::Foreign));
     }
 
     #[test]
