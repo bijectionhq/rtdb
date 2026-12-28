@@ -1,7 +1,7 @@
 rtdb-database custody 3
 rtdb-fold-persisted custody 38
 rtdb-fold-persisted installation 2
-rtdb-history custody 5
+rtdb-history custody 2
 rtdb-history installation 2
 rtdb-index custody 1
 rtdb-log custody 11
@@ -15,5 +15,5 @@ rtdb-typed-memory installation 56
 rtdb-typed-model custody 40
 rtdb-typed-model installation 1
 rtdb-unit-store custody 56
-rtdb-writer custody 36
+rtdb-writer custody 35
 rtdb-writer installation 20

@@ -117,7 +117,7 @@ An owner-scoped feed answers `Forbidden` for an unknown database and for one tha
 
 #### The proof that a read demands
 
-`AdmittedDatabase` (`rust/crates/cell/src/head_access/audience.rs`) says that the audience of a database admitted the caller.
+`AdmittedDatabase` (`rust/crates/cell/src/head_access.rs`) says that the audience of a database admitted the caller.
 Only the audience checks of `HeadAccess` make one, and each read below takes it in place of an id, so a new call cannot forget the check:
 heads, serving scope, writer continuation, class and signed birth, seals, restore chain, sealed reads and changes, owner archives, pending row dues, footprint, census and floors.
 `ForkOpening` is the same for the one read of a child that its parent's audience may order before the child is attached.

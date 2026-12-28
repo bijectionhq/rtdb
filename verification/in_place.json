@@ -4160,11 +4160,9 @@
         "rtdb_adapter_services::verbs::directory::directory_step::anchoring": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::awake_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::birth_scope": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_services::verbs::directory::directory_step::bound_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::created_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::exact_cut": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::exact_start": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_services::verbs::directory::directory_step::footprint_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::fork_floor_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::forked_fits": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::frontier_endpoints": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -4174,7 +4172,6 @@
         "rtdb_adapter_services::verbs::directory::directory_step::group_after_base": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::head_moved": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::head_numbers_stand": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_services::verbs::directory::directory_step::head_stands": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::is_new_pin": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::none_there": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_services::verbs::directory::directory_step::opening_reaches": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
@@ -4567,12 +4564,6 @@
           "find": "returns told(class)",
           "replace": "returns Told::Internal"
         },
-        "exact_bytes_explained": {
-          "function": "rtdb_adapter_services::verbs::directory::directory_step::bound_fits",
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "=> exact != explained,",
-          "replace": "=> exact == explained,"
-        },
         "exact_seal_elides_genesis": {
           "function": "rtdb_adapter_services::protocol::fields::fields_step::seal_kind_admitted",
           "file": "rust/crates/adapter-services/src/protocol/fields/fields_step.rs",
@@ -4656,12 +4647,6 @@
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "    !sealed && predecessor == at && same_database",
           "replace": "    !sealed && predecessor == at"
-        },
-        "foreign_floor": {
-          "function": "rtdb_adapter_services::verbs::directory::directory_step::footprint_fits",
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "head != 0 && own_floor && own_cut",
-          "replace": "head != 0 && own_cut"
         },
         "foreign_future_opening": {
           "function": "rtdb_adapter_services::verbs::directory::directory_step::opening_reaches",
@@ -6265,12 +6250,6 @@
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "=> current > 0 && version != current,",
           "replace": "=> version != current,"
-        },
-        "w18_c10_dir_head_stands": {
-          "function": "rtdb_adapter_services::verbs::directory::directory_step::head_stands",
-          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
-          "find": "=> head != 0 && version == head,",
-          "replace": "=> head != 0,"
         },
         "w18_c10_dir_is_new_pin": {
           "function": "rtdb_adapter_services::verbs::directory::directory_step::is_new_pin",
@@ -139912,6 +139891,7 @@
         "rtdb_typed_engine::judge::judge_w32_step::series_label_strays": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
         "rtdb_typed_engine::judge::judge_w32_step::undeclared_end": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
         "rtdb_typed_engine::judge::judge_w50_step::delta_limits": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
+        "rtdb_typed_engine::judge::judge_w50_step::erase_allowed": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
         "rtdb_typed_engine::judge::judge_w50_step::generation": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
         "rtdb_typed_engine::judge::judge_w50_step::reuse_stage": "rust/crates/typed-engine/src/judge/judge_w50_step.rs",
         "rtdb_typed_engine::judge::mutation_policy::invalid_delta_address": "rust/crates/typed-engine/src/judge/mutation_policy.rs",

@@ -355,14 +355,11 @@ The wire and the stored formats still say `visibility` for the tag column, `labe
 
 A configured role grants database access or names the tables readable by typed requests.
 Table grants require explicit predicates for all referenced tables and confer no database-wide rights.
-### What a caller is told of its rights
+### Rights before a target is selected
 
-`Principal::holdings` is all that a caller holds before it names a target, and `rtdb_grpc::caller` tells it to that caller in the `Capabilities` of `rtdb.v1` and of `rtdb.v1`.
-It holds the grants of an account by database, or the rights, the reach and the lifecycle orders of a capability. Nobody is told of another caller.
-`all_places` is true exactly where the reader scope is unrestricted, so a grant of all labels without ReadProtected is not enough.
-A right that waits for a birth is listed apart, because the caller has it only where a birth names it.
-A node whose configured policy the cell did not record refuses an account here too, since it refuses every other call of that account.
-The answer admits nothing: each call is judged again. The grant to administer databases belongs to the host's `DatabaseAdminAuthority` and is not in it.
+`Principal::holdings` returns the configured account policy or the principal's capability.
+A configured principal bound to a cell must pass the cell check first.
+Each call still checks authority for its own target.
 
 ### Original receipt disclosure
 

@@ -12432,3 +12432,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(admin): expose lost erase evidence through the cell reply contract (unverified)
   - [ ] Run `cargo check --locked -p rtdb-adapter-services` and `cargo test --locked -p rtdb-adapter-services lost_erases`.
     Check both operator directions with named erases and unreadable ranges.
+
+- fix(gates): record current operator, query and recovery cutovers (unverified)
+  - [ ] Rebuild the affected wire bindings, check the edited persistence snapshot against the schemas and verify the remaining guard and directory proof selections.
+    Reconcile the census-register retirement with the descriptor review.
