@@ -34539,7 +34539,7 @@ rust/crates/typed-engine/src/client_write.rs	reach	shell	Dispatches each mutatio
 rust/crates/typed-engine/src/client_write.rs	typed_may	shell	Supplies the named table owner to the typed permission step.
 rust/crates/typed-engine/src/client_write.rs	unit_name	shell	Recognizes receipt and dated binding names in priority order.
 rust/crates/typed-engine/src/count_contributors.rs	admit_replay	shell	checks the supplied cut and captured selection, resolves projection columns and obtains the delivered count from initial
-rust/crates/typed-engine/src/count_contributors.rs	collect	shell	supplies visibility, selected_commit, fragment and custody callbacks to cursor::collect
+rust/crates/typed-engine/src/count_contributors.rs	collect	shell	Supplies liveness at the selected expiry instant, database access, selected_commit, fragment and custody callbacks to cursor::collect.
 rust/crates/typed-engine/src/count_contributors.rs	committed	shell	Binds the committed origin to the version held in erasure custody.
 rust/crates/typed-engine/src/count_contributors.rs	finish_page	shell	projects and charges the prefix chosen by cursor::fill and translates cursor::finish into the continuation
 rust/crates/typed-engine/src/count_contributors.rs	frontier	shell	Projects an aggregate cursor endpoint.
@@ -35638,7 +35638,7 @@ rust/crates/typed-engine/src/query/ranked.rs	may_include_text	shell	thin ranked 
 rust/crates/typed-engine/src/query/ranked.rs	new	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
 rust/crates/typed-engine/src/query/ranked.rs	page_boundary_key_bytes	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
 rust/crates/typed-engine/src/query/ranked.rs	position	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
-rust/crates/typed-engine/src/query/ranked.rs	reaches	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
+rust/crates/typed-engine/src/query/ranked.rs	reaches	shell	Applies the full position, logical row or valid slice comparator to the cursor, then asks may_enter about the first excluded hit.
 rust/crates/typed-engine/src/query/ranked.rs	release_old_boundary	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
 rust/crates/typed-engine/src/query/ranked.rs	replay	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
 rust/crates/typed-engine/src/query/ranked.rs	required_distance_bound	shell	thin ranked query wrapper delegating page/cursor/footprint/metadata/described byte estimation, score validity, hit caps, first-batch sizing, equal-prefix inclusion, hit charges, recall indexing, and page capacity to ranked_step
@@ -35810,7 +35810,7 @@ rust/crates/typed-engine/src/read.rs	add_range	shell	Reads a signed count and co
 rust/crates/typed-engine/src/read.rs	add_vectors	shell	Reports staged work under counts_addition and passes each row to the ranking.
 rust/crates/typed-engine/src/read.rs	add_whole_ranges	shell	Visits each admitted range and reports the total counted by add_range.
 rust/crates/typed-engine/src/read.rs	admits_row	shell	thin variant projection or dispatch shell over typed enum variants
-rust/crates/typed-engine/src/read.rs	admitted_staged_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-engine/src/read.rs	admitted_staged_rows	shell	Filters staged additions at the supplied time through RowAccess::is_allowed.
 rust/crates/typed-engine/src/read.rs	admitted_versions	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	aggregate_answer	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-engine/src/read.rs	aggregate_fold	shell	Projects the query into a count or the requested group fold and rejects other operators.
@@ -35945,7 +35945,7 @@ rust/crates/typed-engine/src/read.rs	region_entries	shell	Sequences range scans 
 rust/crates/typed-engine/src/read.rs	region_ranges	shell	Charges and orders the posting ranges returned for a region leaf and its selected places.
 rust/crates/typed-engine/src/read.rs	region_walk	shell	Collects the head of each posting iterator for leaf_walk::begin_walk.
 rust/crates/typed-engine/src/read.rs	registry_columns	shell	supplies ordered index width and section identity to registry_matches
-rust/crates/typed-engine/src/read.rs	registry_row	shell	restricts rows to the registry place, valid window via overlaps and scope via admits
+rust/crates/typed-engine/src/read.rs	registry_row	shell	Checks the key prefix against the registry place, the requested valid window via overlaps and database access via is_allowed.
 rust/crates/typed-engine/src/read.rs	replay_fusion	shell	supplies staged rows and each component answer to fuse_rank_bounded at the recorded cut
 rust/crates/typed-engine/src/read.rs	replay_ordered	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-engine/src/read.rs	replay_ranked	shell	dispatches recorded reads to the text, vector or shared-selection fusion operator
@@ -36203,7 +36203,7 @@ rust/crates/typed-engine/src/query_witness.rs	into_live_witness	shell	thin recor
 rust/crates/typed-engine/src/query_witness.rs	is_ordered_page	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	is_ranked_or_fuse_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	is_spatial_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
-rust/crates/typed-engine/src/query_witness.rs	logical_position	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	logical_position	shell	Borrows the score, cell, id from the key suffix and place from the prefix, omitting physical origin.
 rust/crates/typed-engine/src/query_witness.rs	new	shell	Projects a row for replay, borrowing the primary key prefix as place and suffix as id and wrapping the columns in ProjectedColumns.
 rust/crates/typed-engine/src/query_witness.rs	observed	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	open_recorded	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
