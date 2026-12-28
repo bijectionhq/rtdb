@@ -82,8 +82,9 @@ pub(super) fn reads_whole_history(always: bool, from: i64) -> bool {
 
 /// Whether an instant stands no later than the end of a walk. A walk without an end takes every one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (until matches Some(end) ==> at <= end),
+    ensures out == (match until { None => true, Some(limit) => at <= limit }),
 ))]
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.expiryInWalk
 pub(super) fn within_walk(at: i64, until: Option<i64>) -> bool {
     match until {
         Some(end) => at <= end,

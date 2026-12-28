@@ -37678,7 +37678,7 @@ rust/crates/typed-memory/src/memory.rs	basis_selection	shell	passes the restores
 rust/crates/typed-memory/src/memory.rs	before_drop	shell	delegates start version advance to memory_step::before_drop_first_version
 rust/crates/typed-memory/src/memory.rs	block	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-memory/src/memory.rs	born	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-memory/src/memory.rs	boundary_verdict	shell	finds the first end of a row; memory_step::witness_boundary_invalidated decides
+rust/crates/typed-memory/src/memory.rs	boundary_verdict	shell	Projects footprint times into recorded_boundary, walks only when that returns None and reports the verdict from witness_boundary_invalidated.
 rust/crates/typed-memory/src/memory.rs	cap	shell	Retains totals, groups and settlement records with the same inclusive carry_in_cut predicate.
 rust/crates/typed-memory/src/memory.rs	carries_any	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-memory/src/memory.rs	change_page	shell	Forwards the selected feed window to read_change_page.
@@ -37725,7 +37725,7 @@ rust/crates/typed-memory/src/memory.rs	finalize	shell	thin guard or option-proje
 rust/crates/typed-memory/src/memory.rs	fingerprint	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	finish_feed	shell	Clears transitions on an incomplete commit and reports range completeness at its cursor
 rust/crates/typed-memory/src/memory.rs	first	shell	passes the root to line_start
-rust/crates/typed-memory/src/memory.rs	first_expiry	shell	gathers the inputs and acts on the result; engine_step::can_end_answer and engine_step::within_walk decide
+rust/crates/typed-memory/src/memory.rs	first_expiry	shell	Scans the head expiry index in order through within_walk and passes each row admitted by can_end_answer to the same ends_answer matcher.
 rust/crates/typed-memory/src/memory.rs	floor_selection	shell	offers a position that no own restore undid to the inherited spans
 rust/crates/typed-memory/src/memory.rs	flush	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	fold_commit	shell	folds the admitted entries of one commit into the matcher or the clock
@@ -37782,7 +37782,7 @@ rust/crates/typed-memory/src/memory.rs	note_ledger	shell	thin variant projection
 rust/crates/typed-memory/src/memory.rs	of	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	open_recorded_answer	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	open_retained	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/typed-memory/src/memory.rs	open_witness	shell	opens the sealed token; WitnessEvidence::decode decides what it holds; open callees: open (typed-memory/src/memory/purge.rs), decode (typed-memory/src/memory/decided.rs)
+rust/crates/typed-memory/src/memory.rs	open_witness	shell	Opens the guard token with the database sealer and passes the derived read payload to WitnessEvidence::decode.
 rust/crates/typed-memory/src/memory.rs	origin	shell	delegates put origin attribution to memory_step::decide_put_origin or builds AdapterOrigin
 rust/crates/typed-memory/src/memory.rs	overlapping	shell	projects the slices that edited_slices gives and that no erase hides
 rust/crates/typed-memory/src/memory.rs	past_restore	shell	thin forwarding shell delegating to its underlying helper or verified rule

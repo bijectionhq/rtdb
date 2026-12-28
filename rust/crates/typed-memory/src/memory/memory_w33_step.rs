@@ -40,8 +40,22 @@ pub(super) fn keeps_write(folded: Option<bool>) -> bool {
     }
 }
 
+/// A total owns its boundary even when it records no end.
+/// Only an absent total and an absent row scope require a walk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match total { None => rows, Some(_) => total }),
+))]
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.recordedBoundary
+pub(super) fn recorded_boundary(total: Option<Option<i64>>, rows: Option<Option<i64>>) -> Option<Option<i64>> {
+    match total {
+        Some(boundary) => Some(boundary),
+        None => rows,
+    }
+}
+
 /// The time up to which a guard asks. A live witness asks for the first instant, whenever it is.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if guard { Some(now) } else { None::<i64> })))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if guard { Some(now) } else { None })))]
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.guardLimit
 pub(super) fn asked_until(guard: bool, now: i64) -> Option<i64> {
     if guard { Some(now) } else { None }
 }
@@ -64,4 +78,14 @@ pub(super) fn next_recheck(clock: Option<i64>, admission: Option<i64>) -> Option
         (Some(a), None) => Some(a),
         (None, other) => other,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn an_explicitly_unbounded_scope_suppresses_the_expiry_walk() {
+    assert_eq!(recorded_boundary(Some(None), Some(Some(3))), Some(None));
+    assert_eq!(recorded_boundary(Some(Some(5)), Some(Some(3))), Some(Some(5)));
+    assert_eq!(recorded_boundary(None, Some(None)), Some(None));
+    assert_eq!(recorded_boundary(None, Some(Some(3))), Some(Some(3)));
+    assert_eq!(recorded_boundary(None, None), None);
 }

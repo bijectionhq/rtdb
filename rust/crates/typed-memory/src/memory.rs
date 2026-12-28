@@ -2527,19 +2527,17 @@ impl MemoryDatabase {
         matcher: &mut DerivedMatcher<SummaryWitness>,
     ) -> WitnessVerdict {
         let footprint = case.witness.footprint();
-        let boundary = match (footprint.total_time(), footprint.row_scope()) {
-            (Some(time), _) => time.recheck_at,
-            (None, Some((_, expiry))) => expiry,
-            (None, None) => {
-                // A guard asks only whether an instant up to `now` ended the answer.
-                let until = memory_w33_step::asked_until(use_as == Use::Unchanged, now.0).map(Timestamp);
-                self.first_expiry(case.witness, matcher, case.valid, case.scope, until, erased)
-            }
-        };
-        if memory_step::witness_boundary_invalidated(boundary.map(|at| at.0), now.0) {
+        let boundary = memory_w33_step::recorded_boundary(
+            footprint.total_time().map(|time| time.recheck_at.map(|at| at.0)),
+            footprint.row_scope().map(|(_, expiry)| expiry.map(|at| at.0)),
+        ).unwrap_or_else(|| {
+            let until = memory_w33_step::asked_until(use_as == Use::Unchanged, now.0).map(Timestamp);
+            self.first_expiry(case.witness, matcher, case.valid, case.scope, until, erased).map(|at| at.0)
+        });
+        if memory_step::witness_boundary_invalidated(boundary, now.0) {
             WitnessVerdict::Invalidated(Version(self.head))
         } else {
-            WitnessVerdict::Stable { recheck_at: boundary }
+            WitnessVerdict::Stable { recheck_at: boundary.map(Timestamp) }
         }
     }
 

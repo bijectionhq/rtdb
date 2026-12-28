@@ -335,6 +335,29 @@ section FirstExpiry
 
 variable {R A : Type}
 
+/-- The outer option records whether the footprint itself answers the boundary question.
+The inner option says when, if ever, that answer ends. -/
+def recordedBoundary (total rows : Option (Option Int)) : Option (Option Int) :=
+  match total with
+  | some expiry => some expiry
+  | none => rows
+
+def guardLimit (isGuard : Bool) (now : Int) : Option Int :=
+  if isGuard then some now else none
+
+def expiryInWalk (expiry : Int) (limit : Option Int) : Prop :=
+  ∀ last, limit = some last → expiry ≤ last
+
+def boundaryReached (boundary : Option Int) (now : Int) : Prop :=
+  ∃ expiry, boundary = some expiry ∧ expiry ≤ now
+
+/-- Even a recorded absence of an end is conclusive.
+The first expiry of an unrelated row cannot override it. -/
+theorem recorded_no_end (total rows : Option (Option Int)) (walk : Option Int) (now : Int)
+    (known : total = some none ∨ (total = none ∧ rows = some none)) :
+    ¬ boundaryReached ((recordedBoundary total rows).getD walk) now := by
+  rcases known with rfl | ⟨rfl, rfl⟩ <;> simp [recordedBoundary, boundaryReached]
+
 /-- The end of the first row that the matcher does not pass, after those in `done` (`find_map` over `ends_answer`). -/
 def firstEnd (passes : List R → Bool) (ends : R → Int) : List R → List R → Option Int
   | _, [] => none
@@ -409,6 +432,35 @@ theorem the_first_end_is_of_a_row {passes : List R → Bool} {ends : R → Int} 
       have ⟨r, inside, same⟩ := the_first_end_is_of_a_row rest _ next
       exact ⟨r, List.mem_cons_of_mem _ inside, same⟩
     · exact ⟨row, List.mem_cons_self, by simpa [firstEnd, passed] using named⟩
+
+/-- A guard can stop at the first expiry strictly after its clock.
+Even across ties, the prefix and the full walk give the same invalidation verdict. -/
+theorem guard_expiry_prefix (passes : List R → Bool) (ends : R → Int) (now : Int) (take : R → Bool)
+    (cut : ∀ row, take row = true ↔ expiryInWalk (ends row) (guardLimit true now))
+    (rows done : List R) (rising : rows.Pairwise fun a b => ends a ≤ ends b) :
+    boundaryReached (firstEnd passes ends done (rows.takeWhile take)) now ↔
+      boundaryReached (firstEnd passes ends done rows) now := by
+  induction rows generalizing done with
+  | nil => simp
+  | cons row rest ih =>
+    have ordered := List.pairwise_cons.mp rising
+    by_cases kept : take row = true
+    · by_cases passed : passes (done ++ [row]) = true
+      · simpa [List.takeWhile, kept, firstEnd, passed] using ih (done ++ [row]) ordered.2
+      · simp [List.takeWhile, kept, firstEnd, passed]
+    · have late : now < ends row := by
+        have outside := mt (cut row).mpr kept
+        simpa [expiryInWalk, guardLimit] using outside
+      have quiet : ¬ boundaryReached (firstEnd passes ends done (row :: rest)) now := by
+        rintro ⟨expiry, named, reached⟩
+        obtain ⟨other, member, same⟩ := the_first_end_is_of_a_row _ _ named
+        have lower : ends row ≤ ends other := by
+          rcases List.mem_cons.mp member with rfl | later
+          · exact Int.le_refl _
+          · exact ordered.1 other later
+        omega
+      refine iff_of_false ?_ quiet
+      simp [List.takeWhile, kept, firstEnd, boundaryReached]
 
 /-- **A witness stands until the expiry that it names.** `answer` is what the query answers over the rows that it is shown,
 with the statistics of its corpus. `clock` is the instant at which the read judged expiry: the time of its cut, or that of a live
@@ -507,6 +559,8 @@ theorem a_global_guard_keeps_its_value {V : Type} {before after : List Nat} {rea
 #print axioms an_absent_guard_finds_none
 #print axioms a_witnessed_guard_keeps_its_answer
 #print axioms a_witness_stands_until_its_first_expiry
+#print axioms recorded_no_end
+#print axioms guard_expiry_prefix
 #print axioms quiet_ends_leave_the_answer
 #print axioms a_global_guard_saw_no_change
 

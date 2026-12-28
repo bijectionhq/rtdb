@@ -34,6 +34,7 @@
     "proof::durable_roots_w33_step::is_replay_base": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs",
     "proof::memory_w33_step::judges_all_valid": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
     "proof::memory_w33_step::keeps_write": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+    "proof::memory_w33_step::recorded_boundary": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
     "proof::memory_w33_step::asked_until": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
     "proof::memory_w33_step::clock_ended": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
     "proof::memory_w33_step::next_recheck": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
@@ -386,6 +387,23 @@
         {
           "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
           "function": "keeps_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w33_c02_witness_recorded_boundary": {
+      "defect": "Falls through to the row scope when the total explicitly records no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "find": "Some(boundary) => Some(boundary),",
+          "replace": "Some(boundary) => if boundary.is_none() { rows } else { Some(boundary) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "function": "recorded_boundary",
           "category": "postcondition not satisfied"
         }
       ]

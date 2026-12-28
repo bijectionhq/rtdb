@@ -424,8 +424,9 @@ pub fn receipt_undone_by_restore(position: u64, cap: u64) -> bool {
 
 /// Whether a time boundary already invalidates a witness at `now`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (boundary matches Some(b) && b <= now),
+    ensures out == (match boundary { None => false, Some(expiry) => expiry <= now }),
 ))]
+// lean-link: unchanged_guard = RTDB.Transaction.GuardAnswers.boundaryReached
 pub fn witness_boundary_invalidated(boundary: Option<i64>, now: i64) -> bool {
     match boundary {
         Some(b) => b <= now,

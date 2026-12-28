@@ -106512,6 +106512,7 @@
         "rtdb_typed_memory::memory::memory_w33_step::judges_all_valid": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
         "rtdb_typed_memory::memory::memory_w33_step::keeps_write": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
         "rtdb_typed_memory::memory::memory_w33_step::next_recheck": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+        "rtdb_typed_memory::memory::memory_w33_step::recorded_boundary": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
         "rtdb_typed_memory::memory::memory_w40_step::likeness": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
         "rtdb_typed_memory::memory::memory_w40_step::starts_over": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
         "rtdb_typed_memory::memory::memory_w40_step::stays_fresh": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
@@ -109336,6 +109337,13 @@
           "find": "    rows >= most\n",
           "replace": "    rows > most\n",
           "defect": "Lets a window grow one row past its limit."
+        },
+        "w33_c02_witness_recorded_boundary": {
+          "function": "rtdb_typed_memory::memory::memory_w33_step::recorded_boundary",
+          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
+          "find": "Some(boundary) => Some(boundary),",
+          "replace": "Some(boundary) => if boundary.is_none() { rows } else { Some(boundary) },",
+          "defect": "Falls through to the row scope when the total explicitly records no end."
         },
         "w33_c02_witness_asked_until": {
           "function": "rtdb_typed_memory::memory::memory_w33_step::asked_until",
