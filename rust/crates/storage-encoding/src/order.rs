@@ -1434,6 +1434,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "owned")]
     #[test]
     fn a_predicate_over_lists_and_structs_ties_exactly_the_pairs_that_are_equal() {
         use crate::value::Value;

@@ -1706,6 +1706,8 @@ mod tests {
         let lost = loser.assign(&object).await.unwrap().seal;
         let lost_ring = other.inventory(lost.ring()).await.unwrap().unwrap();
         given_up(lost_ring, claims).retire().await.unwrap();
+        assert!(matches!(adopter.adopt(&object, lost).await, Err(Error::UntaggedUpload { .. })), "the publish dropped the beaten name");
+        adopter.assign(&object).await.unwrap();
         assert!(matches!(adopter.adopt(&object, lost).await, Err(Error::KeyPunctured { .. })));
         assert!(matches!(loser.publish().await, Err(Error::KeyPunctured { .. })));
     }
@@ -2291,18 +2293,19 @@ mod tests {
         assert_eq!(recorded(&keyrings, &object, seal, 2).await, vec![successor], "the decision resumes on what the primary holds");
     }
 
-    /// A keyring whose create the secondary never acknowledged is absent there and live in the primary. During an
-    /// outage its absence is unknown, never a missing key.
+    /// A keyring created while the secondary was out is absent there and live in the primary. During an outage of the
+    /// primary its absence is unknown, never a missing key.
     #[tokio::test]
     async fn an_absence_in_the_secondary_is_not_a_missing_keyring_while_the_primary_is_out() {
         let (primary, recovery) = (FaultingBucket::new("primary"), FaultingBucket::new("recovery"));
-        let home = PublicationKeyHome::open("domain", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
+        let home = PublicationKeyHome::open("test", primary.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
         let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), kms))));
         let ring = KeyringId { lineage: LineageId([8; 16]), keyring: [7; 16] };
         keyrings.lineages().unwrap().create(ring.lineage).await.unwrap();
         recovery.refuse_writes.store(true, Ordering::SeqCst);
-        assert!(keyrings.ensure_keyring(ring).await.is_err(), "the secondary did not take the keyring");
+        keyrings.ensure_keyring(ring).await.unwrap();
+        assert!(held(&primary.inner, ring).await.is_some() && held(&recovery.inner, ring).await.is_none(), "only the primary took the keyring");
         let object = ObjectKey::new("~objects/e/0").unwrap();
         let seal = UnitSeal { lineage: ring.lineage, keyring: ring.keyring, object: 0 };
 
@@ -2674,22 +2677,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_publication_whose_keyring_create_missed_the_recovery_region_settles_it_and_seals_under_the_stored_keyring() {
+    async fn a_publication_seals_while_the_recovery_region_is_out_and_settling_brings_it_the_stored_keyring() {
         let (keyrings, serving, recovery, _) = two_regions().await;
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([10; 16]));
         let object = ObjectKey::new("~objects/created/0").unwrap();
 
         recovery.refusing.store(true, Ordering::SeqCst);
-        assert!(publication.assign(&object).await.is_err(), "the recovery region does not acknowledge the keyring");
-        assert!(held(&serving, publication.ring().unwrap()).await.is_some(), "the serving region stored it");
-        assert_eq!(held(&recovery.inner, publication.ring().unwrap()).await, None);
+        let assigned = publication.assign(&object).await.unwrap();
+        let ring = publication.ring().unwrap();
+        let stored = held(&serving, ring).await;
+        assert!(stored.is_some(), "the serving region stored the keyring");
+        assert_eq!(held(&recovery.inner, ring).await, None);
+        assert_eq!(keyrings.settle(ring).await.unwrap(), KeyringRegions::Behind);
 
         recovery.refusing.store(false, Ordering::SeqCst);
-        let assigned = publication.assign(&object).await.unwrap();
-        assert_eq!(held(&serving, publication.ring().unwrap()).await, held(&recovery.inner, publication.ring().unwrap()).await,
-            "the retried create found the keyring stored and settled it into the recovery region");
-        let stored = keyrings.fresh(&object, assigned.seal).await.unwrap();
-        assert_eq!(assigned.leased().as_deref(), Some(&stored), "the publication seals under the keyring stored, not a new one");
+        assert_eq!(keyrings.settle(ring).await.unwrap(), KeyringRegions::Live);
+        assert_eq!(held(&serving, ring).await, stored, "settling changes nothing in the serving region");
+        assert_eq!(held(&recovery.inner, ring).await, stored);
+        let opened = keyrings.fresh(&object, assigned.seal).await.unwrap();
+        assert_eq!(assigned.leased().as_deref(), Some(&opened), "the publication seals under the keyring stored");
     }
 
     /// A serving-region bucket that goes `Busy` immediately after accepting its first armed keyring replace, forcing
