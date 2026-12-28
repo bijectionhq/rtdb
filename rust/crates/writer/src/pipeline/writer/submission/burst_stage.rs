@@ -195,18 +195,6 @@ impl<A, P, W, E> BurstStage<A, P, W, E> {
         }
     }
 
-    /// The seat had no place for this group. It is the next one that is sent, once a group in flight has landed.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(unclaimed)@ == seq![(waiters, batch)] + old(unclaimed)@,
-        *final(self) == if behind_others { old(self).behind(SendGate::Busy) } else { *old(self) },
-    ))]
-    pub(super) fn on_send_busy<B>(
-        &mut self, waiters: Vec<W>, batch: B, behind_others: bool, unclaimed: &mut VecDeque<(Vec<W>, B)>,
-    ) {
-        if behind_others { self.set_gate(SendGate::Busy); }
-        unclaimed.push_front((waiters, batch));
-    }
-
     /// The seat refused this group. It is tried again once the groups before it are settled. With none before it the refusal is
     /// its own, and stops the burst.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures

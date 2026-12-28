@@ -4,7 +4,7 @@
 
 use rtdb_catalog::Admission;
 use rtdb_format_keys::log_record::ContinuingRecord as Record;
-use rtdb_log::segment_log::Entry;
+use rtdb_tx::record_codec::Entry;
 use rtdb_storage_encoding::coord::{Lsn, Version, WriterEpoch};
 use rtdb_value::timestamp::Timestamp;
 use crate::acknowledged::{self, Frame};
@@ -13,7 +13,6 @@ use vstd::prelude::*;
 
 pub(crate) struct Append<D> {
     pub(crate) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
-    pub(crate) idle_time: Option<rtdb_log::segment_log::IdleTimeSample>,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
     pub(crate) version: Version,
     /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
@@ -104,7 +103,7 @@ fn on_line<D>(frames: &[Frame<Append<D>>], offset: i64) -> bool {
         forall|model: acknowledged::RecordReader<R>| #[trigger] acknowledged::reads(records@, read, model) ==>
             out.is_some() == (frames@.len() == records@.len()
                 && (forall|i: int| 0 <= i < frames@.len() ==>
-                    model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].commit))
+                    model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].digest))
                 && head == cut.through && 0 < frames@.len() <= cut.through.0
                 && forall|i: int| 0 <= i < frames@.len() ==> {
                     &&& (#[trigger] frames@[i]).write.opened().0.0 + frames@.len() == cut.through.0 + i + 1
@@ -134,7 +133,7 @@ pub(crate) fn bind_settled<D, R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
     proof! {
         assert forall|model: acknowledged::RecordReader<R>| #[trigger] acknowledged::reads(records@, read, model) implies
             same == (frames@.len() == records@.len() && forall|i: int| 0 <= i < frames@.len() ==>
-                model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].commit)) by {}
+                model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].digest)) by {}
     }
     if !same { return None; }
     if !on_line(frames.as_slice(), cut.offset) { return None; }

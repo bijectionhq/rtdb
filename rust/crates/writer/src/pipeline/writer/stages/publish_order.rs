@@ -1,6 +1,5 @@
 //! The publication order of one acknowledged group. The sending seat owns the group, its prefix installs, the writer that
-//! admitted it is still the writer, the packs its commit makes due are decided and their evidence is kept, the seat still
-//! owns it, and only then is the group acknowledged. The first stage starts from [`Settled`], which only the log's
+//! admitted it is still the writer, the seat still owns it, and only then is the group acknowledged. The first stage starts from [`Settled`], which only the log's
 //! acknowledgement of the group forms, and the last one, [`Released`], is what an applied answer needs. Every stage carries
 //! that evidence itself, so it names the group's database, interval and epoch, and no stage of one group continues another.
 //! Each stage is a token only this module constructs, and each transition consumes the token before it, so the type checker
@@ -11,15 +10,14 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{FullEvidence, PackSpan, RolledEvidence, packs_due};
 use crate::acknowledged::Settled;
 use rtdb_storage_encoding::coord::Lsn;
-use rtdb_log::seat::PacketsHeldNow;
 use rtdb_storage_encoding::coord::WriterEpoch;
 #[cfg(verus_keep_ghost)]
-use super::obligations;
-#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The end that the log acknowledged to the seat that still held the append when this was taken.
+pub(crate) struct HeldNow { database: rtdb_storage_encoding::coord::DatabaseId, epoch: WriterEpoch, through: Lsn }
 
 /// The sending seat owned the group when this was taken.
 pub(crate) struct OwnedNow { group: Settled }
@@ -30,13 +28,7 @@ pub(crate) struct Installed { group: Settled }
 /// The installed group's writer epoch was this database's writer when this was taken.
 pub(crate) struct AuthorizedNow { group: Settled }
 
-/// The authorized group with the pack obligations its commit made due, on the segment the seat appended to then.
-pub(crate) struct Due { group: Settled, segment: u128, rolled: bool, full: bool }
-
-/// The authorized group's due pack evidence is kept, or held by the work that keeps it.
-pub(crate) struct PacksKept { group: Settled }
-
-/// The sending seat owned the group again after its packs were kept: only this stage may be acknowledged.
+/// The sending seat owned the authorized group again: only this stage may be acknowledged.
 pub(crate) struct ConfirmedNow { group: Settled }
 
 /// The writer's acknowledged end reached the group's own end: its receipts may be answered.
@@ -60,8 +52,14 @@ verus! {
         match serving { Some(epoch) => Some(epoch.0), None => None }
     }
 
-    /// The seat holds exactly this group's packets.
-    pub(crate) open spec fn holds_group(held: PacketsHeldNow, group: Settled) -> bool {
+    impl HeldNow {
+        pub(crate) closed spec fn owner(self) -> rtdb_storage_encoding::coord::DatabaseId { self.database }
+        pub(crate) closed spec fn tenure(self) -> WriterEpoch { self.epoch }
+        pub(crate) closed spec fn at(self) -> Lsn { self.through }
+    }
+
+    /// The seat holds exactly this group.
+    pub(crate) open spec fn holds_group(held: HeldNow, group: Settled) -> bool {
         held.owner() == group.owner() && held.tenure() == group.tenure() && held.at() == group.end()
     }
 
@@ -77,28 +75,6 @@ verus! {
         pub(crate) closed spec fn group(self) -> Settled { self.group }
     }
 
-    impl Due {
-        pub(crate) closed spec fn group(self) -> Settled { self.group }
-
-        pub(crate) closed spec fn obligations(self) -> (bool, bool) { (self.rolled, self.full) }
-
-        pub(crate) closed spec fn on(self) -> u128 { self.segment }
-    }
-
-    /// The packs that `group` owes of its writer's own segment: the full ones through the group's end.
-    pub(crate) open spec fn own_packs(group: Settled, segment: u128) -> PackSpan {
-        PackSpan { database: group.owner(), epoch: group.tenure(), segment, through: group.end(), closed: false }
-    }
-
-    /// `rolled` was kept for `group`'s database by its writer, for every segment fenced before `segment`.
-    pub(crate) open spec fn fenced_packs(rolled: RolledEvidence, group: Settled, segment: u128) -> bool {
-        rolled.owner() == group.owner() && rolled.writer() == group.tenure() && rolled.before() == segment
-    }
-
-    impl PacksKept {
-        pub(crate) closed spec fn group(self) -> Settled { self.group }
-    }
-
     impl ConfirmedNow {
         pub(crate) closed spec fn group(self) -> Settled { self.group }
     }
@@ -108,15 +84,25 @@ verus! {
     }
 }
 
-/// The sending seat owns the acknowledged group exactly when the packets it says it holds now are this group's: the same
-/// database, writer epoch and end.
+impl HeldNow {
+    /// The caller asked the seat whether it still owns the append that `end` was acknowledged for.
+    pub(crate) fn of(end: &rtdb_log::LogCursor, epoch: WriterEpoch) -> Self {
+        Self { database: end.database(), epoch, through: end.through() }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture(group: &Settled) -> Self { Self { database: group.database(), epoch: group.epoch(), through: group.through() } }
+}
+
+/// The sending seat owns the acknowledged group exactly when the end it holds now is this group's: the same database, writer
+/// epoch and end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out.is_some() == holds_group(held, *group),
         out matches Some(owned) ==> owned.group() == *group,
 ))]
-pub(crate) fn owned(group: &Settled, held: PacketsHeldNow) -> Option<OwnedNow> {
-    if held.holds(group.database(), group.epoch(), group.through()) { Some(OwnedNow { group: *group }) } else { None }
+pub(crate) fn owned(group: &Settled, held: HeldNow) -> Option<OwnedNow> {
+    if held.database.same(group.database()) && held.epoch.0 == group.epoch().0 && held.through.0 == group.through().0 { Some(OwnedNow { group: *group }) } else { None }
 }
 
 /// Whether the seat's speculation may apply the group in place of a replay: only where promotion is allowed, every
@@ -192,67 +178,7 @@ impl Installed {
 }
 
 impl AuthorizedNow {
-    /// Decides the packs the group's commit makes due, by the shared rule over the group's own end: the commit moved the
-    /// seat's acknowledged head from `before`, on `segment`, whose records start after `segment_base`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out.group() == self.group(), out.on() == segment,
-            out.obligations() == obligations(before.0, self.group().end().0, segment_base.0),
-    ))]
-    pub(crate) fn due(self, before: Lsn, segment: u128, segment_base: Lsn) -> Due {
-        let (rolled, full) = packs_due(before.0, self.group.through().0, segment_base.0);
-        Due { group: self.group, segment, rolled, full }
-    }
-}
-
-impl Due {
-    /// Whether the fenced segments' packs are due.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == self.obligations().0,
-    ))]
-    pub(crate) fn rolled(&self) -> bool { self.rolled }
-
-    /// Whether the seat's own full packs are due.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == self.obligations().1,
-    ))]
-    pub(crate) fn full(&self) -> bool { self.full }
-
-    /// Keeps the group only when every due obligation was discharged by the group's own writer for its own database: the
-    /// packs of the segments fenced before the group's when rolled packs are due, and the full packs of the group's segment
-    /// through the group's end when they are due.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out.is_some() == (
-                (self.obligations().0 ==> (rolled matches Some(r) && fenced_packs(r, self.group(), self.on())))
-                && (self.obligations().1 ==>
-                    (full matches Some(f) && f.covers() == own_packs(self.group(), self.on())))
-            ),
-            out matches Some(kept) ==> kept.group() == self.group(),
-    ))]
-    pub(crate) fn kept(self, rolled: Option<RolledEvidence>, full: Option<FullEvidence>) -> Option<PacksKept> {
-        let group = &self.group;
-        if self.rolled {
-            match &rolled {
-                Some(evidence) if evidence.database().same(group.database()) && evidence.epoch().0 == group.epoch().0
-                    && evidence.segment() == self.segment => {}
-                _ => return None,
-            }
-        }
-        if self.full {
-            match &full {
-                Some(evidence) if evidence.span().same(&PackSpan {
-                    database: group.database(), epoch: group.epoch(), segment: self.segment, through: group.through(), closed: false,
-                }) => {}
-                _ => return None,
-            }
-        }
-        Some(PacksKept { group: self.group })
-    }
-}
-
-impl PacksKept {
-    /// Confirms the kept group with a fresh ownership token of the same group, taken after its evidence was kept.
+    /// Confirms the group with a fresh ownership token of the same group, taken after its prefix was installed.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.is_some() == (owned.group() == self.group()),
@@ -322,23 +248,19 @@ impl Released {
 }
 
 #[test]
-fn a_kept_group_is_confirmed_only_by_its_own_databases_ownership() {
+fn a_group_is_confirmed_only_by_its_own_databases_ownership() {
     use crate::acknowledged::{Cut, Frame, bind};
     use rtdb_storage_encoding::coord::DatabaseId;
     let group = |database| {
         let cut = Cut { database: DatabaseId([database; 16]), epoch: WriterEpoch(5), through: Lsn(11), offset: 0 };
-        let frame = Frame::new((Lsn(11), WriterEpoch(5)), &[0], [1; 32], [2; 32]);
+        let frame = Frame::new((Lsn(11), WriterEpoch(5)), 1, [1; 32]);
         bind(cut, Lsn(11), vec![frame], [7; 32], |stamp| *stamp).unwrap().settled()
     };
-    let held = |group: &Settled| PacketsHeldNow::fixture(group.database(), group.epoch(), group.through());
-    let kept = |group: &Settled| {
-        owned(group, held(group)).unwrap().installed().authorized(Some(WriterEpoch(5))).unwrap()
-            .due(Lsn(10), 1, Lsn(0)).kept(None, None).unwrap()
-    };
+    let owns = |group: &Settled| owned(group, HeldNow::fixture(group)).unwrap();
+    let authorized = |group: &Settled| owns(group).installed().authorized(Some(WriterEpoch(5))).unwrap();
     let (mine, other) = (group(1), group(2));
-    assert!(owned(&mine, held(&other)).is_none(), "the seat of another database holds other packets");
-    assert!(kept(&mine).confirmed(owned(&other, held(&other)).unwrap()).is_none(), "another database, same end and epoch");
-    let confirmed = kept(&mine).confirmed(owned(&mine, held(&mine)).unwrap()).unwrap();
-    let released = confirmed.released(Lsn(11)).unwrap();
+    assert!(owned(&mine, HeldNow::fixture(&other)).is_none(), "the seat of another database holds other records");
+    assert!(authorized(&mine).confirmed(owns(&other)).is_none(), "another database, same end and epoch");
+    let released = authorized(&mine).confirmed(owns(&mine)).unwrap().released(Lsn(11)).unwrap();
     assert_eq!((released.database(), released.interval()), (DatabaseId([1; 16]), (Lsn(11), Lsn(11))));
 }

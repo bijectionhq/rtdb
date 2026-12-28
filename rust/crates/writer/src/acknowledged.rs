@@ -1,7 +1,7 @@
 //! Acknowledgment binds a nonempty interval of sealed writes to its exact end.
 //! The interior identity and stored-byte charge follow the write through Apply.
 //! Only the last accepted record supplies the distinct read-back hash.
-//! [`stored`] compares each frame with the record the log settled at its place, by position and plaintext commitment.
+//! [`stored`] compares each frame with the record the log settled at its place, by position and digest.
 //! [`Settled`] is the permanent evidence of the group (`dev/architecture/evidence.md`).
 
 #![allow(unexpected_cfgs)]
@@ -22,19 +22,18 @@ pub struct Cut {
 pub(crate) struct Frame<W> {
     pub(crate) write: W,
     pub(crate) charge: u64,
+    /// The digest that the header of the sealed record hides its body under.
     pub(crate) digest: [u8; 32],
-    /// The plaintext commitment of the record sealed from this write.
-    pub(crate) commit: [u8; 32],
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<W> Frame<W> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.write == write, out.digest == digest, out.charge > 0, out.commit == commit,
-        out.charge == if bytes.len() == 0 { 1 } else { bytes.len() as u64 },
+        out.write == write, out.digest == digest, out.charge > 0,
+        out.charge == if charge == 0 { 1 } else { charge },
     ))]
-    pub(crate) fn new(write: W, bytes: &[u8], digest: [u8; 32], commit: [u8; 32]) -> Self {
-        Self { write, charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }, digest, commit }
+    pub(crate) fn new(write: W, charge: u64, digest: [u8; 32]) -> Self {
+        Self { write, charge: if charge == 0 { 1 } else { charge }, digest }
     }
 }
 
@@ -76,7 +75,7 @@ verus! {
     /// The position a frame is appended at and the epoch its entry is written under.
     pub(crate) type Stamp = (Lsn, WriterEpoch);
 
-    /// `read` returns the position and the plaintext commitment that `model` names for each record.
+    /// `read` returns the position and the digest that `model` names for each record.
     pub(crate) open spec fn reads<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
         records: Seq<R>, read: Read, model: spec_fn(R) -> (Lsn, [u8; 32]),
     ) -> bool {
@@ -85,13 +84,13 @@ verus! {
             && #[trigger] call_ensures(read, (&records[i],), reply) ==> reply == model(records[i])
     }
 
-    /// Frame `i` is the record at place `i`: the same position and the same commitment.
+    /// Frame `i` is the record at place `i`: the same position and the same digest.
     pub(crate) open spec fn same_records<W, R>(
         frames: Seq<Frame<W>>, stamps: Seq<Stamp>, records: Seq<R>, model: spec_fn(R) -> (Lsn, [u8; 32]),
     ) -> bool {
         &&& frames.len() == records.len()
         &&& forall|i: int| 0 <= i < frames.len() ==>
-            model(#[trigger] records[i]) == (stamps[i].0, frames[i].commit)
+            model(#[trigger] records[i]) == (stamps[i].0, frames[i].digest)
     }
 
     impl<W> Acknowledged<W> {
@@ -253,7 +252,7 @@ impl Settled {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*left == *right)))]
-fn same_commit(left: &[u8; 32], right: &[u8; 32]) -> bool {
+fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
     let same = *left == *right;
     #[cfg(verus_keep_ghost)]
     proof! { if same { assert(*left =~= *right); } }
@@ -266,7 +265,7 @@ verus! {
 }
 
 /// Whether the frames are exactly the records the log settled, in order. The position and the epoch of a frame say
-/// which entry was judged; only the commitment says that this entry's bytes are the ones the keepers hold.
+/// which entry was judged; only the digest says that this entry's bytes are the ones the log holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     with Ghost(stamps): Ghost<Seq<Stamp>>
     requires
@@ -287,7 +286,7 @@ pub(crate) fn stored<W, R, Project: Fn(&W) -> (Lsn, WriterEpoch), Read: Fn(&R) -
             projects(frames@, project, stamps),
             forall|j: int| 0 <= j < records@.len() ==> #[trigger] call_requires(read, (&records@[j],)),
             forall|model: RecordReader<R>| #[trigger] reads(records@, read, model) ==>
-                forall|j: int| 0 <= j < i ==> model(#[trigger] records@[j]) == (stamps[j].0, frames@[j].commit),
+                forall|j: int| 0 <= j < i ==> model(#[trigger] records@[j]) == (stamps[j].0, frames@[j].digest),
         decreases frames@.len() - i,
     ))]
     while i < frames.len() {
@@ -303,7 +302,7 @@ pub(crate) fn stored<W, R, Project: Fn(&W) -> (Lsn, WriterEpoch), Read: Fn(&R) -
             assert forall|model: RecordReader<R>| #[trigger] reads(records@, read, model) implies
                 model(records@[i as int]) == (stored_at, held) by {}
         }
-        if at.0 != stored_at.0 || !same_commit(&frame.commit, &held) { return false; }
+        if at.0 != stored_at.0 || !same_digest(&frame.digest, &held) { return false; }
         i += 1;
     }
     true
@@ -387,7 +386,7 @@ pub(crate) fn belongs_to(cut: &Cut, database: DatabaseId, epoch: WriterEpoch) ->
 fn acknowledgment_carries_the_exact_nonempty_frame_interval() {
     let (own, other) = (DatabaseId([7; 16]), DatabaseId([8; 16]));
     let cut = |through| Cut { database: own, epoch: WriterEpoch(5), through: Lsn(through), offset: 3 };
-    let frame = |at, epoch| Frame::new((Lsn(at), WriterEpoch(epoch)), &[0, 1, 2], [81; 32], [71; 32]);
+    let frame = |at, epoch| Frame::new((Lsn(at), WriterEpoch(epoch)), 3, [81; 32]);
     let project = |write: &(Lsn, WriterEpoch)| *write;
     let tail = [93; 32];
     assert!(bind(cut(11), Lsn(10), vec![frame(11, 5)], tail, project).is_none());
@@ -397,7 +396,7 @@ fn acknowledgment_carries_the_exact_nonempty_frame_interval() {
     assert!(bind(cut(11), Lsn(11), vec![frame(10, 4), frame(11, 5)], tail, project).is_none());
     assert!(!admits_entry(Lsn(0), 0, Lsn(0), WriterEpoch(5), WriterEpoch(5)));
     let end = u64::MAX;
-    let frames = vec![frame(end - 1, 5), Frame::new((Lsn(end), WriterEpoch(5)), &[], [82; 32], [72; 32])];
+    let frames = vec![frame(end - 1, 5), Frame::new((Lsn(end), WriterEpoch(5)), 0, [82; 32])];
     let accepted = bind(cut(end), Lsn(end), frames, tail, project).unwrap();
     assert_eq!(accepted.before(), Lsn(end - 2));
     let settled = accepted.settled();
@@ -424,8 +423,8 @@ fn acknowledgment_carries_the_exact_nonempty_frame_interval() {
 fn an_acknowledgment_of_other_bytes_at_the_same_positions_is_not_this_groups() {
     let project = |write: &(Lsn, WriterEpoch)| *write;
     let read = |record: &(u64, [u8; 32])| (Lsn(record.0), record.1);
-    let frame = |at, digest, commit| Frame::new((Lsn(at), WriterEpoch(5)), &[1], [digest; 32], [commit; 32]);
-    let frames = [frame(10, 81, 1), frame(11, 82, 2)];
+    let frame = |at, digest| Frame::new((Lsn(at), WriterEpoch(5)), 1, [digest; 32]);
+    let frames = [frame(10, 1), frame(11, 2)];
     assert!(stored(&frames, &[(10, [1; 32]), (11, [2; 32])], project, read));
     assert!(!stored(&frames, &[(10, [9; 32]), (11, [2; 32])], project, read), "an interior entry was replaced");
     assert!(!stored(&frames, &[(10, [2; 32]), (11, [1; 32])], project, read), "two entries changed places");

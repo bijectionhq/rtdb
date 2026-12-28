@@ -1,0 +1,163 @@
+//! The latest bound on trusted time that a writer holds, and whether its log records it yet.
+//!
+//! The log answers an append without a time, so each bound comes from a reading that the writer asked for. A bound that the
+//! log does not record yet goes into the next entry, so the writer that comes after this one decides under no earlier time.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use rtdb_domain::{lapse::{DurableTimeFact, SafeLowerBound, WitnessedLower}, time::TimeWindow};
+use rtdb_storage_encoding::coord::Lsn;
+use rtdb_tx::record_codec::FoldedWitness;
+
+#[derive(Default)]
+pub struct WitnessedTime {
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    latest: Option<SafeLowerBound>,
+    /// The newest reading that no committed entry carries. It is at or above each earlier one, so it stands for them all.
+    pending: Option<Pending>,
+}
+
+struct Pending {
+    folded: FoldedWitness,
+    /// The position of the entry in flight that carries it. An entry that is withdrawn leaves the reading here. A later entry
+    /// commits only behind that one, so it needs no copy.
+    carried_at: Option<Lsn>,
+}
+
+impl State {
+    fn raise(&mut self, bound: Option<SafeLowerBound>) {
+        self.latest = match (self.latest, bound) {
+            (Some(held), Some(bound)) => Some(held.max_floor(bound)),
+            (held, bound) => held.or(bound),
+        };
+    }
+
+    /// Raises the floor to what a replay knows: the newest fact among the entries that it read, and the bound that its head
+    /// folded. A replay from a later root reads fewer entries, so either one can be the later.
+    fn resume(&mut self, replayed: Option<DurableTimeFact>, head: Option<WitnessedLower>) {
+        self.raise(replayed.and_then(|fact| SafeLowerBound::from_widened(fact.safe_lower_us(), fact.widened_under())));
+        self.raise(head.and_then(|bound| SafeLowerBound::from_widened(bound.as_micros(), rtdb_domain::lapse::ClockBounds::DEFAULT)));
+    }
+}
+
+impl WitnessedTime {
+    fn state(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    /// Takes a reading that was asked for after `through` was acknowledged. The bound never falls: a later reading can only
+    /// know less.
+    pub(crate) fn observe(&self, through: Lsn, window: TimeWindow) {
+        let Some(folded) = FoldedWitness::sampled(through, window) else { return };
+        let mut state = self.state();
+        if state.latest.is_some_and(|held| held.as_micros() >= folded.safe_lower().as_micros()) { return; }
+        state.raise(Some(folded.safe_lower()));
+        state.pending = Some(Pending { folded, carried_at: None });
+    }
+
+    /// The reading that an entry sealed at `at` folds. An entry that is sealed again folds the same one.
+    pub(crate) fn unfolded(&self, at: Lsn) -> Vec<FoldedWitness> {
+        let mut state = self.state();
+        let Some(pending) = state.pending.as_mut().filter(|pending| pending.carried_at.is_none_or(|carrier| carrier == at))
+            else { return Vec::new() };
+        pending.carried_at = Some(at);
+        vec![pending.folded.clone()]
+    }
+
+    /// The entries at `from..=through` committed.
+    pub(crate) fn committed(&self, from: Lsn, through: Lsn) {
+        let mut state = self.state();
+        if state.pending.as_ref().is_some_and(|pending| pending.carried_at.is_some_and(|at| (from..=through).contains(&at))) {
+            state.pending = None;
+        }
+    }
+
+    /// The entry at `at` was sealed again without a reading.
+    pub(crate) fn uncarry(&self, at: Lsn) {
+        if let Some(pending) = &mut self.state().pending { pending.carried_at = pending.carried_at.filter(|carrier| *carrier != at); }
+    }
+
+    /// The entries above `head` were withdrawn. Their reading goes into a later one.
+    pub(crate) fn discard_carried_above(&self, head: Lsn) {
+        if let Some(pending) = &mut self.state().pending { pending.carried_at = pending.carried_at.filter(|carrier| *carrier <= head); }
+    }
+
+    /// Resumes from what a replay of the committed log knows of time. A reading that the log records already is not folded
+    /// again.
+    pub(crate) fn resume(&self, replayed: Option<DurableTimeFact>, head: Option<WitnessedLower>) {
+        let mut state = self.state();
+        state.resume(replayed, head);
+        let recorded = replayed.map(|fact| fact.safe_lower_us()).max(head.map(WitnessedLower::as_micros));
+        state.pending = state.pending.take()
+            .filter(|pending| recorded.is_none_or(|bound| bound < pending.folded.safe_lower().as_micros()))
+            .map(|pending| Pending { carried_at: None, ..pending });
+    }
+
+    /// The bound that the next entry folds.
+    pub(crate) fn pending_lower(&self) -> Option<SafeLowerBound> {
+        self.state().pending.as_ref().map(|pending| pending.folded.safe_lower())
+    }
+
+    pub(crate) fn latest_safe_lower(&self) -> Option<SafeLowerBound> { self.state().latest }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reading(lower: u64) -> TimeWindow { TimeWindow::from_bound(lower, 50).unwrap() }
+
+    fn pending(time: &WitnessedTime) -> Option<i64> { time.pending_lower().map(SafeLowerBound::as_micros) }
+
+    #[test]
+    fn a_reading_goes_into_one_entry_at_a_time_until_that_one_commits() {
+        let time = WitnessedTime::default();
+        time.observe(Lsn(4), reading(1_000));
+        assert_eq!(time.unfolded(Lsn(5)).len(), 1);
+        assert_eq!(time.unfolded(Lsn(5)).len(), 1, "a frame that is sealed again carries it again");
+        assert!(time.unfolded(Lsn(6)).is_empty(), "the entry before it carries the reading");
+        time.discard_carried_above(Lsn(4));
+        time.committed(Lsn(5), Lsn(5));
+        assert_eq!(pending(&time), Some(1_000), "the entry that carried it was withdrawn");
+
+        assert_eq!(time.unfolded(Lsn(5)).len(), 1);
+        time.committed(Lsn(5), Lsn(7));
+        assert_eq!(pending(&time), None);
+        assert!(time.unfolded(Lsn(8)).is_empty());
+        assert_eq!(time.latest_safe_lower().map(SafeLowerBound::as_micros), Some(1_000));
+    }
+
+    #[test]
+    fn an_earlier_reading_neither_lowers_the_bound_nor_replaces_the_pending_one() {
+        let time = WitnessedTime::default();
+        time.observe(Lsn(4), reading(2_000));
+        time.observe(Lsn(5), reading(900));
+        assert_eq!(pending(&time), Some(2_000));
+        assert_eq!(time.latest_safe_lower().map(SafeLowerBound::as_micros), Some(2_000));
+    }
+
+    #[test]
+    fn a_newer_reading_is_not_folded_by_the_entry_that_carried_the_older_one() {
+        let time = WitnessedTime::default();
+        time.observe(Lsn(4), reading(1_000));
+        assert_eq!(time.unfolded(Lsn(5)).len(), 1);
+        time.observe(Lsn(4), reading(2_000));
+        time.committed(Lsn(5), Lsn(5));
+        assert_eq!(pending(&time), Some(2_000));
+    }
+
+    #[test]
+    fn a_replay_that_read_the_reading_back_settles_it_and_an_older_replay_does_not() {
+        let time = WitnessedTime::default();
+        time.observe(Lsn(4), reading(2_000));
+        let fact = |lower| DurableTimeFact::from_persisted(lower, None, rtdb_domain::lapse::ClockBounds::DEFAULT);
+        time.resume(fact(1_500), None);
+        assert_eq!(pending(&time), Some(2_000));
+        time.resume(fact(2_000), None);
+        assert_eq!(pending(&time), None);
+        time.resume(None, None);
+        assert_eq!(time.latest_safe_lower().map(SafeLowerBound::as_micros), Some(2_000));
+    }
+}

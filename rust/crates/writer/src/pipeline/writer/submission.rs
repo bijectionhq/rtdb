@@ -214,13 +214,12 @@ impl GroupBudget {
 /// positions when it is sent, in position order, and is published when it lands, oldest first, each write answered
 /// with its own receipt.
 ///
-/// - The seat bounds the batches in flight (`LogConfig::pipeline_depth`): a send it refuses `Busy` claims nothing, and
-///   the burst sends it again once the oldest batch in flight returned, or, with none in flight, once the seat is ready.
-/// - A group that must finish after a roll in place holds later sends.
-/// - When a batch fails, every later batch in flight fails behind it. If no member holds any of them, they are sent
-///   again, once per burst, as prepared, from the first one's position, where the log rewound its claims; a batch
-///   refused `Gap` meanwhile is sent after them. Otherwise each later batch's writes are withdrawn (definite) or unknown,
-///   and the writer recovers once, reading the end the reseal settled every batch at, and appends again after it.
+/// - The writer bounds the batches in flight ([`APPEND_WINDOW`]). The log itself waits for room, and takes them in order.
+/// - A batch that found the log at a roll is sealed again for the new generation, with every batch behind it.
+/// - When a batch fails, every later batch in flight fails behind it. If the log holds none of them, they are sent
+///   again from the first one's position, as prepared: after a roll always, and after another refusal once per burst. A batch
+///   refused meanwhile is sent after them. Otherwise each later batch's writes are withdrawn (definite) or unknown,
+///   and the writer recovers once, settles every claim, and appends again after the end of the log.
 pub(super) async fn burst(
     database: &mut WriterCore,
     status: &Observations,
@@ -232,8 +231,7 @@ pub(super) async fn burst(
     first: Work,
     turn: Turn<'_>,
 ) {
-    let pipeline_depth = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
-        .map_or(0, |capacity| capacity.pipeline_depth().get());
+    let pipeline_depth = APPEND_WINDOW.batches;
     let clock = database.monotonic();
     let started = clock.now();
     let mut time = BurstTime::default();
@@ -286,9 +284,8 @@ async fn drive(
     let mut admitted = 0usize;
     let mut pending_first: Option<(Box<Work>, usize, Tick)> = Some((first, intake.limit(0), deciding));
     let mut stage: BurstStage<Authority, Preparing, Work, AttemptError> = BurstStage::Idle;
-    // Batches prepared and not claimed yet, in position order: refused `Busy` or `Gap`, or sent again after a failure.
+    // Batches prepared and not claimed yet, in position order: refused behind others, or sent again after a failure.
     let mut unclaimed: VecDeque<(Vec<Work>, Prepared)> = VecDeque::new();
-    let mut evidence = EvidenceArchiver::default();
     let mut flight: VecDeque<InFlight> = VecDeque::new();
     let mut resent = false;
     let mut input_open = true;
@@ -301,10 +298,7 @@ async fn drive(
             publish_decided(database, status, &mut staged);
             FrontierEvent::Decided.report(database, submitted(&flight));
         }
-        while stage.can_dispatch(flight.len(), pipeline_depth, flight.back().is_some_and(|batch| batch.sent.holds))
-            && database.db_log.seat().and_then(|seat| seat.log.append_capacity())
-                .is_none_or(|capacity| capacity.can_dispatch(flight.len(), flight_bytes(&flight)))
-        {
+        while stage.can_dispatch(flight.len(), pipeline_depth) && APPEND_WINDOW.has_room(flight.len(), flight_bytes(&flight)) {
             // A record the decision stage appended on its own moved the log past the authority kept from the last landing.
             if intake_step::append_idle(!flight.is_empty(), !unclaimed.is_empty())
                 && let (Some(authority), Some(front)) = (stage.authority(), staged.front())
@@ -365,10 +359,8 @@ async fn drive(
             let through = batch.cut.through;
             let encoded_group_bytes = batch.charge();
             if tracing::event_enabled!(target: "rtdb::writer::commit", tracing::Level::DEBUG) {
-                let in_flight_byte_budget = database.db_log.seat().and_then(|seat| seat.log.append_capacity())
-                    .map_or(0, |capacity| capacity.in_flight_byte_budget());
                 tracing::debug!(target: "rtdb::writer::commit", encoded_group_bytes,
-                    in_flight_byte_budget, pending_groups = flight.len() as u64);
+                    in_flight_byte_budget = APPEND_WINDOW.bytes, pending_groups = flight.len() as u64);
             }
             #[cfg(feature = "test-support")]
             #[allow(clippy::indexing_slicing, reason = "The condition counts two members in both lists.")]
@@ -377,8 +369,8 @@ async fn drive(
             {
                 let _ = observe.send(std::array::from_fn(|i| PreparedMember {
                     key: waiters[i].request.key.clone(),
-                    position: batch.records[i].0,
-                    commitment: batch.records[i].1.plain_commit,
+                    position: batch.records[i].at,
+                    commitment: batch.records[i].digest,
                     retained_charge: batch.member_charge(i),
                 }));
             }
@@ -388,7 +380,7 @@ async fn drive(
                 break;
             };
             let writer_epoch = authority.writer_epoch;
-            let sending = authority.send(batch, AppendKind::Submits).await;
+            let sending = authority.send(batch).await;
             match sending {
                 Sending::Sent(sent) => {
                     let group_size = waiters.len();
@@ -405,12 +397,12 @@ async fn drive(
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size, batches_in_flight = flight.len(), pipeline_depth);
                 }
-                Sending::Busy(batch) => {
-                    stage.on_send_busy(waiters, batch, !flight.is_empty(), &mut unclaimed);
+                Sending::Refused(error, Some(batch)) => {
+                    stage.on_send_refused(waiters, *batch, error, !flight.is_empty(), &mut unclaimed);
                     break;
                 }
-                Sending::Refused(error, batch) => {
-                    stage.on_send_refused(waiters, batch, error, !flight.is_empty(), &mut unclaimed);
+                Sending::Refused(error, None) => {
+                    stage.stop(waiters, error);
                     break;
                 }
             }
@@ -430,19 +422,8 @@ async fn drive(
                 joined.withdraw_held();
                 return;
             }
-            if !unclaimed.is_empty() && let Some(authority) = stage.authority() {
-                let waiting = clock.now();
-                let room = authority.room().await;
-                time.capacity += clock.now() - waiting;
-                if let Err(error) = room {
-                    // The command that asked goes ahead of the writes in the queue, which would find no room either.
-                    if pending.is_none() { *pending = controls.try_recv().ok(); }
-                    stage.stop(Vec::new(), error);
-                }
-                tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
-                    log_wait_us = clock.now().duration_since(waiting).as_secs_f64() * 1_000_000.0);
-                continue;
-            }
+            // Nothing is in flight, so what waits is sent now.
+            if !unclaimed.is_empty() { continue; }
         }
         let limit = if intake_step::intake_open(
             stage.allows_intake(), pending.is_some(), barrier.is_some(), !side.held.is_empty(),
@@ -515,14 +496,6 @@ async fn drive(
                 classify_submission(submission, &side, barrier, &mut pending_first, limit, deciding, &mut input_open);
                 BurstWake::Continue
             }
-            archived = evidence.ready(), if evidence.is_active() => {
-                time.quorum += clock.now() - waiting;
-                if let Err(error) = archived {
-                    tracing::warn!(database = %database.options.database, code = %error.code.name,
-                        "The background archive of seal packs failed; the packs stay owed until the next full pack or the roll keeps them");
-                }
-                BurstWake::Continue
-            }
         };
         let landed = match wake {
             BurstWake::Landed(landed) => landed,
@@ -576,11 +549,7 @@ async fn drive(
                 return;
             }
         };
-        let (receipts, full_evidence) = applied.into_parts();
-        let mut answers = receipts.slots();
-        if let Some(work) = full_evidence {
-            evidence.enqueue(work);
-        }
+        let mut answers = applied.slots();
         status.publish(database);
         tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
             through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
@@ -610,7 +579,7 @@ async fn drive(
 fn publish_staged_burst_boxed<'a>(
     database: &'a mut WriterCore,
     logged: LoggedGroup,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = std::result::Result<(Vec<Work>, AppliedGroup), (Vec<Work>, Anomaly)>> + Send + 'a>> {
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = std::result::Result<(Vec<Work>, Published), (Vec<Work>, Anomaly)>> + Send + 'a>> {
     Box::pin(async move { database.writes().publish_staged_burst(logged).await })
 }
 
@@ -677,7 +646,7 @@ async fn drain_failed_appends(
     database: &WriterCore, flight: &mut VecDeque<InFlight>, waiters: Vec<Work>, failed: AppendFailed,
     claimed: Option<(WriterEpoch, Lsn)>, time: &mut BurstTime, clock: &dyn bijection_effects::Monotonic,
 ) -> (Vec<(Vec<Work>, AppendFailed)>, Vec<Ended>) {
-    // Every later batch in flight fails behind it, in position order (API-v1 §5.4).
+    // Every later batch in flight fails behind it, in position order.
     let mut failures = vec![(waiters, failed)];
     while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
         let waiting = clock.now();
@@ -762,13 +731,16 @@ fn handle_append_failure<'a>(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
     Box::pin(async move {
         let (failures, ends) = drain_failed_appends(database, flight, waiters, failed, claimed, time, clock).await;
-        if sends_again(&ends, *resent, stage.is_stopped()) {
+        // The log took none of them because it rolled. That is no refusal, so it does not use up the one retry of the burst.
+        let rolled = failures.iter().any(|(_, failed)| matches!(failed, AppendFailed::Rolled(_)));
+        if sends_again(&ends, *resent && !rolled, stage.is_stopped()) {
+            if rolled && let Some(seat) = database.db_log.seat() { seat.adopt_generation(); }
             reopen_after_refusal(database, stage, unclaimed).await;
             let again: Vec<_> = failures.into_iter().filter_map(|(waiters, failed)| match failed {
-                AppendFailed::Definite { batch, .. } => Some((waiters, *batch)),
+                AppendFailed::Definite { batch, .. } | AppendFailed::Rolled(batch) => Some((waiters, *batch)),
                 AppendFailed::Unknown(_) => None,
             }).collect();
-            *resent = true;
+            *resent |= !rolled;
             for batch in again.into_iter().rev() {
                 unclaimed.push_front(batch);
             }
@@ -782,14 +754,13 @@ fn handle_append_failure<'a>(
 
 fn ended(failed: &AppendFailed) -> Ended {
     match failed {
-        AppendFailed::Definite { error: AttemptError::SegmentLog(SegmentLogError::Refused), .. } => Ended::Spent,
-        AppendFailed::Definite { .. } => Ended::Absent,
+        AppendFailed::Definite { .. } | AppendFailed::Rolled(_) => Ended::Absent,
         AppendFailed::Unknown(_) => Ended::MayHold,
     }
 }
 
-/// The reply to a write whose batch was in flight behind one that failed (Logkeeper API-v1 §5.4): withdrawn when no
-/// member holds its batch, and unknown, never refused, when one may.
+/// The reply to a write whose batch was in flight behind one that failed: withdrawn when the log
+/// does not hold its batch, and unknown, never refused, when it may.
 fn failed_behind(failed: AppendFailed) -> Anomaly {
     match write_state(ended(&failed)).effect() {
         OutcomeEffect::NotApplied => withdrawn(),

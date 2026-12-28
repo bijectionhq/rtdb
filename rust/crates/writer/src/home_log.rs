@@ -1,0 +1,302 @@
+//! The log of one database as its writer, its readers and its passes share it.
+//!
+//! The backend owns ordering, rolls and takeover. What stays here is what only this process knows: the generation that the
+//! writer decided under, the sends that have not answered, and each claim whose outcome is unknown.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use futures::FutureExt;
+use rtdb_domain::time::TimeOracle;
+use rtdb_log::{
+    AppendBatch, AppendOutcome, Claim, Generation, MutationError, RtdbLog, Settlement, State, StorageRefusal, VerifiedAppend, Writer,
+};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
+use rtdb_tx::record_codec::RecordCodec;
+use rtdb_value::error::{Anomaly, Result};
+use tokio::sync::{Notify, oneshot};
+
+use crate::witnessed_time::WitnessedTime;
+
+/// The authority of one tenure of a writer: the epoch of the generation that its takeover won. It stands until the writer
+/// leaves the seat. A roll moves the generation, whose epoch its records carry, and never the authority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AppendAuthority {
+    pub epoch: WriterEpoch,
+}
+
+impl AppendAuthority {
+    fn won(generation: Generation) -> Self { Self { epoch: generation.epoch() } }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixture(epoch: u64) -> Self { Self { epoch: WriterEpoch(epoch) } }
+}
+
+#[derive(Clone)]
+pub struct HomeLog {
+    log: Arc<dyn RtdbLog>,
+    codec: RecordCodec,
+    seat: Option<Arc<LogSeat>>,
+}
+
+impl HomeLog {
+    pub(crate) fn new(log: Arc<dyn RtdbLog>, codec: RecordCodec) -> Self { Self { log, codec, seat: None } }
+
+    pub fn log(&self) -> &Arc<dyn RtdbLog> { &self.log }
+    pub fn codec(&self) -> &RecordCodec { &self.codec }
+    pub fn database(&self) -> uuid::Uuid { self.codec.database() }
+    pub fn database_id(&self) -> DatabaseId { self.codec.database_id() }
+    pub(crate) fn seat(&self) -> Option<&Arc<LogSeat>> { self.seat.as_ref() }
+
+    pub(crate) fn seated(&self, seat: LogSeat) -> Self { Self { seat: Some(Arc::new(seat)), ..self.clone() } }
+
+    /// Has the genesis of this log state `birth`.
+    pub(crate) fn set_fork_birth(&mut self, birth: rtdb_history::lineage::ForkedBirth) {
+        self.codec = self.codec.clone().with_fork_birth(birth);
+    }
+
+    pub(crate) async fn state(&self) -> Result<State> {
+        self.log.state(self.database_id()).await.map_err(StorageRefusal::anomaly)?
+            .ok_or_else(|| Anomaly::gone("The database has no log"))
+    }
+
+    pub(crate) async fn tip(&self) -> Result<Lsn> { self.log.tip(self.database_id()).await.map_err(StorageRefusal::anomaly) }
+}
+
+/// The present hold of this process on the log, with what it does not know yet of its own appends.
+pub struct LogSeat {
+    writer: Writer,
+    tenure: AppendAuthority,
+    log: Arc<dyn RtdbLog>,
+    pub(crate) witnessed: Arc<WitnessedTime>,
+    held: Mutex<Held>,
+    /// A send answered.
+    answered: Notify,
+}
+
+struct Held {
+    /// The generation that the writer seals its frames under. The backend can already hold a newer one after a roll.
+    generation: Generation,
+    sending: usize,
+    /// In the order of their positions.
+    unsettled: Vec<Claim>,
+    /// The seat takes no more appends.
+    closed: bool,
+}
+
+/// What became of one batch.
+#[must_use]
+#[derive(Debug)]
+pub(crate) enum Landing {
+    Committed(VerifiedAppend),
+    /// The log holds none of it.
+    Refused(StorageRefusal),
+    /// The log holds none of it, and its frames have to be sealed again under the generation that the seat holds now.
+    Rolled,
+    /// The log may hold it. The seat keeps the claim.
+    Unknown,
+}
+
+/// Why the claims of a seat are not settled.
+#[derive(Debug)]
+pub(crate) enum Unsettled {
+    /// The log does not know yet, so the claim is asked again.
+    Pending(Anomaly),
+    /// No later question can decide the claim here: the log was lost, or another writer has it.
+    Never(Anomaly),
+    /// The log contradicts its own evidence.
+    Corrupted(Anomaly),
+}
+
+/// A batch that was sent. Its outcome reaches the seat also when nobody waits for it here.
+pub(crate) struct InFlight(oneshot::Receiver<Landing>);
+
+impl InFlight {
+    /// A send that ended without an answer can have landed.
+    pub(crate) async fn landed(self) -> Landing { self.0.await.unwrap_or(Landing::Unknown) }
+}
+
+/// Counts a send until its outcome is with the seat. A send that ends without one leaves a batch that no claim names, so the
+/// seat takes no more appends: only the fence of the next writer decides that batch.
+struct Sending {
+    seat: Arc<LogSeat>,
+    observed: bool,
+}
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        let mut held = self.seat.held();
+        held.sending -= 1;
+        held.closed |= !self.observed;
+        drop(held);
+        self.seat.answered.notify_waiters();
+    }
+}
+
+impl LogSeat {
+    pub(crate) fn new(log: Arc<dyn RtdbLog>, writer: Writer, witnessed: Arc<WitnessedTime>) -> Self {
+        let generation = writer.generation();
+        let held = Mutex::new(Held { generation, sending: 0, unsettled: Vec::new(), closed: false });
+        Self { writer, tenure: AppendAuthority::won(generation), log, witnessed, held, answered: Notify::new() }
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> { self.held.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    pub(crate) fn database(&self) -> DatabaseId { self.writer.database() }
+    pub(crate) fn log(&self) -> &Arc<dyn RtdbLog> { &self.log }
+    pub(crate) fn generation(&self) -> Generation { self.held().generation }
+    pub(crate) fn authority(&self) -> AppendAuthority { self.tenure }
+
+    /// Whether the backend rolled past the generation that the writer seals under.
+    pub(crate) fn rolled(&self) -> bool { self.writer.generation() != self.generation() }
+
+    /// Whether this seat surely has the log now. `false` proves nothing.
+    pub(crate) fn leads(&self) -> bool { !self.held().closed && !self.rolled() && self.writer.leads() }
+
+    /// Whether this seat sent what `append` names and still takes appends.
+    pub(crate) fn owns(&self, append: &VerifiedAppend) -> bool {
+        !self.closed() && append.cursor().database() == self.database()
+    }
+
+    /// Whether the log may hold a batch that the writer was told nothing of.
+    pub(crate) fn in_doubt(&self) -> bool {
+        let held = self.held();
+        held.sending > 0 || !held.unsettled.is_empty()
+    }
+
+    /// Takes no more appends. What was sent stays sent.
+    pub(crate) fn close(&self) { self.held().closed = true; }
+
+    pub(crate) fn closed(&self) -> bool { self.held().closed }
+
+    /// Sends `batch` behind every batch that was sent before it.
+    pub(crate) fn send(self: &Arc<Self>, generation: Generation, batch: AppendBatch) -> std::result::Result<InFlight, StorageRefusal> {
+        {
+            let mut held = self.held();
+            if held.closed { return Err(StorageRefusal::Fenced); }
+            held.sending += 1;
+        }
+        let mut sending = Sending { seat: Arc::clone(self), observed: false };
+        let (tell, told) = oneshot::channel();
+        let mut work = async move {
+            let outcome = sending.seat.writer.append_on(generation, batch).await;
+            let landing = sending.seat.observe(outcome);
+            sending.observed = true;
+            drop(sending);
+            drop(tell.send(landing));
+        }.boxed();
+        // The backend takes appends in the order in which they are first polled. The rest runs in a task of its own, so a
+        // caller that leaves loses no claim.
+        if (&mut work).now_or_never().is_none() { drop(rtdb_effects::task::spawn(work)); }
+        Ok(InFlight(told))
+    }
+
+    fn observe(&self, outcome: AppendOutcome) -> Landing {
+        match outcome {
+            AppendOutcome::Committed(verified) => Landing::Committed(verified),
+            AppendOutcome::Refused(why) => Landing::Refused(why),
+            AppendOutcome::NeedsRoll(_) => Landing::Rolled,
+            AppendOutcome::Unknown(claim) => {
+                let mut held = self.held();
+                let place = held.unsettled.partition_point(|earlier| earlier.at() < claim.at());
+                held.unsettled.insert(place, claim);
+                Landing::Unknown
+            }
+        }
+    }
+
+    /// Resolves once every send has answered.
+    pub(crate) async fn quiet(&self) {
+        loop {
+            let answered = self.answered.notified();
+            tokio::pin!(answered);
+            answered.as_mut().enable();
+            if self.held().sending == 0 { return; }
+            answered.await;
+        }
+    }
+
+    /// Settles every claim, and answers the last position that a settled one landed at. A claim leaves the seat only with a
+    /// verdict that decides it, so an interrupted or refused settlement asks again.
+    pub(crate) async fn settle(&self) -> std::result::Result<Option<Lsn>, Unsettled> {
+        self.quiet().await;
+        if self.closed() { return Err(Unsettled::Never(StorageRefusal::Fenced.anomaly())); }
+        let mut landed = None;
+        loop {
+            let Some(claim) = self.held().unsettled.first().cloned() else { return Ok(landed) };
+            match self.writer.settle(&claim).await.map_err(unsettled)? {
+                Settlement::Admitted => landed = Some(claim.through()),
+                Settlement::Excluded => {}
+                Settlement::Undecided => return Err(Unsettled::Pending(StorageRefusal::Transient.anomaly())),
+                Settlement::DeclaredLoss { .. } => return Err(Unsettled::Never(StorageRefusal::Gone.anomaly())),
+            }
+            self.held().unsettled.remove(0);
+        }
+    }
+
+    /// Takes the generation that the backend holds now for the writer to seal under. The caller has nothing in flight.
+    pub(crate) fn adopt_generation(&self) -> Generation {
+        let generation = self.writer.generation();
+        self.held().generation = generation;
+        generation
+    }
+
+    /// Refuses where the log names another writer than the generation that this seat seals under.
+    pub(crate) async fn require_current(&self) -> std::result::Result<Generation, StorageRefusal> {
+        let generation = self.generation();
+        match self.log.state(self.database()).await? {
+            Some(State::Writing(current)) if current == generation && !self.closed() => Ok(generation),
+            _ => Err(StorageRefusal::Fenced),
+        }
+    }
+
+    /// Puts the log at rest on the image that `digest` names. The caller stored the image first.
+    pub(crate) async fn park(&self, through: Lsn, digest: [u8; 32]) -> std::result::Result<(), MutationError> {
+        self.writer.park(through, digest).await
+    }
+}
+
+fn unsettled(error: MutationError) -> Unsettled {
+    match error {
+        MutationError::Unknown => Unsettled::Pending(StorageRefusal::Transient.anomaly()),
+        MutationError::Refused(why) => match why {
+            StorageRefusal::Transient => Unsettled::Pending(why.anomaly()),
+            StorageRefusal::IntegrityFault => Unsettled::Corrupted(why.anomaly()),
+            _ => Unsettled::Never(why.anomaly()),
+        },
+    }
+}
+
+/// Whether the refusal says that this writer may write no more: another one took its place, its rights are gone, or its
+/// database ended.
+pub(crate) fn ends_writer(refusal: StorageRefusal) -> bool {
+    matches!(refusal, StorageRefusal::Fenced | StorageRefusal::Unauthorized | StorageRefusal::Gone | StorageRefusal::NotFound)
+}
+
+impl TimeOracle for HomeLog {
+    fn time_window(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<rtdb_domain::time::TimeWindow>> + Send + '_>> {
+        self.log.time_window()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_transient_or_unanswered_settlement_is_asked_again() {
+        assert!(matches!(unsettled(MutationError::Unknown), Unsettled::Pending(_)));
+        assert!(matches!(unsettled(MutationError::Refused(StorageRefusal::Transient)), Unsettled::Pending(_)));
+        assert!(matches!(unsettled(MutationError::Refused(StorageRefusal::IntegrityFault)), Unsettled::Corrupted(_)));
+        for never in [StorageRefusal::Fenced, StorageRefusal::Gone, StorageRefusal::Unauthorized] {
+            assert!(matches!(unsettled(MutationError::Refused(never)), Unsettled::Never(_)));
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_one_batch_does_not_end_the_writer() {
+        for why in [StorageRefusal::Transient, StorageRefusal::TooLarge { max: 1 }, StorageRefusal::OutOfOrder { next: Lsn(4) }] {
+            assert!(!ends_writer(why), "{why:?}");
+        }
+        assert!(ends_writer(StorageRefusal::Fenced));
+    }
+}

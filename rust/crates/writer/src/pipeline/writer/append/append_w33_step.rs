@@ -1,4 +1,4 @@
-//! What a group concludes from each write that it takes: whose work it is, what it arms and where an idle beacon stands.
+//! What a group concludes from each write that it takes: whose work it is, what it arms and how it is sealed.
 //!
 //! `verification/verus/w33_c03_steps` mounts this file and `rust/crates/writer` verifies it in place.
 
@@ -49,12 +49,6 @@ pub(super) fn is_single(writes: usize) -> bool {
     writes == 1
 }
 
-/// Whether an idle beacon may stand in its group: alone, and not as the genesis of a segment.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> writes == 1 && !genesis))]
-pub(super) fn admits_idle(writes: usize, genesis: bool) -> bool {
-    writes == 1 && !genesis
-}
-
 /// Whether a group fills the log as work of a client.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> application || command))]
 pub(super) fn is_client_work(application: bool, command: bool) -> bool {
@@ -67,25 +61,18 @@ pub(super) fn is_erasure_work(command: bool, reserved: bool) -> bool {
     !command && reserved
 }
 
-pub(super) enum Encoding<T> {
-    Idle(T),
+pub(super) enum Encoding {
     Genesis,
     Continuing,
-    InvalidIdle,
     InvalidGenesis,
 }
 
-/// An idle sample takes precedence over genesis, but the combination is invalid.
+/// A genesis record is alone in its batch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match idle {
-        Some(sample) => if writes == 1 && !genesis { Encoding::Idle(sample) } else { Encoding::InvalidIdle },
-        None => if !genesis { Encoding::Continuing } else if writes == 1 { Encoding::Genesis } else { Encoding::InvalidGenesis },
-    },
+    out is Continuing <==> !genesis,
+    out is Genesis <==> genesis && writes == 1,
 ))]
-pub(super) fn encoding<T>(writes: usize, idle: Option<T>, genesis: bool) -> Encoding<T> {
-    if let Some(sample) = idle {
-        return if admits_idle(writes, genesis) { Encoding::Idle(sample) } else { Encoding::InvalidIdle };
-    }
+pub(super) fn encoding(writes: usize, genesis: bool) -> Encoding {
     if !genesis { return Encoding::Continuing; }
     if is_single(writes) { Encoding::Genesis } else { Encoding::InvalidGenesis }
 }
