@@ -9991,12 +9991,12 @@ rust/crates/cow-tree/src/lib.rs	visit_page	shell	IO, buffer-pool, and tree trave
 rust/crates/cow-tree/src/lib.rs	visit_prefix	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step
 rust/crates/cow-tree/src/lib.rs	write	shell	IO, buffer-pool, and tree traversal wrapper delegating page budgets, bounds, diff, and walk decisions to cow_tree_step
 rust/crates/crypto/src/cbor.rs	str	shell	std::str::from_utf8 boundary over verified Reader::part(Kind::Text)
-rust/crates/crypto/src/keyed_hmac.rs	begin	shell	Opens a fresh HMAC context for the key.
-rust/crates/crypto/src/keyed_hmac.rs	end	shell	Returns the signature from the HMAC context.
+rust/crates/crypto/src/keyed_hmac.rs	begin	shell	Calls HmacSha256::context to start an independent stream under the supplied key.
+rust/crates/crypto/src/keyed_hmac.rs	end	shell	Consumes HmacSha256Context and returns its sign result unchanged.
 rust/crates/crypto/src/keyed_hmac.rs	place	shell	Binds the key to sign_parts and delegates all framing to place_with.
 rust/crates/crypto/src/keyed_hmac.rs	row	shell	Binds the key to sign_parts and delegates all framing to row_with.
 rust/crates/crypto/src/keyed_hmac.rs	sign_parts	shell	Streams each supplied slice to a fresh provider context in array order and finishes it once.
-rust/crates/crypto/src/keyed_hmac.rs	take	shell	Passes a message fragment to the HMAC context.
+rust/crates/crypto/src/keyed_hmac.rs	take	shell	Forwards the entire slice, including an empty slice, to HmacSha256Context::update.
 rust/crates/crypto/src/keyed_hmac.rs	value	shell	Binds the key to sign_parts and delegates all framing to value_with.
 rust/crates/crypto/src/local.rs	derive	shell	signs the message of the step with the secret and takes the result as an Ed25519 seed
 rust/crates/crypto/src/local.rs	public	shell	reads the public half of the key pair
@@ -10032,20 +10032,20 @@ rust/crates/crypto/src/sign.rs	serialize	shell	serde Serialize adapter for Publi
 rust/crates/crypto/src/sign.rs	spki	shell	returns cloned SPKI bytes from public_key()
 rust/crates/crypto/src/sign.rs	verify	shell	thin aws-lc-rs UnparsedPublicKey::verify boundary
 rust/crates/crypto/src/sign.rs	verify_cose_signature	shell	selects fixed-width aws-lc-rs algorithm and calls verify
-rust/crates/crypto/src/sign.rs	verify_der_signature	shell	verify decides under the algorithm of the key; open callees: verify (this file), der_signature (this file)
-rust/crates/crypto/src/signed.rs	attach	shell	checks payload size via verified sign_step::payload_fits and builds envelope via verified envelope_step::parts
+rust/crates/crypto/src/sign.rs	verify_der_signature	shell	Passes the key’s DER verification algorithm, message and signature to the provider through verify.
+rust/crates/crypto/src/signed.rs	attach	shell	Prepared forwards its header and payload to from_envelope. Signed parses detached parts with envelope_step::parts and checks the encoded payload with sign_step::payload_fits before calling from_envelope.
 rust/crates/crypto/src/signed.rs	attach_der	shell	checks algorithm via verified sign_step::der_signature_allowed and converts DER via verified der_step::raw_signature
 rust/crates/crypto/src/signed.rs	check_size	shell	delegates envelope length bound to verified sign_step::envelope_fits
 rust/crates/crypto/src/signed.rs	claimed	shell	Passes the envelope, expected header and payload limit of the statement type to envelope_step::claimed.
 rust/crates/crypto/src/signed.rs	decode_payload	shell	Calls the statement codec and asks envelope_step::same_encoding whether its output reproduces the payload.
 rust/crates/crypto/src/signed.rs	eq	shell	Passes both envelopes to envelope_step::same_encoding.
-rust/crates/crypto/src/signed.rs	from_bytes	shell	check_size decides; open callees: check_size (this file)
-rust/crates/crypto/src/signed.rs	from_envelope	shell	check_size decides; open callees: check_size (this file)
+rust/crates/crypto/src/signed.rs	from_bytes	shell	Calls check_size before copying the supplied envelope bytes.
+rust/crates/crypto/src/signed.rs	from_envelope	shell	Encodes the inline payload with envelope_step::envelope and checks the encoded length with check_size.
 rust/crates/crypto/src/signed.rs	into_detached	shell	parses via verified envelope_step::parts, checks verified sign_step::detached_payload_fits and re-encodes detached
 rust/crates/crypto/src/signed.rs	invalid	shell	constructs SIGNATURE Anomaly
 rust/crates/crypto/src/signed.rs	prepare	shell	encodes CBOR, checks size via verified sign_step::payload_fits and builds verified envelope_step::signed_bytes
 rust/crates/crypto/src/signed.rs	protected	shell	encodes COSE protected header via verified sign_step::cose_algorithm_code and envelope_step::header_of
-rust/crates/crypto/src/signed.rs	sign	shell	prepare decides; then the signer signs once and the signature is attached; open callees: prepare (this file), attach (this file)
+rust/crates/crypto/src/signed.rs	sign	shell	Passes the signing bytes from prepare to sign_cose once and attaches the returned signature to that prepared statement.
 rust/crates/crypto/src/signed.rs	unverified_payload	shell	finds claim via verified envelope_step::claimed and decodes canonical payload
 rust/crates/crypto/src/signed.rs	verify	shell	Checks the claim under the domain header, submits its COSE signing bytes to the key provider and decodes only on success.
 rust/crates/crypto/src/signing_domain.rs	as_bytes	shell	gives the bytes of the name
