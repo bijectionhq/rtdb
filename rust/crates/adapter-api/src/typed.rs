@@ -12,6 +12,9 @@ use rtdb_typed_model::read::{CursorCut, CursorCuts, Described, DescribedStage, R
 use rtdb_typed_model::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed_model::{
@@ -618,15 +621,57 @@ pub fn keyset_to_wire(keyset: &Keyset) -> proto::Keyset {
     proto::Keyset { values: keyset.0.iter().map(value_to_wire).collect() }
 }
 
-fn decode_compare_op(raw: Option<i32>) -> Result<Compare, Status> {
-    match proto::CompareOp::try_from(present("filter.op", raw).map_err(field_refused)?).map_err(|_| invalid("unknown compare operator"))? {
-        proto::CompareOp::Eq => Ok(Compare::Eq),
-        proto::CompareOp::Ne => Ok(Compare::Ne),
-        proto::CompareOp::Lt => Ok(Compare::Lt),
-        proto::CompareOp::Le => Ok(Compare::Le),
-        proto::CompareOp::Gt => Ok(Compare::Gt),
-        proto::CompareOp::Ge => Ok(Compare::Ge),
+const _: () = {
+    use proto::CompareOp as Wire;
+    assert!(Wire::Eq as i32 == 0 && Wire::Ne as i32 == 1);
+    assert!(Wire::Lt as i32 == 2 && Wire::Le as i32 == 3);
+    assert!(Wire::Gt as i32 == 4 && Wire::Ge as i32 == 5);
+};
+
+#[cfg(verus_keep_ghost)]
+verus! {
+spec fn comparison_code(op: Compare, tag: i32) -> bool {
+    ||| op is Eq && tag == 0
+    ||| op is Ne && tag == 1
+    ||| op is Lt && tag == 2
+    ||| op is Le && tag == 3
+    ||| op is Gt && tag == 4
+    ||| op is Ge && tag == 5
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures comparison_code(op, out)))]
+fn compare_tag_step(op: Compare) -> i32 {
+    match op {
+        Compare::Eq => 0,
+        Compare::Ne => 1,
+        Compare::Lt => 2,
+        Compare::Le => 3,
+        Compare::Gt => 4,
+        Compare::Ge => 5,
     }
+}
+
+/// Zero is equality. Only an absent field is missing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (0 <= tag && tag <= 5),
+    out matches Some(op) ==> comparison_code(op, tag),
+))]
+fn compare_op_step(tag: i32) -> Option<Compare> {
+    match tag {
+        0 => Some(Compare::Eq),
+        1 => Some(Compare::Ne),
+        2 => Some(Compare::Lt),
+        3 => Some(Compare::Le),
+        4 => Some(Compare::Gt),
+        5 => Some(Compare::Ge),
+        _ => None,
+    }
+}
+
+fn decode_compare_op(raw: Option<i32>) -> Result<Compare, Status> {
+    let tag = present("filter.op", raw).map_err(field_refused)?;
+    compare_op_step(tag).ok_or_else(|| invalid("unknown compare operator"))
 }
 
 fn decode_keyset_filter(bound: &proto::filter::KeysetBound) -> Result<Filter, Status> {
@@ -1533,6 +1578,24 @@ mod tests {
         let limit = "staged overlays exceed the read's edit or byte limit";
         assert!(read(&batch(vec![flags(4 << 20)]), None).err().unwrap().message().contains(limit));
         assert!(read(&batch(vec![text(2 << 20)]), None).err().unwrap().message().contains(limit));
+    }
+
+    #[test]
+    fn comparison_tags_round_trip_including_zero_and_strict_bounds() {
+        use proto::CompareOp as Wire;
+        for (op, wire) in [
+            (Compare::Eq, Wire::Eq), (Compare::Ne, Wire::Ne),
+            (Compare::Lt, Wire::Lt), (Compare::Le, Wire::Le),
+            (Compare::Gt, Wire::Gt), (Compare::Ge, Wire::Ge),
+        ] {
+            let comparison = Filter::Compare { column: Column::Id, op, value: Value::Int64(7) };
+            let encoded = filter_to_wire(&comparison);
+            assert!(matches!(&encoded.filter, Some(proto::filter::Filter::Compare(c)) if c.op == Some(wire as i32)));
+            assert_eq!(filter(&encoded).unwrap(), comparison);
+        }
+        for tag in [i32::MIN, -1, 6, i32::MAX] {
+            assert!(decode_compare_op(Some(tag)).is_err());
+        }
     }
 
     #[test]

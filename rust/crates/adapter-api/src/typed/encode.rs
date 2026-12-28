@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_typed_model::{
-    filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
+    filter::{Column, Filter, IndexedMembership, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
     interest::{ChangeProjection, Selection},
     query::{FuseComponent, FuseRank, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, SpatialRelation, Staged},
     submit::Guard,
@@ -55,7 +55,7 @@ fn column_filter(filter: &Filter) -> Option<proto::filter::Filter> {
     Some(match filter {
         Filter::Compare { column, op, value } => Wire::Compare(WireCompare {
             column: Some(column_to_wire(column)),
-            op: Some(compare_to_wire(*op) as i32),
+            op: Some(super::compare_tag_step(*op)),
             value: Some(value_to_wire(value)),
         }),
         Filter::In { column, values } => Wire::In(In {
@@ -124,17 +124,6 @@ fn compound_filter(filter: &Filter) -> Option<proto::filter::Filter> {
         Filter::Compare { .. } | Filter::In { .. } | Filter::Prefix { .. }
         | Filter::Contains { .. } | Filter::IsNull(_) | Filter::Spatial { .. } => return None,
     })
-}
-
-fn compare_to_wire(op: Compare) -> proto::CompareOp {
-    match op {
-        Compare::Eq => proto::CompareOp::Eq,
-        Compare::Ne => proto::CompareOp::Ne,
-        Compare::Lt => proto::CompareOp::Lt,
-        Compare::Le => proto::CompareOp::Le,
-        Compare::Gt => proto::CompareOp::Gt,
-        Compare::Ge => proto::CompareOp::Ge,
-    }
 }
 
 fn side_to_wire(side: KeysetSide) -> proto::KeysetSide {
