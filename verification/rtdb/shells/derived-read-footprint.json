@@ -3,7 +3,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence": "(?s)let ordered = matches!\\(operator, PageOperator::Ordered\\(_\\)\\);\\s*if matches!\\(query\\.shape, Shape::CompleteGroups \\{ \\.\\. \\}\\) && !ordered.*?return Err\\(invalid_predicate.*?let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{.*?aggregate_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);.*?Answer::Groups\\(groups\\.finish\\(\\)\\), SummaryWitness::Groups"
@@ -12,7 +12,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
-        "rust/crates/typed-engine/src/query_witness.rs"
+        "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "held aggregate state stays in the authenticated recipe and is restored only after the erasure check": "impl\\s*RecordedBody\\s*\\{[\\s\\S]*?fn\\s*open\\(handle:\\s*AnswerHandle,\\s*body:\\s*&\\[u8\\]\\)[\\s\\S]*?if\\s*held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\)\\s*!=\\s*handle\\.position",
@@ -80,7 +80,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "a complete count crosses every ordinary section frontier in its signed fold": "(?s)let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{\\s*stop = Some\\(stopped\\(&remaining\\.0, prefix\\.key\\)\\);",
@@ -114,7 +114,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query/fuse.rs",
-        "rust/crates/typed-engine/src/query/fuse.rs"
+        "rust/crates/query/src/sections/query/fuse.rs"
       ],
       "require": {
         "fusion carries the witnessed dependencies of every component read": "for\\s*\\(index,\\s*component\\)\\s*in\\s*components\\.iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*let\\s*\\(page,\\s*vector\\)\\s*=\\s*match\\s*\\(&component\\.rank,\\s*answers\\.next\\(\\)\\)\\s*\\{\\s*\\(FuseRank::Text\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(Answer::Ranked\\(page\\)\\)\\)\\s*=>\\s*\\(page,\\s*None\\),\\s*\\(FuseRank::Spatial\\s*\\{\\s*area,\\s*\\.\\.\\s*\\},\\s*Some\\(Answer::Ranked\\(page\\)\\)\\)\\s*if\\s*RankedPageOrder::spatial\\(area\\)\\s*==\\s*RankedPageOrder::SpatialDistance\\s*=>\\s*\\(page,\\s*None\\),\\s*\\(FuseRank::Vector\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(Answer::Nearest\\s*\\{\\s*page,\\s*served\\s*\\}\\)\\)\\s*=>\\s*\\(page,\\s*Some\\(\\*served\\)\\),\\s*_\\s*=>\\s*return\\s*Err\\(invalid\\(\\)\\),\\s*\\};\\s*let\\s+footprint_bytes\\s+=\\s+fuse_w34_step::footprint_step\\(\\s+page\\.footprint\\.scope_agreement\\(\\&component\\.predicate\\),\\s+rtdb_typed_model::query::checked_footprint_bytes\\(\\&page\\.footprint\\),\\s+size_of::<ReadFootprint>\\(\\)\\s+as\\s+u64,\\s+\\)\\.ok_or_else\\(invalid\\)\\?;\\s+served\\.push\\(vector\\);\\s+truncated\\.push\\(page\\.resume\\.is_some\\(\\)\\);\\s+budget\\.charge\\(footprint_bytes\\)\\?;\\s*footprints\\.push\\(page\\.footprint\\.clone\\(\\)\\);[\\s\\S]*?if\\s*answers\\.next\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\\)\\);\\s*\\}",
@@ -123,7 +123,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/query/rank_windows.rs"
+        "rust/crates/query/src/sections/query/rank_windows.rs"
       ],
       "require": {
         "the fused page publishes the combined footprint and each component dependency": "let FuseLegs \\{ candidates, footprints, served, truncated \\} = collect_fuse_legs\\(components, answers\\.into_iter\\(\\), budget\\)\\?;[\\s\\S]*?let final_footprint = self\\.fused_footprint\\(&footprints\\);[\\s\\S]*?window\\.finish_bounded\\(None,\\s*Some\\(final_footprint\\),\\s*None,\\s*side_bytes\\)\\?;[\\s\\S]*?Ok\\(Answer::Fused\\s*\\{\\s*page:\\s*RankedPage\\s*\\{\\s*rows,\\s*resume,\\s*footprint,\\s*meta:\\s*None\\s*\\},\\s*served,\\s*truncated,\\s*footprints\\s*\\}\\)"
@@ -241,7 +241,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "an indexed family reads its membership section under the same read scope and binds it to the data footprint": "(?s)footprint\\.derived = Some\\(memberships\\.into_iter\\(\\)\\.fold\\(data, DerivedFootprint::with_membership\\)\\);",
@@ -252,7 +252,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "row-backed membership answers retain admitted destinations alongside every registry interval": "(?s)let data = footprint\\.derived\\.take\\(\\)\\.unwrap_or_else\\(\\|\\| DerivedFootprint::rows\\(places, expiry\\)\\);\\s*footprint\\.derived = Some\\(memberships\\.into_iter\\(\\)\\.fold\\(data, DerivedFootprint::with_membership\\)\\);",
@@ -306,7 +306,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/filter.rs",
-        "rust/crates/typed-engine/src/filter.rs"
+        "rust/crates/query/src/sections/filter.rs"
       ],
       "require": {
         "found places become a selection only when there is one, because a selection that names none takes every place": "pub fn at\\(&self, places: BTreeSet<Vec<u8>>\\) -> Option<Self> \\{\\s*\\(!places\\.is_empty\\(\\)\\)\\.then\\(\\|\\| Self \\{\\s*table: self\\.table\\.clone\\(\\), places, families: BTreeSet::new\\(\\), valid: self\\.valid, filter: self\\.row_filter\\(\\)\\.cloned\\(\\),",

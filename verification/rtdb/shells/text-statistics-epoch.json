@@ -56,7 +56,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)fn published_text.*?if may_be_sampled && read_w29_step::reads_epochs\\(.*?epochs::admit\\(access, sources\\.iter\\(\\)\\.map\\(\\|source\\| source\\.place\\), \\|place, access, remaining\\| \\{\\s*captured\\.text_statistics\\(key, place, terms, access, live_at, remaining\\).*?let may_be_sampled = page_policy::samples_text\\(access == RowAccess::All, !query\\.staged\\.is_empty\\(\\), defined\\.def\\.valid_time\\(\\)\\);.*?let published = published_text\\(captured, scan, sources, &terms, may_be_sampled\\);.*?epochs\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\)\\), published\\.epochs\\.clone\\(\\)\\);\\s*local\\.push\\(text\\.complete_statistics\\(source, published, &labels\\)\\?\\);.*?text\\.combine_statistics\\(local,.*?\\(Some\\(epochs\\), corpus\\)",
@@ -158,7 +158,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/text.rs"
+        "rust/crates/query/src/sections/text.rs"
       ],
       "require": {
         "rare and mixed document frequencies include exactly the admitted posting contributions": "(?s)RareTerm::Exact => df \\+= index\\.summary_valid\\(&range, self\\.window, self\\.now\\)\\.rows,.*?labels\\.get\\(&entry\\.version\\)\\.copied\\(\\)\\.ok_or_else\\(corrupt_posting\\)\\?;\\s*if mode\\.admits\\(label\\) \\{ df \\+= 1; \\}"

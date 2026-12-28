@@ -32,7 +32,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read/primary.rs",
-        "rust/crates/typed-engine/src/read/primary.rs"
+        "rust/crates/query/src/sections/read/primary.rs"
       ],
       "require": {
         "primary Rows seek a bounded window after the storage key": "if\\s*let\\s*Some\\(\\(key,\\s*valid_start\\)\\)\\s*=\\s*after\\s*\\{\\s*ranges\\s*=\\s*owed_ranges\\(&ranges,\\s*key,\\s*valid_start\\.is_some\\(\\)\\);\\s*\\}[\\s\\S]*?let\\s*physical_after\\s*=\\s*after\\.filter\\(\\|_\\|\\s*id_order\\.is_none\\(\\)\\)\\.and_then\\(\\|after\\|\\s*primary_cursor\\(after,\\s*temporal\\)\\);[\\s\\S]*?let\\s*mut\\s*takes\\s*=\\s*ranges\\(query,\\s*source\\.reads_point_cells\\(&defined\\.def\\.table\\.table_ref\\(\\)\\),\\s*destinations,\\s*physical_after,\\s*reverse\\);[\\s\\S]*?let\\s*mut\\s*walk\\s*=\\s*PrimaryWalk::new\\(&takes,\\s*rows\\)\\?;\\s*let\\s*read\\s*=\\s*source\\.primary_rows\\(defined,\\s*&mut\\s*walk,\\s*query\\.predicate\\.valid,\\s*live_at,\\s*budget\\)\\.await;[\\s\\S]*?let\\s*more_keys\\s*=\\s*if\\s*too_large\\.is_some\\(\\)\\s*\\{\\s*true\\s*\\}\\s*else\\s*\\{\\s*walk\\.unresolved\\(\\)\\?\\s*\\};[\\s\\S]*?let tests = crate::filter::SpatialTests::new\\(&query\\.predicate\\)\\.map_err\\(super::invalid_predicate\\)\\?;[\\s\\S]*?match\\s*version\\s*\\{\\s*Some\\(version\\)\\s*=>\\s*erasure\\.add_version\\(&table,\\s*version,\\s*&row\\.units,\\s*budget\\)\\?,\\s*None\\s*=>\\s*erasure\\.add_units\\(&row,\\s*budget\\)\\?,\\s*\\}\\s*if\\s*!tests\\.check\\(&row\\)\\?\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*page\\.len\\(\\)\\s*==\\s*limit\\s*\\{\\s*let\\s*\\(answer,\\s*erasure\\)\\s*=\\s*PrimaryProgress::at_last_row\\(last\\)\\?\\.project\\(page,\\s*erasure\\);\\s*return\\s*Ok\\(\\(answer,\\s*expiry,\\s*erasure\\)\\);[\\s\\S]*?match\\s*after_window\\(more_keys,\\s*restricted\\)\\s*\\{\\s*AfterWindow::GoesOn\\s*=>\\s*\\{[\\s\\S]*?takes\\s*=\\s*owed_ranges\\(&takes,\\s*&frontier,\\s*false\\);\\s*\\}\\s*AfterWindow::Exhausted\\s*\\|\\s*AfterWindow::EndsEarly\\s*=>\\s*break\\s*\\(more_keys,\\s*frontier\\),[\\s\\S]*?let\\s*progress\\s*=\\s*PrimaryProgress::end_of_window\\(more_keys,\\s*last\\)\\?;\\s*let\\s*\\(answer,\\s*erasure\\)\\s*=\\s*progress\\.project\\(page,\\s*erasure\\);\\s*Ok\\(\\(answer,\\s*expiry,\\s*erasure\\)\\)[\\s\\S]*?match\\s*\\(key_walk::window_end\\(more_keys,\\s*last\\.is_some\\(\\)\\),\\s*last\\)\\s*\\{\\s*\\(WindowEnd::Exhausted,\\s*_\\)\\s*=>\\s*Ok\\(Self::Exhausted\\),\\s*\\(WindowEnd::Partial,\\s*Some\\(last\\)\\)\\s*=>\\s*Ok\\(Self::Partial\\(last\\)\\),\\s*_\\s*=>\\s*Err\\(unbounded\\([\\s\\S]*?Self::Exhausted\\s*=>\\s*\\(None,\\s*false\\),\\s*Self::Successor\\(cursor\\)\\s*=>\\s*\\(Some\\(cursor\\),\\s*false\\),\\s*Self::Partial\\(cursor\\)\\s*=>\\s*\\(Some\\(cursor\\),\\s*true\\),",
@@ -60,7 +60,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "ordinary Rows selects a bounded row plan before the scalar read ranges": "(?s)PageOperator::select\\(query, def, visibility, access, units\\.get\\(&number\\)\\).*?if matches!\\(operators\\[number\\], PageOperator::PrimaryRows\\) \\{.*?primary::answer\\(.*?continue;\\s*\\}.*?let selected = selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number, _\\)\\| \\{\\s*matches!\\(operators\\[\\*number\\], PageOperator::Scalar\\).*?let seek = captured\\.rows.*?Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\} => Self::PrimaryRows,"
@@ -69,7 +69,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
-        "rust/crates/typed-engine/src/query_witness.rs"
+        "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "recorded Rows carry their bounded erasure evidence without a second data seek": "(?s)let erasure = if matches!\\(query\\.shape, Shape::InstantSeries\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{\\s*let Some\\(evidence\\) = answer\\.row_erasure\\.clone\\(\\) else \\{ return Ok\\(None\\); \\};\\s*evidence\\.erasure\\s*\\} else \\{\\s*AnswerErasure::default\\(\\)\\s*\\};\\s*Ok\\(Some\\(Self \\{ witness, query, digest, spans_places, erasure, aggregate_page, live_summary \\}\\)\\).*?let mut erasure = self\\.erasure\\.clone\\(\\);.*?if access != RowAccess::Hidden && !matches!\\(self\\.query\\.shape, Shape::InstantSeries\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{.*?source\\.rows"
@@ -78,7 +78,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "a unit page reads the entries of its selected places alone, in the order of their keys": "async fn unit_ranges<[\\s\\S]*?\\(Some\\(places\\), _\\) => places,\\s*\\(None, PartitionSelection::Every\\) => return Ok\\(vec!\\[unit\\.entries\\(\\)\\]\\),\\s*\\(None, PartitionSelection::Listed\\(places\\)\\) => places\\.all\\(\\),\\s*\\(None, PartitionSelection::Prefixes \\{ listed, families \\}\\) => \\{\\s*let members = families\\.all\\(\\)\\.iter\\(\\)\\.map\\(\\|family\\| (?:\\w+::)*prefix_entries\\(family\\)\\)\\.collect\\(\\);\\s*let entries = source\\.keys\\(KeyIndex::Places, &predicate\\.table, members, None, budget\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|place\\| predicate\\.admits_place\\(place\\)\\);\\s*found = listed\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(members\\)\\.collect\\(\\);\\s*&found\\s*\\}[\\s\\S]*?unit\\.entries_at\\(places\\)\\.ok_or_else",

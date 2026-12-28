@@ -21,7 +21,7 @@
       }
     },
     {
-      "paths": ["rust/crates/typed-engine/src/read/held.rs"],
+      "paths": ["rust/crates/query/src/sections/read/held.rs"],
       "require": {
         "all selected total windows require an owner answer": "for window in windows\\(ranges, reach\\) \\{\\s*let owned = captured\\.owner_sections\\(key, &window, budget\\)\\.await\\?;\\s*held\\.push\\(\\(window, owned\\)\\);"
       }

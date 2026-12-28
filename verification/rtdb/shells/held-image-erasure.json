@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/seek.rs", "rust/crates/typed-engine/src/seek.rs"
+        "rust/crates/typed-model/src/seek.rs", "rust/crates/query/src/sections/seek.rs"
       ],
       "require": {
         "unit posting membership uses the same held selection": "row\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| KeyId::of\\(unit\\)\\.0\\)\\.chain\\(span_of\\(row\\)\\.map\\([\\s\\S]*?let digests = posted_digests\\(row\\)\\.map\\(\\|digest\\| \\(Index::Units\\.of\\(table\\), digest\\)\\)\\.collect\\(\\);\\s*let entries = row_postings::put_postings\\(digests, expires,"

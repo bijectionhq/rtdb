@@ -20,7 +20,7 @@
       }
     },
     {
-      "paths": ["rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"],
+      "paths": ["rust/crates/typed-model/src/read.rs", "rust/crates/query/src/sections/read.rs"],
       "require": {
         "typed ranking only selects epochs with full row access": "let may_be_sampled = access == RowAccess::All && query\\.staged\\.is_empty\\(\\) && !defined\\.def\\.valid_time\\(\\);\\s*let published = if may_be_sampled ",
         "a page says that its scores may be sampled exactly when it may read the epochs": "footprint\\.text_scores_may_be_sampled = may_be_sampled;",
@@ -29,7 +29,7 @@
       }
     },
     {
-      "paths": ["rust/crates/typed-engine/src/text.rs"],
+      "paths": ["rust/crates/query/src/sections/text.rs"],
       "require": {
         "typed corpus funds document keys before retaining them": "(?s)fn collect_document_rows.*?for entry in source\\.sections\\(\\)\\.scan_valid\\(&range, self\\.window, self\\.now\\) \\{[^}]*charge\\([^;]*\\)\\?;\\s*let \\(place, id\\) = document_key\\(entry\\)\\?;\\s*keys\\.insert\\(row_key\\(&place, &id\\)\\)"
       }

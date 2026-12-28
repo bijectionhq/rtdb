@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/total_basis.rs"
+        "rust/crates/query/src/sections/total_basis.rs"
       ],
       "require": {
         "a total and its replay take their valid instant from one basis": "(?s)\\(ValidSelect::At\\(start\\), Some\\(frame\\)\\) if frame\\.moving_valid_time =>\\s*ValidSelect::At\\(total_rule::moved\\(start, frame\\.live_at\\.0, live_at\\.0\\)\\),.*?fn window\\(&self\\) -> ValidSlice \\{ self\\.valid\\.section_window\\(\\) \\}.*?self\\.predicate\\.admits_place\\(&row\\.key\\.prefix\\) && self\\.valid\\.admits\\(&row\\.valid\\)",
@@ -167,7 +167,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/count_contributors.rs",
-        "rust/crates/typed-engine/src/count_contributors.rs"
+        "rust/crates/query/src/sections/count_contributors.rs"
       ],
       "require": {
         "count redemption binds its exact cut scope selection and replay": "(?s)witness\\.check_context\\(cut\\.database_id\\(\\), incarnation, scope\\).*?if witness\\.cut\\(\\)\\.basis != cut.*?WitnessSelection::from\\(&request\\.predicate\\) != \\*witness\\.selection\\(\\).*?request\\.predicate\\.row_filter\\(\\) != recipe\\.predicate\\.row_filter\\(\\).*?request\\.staged != recipe\\.staged \\|\\| request\\.section_after != recipe\\.section_after.*?if witness\\.cut\\(\\) != cut.*?if !observation\\.same_count_selection\\(&replay\\)",
@@ -203,7 +203,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/storage/batch.rs"
+        "rust/crates/query/src/sections/batch.rs"
       ],
       "require": {
         "a redemption is admitted under its recording and answers with the counted page of its contributors": "let\\s+query\\s+=\\s+count_contributors::query_at\\(\\&observation,\\s+query,\\s+cut,\\s+incarnation,\\s+scope\\)\\?;\\s+Ok\\(Self\\s+\\{\\s+query:\\s+\\[query\\],\\s+observation,\\s+request\\s+\\}\\)[\\s\\S]*?count_contributors::rebind_cursor\\(view,\\s+defined,\\s+batch\\.scope,\\s+batch\\.erasures,\\s+batch\\.incarnation,\\s+asked\\)\\?;[\\s\\S]*?answer\\.count_contributors\\s+=\\s+Some\\(count_contributors::page\\(\\s+view,\\s+defined,\\s+budget,\\s+batch\\.scope,\\s+asked,\\s+batch\\.cut,\\s+answer,\\s+observation,\\s+request,\\s+\\)\\.await\\?\\);\\s+answer\\.check_page_bytes\\(batch\\.max_page_bytes\\)\\?;"
@@ -228,7 +228,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "vector and fused replay use the signed serving scorers and the original logical cursor": "(?s)vector_ann_answer\\(\\s*captured, boundary, defined, query.*?let \\(plan, ranking\\) = boundary\\.vector_rank\\(query, &defined\\.def, generation\\.finalize\\(\\)\\.into\\(\\)\\)\\?;.*?let boundary = RankBoundary::Recorded\\(cut\\);\\s*match &query\\.shape \\{\\s*Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary, defined, query, places, budget, access, &additions, None, None\\)\\.await,\\s*Shape::Vector \\{ \\.\\. \\} => vector_page\\(source, boundary, defined, query, places, budget, access, &additions, None, None\\)\\.await,\\s*Shape::Fuse \\{ \\.\\. \\} if query\\.shares_fuse_selection\\(\\) => \\{\\s*let mut answers = Vec::new\\(\\);\\s*for component in query\\.fuse_queries\\(\\)\\.ok_or_else\\([^)]*\\)\\? \\{\\s*let staged: Vec<_> = admitted_staged_rows\\(&component\\.staged, cut\\.system_time, access, visibility\\)\\.collect\\(\\);\\s*answers\\.push\\(match component\\.shape \\{\\s*Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,\\s*Shape::Spatial \\{ \\.\\. \\} => spatial_answer\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,\\s*Shape::Vector \\{ \\.\\. \\} => vector_page\\(source, boundary, defined, &component, places, budget, access, &staged, None, None\\)\\.await\\?,.*?\\}\\);\\s*\\}\\s*query\\.fuse_rank_bounded\\(cut, None, .*?&answers, None,.*?Self::Recorded\\(cut\\) => query\\.vector_replay_rank\\(def, cut\\),"
@@ -245,7 +245,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "captured ranking binds the read scope mask and incarnation even without hits": "(?s)fn ranked_generation.*?chain_update\\(before_request\\(&generation, incarnation\\.to_be_bytes\\(\\), \\*scope, \\*erasures\\)\\)",
@@ -275,7 +275,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "a region page that spent its work notes the cell of the entry that it left": "(?s)match probe\\.meet\\(window, leaf_place\\(&order\\), last\\.as_ref\\(\\)\\.map\\(leaf_place\\)\\) \\{\\s*Met::Taken => \\{\\}\\s*Met::Behind => return Ok\\(None\\),\\s*Met::Left\\(cut\\) => return Ok\\(Some\\(\\(cut, order\\.0\\)\\)\\),",
@@ -315,7 +315,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
-        "rust/crates/typed-engine/src/query_witness.rs"
+        "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "answer guards retain candidate ranges without the live summary values": "(?s)pub\\(crate\\) fn capture.*?let selection = WitnessSelection::from\\(&query\\.predicate\\);.*?WitnessEvidence::new\\(cut, incarnation, scope, selection, footprint\\.into_answer_ranges\\(\\), cut\\.system_time\\);",
@@ -368,7 +368,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
-        "rust/crates/typed-engine/src/query_witness.rs"
+        "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "purge reads the cut and erasure evidence only from a recognized and bounded answer body": "pub fn is_recorded_body\\(body: &\\[u8\\]\\) -> bool \\{\\s*\\[HELD_ENCODING, AGGREGATE_PAGE_ENCODING, LIVE_AGGREGATE_ENCODING\\]\\.iter\\(\\)\\.any\\(\\|tag\\| body\\.starts_with\\(tag\\)\\)\\s*\\}\\s*pub fn recorded_erasure\\(body: &\\[u8\\]\\) -> Result<\\(TimedCut, AnswerErasure\\)> \\{\\s*let \\(held, _\\) = decode_recorded_body\\(body\\)\\?;\\s*Ok\\(\\(held\\.witness\\.cut\\(\\), held\\.erasure\\)\\)\\s*\\}\\s*fn decode_recorded_body\\(body: &\\[u8\\]\\) -> Result<\\(RecordedBody, RecordedKind\\)> \\{\\s*let \\(body, kind\\) = \\[\\s*\\(HELD_ENCODING, RecordedKind::Ordinary\\),\\s*\\(AGGREGATE_PAGE_ENCODING, RecordedKind::AggregatePage\\),\\s*\\(LIVE_AGGREGATE_ENCODING, RecordedKind::LiveAggregate\\),\\s*\\]\\.into_iter\\(\\)\\.find_map\\(\\|\\(tag, kind\\)\\| body\\.strip_prefix\\(tag\\)\\.map\\(\\|body\\| \\(body, kind\\)\\)\\)\\s*\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*let held: RecordedBody = witness_encoding\\(\\)\\.with_limit\\(body\\.len\\(\\) as u64\\)\\.deserialize\\(body\\)\\.map_err\\(\\|_\\| AnswerReadToken::invalid\\(\\)\\)\\?;\\s*Ok\\(\\(held, kind\\)\\)\\s*\\}",
@@ -474,7 +474,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
-        "rust/crates/typed-engine/src/query_witness.rs"
+        "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "a total guard compares both the signed contribution and admitted carries at the correct clocks": "(?s)pub fn agrees_total.*?let live_at = self\\.clock_at_ordering\\(time\\);\\s*let Some\\(basis\\) = TotalBasis::new\\(kind, &self\\.query\\.predicate, members, \\*frame, live_at, access, visibility\\).*?basis\\.counts\\(row\\) && access\\.admits.*?signed\\(&target, .*?summary\\.add\\(&entry\\.signed_summary\\(\\)\\).*?carries\\(&key, &carried, Timestamp\\(window\\.to\\)\\)\\?.*?total::finish\\(summary, \\*overflow\\).*?let count = total::add_kept\\(total\\.count, kept\\)\\?;.*?Ok\\(answer\\) => Ok\\(digest\\(&answer\\)\\? == Some\\(self\\.digest\\)\\),",
@@ -486,7 +486,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "a partial row page witnesses the candidates remaining after its work bound": "(?s)if ordered\\.stops_short\\(row_work\\.examined, row_work\\.limit\\) \\{\\s*if let Some\\(last\\) = examined_here \\{ output\\.note_examined\\(last\\); \\}\\s*return Ok\\(Some\\(OrderedEnd::Work\\)\\);.*?if let Some\\(last\\) = examined_here \\{ output\\.note_examined\\(last\\); \\}\\s*Ok\\(None\\).*?OrderedEnd::Work => \\{\\s*let \\(suffix, place\\) = last_examined\\s*\\.ok_or_else\\(.*?let context = self\\.context\\.unwrap_or_else\\(\\|\\| self\\.boundary\\.context\\(self\\.query, &self\\.section\\)\\);.*?let footprint = self\\.observed_rows\\(None\\);\\s*let resume = SectionCursor \\{\\s*cut: self\\.boundary\\.cut\\(\\)\\.basis, context,\\s*position: SectionPosition::Rows \\{ suffix, place \\},\\s*\\};\\s*Ok\\(\\(Answer::SectionRows \\{ rows, resume \\}, footprint\\)\\).*?fn note_examined\\(.*?self\\.last_examined = Some\\(\\(last\\.suffix\\.to_vec\\(\\), last\\.place\\.to_vec\\(\\)\\)\\);",
@@ -504,7 +504,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
-        "rust/crates/typed-engine/src/query_witness.rs"
+        "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "an ordered page is compared by reading its index sections again": "(?s)fn is_ordered_page.*?!self\\.query\\.reads_expiry\\(\\) && self\\.query\\.staged\\.is_empty\\(\\).*?access\\.is_allowed\\(\\).*?fn replays_sections.*?self\\.requires_local_signed_replay\\(\\) \\|\\| self\\.is_ordered_page\\(def, access, visibility\\).*?Shape::Rows \\{ \\.\\. \\} => replay_ordered\\(source, cut, defined, &self\\.query, self\\.spans_places, places, budget\\)\\.await\\?,.*?_ => replay_ranked\\(source, cut, defined, &self\\.query, places, budget, access\\)\\.await\\?,.*?self\\.agrees_signed_answer\\(&answer\\)",
@@ -516,7 +516,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/query/rank_windows.rs"
+        "rust/crates/query/src/sections/query/rank_windows.rs"
       ],
       "require": {
         "a fused guard resumes at its original logical cursor": "None => RankedWindow::replay\\(RankOrder::Fused, cut\\.basis, after\\.as_ref\\(\\), project, \\*limit, \\(&self\\.predicate\\)\\.into\\(\\), self\\.predicate\\.valid\\),"
@@ -525,7 +525,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query/ranked.rs",
-        "rust/crates/typed-engine/src/query/ranked.rs"
+        "rust/crates/query/src/sections/query/ranked.rs"
       ],
       "require": {
         "a spatial answer replay excludes the same logical cursor row": "(?s)After::Version\\(position\\) => compare\\(position\\),\\s*After::Row\\(position\\) => self\\.order\\.compare_prefix\\(score, table, &row\\.key\\.suffix, &row\\.key\\.prefix, position\\),.*?\\};\\s*!order\\.is_gt\\(\\)"
@@ -534,7 +534,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query/ranked.rs",
-        "rust/crates/typed-engine/src/query/ranked.rs"
+        "rust/crates/query/src/sections/query/ranked.rs"
       ],
       "require": {
         "signed ranked continuations compare the valid start ahead of physical origin": "(?s)Self::Ascending \\| Self::Descending => \\(valid_from, version, ordinal\\)",
@@ -565,7 +565,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/text.rs"
+        "rust/crates/query/src/sections/text.rs"
       ],
       "require": {
         "text orders its first chunk before consulting the pivot": "(?s)fn take_chunk.*?if led && beyond\\(&self\\.hits\\[from\\]\\).*?tail\\.select_nth_unstable_by\\(take, rank_order\\);.*?tail\\[\\.\\.take\\]\\.sort_unstable_by\\(rank_order\\);.*?if !led && beyond\\(&chunk\\[0\\]\\).*?self\\.consumed = end;",
@@ -575,7 +575,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "the signed candidate hydrates only its own valid slice in vector and text scoring": "(?s)let slice = defined\\.def\\.valid_time\\(\\)\\.then_some\\(candidate\\.slice\\);.*?points\\.entry\\(candidate\\.key\\)\\.or_default\\(\\)\\.insert\\(\\(candidate\\.version, slice\\)\\);.*?versions\\.remove\\(&\\(version, visible_rank_slice\\(defined, &row\\)\\)\\).*?passing\\.entry\\(\\(partition, version, visible_rank_slice\\(defined, &row\\.0\\)\\)\\).*?passing\\.remove\\(&\\(partition, version, defined\\.def\\.valid_time\\(\\)\\.then_some\\(slice\\)\\)\\).*?row\\.id != hit\\.id \\|\\| row\\.place != hit\\.place.*?window\\.add_version\\(&row, &origin, hit\\.score",
@@ -621,7 +621,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
-        "rust/crates/typed-engine/src/query_witness.rs"
+        "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "shared page recording retains each answer and each fused component with its own dependencies": "(?s)if queries\\.len\\(\\) != self\\.answers\\.len\\(\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}.*?slot != index.*?windows\\.len\\(\\) != components\\.len\\(\\).*?footprints\\.len\\(\\) != windows\\.len\\(\\).*?window\\.read_footprint\\(\\) != Some\\(footprint\\).*?inputs\\.next\\(\\)\\.is_some\\(\\).*?for \\(index, \\(query, answer\\)\\) in queries\\.iter\\(\\)\\.zip\\(&self\\.answers\\)\\.enumerate\\(\\) \\{\\s*let recorded = QueryReplay::record\\(source, budget, definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;\\s*if recorded\\.is_none\\(\\) && let Some\\(queries\\) = query\\.fuse_queries\\(\\) \\{\\s*let inputs = self\\.fuse_inputs\\.get\\(&index\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*let mut components = Vec::with_capacity\\(inputs\\.len\\(\\)\\);\\s*for \\(component, input\\) in queries\\.zip\\(inputs\\) \\{\\s*let record = QueryReplay::record\\(source, budget, definitions, cut, incarnation, scope, &component, input\\)\\.await\\?;\\s*components\\.push\\(record\\.map\\(&mut retain\\)\\.transpose\\(\\)\\?\\);\\s*\\}\\s*records\\.components\\.insert\\(index, components\\);\\s*\\}\\s*records\\.answers\\.push\\(recorded\\.map\\(&mut retain\\)\\.transpose\\(\\)\\?\\);"
@@ -672,7 +672,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/query_witness.rs",
-        "rust/crates/typed-engine/src/query_witness.rs"
+        "rust/crates/query/src/sections/query_witness.rs"
       ],
       "require": {
         "the same held erasure premise applies to staged-free recipe registration": "(?s)pub fn into_live_witness.*?check_erasure\\(&self\\.erasure, self\\.witness\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\?;\\s*if !self\\.query\\.staged\\.is_empty\\(\\)",
@@ -708,7 +708,7 @@
     {
       "paths": [
         "rust/crates/typed-model/src/read.rs",
-        "rust/crates/typed-engine/src/read.rs"
+        "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
         "a nearest join passes on a right list only when it is whole": "(?s)fn nearest_right_page\\(.*?let Some\\(Answer::Ranked\\(page\\)\\) = side else .*?if !rtdb_typed_model::request_limit::is_whole_list\\(page\\.rows\\.len\\(\\), page\\.resume\\.is_some\\(\\), per\\) \\{\\s*return Err\\(exceeded\\(\\)\\);\\s*\\}\\s*bytes\\.ranked_page\\(&page\\);\\s*if !bytes\\.fits\\(\\) \\{ return Err\\(exceeded\\(\\)\\); \\}\\s*Ok\\(page\\).*?async fn nearest_answer<.*?pages\\.push\\(nearest_right_page\\(side, \\*per as usize, &mut bytes, max_page_bytes\\)\\?\\);"
@@ -741,7 +741,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/ordered_merge/page.rs"
+        "rust/crates/query/src/sections/ordered_merge/page.rs"
       ],
       "require": {
         "The ordered range includes equal place ties only within an unfinished row": "(?s)let ties = match cursor\\.1 \\{\\s*Some\\(at\\) => match lex::compare\\(place, at\\) \\{\\s*Ordering::Greater => true,\\s*Ordering::Equal => within_row,\\s*Ordering::Less => false,\\s*\\},\\s*None => false,\\s*\\};.*?clip\\(range, position_key\\(prefix, cursor\\.0\\), !reverse, ties\\)"
@@ -749,7 +749,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/operators/seek.rs"
+        "rust/crates/query/src/sections/index_seek.rs"
       ],
       "require": {
         "An ordered candidate cursor excludes the completed row in its place": "(?s)pub fn after_candidate\\(&mut self, suffix: Vec<u8>, place: Vec<u8>\\) \\{\\s*self\\.cursor = Some\\(OrderedCursor \\{ suffix, place: Some\\(place\\), within_row: false \\}\\);\\s*\\}.*?let \\(lo, hi\\) = match &self\\.cursor \\{\\s*Some\\(after\\) => page::after\\(\\s*\\(lo, hi\\), &prefix\\[\\.\\.suffix_start\\], place, self\\.reverse, \\(after\\.suffix\\.as_slice\\(\\), after\\.place\\.as_deref\\(\\)\\), after\\.within_row,"
