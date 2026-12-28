@@ -762,14 +762,12 @@ fn only_an_answer_that_never_fits_names_the_memory_limit() {
 /// Early transport refusal for the completed projection, including recipes and clock evidence.
 /// gRPC also limits the enclosing reply. The caller's logical ceiling applies independently per answer.
 pub(crate) fn bounded_read_page(page: proto::ReadPage, limit: u64) -> Outcome<proto::ReadPage> {
-    if u64::try_from(prost::Message::encoded_len(&page)).map_or(true, |bytes| bytes > limit) {
-        return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
-            kind: proto::refusal::LimitKind::PageBytes.into(),
-            limit: Some(limit),
-            feed_item: None,
-        }));
-    }
-    Ok(page)
+    let bytes = prost::Message::encoded_len(&page);
+    pages_step::bounded_read(page, bytes, limit).map_err(|limit| Reason::LimitExceeded(proto::refusal::LimitExceeded {
+        kind: proto::refusal::LimitKind::PageBytes.into(),
+        limit: Some(limit),
+        feed_item: None,
+    }))
 }
 
 pub fn query_work(work: &rtdb_query::sections::read::QueryWork) -> proto::QueryWork {

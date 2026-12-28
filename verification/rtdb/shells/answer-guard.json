@@ -63,7 +63,7 @@
         "rust/crates/adapter-services/src/protocol/pages.rs"
       ],
       "require": {
-        "final charge measures the completed ReadPage": "(?s)fn bounded_read_page.*?u64::try_from\\(prost::Message::encoded_len\\(&page\\)\\)\\.map_or\\(true, \\|bytes\\| bytes > limit\\).*?Reason::LimitExceeded.*?LimitKind::PageBytes.*?limit: Some\\(limit\\),\\s*feed_item: None,.*?Ok\\(page\\)"
+        "final charge measures the completed ReadPage": "(?s)fn bounded_read_page[^{}]*\\{\\s*let bytes = prost::Message::encoded_len\\(&page\\);\\s*pages_step::bounded_read\\(page, bytes, limit\\)\\.map_err\\(\\|limit\\| Reason::LimitExceeded\\(proto::refusal::LimitExceeded \\{\\s*kind: proto::refusal::LimitKind::PageBytes.into\\(\\),\\s*limit: Some\\(limit\\),\\s*feed_item: None,\\s*\\}\\)\\)\\s*\\}"
       }
     },
     {

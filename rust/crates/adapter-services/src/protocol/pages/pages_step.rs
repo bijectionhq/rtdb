@@ -17,6 +17,23 @@ pub(crate) open spec fn earlier(held: Option<u64>, end: u64) -> u64 {
 }
 }
 
+/// The completed wire page may fill the last byte of the transport envelope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (encoded <= ceiling),
+))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.frameFits
+fn read_page_fits(encoded: u128, ceiling: u128) -> bool {
+    encoded <= ceiling
+}
+
+/// Keep the page intact or report the exact limit, without narrowing its measured size.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if bytes as int <= limit as int { Ok(page) } else { Err(limit) },
+))]
+pub(super) fn bounded_read<P>(page: P, bytes: usize, limit: u64) -> Result<P, u64> {
+    if read_page_fits(bytes as u128, limit as u128) { Ok(page) } else { Err(limit) }
+}
+
 /// The end of a page that also reads a table whose definition holds through `end`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == earlier(held, end),

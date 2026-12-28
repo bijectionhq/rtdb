@@ -9,12 +9,22 @@ theorem link_frame_fits (width available : Nat) :
     frame_fits width available ↔ frameFits width available := by
   simp [frame_fits, frameFits]
 
+theorem link_read_page_fits (encoded ceiling : Nat) :
+    read_page_fits encoded ceiling ↔ frameFits encoded ceiling := by
+  simp [read_page_fits, frameFits]
+
+theorem read_page_and_decoder_agree (encoded ceiling : Nat) :
+    read_page_fits encoded ceiling ↔ frame_fits encoded ceiling := by
+  rw [link_read_page_fits, link_frame_fits]
+
 theorem two_payloads (first second available : Nat) :
     (frame_fits first available ∧ frame_fits second (available - first)) ↔
       first + second ≤ available := by
   simpa only [link_frame_fits] using consecutive_frames first second available
 
 #print axioms link_frame_fits
+#print axioms link_read_page_fits
+#print axioms read_page_and_decoder_agree
 #print axioms two_payloads
 
 theorem link_has_record (answer recipe : Nat) (contributors : Bool) :

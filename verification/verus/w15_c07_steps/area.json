@@ -74,7 +74,9 @@
     "proof::laws::a_boolean_word_says_one_thing": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::an_infinity_is_a_number": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::written_digits_fit_a_byte": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::text_step::unless_lost": "rust/crates/pg-codec/src/text/text_step.rs"
+    "proof::text_step::unless_lost": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::pages_step::read_page_fits": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::bounded_read": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs"
   },
   "controls": {
     "fragment_costs_no_event": {
@@ -868,6 +870,40 @@
         {
           "file": "rust/crates/pg-codec/src/text/text_step.rs",
           "function": "unless_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_rejects_last_byte": {
+      "defect": "Reject an encoded page exactly at the transport limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "    encoded <= ceiling\n}",
+          "replace": "    encoded < ceiling\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "read_page_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_reports_wrong_ceiling": {
+      "defect": "Report zero instead of the limit that rejected this page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "Ok(page) } else { Err(limit) }\n}",
+          "replace": "Ok(page) } else { Err(0) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "bounded_read",
           "category": "postcondition not satisfied"
         }
       ]

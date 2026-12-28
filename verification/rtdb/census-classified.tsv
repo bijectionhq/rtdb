@@ -2318,10 +2318,9 @@ rust/crates/adapter-services/src/data/service.rs	placed_to_read_placed	shell	thi
 rust/crates/adapter-services/src/data/service.rs	pre	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	publish_read	shell	Publishes version failures and exposes a delivery view only on checked pages.
 rust/crates/adapter-services/src/data/service.rs	query	shell	Applies the request budget and program selection, dispatches lookups or admitted statement and section queries, and retains controls for the reply stream.
-rust/crates/adapter-services/src/data/service.rs	query_replies	shell	Keeps the shared admission controls alive while forwarding every reply from either query frontend.
+rust/crates/adapter-services/src/data/service.rs	query_replies	shell	Holds the lane and optional section charge, maps continuation refusals and stops after the first page rejected by bounded_read_page.
 rust/crates/adapter-services/src/data/service.rs	read_index_refusal	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	read_indexes	shell	gives back what it holds; open callees: ingress (this file)
-rust/crates/adapter-services/src/data/service.rs	read_replies	shell	Keeps the section charge through the stream, maps continuation refusals and bounds pages after clock evidence is attached.
 rust/crates/adapter-services/src/data/service.rs	read_reply_kind	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	read_request_bytes	shell	measures the encoded request without its observational flag and restores the original value
 rust/crates/adapter-services/src/data/service.rs	read_reservation	shell	converts an unrepresentable read_charge to a typed internal refusal before acquiring a memory reservation
@@ -2646,7 +2645,7 @@ rust/crates/adapter-services/src/protocol/pages.rs	answers_section_rows	shell	ma
 rust/crates/adapter-services/src/protocol/pages.rs	attach	shell	writes the opened end into the page
 rust/crates/adapter-services/src/protocol/pages.rs	birth_cut_evidence	shell	builds the birth anchor
 rust/crates/adapter-services/src/protocol/pages.rs	bounded_groups	shell	orders and encodes whole deliveries using take_delivery for fragment spans, delivery_budget for retries and prefix_end for the resume cursor
-rust/crates/adapter-services/src/protocol/pages.rs	bounded_read_page	shell	compares the encoded length with the ceiling and refuses
+rust/crates/adapter-services/src/protocol/pages.rs	bounded_read_page	shell	Measures the completed page, calls bounded_read and renders the returned ceiling as a PageBytes refusal.
 rust/crates/adapter-services/src/protocol/pages.rs	changes_reply_bytes	shell	adds the encoded lengths of the page and the database
 rust/crates/adapter-services/src/protocol/pages.rs	cursor_expired	shell	maps the end and the missed restores to their wire variants
 rust/crates/adapter-services/src/protocol/pages.rs	cut_evidence	shell	builds the record or genesis anchor

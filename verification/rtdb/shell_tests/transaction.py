@@ -4955,7 +4955,7 @@ class TransactionShellTests(ShellCase):
             ("a status restarts through the same refusal and reveals no other message",
              "continuation_step::restart_message()", "status.message()"),
             ("final charge measures the completed ReadPage",
-             "prost::Message::encoded_len(&page)).map_or(true, |bytes| bytes > limit)", "0).map_or(true, |bytes| bytes > limit)"),
+             "let bytes = prost::Message::encoded_len(&page);", "let bytes = 0;"),
             ("live delivery stops on encoded page overflow",
              "bounded_read_page(page, MAX_MESSAGE_BYTES as u64)", "bounded_read_page(page, u64::MAX)"),
             ("Sealed delivery validates the clock before bounding the page",
