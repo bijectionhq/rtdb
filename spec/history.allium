@@ -40,6 +40,9 @@
 -- Detached copies and reopening preserve the discipline but need a fresh directory lease.
 -- A registered checkpoint requires installation recovery. Independent recovery refuses it.
 -- Attaching a WAL turn preserves the writer discipline of its working copy.
+-- A refused embedded barrier publishes nothing and stops that opening of the writer.
+-- The same handle reopens from durable history before its next operation.
+-- Only a handle with database scope may raise the retained floor or inspect a pending erase.
 -- A standalone embedded checkpoint freezes the materialized head and the suffix from the oldest feed hold, as if collecting through the head.
 -- A local retention window uses the stored lower bound and surviving cuts strictly after the floor.
 -- A cut qualifies when its stamp plus the window is at most that bound, with exact arithmetic even before the epoch.

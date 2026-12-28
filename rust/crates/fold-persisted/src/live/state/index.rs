@@ -243,9 +243,8 @@ impl FrozenLive {
             }).collect()
     }
 
-    /// These rows with every version their own erases hide masked: each erase event hides its iid's non-erase versions
-    /// ordered at or below it, as a lineage erase does. A writer with no erase ledger, the classic engine's, masks its
-    /// flush with these alone.
+    /// Mask each iid's non-erase versions ordered at or below its own erase.
+    /// `rtdb-embedded` applies this after lineage masking when it captures a checkpoint.
     pub fn masking_own_erases(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
         for (table, live) in &self.tables {

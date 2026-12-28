@@ -16,7 +16,7 @@ use rtdb_typed_model::{
 };
 use rtdb_query::sections::read::AnswerWitness;
 use crate::engine::{Engine, Page, ReadOptions};
-use {rtdb_storage_encoding::{coord::{DatabaseId, TimedCut, Version}, hash::Digest}, rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
+use {rtdb_storage_encoding::{coord::{DatabaseId, TimedCut, Version}, hash::Digest}, rtdb_value::{error::{Anomaly, BusyKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 use tokio::sync::watch;
 
 use crate::{EmbeddedConfig, Lifetime, OpenError, Standalone, database, inline::run_inline, upkeep::Upkeep};
@@ -100,6 +100,13 @@ impl EmbeddedDatabase {
     /// The same database for another caller.
     pub fn with_authority(&self, principal: Digest, scope: ScopeFilter) -> Self {
         Self { shared: self.shared.clone(), principal, scope }
+    }
+
+    fn require_database_scope(&self) -> Result<(), Anomaly> {
+        if self.scope != ScopeFilter::Database {
+            return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "Database scope is required"));
+        }
+        Ok(())
     }
 
     /// Runs the host's own work on the database, such as a sweep or a checkpoint, and then wakes who follows it.
@@ -368,6 +375,7 @@ impl Database for EmbeddedDatabase {
     async fn retained_floor(&self) -> Result<Version, Anomaly> { self.held(|database| Ok(database.snapshot()?.retained_floor())).map_err(storage) }
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<rtdb_client_api::Cut>, Anomaly> {
+        self.require_database_scope()?;
         self.turn(|database| database.raise_floor(floor)).map_err(unsettled)?.map(Into::into)
     }
 
@@ -470,6 +478,7 @@ impl EmbeddedDatabase {
     }
 
     pub fn is_erase_pending(&self, id: &[u8; 16]) -> Result<bool, Anomaly> {
+        self.require_database_scope()?;
         self.held(|db| db.is_erase_pending(id)).map_err(storage)?
     }
 

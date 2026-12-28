@@ -267,7 +267,7 @@ impl Standalone {
         self.running.as_ref().ok_or_else(|| io::Error::other("the database could not be opened again after an uncertain write"))
     }
 
-    /// The engine, opened again in place if an uncertain write or an interrupted checkpoint stopped it. The old one ends
+    /// The engine, opened again in place if a failed barrier or an interrupted checkpoint stopped it. The old one ends
     /// first, as it holds the lock of the site. A stopped engine answers nothing, so no answer is lost with it.
     fn resumed(&mut self) -> io::Result<&mut Running> {
         if database_w33_step::reopens(self.running.as_ref().map(|running| running.local.stopped())) {

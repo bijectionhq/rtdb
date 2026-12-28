@@ -12911,3 +12911,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - refactor(domain): expose authenticated time bounds independently of log transport (unverified)
   Run `cargo test --locked -p rtdb-domain time::tests` and check the asymmetric margins and reserved endpoints against X-7.
   Verify that each implementation starts a fresh authenticated observation and callers use the lower endpoint for expiry.
+
+- fix(embedded): reopen after refused barriers and guard database-wide operations (unverified)
+  Run `cargo check --locked -p rtdb-embedded --lib`, `cargo test --locked -p rtdb-embedded a_refused_barrier_reopens` and `cargo test --locked -p rtdb-embedded --test session restricted_handles`.
+  Verify the embedded WAL publication and recovery proofs and the scope and erasure obligations in the final formal pass.

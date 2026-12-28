@@ -62,6 +62,18 @@ fn follow(after: Version, limit_commits: u32) -> Follow {
 }
 
 #[test]
+fn restricted_handles_cannot_change_retention_or_observe_erasure() {
+    let (_parent, owner) = open();
+    let head = commit(&owner, 1, vec![define(), put(1, "kept")]);
+    let before = wait(owner.retained_floor()).unwrap();
+    let restricted = owner.with_authority([5; 32], ScopeFilter::Denied);
+    assert!(matches!(wait(restricted.raise_floor(head)).unwrap_err().kind, Kind::Forbidden(_)));
+    assert!(matches!(restricted.is_erase_pending(&[7; 16]).unwrap_err().kind, Kind::Forbidden(_)));
+    assert_eq!(wait(owner.retained_floor()).unwrap(), before);
+    wait(owner.raise_floor(head)).unwrap();
+}
+
+#[test]
 fn the_last_session_gives_the_directory_back() {
     let (parent, session) = open();
     commit(&session, 1, vec![define(), put(1, "a")]);

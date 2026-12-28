@@ -217,7 +217,11 @@ impl Local {
                 self.db = next;
                 Ok(expected)
             }
-            Publication::Reject(reason) => Err(SubmitError::Refused(reason)),
+            Publication::Reject(reason) => {
+                // A definite refusal settles this decision but the barrier consumed the writer's tenure.
+                self.stopped = true;
+                Err(SubmitError::Refused(reason))
+            }
             Publication::Stop(cause) => {
                 self.stopped = true;
                 Err(match cause {

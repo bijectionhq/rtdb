@@ -21,6 +21,42 @@ fn decide(database: &mut Standalone, request: &Submit) -> Decided {
 fn existing(config: EmbeddedConfig) -> EmbeddedConfig { EmbeddedConfig { when_absent: WhenAbsent::Refuse, ..config } }
 
 #[test]
+fn a_refused_barrier_reopens_on_the_same_handle() {
+    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+    use bijection_effects::{Entropy, EntropyFailed};
+    use rtdb_frame_evidence::decision_log::Refusal;
+
+    struct Draws {
+        source: Arc<dyn Entropy>,
+        refuse: AtomicBool,
+    }
+    impl Entropy for Draws {
+        fn fill_bytes(&self, out: &mut [u8]) -> Result<(), EntropyFailed> {
+            if self.refuse.load(Ordering::Relaxed) { return Err(EntropyFailed); }
+            self.source.fill_bytes(out)
+        }
+    }
+
+    let parent = tempfile::tempdir().unwrap();
+    let mut config = config();
+    let draws = Arc::new(Draws { source: config.effects.entropy().clone(), refuse: AtomicBool::new(false) });
+    config.effects = rtdb_effects::Effects::new(
+        config.effects.monotonic().clone(), config.effects.wall().clone(), draws.clone(), config.effects.cpu().cloned(),
+    );
+    let mut database = Standalone::open_local(parent.path().join("db"), config).unwrap();
+    let before = database.tip().unwrap();
+    draws.refuse.store(true, Ordering::Relaxed);
+    let error = database.resumed().unwrap().local.witness_time(Timestamp(START)).unwrap_err();
+    assert!(matches!(error.get_ref().unwrap().downcast_ref::<SubmitError>(), Some(SubmitError::Refused(Refusal::NotSent))));
+    assert!(database.stopped());
+    draws.refuse.store(false, Ordering::Relaxed);
+    database.resume().unwrap();
+    assert_eq!(database.tip().unwrap(), before);
+    decide(&mut database, &request(1, vec![define(), put(1, "kept")]));
+    assert_eq!(texts(&database), ["kept"]);
+}
+
+#[test]
 fn a_withheld_reply_ends_retries_but_cannot_be_reported_as_not_applied() {
     use super::database_w40_step::{asks_again, failed, replaces_first};
     use crate::session::undelivered;
