@@ -91045,9 +91045,13 @@
         "rtdb_schema_vocab::system_column::system_column_step::addressability": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::bounds": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::class": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::column_name": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::column_named": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::dml_admissibility": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::nullable": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::period": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::period_name": "rust/crates/schema-vocab/src/system_column_step.rs",
+        "rtdb_schema_vocab::system_column::system_column_step::period_named": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::requires_resolution": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::reserved": "rust/crates/schema-vocab/src/system_column_step.rs"
       },
@@ -91166,11 +91170,35 @@
           "find": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::SystemTo | SystemColumn::RangeEventPosition)\n}\n",
           "replace": "    matches!(column, SystemColumn::ValidFrom | SystemColumn::ValidTo | SystemColumn::RangeEventPosition)\n}\n"
         },
+        "w20_c12_system_column_name": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::column_name",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "SystemColumnClass::Identity(IdentityKind::Id) => \"_id\",",
+          "replace": "SystemColumnClass::Identity(IdentityKind::Id) => \"_iid\","
+        },
+        "w20_c12_system_column_named": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::column_named",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "if column_name(column) == name { return Some(column); }",
+          "replace": "if column_name(column) == name { return None; }"
+        },
+        "w20_c12_system_column_period_name": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::period_name",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "Period::Valid => \"_valid_time\",",
+          "replace": "Period::Valid => \"_system_time\","
+        },
+        "w20_c12_system_column_period_named": {
+          "function": "rtdb_schema_vocab::system_column::system_column_step::period_named",
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "if period_name(axis) == name { return Some(axis); }",
+          "replace": "if period_name(axis) == name { return None; }"
+        },
         "w20_c12_system_column_reserved": {
           "function": "rtdb_schema_vocab::system_column::system_column_step::reserved",
           "file": "rust/crates/schema-vocab/src/system_column_step.rs",
-          "find": "    column || period\n}\n",
-          "replace": "    column\n}\n"
+          "find": "column_named(columns, name).is_some() || period_named(periods, name).is_some()",
+          "replace": "column_named(columns, name).is_some()"
         },
         "w24_c09_types_given": {
           "function": "rtdb_schema_vocab::relation_types::relation_types_step::given",

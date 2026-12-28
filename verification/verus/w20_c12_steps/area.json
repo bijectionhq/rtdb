@@ -40,6 +40,10 @@
     "proof::system_column_step::requires_resolution": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::system_column_step::period": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::system_column_step::dml_admissibility": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::column_name": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::column_named": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::period_name": "rust/crates/schema-vocab/src/system_column_step.rs",
+    "proof::system_column_step::period_named": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::system_column_step::reserved": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::system_column_step::nullable": "rust/crates/schema-vocab/src/system_column_step.rs",
     "proof::standardize_step::reverse_line": "rust/crates/geometry/src/standardize_step.rs",
@@ -350,13 +354,81 @@
         }
       ]
     },
+    "w20_c12_system_column_name": {
+      "defect": "Gives the document key the spelling of its internal identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "SystemColumnClass::Identity(IdentityKind::Id) => \"_id\",",
+          "replace": "SystemColumnClass::Identity(IdentityKind::Id) => \"_iid\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "function": "column_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_named": {
+      "defect": "Rejects a column with a matching canonical spelling.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "if column_name(column) == name { return Some(column); }",
+          "replace": "if column_name(column) == name { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "function": "column_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_period_name": {
+      "defect": "Gives valid time the spelling of system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "Period::Valid => \"_valid_time\",",
+          "replace": "Period::Valid => \"_system_time\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "function": "period_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w20_c12_system_column_period_named": {
+      "defect": "Rejects a period with a matching canonical spelling.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "find": "if period_name(axis) == name { return Some(axis); }",
+          "replace": "if period_name(axis) == name { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/system_column_step.rs",
+          "function": "period_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c12_system_column_reserved": {
       "defect": "Allows period names in documents.",
       "mutate": [
         {
           "file": "rust/crates/schema-vocab/src/system_column_step.rs",
-          "find": "    column || period\n}\n",
-          "replace": "    column\n}\n"
+          "find": "column_named(columns, name).is_some() || period_named(periods, name).is_some()",
+          "replace": "column_named(columns, name).is_some()"
         }
       ],
       "expect": [

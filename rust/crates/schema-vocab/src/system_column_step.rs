@@ -102,6 +102,34 @@ pub enum SystemColumn {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+pub open spec fn period_spelling(axis: Period) -> Seq<char> {
+    match axis {
+        Period::Valid => "_valid_time"@,
+        Period::System => "_system_time"@,
+    }
+}
+
+pub open spec fn column_spelling(column: SystemColumn) -> Seq<char> {
+    match column {
+        SystemColumn::Id => "_id"@,
+        SystemColumn::Iid => "_iid"@,
+        SystemColumn::ValidFrom => "_valid_from"@,
+        SystemColumn::ValidTo => "_valid_to"@,
+        SystemColumn::SystemFrom => "_system_from"@,
+        SystemColumn::SystemTo => "_system_to"@,
+        SystemColumn::WrittenBasis => "_rtdb_written_basis"@,
+        SystemColumn::RangeEventPosition => "_rtdb_range_event_position"@,
+    }
+}
+
+pub open spec fn has_period(periods: Seq<Period>, name: Seq<char>) -> bool {
+    exists|i: int| 0 <= i < periods.len() && period_spelling(#[trigger] periods[i]) == name
+}
+
+pub open spec fn has_column(columns: Seq<SystemColumn>, name: Seq<char>) -> bool {
+    exists|i: int| 0 <= i < columns.len() && column_spelling(#[trigger] columns[i]) == name
+}
+
 pub open spec fn endpoints(input: Period) -> (SystemColumn, SystemColumn) {
     match input {
         Period::Valid => (SystemColumn::ValidFrom, SystemColumn::ValidTo),
@@ -223,11 +251,77 @@ pub(crate) const fn dml_admissibility(class: SystemColumnClass) -> DmlAdmissibil
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == period_spelling(axis)))]
+pub(crate) const fn period_name(axis: Period) -> &'static str {
+    match axis {
+        Period::Valid => "_valid_time",
+        Period::System => "_system_time",
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == column_spelling(column)))]
+pub(crate) const fn column_name(column: SystemColumn) -> &'static str {
+    match class(column) {
+        SystemColumnClass::Identity(IdentityKind::Id) => "_id",
+        SystemColumnClass::Identity(IdentityKind::Iid) => "_iid",
+        SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From } => "_valid_from",
+        SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To } => "_valid_to",
+        SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From } => "_system_from",
+        SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To } => "_system_to",
+        SystemColumnClass::Protected(ProtectedKind::WrittenBasis) => "_rtdb_written_basis",
+        SystemColumnClass::Event(EventKind::RangeEventPosition) => "_rtdb_range_event_position",
+    }
+}
+
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the period index.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (column || period),
+    ensures
+        out is Some <==> has_period(periods@, name@),
+        out matches Some(axis) ==> periods@.contains(axis) && period_spelling(axis) == name@,
 ))]
-pub(crate) fn reserved(column: bool, period: bool) -> bool {
-    column || period
+pub(crate) fn period_named(periods: &[Period], name: &str) -> Option<Period> {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= periods@.len(),
+            forall|i: int| 0 <= i < at ==> period_spelling(#[trigger] periods@[i]) != name@,
+        decreases periods@.len() - at,
+    ))]
+    while at < periods.len() {
+        let axis = periods[at];
+        if period_name(axis) == name { return Some(axis); }
+        at += 1;
+    }
+    None
+}
+
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the column index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> has_column(columns@, name@),
+        out matches Some(column) ==> columns@.contains(column) && column_spelling(column) == name@,
+))]
+pub(crate) fn column_named(columns: &[SystemColumn], name: &str) -> Option<SystemColumn> {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= columns@.len(),
+            forall|i: int| 0 <= i < at ==> column_spelling(#[trigger] columns@[i]) != name@,
+        decreases columns@.len() - at,
+    ))]
+    while at < columns.len() {
+        let column = columns[at];
+        if column_name(column) == name { return Some(column); }
+        at += 1;
+    }
+    None
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_column(columns@, name@) || has_period(periods@, name@)),
+))]
+pub(crate) fn reserved(columns: &[SystemColumn], periods: &[Period], name: &str) -> bool {
+    column_named(columns, name).is_some() || period_named(periods, name).is_some()
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

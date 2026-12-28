@@ -20,14 +20,11 @@ impl Period {
 
     /// The period pseudo-column spelling (`_valid_time` or `_system_time`).
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::Valid => "_valid_time",
-            Self::System => "_system_time",
-        }
+        step::period_name(self)
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|column| column.name() == name)
+        step::period_named(Self::ALL, name)
     }
 
     /// Returns `(from, to)` bound columns for this period.
@@ -69,26 +66,17 @@ impl SystemColumn {
 
     /// Canonical column spelling, derived from [`SystemColumn::class`].
     pub const fn name(self) -> &'static str {
-        match self.class() {
-            SystemColumnClass::Identity(IdentityKind::Id) => "_id",
-            SystemColumnClass::Identity(IdentityKind::Iid) => "_iid",
-            SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::From } => "_valid_from",
-            SystemColumnClass::Temporal { axis: Period::Valid, bound: Bound::To } => "_valid_to",
-            SystemColumnClass::Temporal { axis: Period::System, bound: Bound::From } => "_system_from",
-            SystemColumnClass::Temporal { axis: Period::System, bound: Bound::To } => "_system_to",
-            SystemColumnClass::Protected(ProtectedKind::WrittenBasis) => "_rtdb_written_basis",
-            SystemColumnClass::Event(EventKind::RangeEventPosition) => "_rtdb_range_event_position",
-        }
+        step::column_name(self)
     }
 
     /// Resolves a canonical system column spelling.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.iter().copied().find(|column| column.name() == name)
+        step::column_named(Self::ALL, name)
     }
 
     /// Returns `true` if `name` is any system column or period pseudo-column spelling.
     pub fn is_reserved_name(name: &str) -> bool {
-        step::reserved(Self::from_name(name).is_some(), Period::from_name(name).is_some())
+        step::reserved(Self::ALL, Period::ALL, name)
     }
 
     /// Read-surface addressability derived exhaustively from [`SystemColumn::class`].
@@ -137,8 +125,13 @@ mod tests {
 
     #[test]
     fn every_system_column_round_trips_and_derives_addressability_from_class() {
+        assert_eq!(
+            SystemColumn::ALL.iter().map(|column| column.name()).collect::<Vec<_>>(),
+            ["_id", "_iid", "_valid_from", "_valid_to", "_system_from", "_system_to", "_rtdb_written_basis", "_rtdb_range_event_position"],
+        );
         for &col in SystemColumn::ALL {
             assert_eq!(SystemColumn::from_name(col.name()), Some(col));
+            assert_eq!(Period::from_name(col.name()), None);
             assert!(SystemColumn::is_reserved_name(col.name()));
         }
         assert_eq!(SystemColumn::Id.addressability(), Addressability::Wildcard);
@@ -147,14 +140,20 @@ mod tests {
         }
         assert_eq!(SystemColumn::from_name("_rtdb_archive_tx_from"), None);
         assert_eq!(SystemColumn::from_name("_rtdb_archive_tx_to"), None);
+        for name in ["", "_ID", "_valid", "_system_time ", "_rtdb_archive_tx_from"] {
+            assert!(!SystemColumn::is_reserved_name(name));
+        }
         assert_eq!(SystemColumn::WrittenBasis.addressability(), Addressability::Internal);
         assert_eq!(SystemColumn::RangeEventPosition.addressability(), Addressability::Internal);
     }
 
     #[test]
     fn periods_round_trip_and_map_to_bound_columns() {
+        assert_eq!(Period::Valid.name(), "_valid_time");
+        assert_eq!(Period::System.name(), "_system_time");
         for &period in Period::ALL {
             assert_eq!(Period::from_name(period.name()), Some(period));
+            assert_eq!(SystemColumn::from_name(period.name()), None);
             assert!(SystemColumn::is_reserved_name(period.name()));
             let (from, to) = period.columns();
             assert_eq!(from.period(), Some(period));
