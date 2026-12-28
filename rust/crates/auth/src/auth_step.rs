@@ -211,3 +211,58 @@ pub fn remote_place_kind(has_block: bool, has_address: bool, block_contains: boo
         RemotePlaceKind::Outside
     }
 }
+
+/// Only the methods that present a secret to the listener require the encrypted transport.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (password || client_credentials),
+))]
+pub fn needs_secret_transport(password: bool, client_credentials: bool) -> bool {
+    password || client_credentials
+}
+
+/// A client identifier is never an account name for the first matching login rule.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if client_credentials { None } else { asked },
+))]
+pub fn rule_name<T>(client_credentials: bool, asked: Option<T>) -> Option<T> {
+    if client_credentials { None } else { asked }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum PasswordAccounts {
+    SingleRoot,
+    Listed { count: usize, trust: bool },
+    None,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> accounts is SingleRoot || (accounts matches PasswordAccounts::Listed { count, trust }
+        && count == 1 && !trust),
+))]
+pub fn one_password_account(accounts: PasswordAccounts) -> bool {
+    match accounts {
+        PasswordAccounts::SingleRoot => true,
+        PasswordAccounts::Listed { count, trust } => count == 1 && !trust,
+        PasswordAccounts::None => false,
+    }
+}
+
+/// Only the explicit development mode supplies an owner without a login.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> mode is InsecureLocalRoot))]
+pub fn embedded_owner(mode: AuthModeKind) -> bool {
+    matches!(mode, AuthModeKind::InsecureLocalRoot)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        typed is Some ==> out == typed,
+        typed is None && mode is InsecureLocalRoot ==> out == Some(root),
+        typed is None && !(mode is InsecureLocalRoot) ==> out is None,
+))]
+pub fn trusted_name<T>(mode: AuthModeKind, typed: Option<T>, root: T) -> Option<T> {
+    match typed {
+        Some(name) => Some(name),
+        None if embedded_owner(mode) => Some(root),
+        None => None,
+    }
+}

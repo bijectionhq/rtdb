@@ -7540,6 +7540,11 @@
         "rtdb_auth::auth_step::resolve_prefix_length": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::single_root_password_admits": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::user_list_password_admits": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::auth_step::embedded_owner": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::auth_step::needs_secret_transport": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::auth_step::one_password_account": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::auth_step::rule_name": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::auth_step::trusted_name": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::login_step::deciding_rule": "rust/crates/auth/src/login_step.rs",
         "rtdb_auth::login_step::in_block": "rust/crates/auth/src/login_step.rs",
         "rtdb_auth::login_step::is_given": "rust/crates/auth/src/login_step.rs",
@@ -7630,6 +7635,41 @@
           "file": "rust/crates/auth/src/auth_step.rs",
           "find": "{\n    digest_eq && is_root_user\n}",
           "replace": "{\n    digest_eq\n}"
+        },
+        "auth_step_embedded_owner": {
+          "function": "rtdb_auth::auth_step::embedded_owner",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    matches!(mode, AuthModeKind::InsecureLocalRoot)",
+          "replace": "    matches!(mode, AuthModeKind::SingleRoot)",
+          "defect": "Default to the password-protected owner."
+        },
+        "auth_step_needs_secret_transport": {
+          "function": "rtdb_auth::auth_step::needs_secret_transport",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    password || client_credentials\n}",
+          "replace": "    password && client_credentials\n}",
+          "defect": "Require both mutually exclusive secret methods before checking TLS."
+        },
+        "auth_step_one_password_account": {
+          "function": "rtdb_auth::auth_step::one_password_account",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "=> count == 1 && !trust,",
+          "replace": "=> count == 1 && trust,",
+          "defect": "Treat a trust rule as evidence of password exclusivity."
+        },
+        "auth_step_rule_name": {
+          "function": "rtdb_auth::auth_step::rule_name",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    if client_credentials { None } else { asked }",
+          "replace": "    if !client_credentials { None } else { asked }",
+          "defect": "Treat a client identifier as a typed account name."
+        },
+        "auth_step_trusted_name": {
+          "function": "rtdb_auth::auth_step::trusted_name",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "None if embedded_owner(mode) => Some(root)",
+          "replace": "None if !embedded_owner(mode) => Some(root)",
+          "defect": "Supply a default name outside local development mode."
         },
         "cache_step_backstop": {
           "function": "rtdb_auth::policy_cache::cache_step::backstop",

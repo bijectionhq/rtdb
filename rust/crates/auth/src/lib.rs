@@ -98,7 +98,7 @@ impl ListenerAuth {
 
     pub fn select(self, auth: &Authenticator, user: Option<&str>, peer: Option<&str>) -> Result<Option<Method>> {
         let method = auth.method_for(user, peer);
-        if matches!(method, Some(Method::Password | Method::ClientCredentials)) {
+        if auth_step::needs_secret_transport(method == Some(Method::Password), method == Some(Method::ClientCredentials)) {
             self.require_secret_transport()?;
         }
         Ok(method)
@@ -459,7 +459,7 @@ impl Authenticator {
             .map(|(method, rule)| login_step::Rule { gives: method == entry.by, ..rule })
             .collect();
         // A client is known by its id, which is no user name that a rule could be for.
-        let typed = entry.asked.as_deref().filter(|_| entry.by != Method::ClientCredentials);
+        let typed = auth_step::rule_name(entry.by == Method::ClientCredentials, entry.asked.as_deref());
         login_step::lets_in(&rules, typed.map(str::as_bytes), who.as_bytes())
     }
 
@@ -484,17 +484,18 @@ impl Authenticator {
         root.into_iter().chain(users.into_iter().flat_map(|users| users.keys().map(String::as_str)))
     }
 
-    /// Whether the configured accounts are one, and only its password names it. A capability chain can still name
-    /// another caller, so a listener that admits chains never serves one caller alone.
+    /// Whether the configuration names just one account and requires its password.
     pub fn has_one_account(&self) -> bool {
-        match &self.authentication {
-            Authentication::SingleRootUser { .. } => true,
-            Authentication::UserList { users, rules, .. } =>
-                users.len() == 1 && rules.iter().all(|rule| rule.method != Method::Trust),
-            Authentication::Disabled | Authentication::InsecureLocalRoot => false,
+        use auth_step::PasswordAccounts;
+        auth_step::one_password_account(match &self.authentication {
+            Authentication::SingleRootUser { .. } => PasswordAccounts::SingleRoot,
+            Authentication::UserList { users, rules, .. } => PasswordAccounts::Listed {
+                count: users.len(), trust: rules.iter().any(|rule| rule.method == Method::Trust),
+            },
+            Authentication::Disabled | Authentication::InsecureLocalRoot => PasswordAccounts::None,
             #[cfg(feature = "oidc")]
-            Authentication::OpenIdConnect(_) => false,
-        }
+            Authentication::OpenIdConnect(_) => PasswordAccounts::None,
+        })
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -518,11 +519,8 @@ impl Authenticator {
 
     /// Produces the account name after a listener has selected Trust.
     pub fn name_trusted(&self, user: Option<&str>, remote_address: Option<&str>) -> Result<MethodOutcome> {
-        let name = match (user, &self.authentication) {
-            (Some(user), _) => user,
-            (None, Authentication::InsecureLocalRoot) => ROOT_USERNAME,
-            (None, _) => return Err(authentication_required()),
-        };
+        let name = auth_step::trusted_name(self.auth_mode_kind(), user, ROOT_USERNAME)
+            .ok_or_else(authentication_required)?;
         Ok(MethodOutcome::Named(Login::new(UserName::new(name)?, Method::Trust, user, remote_address)))
     }
 
@@ -566,12 +564,10 @@ impl Authenticator {
 
     /// The fixed owner made available to the embedding by explicit development configuration.
     pub fn authenticate_default_trust(&self) -> Result<Arc<Principal>> {
-        match self.authentication {
-            Authentication::InsecureLocalRoot => self.configured_with_proof(
-                AccountIdentity::root()?, AccountProof::EmbeddedOwner, None, None,
-            ),
-            _ => Err(authentication_required()),
+        if !auth_step::embedded_owner(self.auth_mode_kind()) {
+            return Err(authentication_required());
         }
+        self.configured_with_proof(AccountIdentity::root()?, AccountProof::EmbeddedOwner, None, None)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -627,7 +623,10 @@ impl Authenticator {
         let proved_key = proof.key().ok_or_else(invalid_bearer)?;
         let token = DatabaseToken::decode_cbor(raw)?;
         let admitted = roots.admit(&token, proved_key, now)?;
-        self.build_role_principal(bearer, admitted)
+        match bearer {
+            TokenSubject::Account(account) => Principal::account_role(account, admitted, &self.memory),
+            TokenSubject::KeyOnly => Principal::keyed(admitted, &self.memory),
+        }
     }
 
 
@@ -663,17 +662,6 @@ impl Authenticator {
     fn let_account_in(&self, login: Login<ProvedAccount>) -> Result<ProvedAccount> {
         let (account, entry) = self.let_in(login, ProvedAccount::subject)?;
         Ok(ProvedAccount { entry: Some(entry), ..account })
-    }
-
-    fn build_role_principal(
-        &self,
-        bearer: TokenSubject,
-        capability: DatabaseSession,
-    ) -> Result<Arc<Principal>> {
-        match bearer {
-            TokenSubject::Account(account) => Principal::account_role(account, capability, &self.memory),
-            TokenSubject::KeyOnly => Principal::keyed(capability, &self.memory),
-        }
     }
 
     fn auth_mode_kind(&self) -> auth_step::AuthModeKind {
@@ -825,6 +813,27 @@ mod tests {
     fn listed(name: &str, incarnation: u8) -> BTreeMap<String, LocalAccount> {
         let hash = PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into());
         [(name.to_owned(), LocalAccount::new(hash, AccountIncarnation::new([incarnation; 16]).unwrap()))].into()
+    }
+
+    #[test]
+    fn only_development_trust_supplies_an_owner_without_a_name() {
+        use auth_step::AuthModeKind::*;
+        for mode in [Disabled, SingleRoot, UserList, OpenIdConnect] {
+            assert_eq!(auth_step::trusted_name(mode, None, ROOT_USERNAME), None);
+            assert!(!auth_step::embedded_owner(mode));
+        }
+        assert_eq!(auth_step::trusted_name(InsecureLocalRoot, None, ROOT_USERNAME), Some(ROOT_USERNAME));
+        assert_eq!(auth_step::trusted_name(InsecureLocalRoot, Some("alice"), ROOT_USERNAME), Some("alice"));
+        assert_eq!(auth_step::rule_name(true, Some("client")), None);
+        assert_eq!(auth_step::rule_name(false, Some("alice")), Some("alice"));
+    }
+
+    #[test]
+    fn one_listed_account_is_exclusive_only_without_trust() {
+        use auth_step::{PasswordAccounts::Listed, one_password_account};
+        assert!(one_password_account(Listed { count: 1, trust: false }));
+        assert!(!one_password_account(Listed { count: 1, trust: true }));
+        assert!(!one_password_account(Listed { count: 2, trust: false }));
     }
 
     #[test]
