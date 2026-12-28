@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::placement_rule::ClassFault::text": "rust/crates/value/src/id/placement_rule.rs",
+    "proof::iid::IidFault::text": "rust/crates/value/src/id/iid.rs",
+    "proof::entity::RangeFault::text": "rust/crates/value/src/id/entity.rs",
     "proof::table::survives_restore": "rust/crates/value/src/id/table.rs",
     "proof::table::is_led_by": "rust/crates/value/src/id/table.rs",
     "proof::table::TableRef::engine_schema": "rust/crates/value/src/id/table.rs",
@@ -39,6 +42,57 @@
     "proof::laws::the_catalog_takes_a_declared_class": "verification/verus/row_identity/laws.rs"
   },
   "controls": {
+    "nameless_group_blames_column": {
+      "defect": "A nameless locality group is reported as a missing column.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "find": "Self::NamelessGroup => \"A locality group needs a name\",",
+          "replace": "Self::NamelessGroup => \"A placement needs a locality column\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "function": "text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "iid_length_blames_row": {
+      "defect": "An invalid IID width is reported as an out-of-bounds row.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "find": "Self::Length => \"An IID contains exactly 16 bytes\",",
+          "replace": "Self::Length => \"Trie row exceeds IID vector length\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "function": "text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_range_blames_type": {
+      "defect": "An empty typed range is reported as a mismatch between id types.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "Self::Empty => \"A typed range's end must lie above its start\",",
+          "replace": "Self::Empty => \"A typed range's ends must be ids of one type\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "foreign_receipts_survive": {
       "defect": "The receipts name survives in another schema.",
       "mutate": [

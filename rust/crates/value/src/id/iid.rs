@@ -24,9 +24,12 @@ pub(super) enum IidFault {
     PastTheEnd,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl IidFault {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::Length => "An IID contains exactly 16 bytes"@,
+        Self::PastTheEnd => "Trie row exceeds IID vector length"@,
+    }))]
     pub(super) fn text(self) -> &'static str {
         match self {
             Self::Length => "An IID contains exactly 16 bytes",

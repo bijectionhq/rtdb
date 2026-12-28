@@ -113636,6 +113636,10 @@
       },
       "required": {
         "rtdb_value::algebra::cut::a_cut_descends": "rust/crates/value/src/algebra/cut.rs",
+        "rtdb_value::hll::registers::Unsound::reason": "rust/crates/value/src/hll/registers.rs",
+        "rtdb_value::id::placement_rule::ClassFault::text": "rust/crates/value/src/id/placement_rule.rs",
+        "rtdb_value::id::iid::IidFault::text": "rust/crates/value/src/id/iid.rs",
+        "rtdb_value::id::entity::RangeFault::text": "rust/crates/value/src/id/entity.rs",
         "rtdb_value::algebra::cut::boundary_cuts": "rust/crates/value/src/algebra/cut.rs",
         "rtdb_value::algebra::cut::cuts_rise": "rust/crates/value/src/algebra/cut.rs",
         "rtdb_value::algebra::cut::one_cut": "rust/crates/value/src/algebra/cut.rs",
@@ -115201,6 +115205,30 @@
         "rtdb_value::zone_label::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs"
       },
       "controls": {
+        "sketch_shape_blames_rank": {
+          "function": "rtdb_value::hll::registers::Unsound::reason",
+          "file": "rust/crates/value/src/hll/registers.rs",
+          "find": "Self::Shape => \"HLL must contain a power-of-two array of big-endian i32 registers\",",
+          "replace": "Self::Shape => \"HLL register is outside its hash-width range\","
+        },
+        "nameless_group_blames_column": {
+          "function": "rtdb_value::id::placement_rule::ClassFault::text",
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "find": "Self::NamelessGroup => \"A locality group needs a name\",",
+          "replace": "Self::NamelessGroup => \"A placement needs a locality column\","
+        },
+        "iid_length_blames_row": {
+          "function": "rtdb_value::id::iid::IidFault::text",
+          "file": "rust/crates/value/src/id/iid.rs",
+          "find": "Self::Length => \"An IID contains exactly 16 bytes\",",
+          "replace": "Self::Length => \"Trie row exceeds IID vector length\","
+        },
+        "empty_range_blames_type": {
+          "function": "rtdb_value::id::entity::RangeFault::text",
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "Self::Empty => \"A typed range's end must lie above its start\",",
+          "replace": "Self::Empty => \"A typed range's ends must be ids of one type\","
+        },
         "a_bad_fraction_is_misreported_as_overflow": {
           "function": "rtdb_value::timestamp::Timestamp::from_epoch_parts",
           "file": "rust/crates/value/src/epoch_timestamp.rs",

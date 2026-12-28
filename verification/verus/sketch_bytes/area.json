@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::registers::Unsound::reason": "rust/crates/value/src/hll/registers.rs",
     "proof::registers::one_size": "rust/crates/value/src/hll/registers.rs",
     "proof::registers::register_at": "rust/crates/value/src/hll/registers.rs",
     "proof::registers::check": "rust/crates/value/src/hll/registers.rs",
@@ -18,6 +19,23 @@
     "proof::laws::a_union_of_sketches_is_read": "verification/verus/sketch_bytes/laws.rs"
   },
   "controls": {
+    "sketch_shape_blames_rank": {
+      "defect": "A malformed sketch is reported as an out-of-range rank.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/hll/registers.rs",
+          "find": "Self::Shape => \"HLL must contain a power-of-two array of big-endian i32 registers\",",
+          "replace": "Self::Shape => \"HLL register is outside its hash-width range\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/hll/registers.rs",
+          "function": "reason",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_partial_register_is_blamed_on_a_rank": {
       "defect": "The catalog reports a rank fault for an uneven or truncated merge.",
       "mutate": [{

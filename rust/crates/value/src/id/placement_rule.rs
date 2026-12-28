@@ -25,9 +25,13 @@ pub(super) enum ClassFault {
     InternalColumn,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ClassFault {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::NamelessGroup => "A locality group needs a name"@,
+        Self::NoColumn => "A placement needs a locality column"@,
+        Self::InternalColumn => "A table cannot be placed by an internal column"@,
+    }))]
     pub(super) fn text(self) -> &'static str {
         match self {
             Self::NamelessGroup => "A locality group needs a name",

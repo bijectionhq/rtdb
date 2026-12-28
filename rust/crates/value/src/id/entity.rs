@@ -54,9 +54,12 @@ pub(super) enum RangeFault {
     TwoTypes,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RangeFault {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == match self {
+        Self::Empty => "A typed range's end must lie above its start"@,
+        Self::TwoTypes => "A typed range's ends must be ids of one type"@,
+    }))]
     pub(super) fn text(self) -> &'static str {
         match self {
             Self::Empty => "A typed range's end must lie above its start",
