@@ -65,7 +65,7 @@ fn variable(name: &str, environment: &Environment) -> Result<Secret> {
 }
 
 pub(crate) fn file(path: &Path) -> Result<Secret> {
-    if !step::names_something(path.as_os_str().len()) {
+    if path.as_os_str().is_empty() {
         return Err(invalid("SecretRef::File requires a non-empty path"));
     }
     let raw = Zeroizing::new(std::fs::read_to_string(path).map_err(|error| {
