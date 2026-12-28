@@ -4,13 +4,15 @@ use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::error::{Anomaly, public};
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refused;
+pub use refused::*;
+
 pub const CHAIN_MISMATCH: Code = Code::new("rtdb/chain-mismatch", Kind::Fault(FaultKind::Internal));
 pub const CUT_EVIDENCE: Code = Code::new("rtdb.adapter/cut-evidence", Kind::Fault(FaultKind::Internal));
 pub const DATABASE_CLOSED: Code = Code::new("rtdb/database-closed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const DATABASE_ENDED: Code = Code::new("rtdb/database-ended", Kind::NotFound(NotFoundKind::Database));
-pub const DATABASE_EXISTS: Code = Code::new("rtdb/database-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const DEADLINE_OVERFLOW: Code = Code::new("rtdb.clock/deadline-overflow", Kind::Fault(FaultKind::Internal));
-pub const END_MISMATCH: Code = Code::new("rtdb/end-mismatch", Kind::Conflict(ConflictKind::Conflict));
 /// A head or a record names evidence, and the object is not in the store.
 pub const EVIDENCE_MISSING: Code = Code::new("rtdb/evidence-missing", Kind::NotFound(NotFoundKind::NotRetained));
 /// A ledger keeps the fences of as many lineages as its head can list, and a write that would stamp one more is refused.
@@ -52,11 +54,8 @@ pub const WRITER_QUARANTINED: Code =
     public::QUARANTINED.named(rtdb_value::error::WRITER_QUARANTINED);
 pub const MOVING: Code = Code::new("rtdb/moving", Kind::Busy(BusyKind::Busy));
 pub const LOG_BUSY: Code = Code::new("rtdb/log-busy", Kind::Busy(BusyKind::Busy));
-pub const LOG_CONFLICT: Code = Code::new("rtdb/log-conflict", Kind::Conflict(ConflictKind::Conflict));
-pub const LOG_CORRUPTED: Code = Code::new("rtdb/log-corrupted", Kind::Fault(FaultKind::Internal));
 pub const LOG_ENTRY: Code = Code::new("rtdb/log-entry", Kind::Fault(FaultKind::Internal));
 pub const LOG_EXHAUSTED: Code = Code::new("rtdb/log-exhausted", Kind::Fault(FaultKind::Internal));
-pub const LOG_FORMAT: Code = Code::new("rtdb/log-format", Kind::Fault(FaultKind::Internal));
 pub const LOG_FULL: Code = public::LOG_FULL.named("rtdb/log-full");
 /// Two signed votes name two histories of one segment. An incident: one of their keepers is wrong, and a retry finds the same votes.
 pub const LOG_HISTORY_SPLIT: Code = Code::new("rtdb/log-history-split", Kind::Fault(FaultKind::Internal));
@@ -70,10 +69,6 @@ pub const LOG_REGRESSED: Code = public::REGRESSED.named("rtdb/log-regressed");
 /// The installed history no longer records the packet's origin end. Only
 /// application evidence can now resolve the original write.
 pub const LOG_END_UNRECORDED: Code = Code::new("rtdb/log-end-unrecorded", Kind::NotFound(NotFoundKind::NotRetained));
-pub const LOG_SCOPE: Code = Code::new("rtdb/log-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub const LOG_UNAVAILABLE: Code = public::LOG_UNAVAILABLE.named("rtdb/log-unavailable");
-/// The code of a write whose outcome Logkeeper could not settle: it may or may not have taken effect.
-pub const LOG_UNKNOWN: Code = Code::new("rtdb.multi/log-unknown", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code of a declared loss of something that was not lost: a quorum still answers the lost segment, or a member of a
 /// segment that the loss gives up answers.
 pub const LOSS_REFUTED: Code = public::LOSS_REFUTED.named("rtdb.multi/loss-refuted");
@@ -88,14 +83,11 @@ pub const NO_WRITER: Code = Code::new("rtdb/no-writer", Kind::Route(RouteRefusal
 /// Logkeeper would refuse its writes before RTDB's escrow of U does, so the configuration is refused where it opens.
 pub const QUOTA_BELOW_UNPUBLISHED: Code = Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RECORD_OPENING: Code = Code::new("rtdb.log/record-opening", Kind::Fault(FaultKind::Internal));
-pub const RECORD_TOO_LARGE: Code = Code::new("rtdb/log-record-too-large", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RecordSize)));
 /// Logkeeper's definite refusals, one code per kind the refusal maps to ([`crate::StorageRefusal::anomaly`]).
 pub const REFUSED_BUSY: Code = Code::new("rtdb.multi/log-refused-busy", Kind::Busy(BusyKind::Busy));
 pub const REFUSED_CONFLICT: Code = Code::new("rtdb.multi/log-refused-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const REFUSED_FAULT: Code = Code::new("rtdb.multi/log-refused-fault", Kind::Fault(FaultKind::Internal));
 pub const REFUSED_FORBIDDEN: Code = Code::new("rtdb.multi/log-refused-forbidden", Kind::Forbidden(ForbiddenKind::PermissionDenied));
-pub const REFUSED_INCORRECT: Code = Code::new("rtdb.multi/log-refused-incorrect", Kind::Incorrect(IncorrectKind::Invalid));
-pub const REFUSED_NOT_FOUND: Code = public::INCOMPLETE_HISTORY.named("rtdb.multi/log-refused-not-found");
 pub const REFUSED_UNAVAILABLE: Code = Code::new("rtdb.multi/log-refused-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROOT_BEYOND_TAIL: Code = Code::new("rtdb/root-beyond-tail", Kind::Fault(FaultKind::Internal));
 /// The code of a park whose root and the log's recovered end disagree: the park retries over a fresh root.
@@ -113,9 +105,7 @@ pub const SEGMENT_EXPIRED: Code = public::SEGMENT_EXPIRED.named("rtdb/segment-ex
 /// key back. The writer keeps its segment, and the next write asks the key home again.
 pub const SEGMENT_KEY_UNAVAILABLE: Code = Code::new("rtdb/segment-key-unavailable", Kind::Busy(BusyKind::Busy));
 pub const SEAL_UNAVAILABLE: Code = Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const SEGMENT_NEEDED: Code = Code::new("rtdb/segment-needed", Kind::Conflict(ConflictKind::Conflict));
 pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conflict(ConflictKind::Conflict));
-pub const UNKNOWN_DATABASE: Code = public::NO_HEAD.named("rtdb/unknown-database");
 pub const UNKNOWN_KEEPER: Code = Code::new("rtdb.log/unknown-keeper", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNPROVEN_LOSS: Code = Code::new("rtdb/unproven-loss", Kind::Incorrect(IncorrectKind::Invalid));
 /// The keepers agree on a time that lies further past the last known one than any right clock can tell. It is an incident:
@@ -124,7 +114,6 @@ pub const BEYOND_REACH: Code = Code::new("rtdb.clock/beyond-reach", Kind::Unavai
 pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The code of an append a keeper answered as equivocation: an incident, since two processes hold one writer key.
 pub const WRITER_EQUIVOCATED: Code = Code::new("rtdb/writer-equivocated", Kind::Interrupted(InterruptedKind::Equivocated));
-pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));
 pub const NOT_ENDED: Code = public::NOT_ENDED.named("rtdb.multi/not-ended");
 pub const TERMINAL_REGISTER: Code = Code::new("rtdb/terminal-register", Kind::Fault(FaultKind::Internal));
 

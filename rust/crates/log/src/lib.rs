@@ -20,6 +20,8 @@ mod frame;
 mod log_address;
 mod proof;
 mod refusal;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod refusal_step;
 mod stream;
 mod writer;
 

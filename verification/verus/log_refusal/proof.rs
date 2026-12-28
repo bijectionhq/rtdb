@@ -1,0 +1,70 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as logkeeper;
+extern crate self as rtdb_storage_encoding;
+extern crate self as rtdb_value;
+extern crate self as serde_json;
+
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+pub mod outcome;
+#[path = "../../../rust/crates/value/src/error/kind.rs"]
+pub mod kind;
+#[path = "../../../rust/crates/value/src/error_w43_step.rs"]
+mod error_w43_step;
+#[path = "../../../rust/crates/value/src/error_w46_step.rs"]
+mod error_w46_step;
+#[path = "../../../rust/crates/value/src/error/names.rs"]
+mod names;
+#[path = "../../../rust/crates/value/src/error/same_kind.rs"]
+mod same_kind;
+#[path = "../../../rust/crates/value/src/error/public.rs"]
+pub mod public;
+#[path = "../../../rust/crates/value/src/error/code.rs"]
+mod code;
+#[path = "../../../rust/crates/value/src/error/key.rs"]
+mod key;
+#[path = "../../../rust/crates/value/src/error/diagnostics.rs"]
+mod diagnostics;
+#[path = "../../../rust/crates/value/src/error/anomaly.rs"]
+mod anomaly;
+#[path = "../../../rust/crates/value/src/ending.rs"]
+pub mod ending;
+#[path = "../../../rust/crates/value/src/error/reading.rs"]
+mod reading;
+mod carried;
+pub use carried::Value;
+pub mod error {
+    pub use crate::{anomaly::Anomaly, code::Code};
+    pub use crate::public;
+    pub use crate::kind::*;
+    pub(crate) use crate::same_kind;
+}
+
+use code::Code;
+use diagnostics::Diagnostics;
+use key::Key;
+use kind::Kind;
+use kind::Overload;
+use names::ROW_PAGE_UNBOUNDED;
+use outcome::OutcomeEffect;
+
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
+mod line;
+pub mod coord { pub use crate::line::Lsn; }
+mod backend;
+pub use backend::{Precondition, Refusal, WriteError};
+
+#[path = "../../../rust/crates/log/src/errors/refused.rs"]
+mod errors;
+#[path = "../../../rust/crates/log/src/refusal_step.rs"]
+mod refusal_step;
+
+/// The crate derives this in an ordinary build. The message alone prints it.
+#[verifier::external]
+impl std::fmt::Debug for refusal_step::StorageRefusal {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { out.write_str("a refusal") }
+}
+
+mod laws;
+
+fn main() {}

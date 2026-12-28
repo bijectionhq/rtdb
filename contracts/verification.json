@@ -6564,6 +6564,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/log_refusal",
+      "status": "unproved"
+    },
+    {
       "id": "verus/log_relief",
       "status": "unproved"
     },

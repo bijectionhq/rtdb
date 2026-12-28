@@ -88,10 +88,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
     try:
-        actual = model_inputs()
+        broken = {}
+        actual = model_inputs(broken)
         rows = inventory()
-        active = {key for key, row in rows.items() if row["state"] == "active"}
-        errors = [f"unclassified: {path} (area {area})" for path, area in sorted(actual - active)]
+        # Nobody can tell which rows of an area that mounts a missing file are right, so its one error stands for them.
+        active = {key for key, row in rows.items() if row["state"] == "active" and key[1] not in broken}
+        errors = [f"area {area} mounts {missing.relative_to(ROOT).as_posix()}, which does not exist"
+                  for area, (_, missing) in sorted(broken.items())]
+        errors.extend(f"unclassified: {path} (area {area})" for path, area in sorted(actual - active))
         errors.extend(f"missing active input: {path} (area {area})" for path, area in sorted(active - actual))
         if errors:
             raise ValueError("\n".join(errors))

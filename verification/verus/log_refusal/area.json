@@ -1,0 +1,110 @@
+{
+  "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. A write without a confirmed outcome reads as no refusal.",
+  "caller_sources": [
+    "rust/crates/log/src/refusal.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::laws::doubt_is_no_refusal": "verification/verus/log_refusal/laws.rs",
+    "proof::laws::only_a_fence_reads_as_one": "verification/verus/log_refusal/laws.rs",
+    "proof::laws::spellings": "verification/verus/log_refusal/laws.rs",
+    "proof::refusal_step::MutationError::anomaly": "rust/crates/log/src/refusal_step.rs",
+    "proof::refusal_step::MutationError::of": "rust/crates/log/src/refusal_step.rs",
+    "proof::refusal_step::StorageRefusal::anomaly": "rust/crates/log/src/refusal_step.rs",
+    "proof::refusal_step::StorageRefusal::code": "rust/crates/log/src/refusal_step.rs",
+    "proof::refusal_step::StorageRefusal::of": "rust/crates/log/src/refusal_step.rs"
+  },
+  "controls": {
+    "log_refusal_fence_read_as_conflict": {
+      "defect": "A writer that lost its log hears of a conflict and tries again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "            Self::Fenced => errors::WRITER_FENCED,\n",
+          "replace": "            Self::Fenced => errors::LOG_CONFLICT,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "function": "code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_refusal_forgets_its_code": {
+      "defect": "Every refusal reads as an outage that passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "Anomaly::from_code(self.code(), format!",
+          "replace": "Anomaly::from_code(errors::LOG_UNAVAILABLE, format!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "function": "anomaly",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_doubt_told_as_refusal": {
+      "defect": "A write that may stand is told as one that changed nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "Anomaly::from_code(errors::LOG_UNKNOWN,",
+          "replace": "Anomaly::from_code(errors::LOG_CONFLICT,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "function": "anomaly",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_refusal_absent_read_as_gone": {
+      "defect": "A database that was never born is told as a history that is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "                Precondition::NotFound => Self::NotFound,\n",
+          "replace": "                Precondition::NotFound => Self::Gone,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_unknown_write_read_as_transient": {
+      "defect": "A write without a known outcome is taken for one that did nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "find": "            WriteError::Unknown => Self::Unknown,\n        ",
+          "replace": "            WriteError::Unknown => Self::Refused(StorageRefusal::Transient),\n        "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/refusal_step.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

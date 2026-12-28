@@ -16459,6 +16459,33 @@ verification/verus/log_extent/laws.rs	-	verus	keep	r-w1-core	evidence that the f
 verification/verus/log_extent/laws.rs	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
 verification/verus/log_extent/proof.rs	-	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
 verification/verus/log_extent/proof.rs	log_extent	verus	keep	r-w1-core	evidence that the frames of a log are destroyed: a yes leaves no frame that an erase covers	design	active
+rust/crates/log/src/errors/refused.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/log/src/refusal.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/log/src/refusal_step.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/storage-encoding/src/coord/line.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/ending.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error/anomaly.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error/code.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error/diagnostics.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error/key.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error/kind.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error/names.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error/public.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error/reading.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error/same_kind.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error_w43_step.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/error_w46_step.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+rust/crates/value/src/outcome.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/area.json	-	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/area.json	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/backend.rs	-	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/backend.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/carried.rs	-	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/carried.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/laws.rs	-	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/laws.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/proof.rs	-	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
+verification/verus/log_refusal/proof.rs	log_refusal	verus	keep	r-w1-core	What a refusal of the log backend means and the code that it raises (log_refusal)	design	active
 verification/verus/log_headroom/area.json	-	verus	keep	r-w1-core	RTDB.Writer.LogHeadroom.ceiling and RecordCharge.admitWord: each append class fills the retained log to its own ceiling, and client work leaves a flush its room (log_headroom)	design	active
 verification/verus/log_headroom/area.json	log_headroom	verus	keep	r-w1-core	RTDB.Writer.LogHeadroom.ceiling and RecordCharge.admitWord: each append class fills the retained log to its own ceiling, and client work leaves a flush its room (log_headroom)	design	active
 verification/verus/log_headroom/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogHeadroom.ceiling and RecordCharge.admitWord: each append class fills the retained log to its own ceiling, and client work leaves a flush its room (log_headroom)	design	active
