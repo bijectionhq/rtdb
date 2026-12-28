@@ -26260,7 +26260,7 @@ rust/crates/plan/src/patch.rs	from_value	shell	Reads date or timestamp tags and 
 rust/crates/plan/src/patch.rs	invalid_endpoint	shell	Builds the fixed PATCH_ENDPOINT anomaly for an invalid temporal value
 rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes to the session zone, passing absolute instants through
 rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
-rust/crates/plan/src/physical.rs	bind	shell	Projects scalar storage for layout_step and numeric_kind and supplies order columns for numeric_order
+rust/crates/plan/src/physical.rs	bind	shell	Passes scalar metadata to layout_step or numeric_storage_step and supplies order columns for numeric_order
 rust/crates/plan/src/physical.rs	children	shell	Borrows the fixed input array already held in the physical shape or an empty slice for leaves
 rust/crates/plan/src/physical.rs	field_type	shell	Forwards the declared type or asks the columnar layer for its execution type according to emission mode
 rust/crates/plan/src/physical.rs	literal_rows	shell	Reads the literal status of every cell in a row or page sequence
@@ -26276,7 +26276,7 @@ rust/crates/plan/src/physical.rs	replay_source	shell	Projects input arguments, p
 rust/crates/plan/src/physical.rs	replayable	shell	Follows reread until the projected source returns a replay verdict
 rust/crates/plan/src/physical.rs	scan_replay_source	shell	Checks literal time bounds only for a scan_candidate
 rust/crates/plan/src/physical.rs	schema	shell	Borrows the schema of the stored relation.
-rust/crates/plan/src/physical.rs	trace_keys	shell	Resolves direct projection sources for columns selected by resolve_projection
+rust/crates/plan/src/physical.rs	trace_keys	shell	Supplies trace_key_step with extension membership and direct projection source lookup
 rust/crates/plan/src/physical.rs	window_order_matches	shell	Supplies sort flags to order_flags_step and compares the resulting key sequence with sorted_by
 rust/crates/plan/src/physical.rs	with_inputs	shell	Materializes the shape_step result from lowered children, attaching the selected scan path, filter limit, window order or join evidence.
 rust/crates/plan/src/pushdown.rs	column	shell	Looks up the copied source and both schema positions for source_column and hands_down

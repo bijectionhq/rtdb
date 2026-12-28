@@ -2,7 +2,7 @@
 
 use rtdb_value::logical::{ScalarType, TimeUnit};
 use self::WindowKeyLayout as Layout;
-use crate::physical_step::Operator;
+use crate::physical_step::{Operator, Storage};
 use crate::relation::relation_node::{MaterializedBinding, RelationNode as Node};
 use std::sync::Arc;
 #[cfg(verus_keep_ghost)]
@@ -95,6 +95,36 @@ pub(super) fn layout_step(scalar: &ScalarType) -> Option<Layout> {
         ScalarType::Timestamp { unit, timezone } => Layout::Timestamp(*unit, timezone.is_some()),
         _ => return None,
     })
+}
+
+/// A numeric window can reuse only the signed integer and float layouts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match *scalar {
+        ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 => Storage::Integer,
+        ScalarType::F32 | ScalarType::F64 => Storage::Float,
+        _ => Storage::Other,
+    },
+))]
+pub(super) fn numeric_storage_step(scalar: &ScalarType) -> Storage {
+    match layout_step(scalar) {
+        Some(Layout::I8) | Some(Layout::I16) | Some(Layout::I32) | Some(Layout::I64) => Storage::Integer,
+        Some(Layout::F32) | Some(Layout::F64) => Storage::Float,
+        Some(Layout::Null) | Some(Layout::Bool) | Some(Layout::Utf8) | Some(Layout::Timestamp(..)) | None => Storage::Other,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn numeric_keys_exclude_non_numeric_layouts() {
+    for ty in [ScalarType::I8, ScalarType::I16, ScalarType::I32, ScalarType::I64] {
+        assert!(matches!(numeric_storage_step(&ty), Storage::Integer));
+    }
+    for ty in [ScalarType::F32, ScalarType::F64] {
+        assert!(matches!(numeric_storage_step(&ty), Storage::Float));
+    }
+    for ty in [ScalarType::Bool, ScalarType::Utf8, ScalarType::Binary, ScalarType::U64, ScalarType::F16] {
+        assert!(matches!(numeric_storage_step(&ty), Storage::Other));
+    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

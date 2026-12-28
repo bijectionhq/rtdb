@@ -1,16 +1,13 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use rtdb_value::{
-    logical::{LogicalType, ScalarType},
-    value::Value,
-};
+use rtdb_value::{logical::LogicalType, value::Value};
 
 use crate::{
     AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
     WindowFunction, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit, number_bound::numbered_limit,
-    physical_step::{self, Operand, OrderSource, OrderStep, Replay, ReplaySource, Storage}, sorted_prefix::{Key, prefix_width, sorted_by},
+    physical_step::{self, Operand, OrderSource, OrderStep, Replay, ReplaySource}, sorted_prefix::{Key, prefix_width, sorted_by},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -107,9 +104,7 @@ fn window_order_matches(provided: &[SortExpr], columns: &[ColumnId], partition: 
 fn trace_keys(columns: &mut [ColumnId], projections: &[NamedExpr], extends: bool, input: &Schema) -> Option<()> {
     for id in columns {
         let carried = extends && input.get(*id).is_some();
-        if physical_step::resolve_projection(extends, carried) {
-            *id = projection_source(projections, *id)?;
-        }
+        *id = physical_step::trace_key_step(*id, extends, carried, |key| projection_source(projections, key))?;
     }
     Some(())
 }
@@ -118,11 +113,10 @@ impl WindowNumericOrderColumn {
     fn bind(schema: &Schema, order: &SortExpr) -> Option<Self> {
         let Expr::Column { id, .. } = &order.expr else { return None; };
         let position = schema.position(*id)?;
-        let storage = match rtdb_columnar::nonnull(&schema.fields().get(position)?.data_type) {
-            LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => Storage::Float,
-            LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => Storage::Integer,
-            _ => Storage::Other,
+        let LogicalType::Scalar(scalar) = rtdb_columnar::nonnull(&schema.fields().get(position)?.data_type) else {
+            return None;
         };
+        let storage = projection_step::numeric_storage_step(scalar);
         physical_step::numeric_kind(storage, position, order.descending, order.nulls_first)
     }
 }

@@ -75754,6 +75754,7 @@
         "rtdb_plan::patch::patch_step::date_literal": "rust/crates/plan/src/patch_step.rs",
         "rtdb_plan::patch::patch_step::timestamp_parts": "rust/crates/plan/src/patch_step.rs",
         "rtdb_plan::physical::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
+        "rtdb_plan::physical::projection_step::numeric_storage_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::shape_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical_step::correlated_mark": "rust/crates/plan/src/physical_step.rs",
@@ -75767,6 +75768,7 @@
         "rtdb_plan::physical_step::order_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::replayable_limit": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::reread": "rust/crates/plan/src/physical_step.rs",
+        "rtdb_plan::physical_step::trace_key_step": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::resolve_projection": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::row_number_key": "rust/crates/plan/src/physical_step.rs",
         "rtdb_plan::physical_step::scan_candidate": "rust/crates/plan/src/physical_step.rs",
@@ -76416,6 +76418,12 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: false })",
           "replace": "OrderSource::Project(projections) => Some(OrderStep::Trace { projections, extends: true })"
+        },
+        "window_reads_float_as_integer": {
+          "function": "rtdb_plan::physical::projection_step::numeric_storage_step",
+          "file": "rust/crates/plan/src/physical/projection_step.rs",
+          "find": "Some(Layout::F32) | Some(Layout::F64) => Storage::Float",
+          "replace": "Some(Layout::F32) | Some(Layout::F64) => Storage::Integer"
         },
         "physical_projection_accepts_mismatched_strategy": {
           "function": "rtdb_plan::physical::projection_step::operator_step",
@@ -77931,6 +77939,12 @@
           "file": "rust/crates/plan/src/physical_step.rs",
           "find": "position, float, descending, nulls_first })",
           "replace": "position, float, descending, nulls_first: false })"
+        },
+        "window_drops_carried_key": {
+          "function": "rtdb_plan::physical_step::trace_key_step",
+          "file": "rust/crates/plan/src/physical_step.rs",
+          "find": "{ source(key) } else { Some(key) }",
+          "replace": "{ source(key) } else { None }"
         },
         "window_projection_keeps_a_computed_key": {
           "function": "rtdb_plan::physical_step::resolve_projection",

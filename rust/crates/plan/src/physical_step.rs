@@ -318,6 +318,26 @@ pub(crate) fn resolve_projection(extends: bool, carried: bool) -> bool {
     !extends || !carried
 }
 
+/// Tracing stops when a projected key has no direct source column.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(extends && carried) ==> call_requires(source, (key,)),
+    ensures
+        extends && carried ==> out == Some(key),
+        !(extends && carried) ==> call_ensures(source, (key,), out),
+))]
+pub(crate) fn trace_key_step<T, F: FnOnce(T) -> Option<T>>(key: T, extends: bool, carried: bool, source: F) -> Option<T> {
+    if resolve_projection(extends, carried) { source(key) } else { Some(key) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_carried_extension_keys_bypass_projection_lookup() {
+    assert_eq!(trace_key_step(7, true, true, |_| panic!()), Some(7));
+    assert_eq!(trace_key_step(7, true, false, |id| Some(id + 1)), Some(8));
+    assert_eq!(trace_key_step(7, false, true, |id| Some(id + 2)), Some(9));
+    assert_eq!(trace_key_step(7, false, false, |_| None), None);
+}
+
 /// Planned numeric column specification for a top-k `ROW_NUMBER()` window.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
