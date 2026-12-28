@@ -1,19 +1,13 @@
-use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed_model::{model::{TableName, Value}, submit::{Capacity, Head, Refusal, WindowSide}};
+use rtdb_adapter_api::{typed, v1::tables};
+use rtdb_client_api::{model::{TableName, Value}, submit::{Capacity, Head, Refusal, WindowSide}};
 use rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, Version};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::RefusalKind;
-
-impl From<&Refusal> for RefusalKind {
-    fn from(refusal: &Refusal) -> Self {
-        Self::classify(refusal)
-    }
-}
+use rtdb_conformance::RefusalKind;
 
 /// C6 fixtures for refusal delivery, including clock, history and receipt states that require fault injection.
 pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
-    use rtdb_typed_model::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal};
+    use rtdb_client_api::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal};
     use RefusalKind as Kind;
     let table = TableName::new("app", "records").expect("a conformance table name");
     let fence = FenceId {
@@ -39,7 +33,9 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         (Kind::UnknownTable, Refusal::UnknownTable { table: table.clone() }),
         (Kind::IndexBuilding, Refusal::IndexBuilding {
             mutation: 2,
-            coverage: SectionCoverage { held: 3, missing: 1, owners: 2 },
+            coverage: typed::coverage(&tables::SectionCoverage {
+                held: Some(3), missing: Some(1), owners: Some(2),
+            }).expect("complete wire coverage"),
         }),
         (Kind::InvalidMutation, Refusal::InvalidMutation { mutation: 2 }),
         (Kind::IncompatibleDefinition, Refusal::IncompatibleDefinition { mutation: 2, table: table.clone() }),

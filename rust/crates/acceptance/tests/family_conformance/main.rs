@@ -1,4 +1,10 @@
-use rtdb_conformance::{HostedCase, Result, adapter::{Adapter, Metadata, Target}};
+mod adapter;
+mod atlas;
+mod catalogue;
+mod refusal;
+
+use adapter::{Adapter, Metadata, Target};
+use rtdb_conformance::{HostedCase, Result};
 use rtdb_host::memory::family_ingress::with_family_ingress;
 
 #[tokio::test]
@@ -18,7 +24,7 @@ async fn family_conformance() -> Result<()> {
         ).await?;
         let mut failures = Vec::new();
         for case in HostedCase::ALL.into_iter().filter(HostedCase::requires_family) {
-            match tokio::time::timeout(std::time::Duration::from_secs(30), case.run(&mut adapter))
+            match tokio::time::timeout(std::time::Duration::from_secs(30), adapter.run(case))
                 .await {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => failures.push(format!("{case:?}: {error}")),

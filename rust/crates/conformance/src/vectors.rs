@@ -1,21 +1,20 @@
 use std::{collections::{BTreeMap, BTreeSet}};
 
-use rtdb_index::total::TotalFrame;
-use rtdb_typed_model::{
+use rtdb_client_api::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, MembershipInterval, MembershipIntervalSet, MembershipRegistry, OrderKey, KeySource, KeyInputs, Predicate, ValidSelect},
-    instant, interest::Selection,
-    model::{ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, Row, TableDef, TableName, TotalBound, ValidMode, ValidTime, Value},
+    instant, interest::Selection, scope::ScopeTagColumn,
+    model::{ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PrimaryKey, Row, TableDef, TableName, TotalBound, ValidMode, ValidTime, Value},
     query::{Group, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, EraseUnits, AtomicAdd, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, Term, UniqueCondition, WindowSide},
 };
-use {rtdb_domain::scope::ScopeTagColumn, rtdb_storage_encoding::row_key::row_key, rtdb_value::timestamp::Timestamp};
+use rtdb_value::timestamp::Timestamp;
 
 use crate::{
     Batch, Change, Check, Coverage, Database, EventKind, Evidence, Expected, InterestTarget, Operation, ReadAnswer, Stage, Timeline, Vector,
 };
 
 mod builders;
-pub(crate) const HERE: &[u8] = builders::HERE;
+pub const HERE: &[u8] = builders::HERE;
 use builders::*;
 const THERE: &[u8] = b"other_\0here";
 const DESCRIBE: &str = "typed.describe";
@@ -24,15 +23,34 @@ const FRAME: &str = "typed.total-frame";
 
 /// The C1–C7 corpus, with relative timestamps anchored to the fixture's clock.
 /// Each engine scenario has its own table names in the application schema.
-pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
+pub fn vectors<R: crate::Runner>(epoch: Timestamp) -> Vec<Vector> {
     let f = Fixture { epoch };
     let mut vectors = f.evolution();
+    vectors.extend(database_vectors(&f));
     vectors.push(f.activation());
+    vectors.push(f.indexed_destinations());
+    vectors.push(f.change_transition());
+    vectors.push(f.held_interests());
+    vectors.push(f.summary_contributor_witnesses());
+    vectors.push(f.count_contributor_redemption());
+    vectors.extend(f.total_frames::<R>());
+    vectors.extend(f.refusals());
+    vectors.push(f.indexed_sealed_changes());
+    vectors.push(f.erased_put());
+    vectors.push(f.erased_delete());
+    vectors.push(f.closed_delete());
+    vectors.push(f.forked_closed_delete());
+    vectors.push(f.purge_family_mask());
+    vectors.push(f.retention());
+    vectors
+}
+
+/// These cases need only public decisions, read pages and whole commits.
+pub(super) fn database_vectors(f: &Fixture) -> Vec<Vector> {
+    let mut vectors = Vec::new();
     vectors.push(f.place_closure());
     vectors.push(f.literal_destinations());
-    vectors.push(f.indexed_destinations());
     vectors.push(f.delete_before_image());
-    vectors.push(f.change_transition());
     vectors.push(f.opaque_scope_keys());
     vectors.push(f.primary_and_speculative_rows());
     vectors.push(f.primary_rows_empty_window_and_system_from());
@@ -40,13 +58,8 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.atomic_add());
     vectors.extend(f.bound_prefixes());
     vectors.push(f.bound_exact_after_reclaim());
-    vectors.push(f.held_interests());
     vectors.push(f.answer_guard());
     vectors.push(f.complete_summary_witnesses());
-    vectors.push(f.summary_contributor_witnesses());
-    vectors.push(f.count_contributor_redemption());
-    vectors.extend(f.total_frames());
-    vectors.extend(f.refusals());
     vectors.push(f.visibility_declarations());
     vectors.push(f.operand_kinds());
     vectors.push(f.position_kinds());
@@ -55,19 +68,12 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.retraction());
     vectors.push(f.uniqueness());
     vectors.push(f.instant_series());
-    vectors.push(f.indexed_sealed_changes());
-    vectors.push(f.erased_put());
-    vectors.push(f.erased_delete());
-    vectors.push(f.closed_delete());
-    vectors.push(f.forked_closed_delete());
-    vectors.push(f.purge_family_mask());
-    vectors.push(f.retention());
     vectors.push(f.dropped_and_defined_again());
     vectors
 }
 
-pub(crate) struct Fixture {
-    pub(crate) epoch: Timestamp,
+pub struct Fixture {
+    pub epoch: Timestamp,
 }
 
 impl Fixture {
@@ -158,7 +164,7 @@ impl Fixture {
             ..shape(&def, Shape::Count)
         };
         let selection = Selection {
-            table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter, projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), filter, projection: rtdb_client_api::interest::ChangeProjection::Full,
         };
         let follow = |target, invalidated| Check {
             operation: Operation::Timeline(Timeline::InterestEvents { after: "initial", through: "admitted", target }),
@@ -224,13 +230,13 @@ impl Fixture {
             operation: vec![
                 applied(self.batch(2, vec![insert(1, 3)]), "three"),
                 submit(self.batch(3, vec![insert(2, 3)]), denied(2)),
-                read(None, total(&def, None), summed(1, 3)),
+                read(None, total(&def), summed(1, 3)),
                 applied(self.batch(4, vec![insert(2, 2)]), "five"),
                 submit(self.batch(5, vec![insert(3, 1)]), denied(0)),
-                read(Some("five"), total(&def, None), summed(2, 5)),
+                read(Some("five"), total(&def), summed(2, 5)),
                 applied(self.batch(6, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() }]), "credit"),
                 applied(self.batch(7, vec![insert(3, 3)]), "refilled"),
-                read(Some("refilled"), total(&def, None), summed(2, 5)),
+                read(Some("refilled"), total(&def), summed(2, 5)),
             ],
         }
     }
@@ -239,7 +245,7 @@ impl Fixture {
         Timestamp(fixture_micros(self.epoch.0, seconds).expect("fixture time fits in microseconds"))
     }
 
-    pub(crate) fn def(&self, name: &str) -> TableDef {
+    pub fn def(&self, name: &str) -> TableDef {
         TableDef {
             table: TableName::new("app", name).expect("a conformance table name"),
             columns: vec![column("body", ColumnType::Utf8, false, None)],
@@ -250,7 +256,7 @@ impl Fixture {
         }
     }
 
-    pub(crate) fn batch(&self, retry: u8, ops: Vec<Mutation>) -> Batch {
+    pub fn batch(&self, retry: u8, ops: Vec<Mutation>) -> Batch {
         Batch {
             at: self.time(i64::from(retry)),
             retry,
@@ -481,7 +487,7 @@ impl Fixture {
             partition_in: BTreeSet::from([HERE.to_vec()]),
             partition_prefixes: BTreeSet::new(),
             filter: None,
-            projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            projection: rtdb_client_api::interest::ChangeProjection::Full,
         };
         let key = (HERE.to_vec(), vec![1]);
         let update = self.batch(
@@ -535,7 +541,7 @@ impl Fixture {
                         measures: vec![Value::Int64(1)],
                     }])),
                 ),
-                read(Some("after"), total(&def, None), count(1)),
+                read(Some("after"), total(&def), count(1)),
                 Check {
                     operation: Operation::Timeline(Timeline::Changes {
                         after: "before",
@@ -564,7 +570,7 @@ impl Fixture {
         };
         let selection = Selection {
             table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
-            filter: Some(filter.clone()), projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            filter: Some(filter.clone()), projection: rtdb_client_api::interest::ChangeProjection::Full,
         };
         let query = Query {
             predicate: Predicate { partition_in: BTreeSet::new(), filter: Some(filter), ..predicate(&def, HERE) },
@@ -678,7 +684,7 @@ impl Fixture {
     }
 
     fn change_transition(&self) -> Vector {
-        use rtdb_typed_model::{changes::ChangeAction, interest::ChangeProjection};
+        use rtdb_client_api::{changes::ChangeAction, interest::ChangeProjection};
 
         let mut def = self.def("change_transition");
         def.columns.push(column("title", ColumnType::Utf8, true, None));
@@ -749,7 +755,7 @@ impl Fixture {
                             partition_in: BTreeSet::from([HERE.to_vec()]),
                             partition_prefixes: BTreeSet::new(),
                             filter: None,
-                            projection: rtdb_typed_model::interest::ChangeProjection::Full,
+                            projection: rtdb_client_api::interest::ChangeProjection::Full,
                         },
                     }),
                     expected: Expected::ChangeImages(vec![Change {
@@ -764,7 +770,7 @@ impl Fixture {
                             expires: None,
                             columns: BTreeMap::from([("body".into(), Value::Utf8("latest".into()))]),
                         }],
-                        action: rtdb_typed_model::changes::ChangeAction::Delete,
+                        action: rtdb_client_api::changes::ChangeAction::Delete,
                     }]),
                 },
             ],
@@ -784,6 +790,8 @@ impl Fixture {
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(self.batch(3, vec![write(&[0, 255])]), "written"),
+                submit(self.batch(3, vec![write(&[0, 255])]), Expected::Replay("written")),
+                submit(self.batch(3, vec![write(&[0, 254])]), Expected::Refused(Refusal::KeyConflict)),
                 read(Some("written"), rows(&def), cells(HERE, 1, [("body", Value::Utf8("valid unit".into()))])),
             ],
         }
@@ -866,7 +874,7 @@ impl Fixture {
             Shape::PrimaryRows {
                 project: Projection::All,
                 limit: 1,
-                after: Some(rtdb_typed_model::filter::Keyset(vec![Value::Binary(row_key(HERE, &[2]))])),
+                after: Some(rtdb_client_api::filter::Keyset(vec![Value::Binary(PrimaryKey { prefix: HERE.to_vec(), suffix: vec![2] }.encoded())])),
                 include_system_from: true,
             },
         );
@@ -1205,7 +1213,7 @@ impl Fixture {
         second.columns.insert("unprojected".into(), Term::Value(Value::Utf8("omit".into())));
         Vector {
             name: "a count at a retained cut redeems its contributor with the requested projection",
-            features: &[rtdb_typed_engine::count_contributors::FEATURE],
+            features: &["typed.count-contributor-cursor"],
             setup: vec![],
             operation: vec![
                 applied(self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "first")), put(&def, second)]), "observed"),
@@ -1213,8 +1221,8 @@ impl Fixture {
                 Check {
                     operation: Operation::Evidence(Evidence::CountContributors {
                         query, at: "observed", columns: BTreeSet::from(["body".into()]),
-                        after: Some(rtdb_typed_model::count_contributors::Position {
-                            key: rtdb_storage_encoding::row_key::row_key(HERE, &[1]), valid_from: ValidTime::ALWAYS.from, delivered: 1,
+                        after: Some(crate::ContributorCursor {
+                            key: PrimaryKey { prefix: HERE.to_vec(), suffix: vec![1] }.encoded(), valid_from: ValidTime::ALWAYS.from, delivered: 1,
                         }),
                     }),
                     expected: Expected::CountContributors { count: 2, rows: vec![Row {
@@ -1227,7 +1235,7 @@ impl Fixture {
         }
     }
 
-    fn total_frames(&self) -> Vec<Vector> {
+    fn total_frames<R: crate::Runner>(&self) -> Vec<Vector> {
         let boundary = self.time(120);
         let mut expiring = row(HERE, 1, "event");
         expiring.expires = Some(Instant::At(boundary.0));
@@ -1246,7 +1254,7 @@ impl Fixture {
         let make = |name, features: &'static [&'static str], def: &TableDef, event, moving, policy| {
             let frame = |offset| {
                 let live_at = Timestamp(boundary.0 + offset);
-                read(Some("fixed_cut"), framed_total(def, live_at, moving), count(frame_count(policy, offset)))
+                read(Some("fixed_cut"), framed_total(def, R::total_frame(live_at, moving), live_at, moving), count(frame_count(policy, offset)))
             };
             Vector {
                 name, features,
@@ -1263,9 +1271,7 @@ impl Fixture {
             "C5 moving valid time crosses the exclusive end at a fixed system cut",
             &[FRAME], &period, moving, true, OnExpire::Drop,
         );
-        let missing_instant = total(&period, Some(TotalFrame {
-            live_at: Timestamp(boundary.0 - 1), moving_valid_time: true,
-        }));
+        let missing_instant = shape(&period, R::total_frame(Timestamp(boundary.0 - 1), true));
         crossing.operation.push(read(
             Some("fixed_cut"), missing_instant, Expected::Read(ReadAnswer::InvalidQuery),
         ));
@@ -1428,7 +1434,7 @@ impl Fixture {
         };
         let compare = |column: Column, op, value| Filter::Compare { column, op, value };
         let exact = |unscaled| Value::Decimal { scale: 1, unscaled };
-        let half = || Value::Float64(rtdb_typed_model::model::F64(0.5));
+        let half = || Value::Float64(rtdb_client_api::model::F64(0.5));
         let bytes = |id: u8| Value::Binary(vec![id]);
         let tags = || Value::List(vec![Value::Utf8("a".into())]);
         let refused = Self::invalid_operands();
@@ -1496,7 +1502,7 @@ impl Fixture {
         };
         let counted = |values: Vec<Value>| Query { predicate: beyond(values), ..shape(&def, Shape::Count) };
         let shown = |id: u8| cells(HERE, id, [("body", Value::Utf8("kept".into())), ("n", Value::Int64(i64::from(id)))]);
-        let (key, id) = (|id: u8| Value::Binary(row_key(HERE, &[id])), |id: u8| Value::Id(vec![id]));
+        let (key, id) = (|id: u8| Value::Binary(PrimaryKey { prefix: HERE.to_vec(), suffix: vec![id] }.encoded()), |id: u8| Value::Id(vec![id]));
         let refused = || Expected::Read(ReadAnswer::InvalidQuery);
         let mut two_places = page(vec![], vec![key(2)]);
         two_places.predicate.partition_in.insert(THERE.to_vec());
@@ -1530,7 +1536,7 @@ impl Fixture {
 
     fn named_places(&self) -> Vector {
         let def = self.def("named_places");
-        let most = rtdb_typed_model::model::MAX_KEY_BYTES;
+        let most = rtdb_client_api::model::MAX_KEY_BYTES;
         let at = |place: Vec<u8>| Predicate { partition_in: [place].into(), ..predicate(&def, HERE) };
         let of = |family: Vec<u8>| Predicate { partition_in: BTreeSet::new(), partition_prefixes: [family].into(), ..predicate(&def, HERE) };
         let counted = |predicate: &Predicate, expected| read(
@@ -1588,7 +1594,7 @@ impl Fixture {
         let team = || Value::Binary(b"team".to_vec());
         let labelled = |id| written(id, Some(team()));
         let drop = |def: &TableDef| Mutation::DropTable { table: def.table.clone(), permit: [1; 32] };
-        let place = rtdb_typed_model::model::KEY_PREFIX;
+        let place = rtdb_client_api::model::KEY_PREFIX;
         let incompatible = |mutation, def: &TableDef| {
             Expected::Refused(Refusal::IncompatibleDefinition { mutation, table: def.table.clone() })
         };
@@ -1644,7 +1650,7 @@ impl Fixture {
                 submit(self.batch(17, vec![written(5, None)]), invalid(0)),
                 submit(
                     self.batch(18, vec![Mutation::AtomicAdd(AtomicAdd {
-                        table: def.table.clone(), key: rtdb_typed_model::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![4] },
+                        table: def.table.clone(), key: rtdb_client_api::model::PrimaryKey { prefix: HERE.to_vec(), suffix: vec![4] },
                         column: "n".into(), delta: 1, min: None, max: None,
                     })]),
                     Expected::Applied { mark: "edited", adds: vec![1] },
@@ -1780,7 +1786,7 @@ impl Fixture {
         let missing = self.def("instant_series_missing");
         let samples = |mark, expected: &[(i64, u8)]| read(
             Some(mark),
-            shape(&def, Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None }),
+            shape(&def, Shape::InstantSeries { reduction: None, direction: rtdb_client_api::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None }),
             Expected::Samples(expected.iter().map(|(at, value)| (*at, vec![*value])).collect()),
         );
         Vector {
@@ -1834,7 +1840,7 @@ impl Fixture {
             intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
         };
         let selection = Selection {
-            table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(), projection: rtdb_client_api::interest::ChangeProjection::Full,
             filter: Some(Filter::KeyIn { union: KeyInputs::new([selector]).unwrap(), residual: None }),
         };
         let window = |after, keys: Vec<(&[u8], u8)>, registry_changed_at| Check {
@@ -1867,7 +1873,7 @@ impl Fixture {
         let selection = Selection {
             table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(),
             filter: Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("closed unit".into()) }),
-            projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            projection: rtdb_client_api::interest::ChangeProjection::Full,
         };
         let changes = |expected| Check {
             operation: Operation::Timeline(Timeline::Changes { after: "put", through: "moved", selection: selection.clone() }), expected,
@@ -1886,12 +1892,12 @@ impl Fixture {
                         id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
                         expires: None, columns: BTreeMap::from([("body".into(), Value::Utf8("closed unit".into()))]),
                     }],
-                    action: rtdb_typed_model::changes::ChangeAction::Delete,
+                    action: rtdb_client_api::changes::ChangeAction::Delete,
                 }])),
                 applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], requested_at: None })]), "erased"),
                 changes(Expected::ChangeImages(vec![Change {
                     matched: None,
-                    place: HERE.to_vec(), id: vec![1], before: vec![], action: rtdb_typed_model::changes::ChangeAction::Erased,
+                    place: HERE.to_vec(), id: vec![1], before: vec![], action: rtdb_client_api::changes::ChangeAction::Erased,
                 }])),
             ],
         }
@@ -1903,7 +1909,7 @@ impl Fixture {
         let mut erased = row(HERE, 1, "closed unit");
         erased.units.insert(subject.clone());
         let selection = Selection {
-            table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_client_api::interest::ChangeProjection::Full,
         };
         let changes = |expected| Check {
             operation: Operation::Timeline(Timeline::Changes { after: "put", through: "deleted", selection: selection.clone() }), expected,
@@ -1922,12 +1928,12 @@ impl Fixture {
                         id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
                         expires: None, columns: BTreeMap::from([("body".into(), Value::Utf8("closed unit".into()))]),
                     }],
-                    action: rtdb_typed_model::changes::ChangeAction::Delete,
+                    action: rtdb_client_api::changes::ChangeAction::Delete,
                 }])),
                 applied(self.batch(4, vec![Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], requested_at: None })]), "erased"),
                 changes(Expected::ChangeImages(vec![Change {
                     matched: None,
-                    place: HERE.to_vec(), id: vec![1], before: vec![], action: rtdb_typed_model::changes::ChangeAction::Erased,
+                    place: HERE.to_vec(), id: vec![1], before: vec![], action: rtdb_client_api::changes::ChangeAction::Erased,
                 }])),
             ],
         }
@@ -1935,13 +1941,13 @@ impl Fixture {
 
     /// Closing what a delete depends on masks its evidence and never the delete.
     fn closed_delete(&self) -> Vector {
-        use rtdb_typed_model::changes::ChangeAction;
+        use rtdb_client_api::changes::ChangeAction;
 
         let def = self.def("closed_delete");
         let subject = table_unit("closed_delete_subject");
         let units: BTreeSet<_> = [subject.clone()].into();
         let selection = Selection {
-            table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full,
+            table: def.table.clone(), partition_in: [HERE.to_vec()].into(), partition_prefixes: BTreeSet::new(), filter: None, projection: rtdb_client_api::interest::ChangeProjection::Full,
         };
         let image = || Row {
             id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
@@ -2130,7 +2136,7 @@ impl Fixture {
 
 }
 
-pub(crate) fn row(place: &[u8], id: u8, body: &str) -> PutRow {
+pub fn row(place: &[u8], id: u8, body: &str) -> PutRow {
     PutRow {
         id: vec![id],
         place: place.to_vec(),
@@ -2142,7 +2148,7 @@ pub(crate) fn row(place: &[u8], id: u8, body: &str) -> PutRow {
     }
 }
 
-pub(crate) fn table_unit(name: &str) -> Vec<u8> {
+pub fn table_unit(name: &str) -> Vec<u8> {
     name.as_bytes().to_vec()
 }
 
@@ -2155,10 +2161,13 @@ fn put(def: &TableDef, mut row: PutRow) -> Mutation {
 }
 
 fn describe(def: &TableDef) -> Query {
-    rtdb_typed_model::read::Read::Describe {
-        table: def.table.clone(),
+    Query {
+        predicate: Predicate {
+            table: def.table.clone(), partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
+            valid: ValidSelect::All, filter: None,
+        },
+        shape: Shape::Describe, staged: Default::default(), section_after: None,
     }
-    .into()
 }
 
 fn cells<const N: usize>(place: &[u8], id: u8, columns: [(&str, Value); N]) -> Expected {

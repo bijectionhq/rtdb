@@ -498,3 +498,9 @@ fn an_embedded_handle_uses_the_sdk_storage_label() {
     assert_eq!(rtdb_embedded::storage_fingerprint(), rtdb_client_api::storage_fingerprint());
     assert!(rtdb_embedded::storage_fingerprint().starts_with(rtdb_embedded::STORAGE_CONTRACT_VERSION));
 }
+
+#[test]
+fn embedded_database_contract() {
+    let (_directory, database) = open();
+    wait(rtdb_conformance::check_database(&database)).unwrap();
+}

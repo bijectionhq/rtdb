@@ -4,7 +4,6 @@
 # git show origin/main:Cargo.toml | grep '^rtdb-.*bijectionhq/rtdb' there.
 rtdb-client	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-client-api	bijectionhq/bijection	Public database interface, declarative reads and change streams.
-rtdb-conformance	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-embedded	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-geometry	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml. `value/bindings` there turns on the feature `bindings`, from which `tools/semantics` generates its TypeScript contract.
 rtdb-testkit	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.

@@ -1,15 +1,14 @@
-use std::{collections::BTreeMap};
-
 use rtdb_local_log::Directory as EmbeddedDirectory;
 use rtdb_conformance::{run, vectors};
 use rtdb_typed_memory::durable::LocalDatabase;
-use rtdb_typed_memory::memory::{IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
-use rtdb_typed_model::{
-    changes::{ChangeCursor, ChangeLimits, Changes}, errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
-    interest::{IndexedSelection, Selection}, model::TableName, query::{Answer, Query}, reservation::Order,
-    submit::{Evidence, Submit},
+use rtdb_typed_memory::memory::{IndexedSealedChanges, MemoryDatabase, WitnessChanges};
+use rtdb_typed_model::errors::{INVALID_PREDICATE, UNKNOWN_TABLE};
+use rtdb_client_api::{
+    DatabaseId, RetryIdentity, Version, changes::{ChangeCursor, ChangeLimits, Changes},
+    interest::{IndexedSelection, Selection}, query::Query, scope::{DecisionScope, ScopeFilter},
+    submit::Evidence,
 };
-use {rtdb_storage_encoding::{coord::{DatabaseId, LogId, Version}, row_key::{row_prefix_range, split_key}}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
+use rtdb_value::timestamp::Timestamp;
 
 use rtdb_conformance::{Batch, Change, Database, Decision, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
 
@@ -90,7 +89,7 @@ impl Memory {
     }
 
     fn submit_named(
-        &mut self, database: Database, batch: &Batch, retry_key: rtdb_domain::retry_identity::RetryIdentity,
+        &mut self, database: Database, batch: &Batch, retry_key: RetryIdentity,
     ) -> Result<Decision> {
         self.now = self.now.max(batch.at);
         let db = match database {
@@ -98,15 +97,7 @@ impl Memory {
             Database::Fork => self.fork.as_mut().ok_or("fork was not opened")?,
         };
         let id = DatabaseId(db.cut().basis.database_id());
-        let request = Submit {
-            fence_lineage: batch.fence_lineage(),
-            blinding: None,
-            database_id: LogId::of(id).bytes(),
-            retry_key,
-            guards: batch.guards.clone(),
-            ops: batch.ops.clone(),
-            within: batch.within,
-        };
+        let request = batch.request(id, retry_key);
         let visibility = DecisionScope::unrestricted();
         let mut writer = self.directory.as_ref().map(|dir| dir.open(self.now)).transpose()?;
         let evidence = if let Some(local) = &mut writer {
@@ -143,7 +134,36 @@ impl Memory {
     }
 }
 
+fn contributors(page: rtdb_typed_model::count_contributors::Page) -> rtdb_conformance::ContributorPage {
+    rtdb_conformance::ContributorPage {
+        more: page.next.is_some(),
+        rows: page.contributors.into_iter().map(|item| {
+            let row = rtdb_client_api::model::Row {
+                id: item.id, place: item.place, units: item.units, valid: item.valid, columns: item.columns, expires: None,
+            };
+            (row, item.occurrence.map(|occurrence| occurrence.position))
+        }).collect(),
+    }
+}
+
 impl Runner for Memory {
+    fn total_frame(live_at: Timestamp, moving_valid_time: bool) -> rtdb_client_api::query::Shape {
+        rtdb_client_api::query::Shape::Total {
+            index: "total".into(), group: vec![], frame: Some(rtdb_index::total::TotalFrame { live_at, moving_valid_time }),
+        }
+    }
+
+    fn contributor_request(
+        held: rtdb_client_api::AnswerObservation, columns: std::collections::BTreeSet<String>,
+        after: Option<rtdb_conformance::ContributorCursor>,
+    ) -> rtdb_client_api::query::Shape {
+        use rtdb_typed_model::count_contributors::{Position, Request};
+        rtdb_client_api::query::Shape::CountContributors(Request {
+            handle: held.sealed, answer_recipe: held.recipe, columns,
+            after: after.map(|cursor| Position { key: cursor.key, valid_from: cursor.valid_from, delivered: cursor.delivered }),
+        })
+    }
+
     async fn seal(&mut self) -> Result<()> {
         if self.directory.is_some() { return Err("standalone seal".into()); }
         self.parent.seal()?;
@@ -168,20 +188,8 @@ impl Runner for Memory {
     }
 
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
-        self.submit_on(Database::Parent, batch).await
-    }
-
-    async fn submit_on(&mut self, database: Database, batch: &Batch) -> Result<Decision> {
-        let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([batch.retry.max(1); 16])?;
-        self.submit_named(database, batch, key)
-    }
-
-    fn database_id(&self, database: Database) -> Result<DatabaseId> {
-        let db = match database {
-            Database::Parent => &self.parent,
-            Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
-        };
-        Ok(DatabaseId(db.cut().basis.database_id()))
+        let key = RetryIdentity::perpetual([batch.retry.max(1); 16])?;
+        self.submit_named(Database::Parent, batch, key)
     }
 
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
@@ -224,26 +232,8 @@ impl Runner for Memory {
             .answers
             .try_into()
             .map_err(|_| "expected one answer")?;
-        let count_contributors = answer.count_contributors;
-        let answer = match answer.answer {
-            Answer::Rows { rows, resume: None } => {
-                ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect())
-            }
-            Answer::Ranked(page) if page.resume.is_none() => {
-                ReadAnswer::Ranked(page.rows.into_iter().map(|((row, _), _)| row).collect())
-            }
-            Answer::Nearest { page, .. } if page.resume.is_none() => {
-                ReadAnswer::Nearest(page.rows.into_iter().map(|((row, _), _)| row).collect())
-            }
-            Answer::Fused { page, .. } if page.resume.is_none() => {
-                ReadAnswer::Fused(page.rows.into_iter().map(|(hit, _)| hit.row.0).collect())
-            }
-            Answer::Count(value) => ReadAnswer::Count(value),
-            Answer::Groups(groups) => ReadAnswer::Groups(groups),
-            Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
-            Answer::Described(description) => ReadAnswer::Described(description),
-            other => return Err(format!("unexpected typed answer {other:?}").into()),
-        };
+        let count_contributors = answer.count_contributors.map(contributors);
+        let answer = ReadAnswer::complete(answer.answer)?;
         Ok(Read {
             position: read.cut.basis.position(),
             answer,
@@ -275,7 +265,7 @@ impl Runner for Memory {
             .map(|event| {
                 let change = event.change;
                 if event.transition.is_some() && event.transition != change.transition(
-                    selection, rtdb_typed_model::filter::ValidSelect::All, event.receipt.commit, 0,
+                    selection, rtdb_client_api::filter::ValidSelect::All, event.receipt.commit, 0,
                     &event.receipt.ordinal.get().to_be_bytes(),
                 ) {
                     return Err("misbound embedded change transition".into());
@@ -360,7 +350,7 @@ impl Runner for Memory {
         Ok(())
     }
 
-    async fn raise_floor(&mut self, through: u64) -> Result<rtdb_history::history_pin::RaisedFloor<u64>> {
+    async fn raise_floor(&mut self, through: u64) -> Result<rtdb_client_api::RaisedFloor<rtdb_client_api::Cut>> {
         let raised = if let Some(dir) = &self.directory {
             let mut writer = dir.open(self.now)?;
             let result = writer.reclaim(Version(through))??;
@@ -369,7 +359,7 @@ impl Runner for Memory {
         } else {
             self.parent.reclaim(Version(through))?
         };
-        Ok(rtdb_history::history_pin::RaisedFloor { floor: raised.floor.basis.position(), clamp: raised.clamp })
+        Ok(raised.into())
     }
 
     async fn fork(&mut self, at: u64) -> Result<()> {
@@ -383,8 +373,8 @@ impl Runner for Memory {
 mod tests {
     use super::{Database, Decision, Memory, Reopen, Result, Runner, Timestamp};
     use rtdb_conformance::bounded_request;
-    use rtdb_typed_model::submit::Refusal;
-    use rtdb_domain::retry_identity::RetryIdentity;
+    use rtdb_client_api::submit::Refusal;
+    use rtdb_client_api::RetryIdentity;
 
     async fn bounded(mut runner: Memory) -> Result<Vec<Decision>> {
         let (schema, _) = bounded_request("first", Timestamp(2_000_000));
@@ -438,7 +428,7 @@ mod tests {
 
 #[tokio::test]
 async fn memory_database() {
-    for vector in vectors(Timestamp(10_000_000)) {
+    for vector in vectors::<Memory>(Timestamp(10_000_000)) {
         run(&mut Memory::isolated(), &vector)
             .await
             .unwrap_or_else(|error| panic!("{}: {error}", vector.name));
@@ -449,7 +439,7 @@ async fn memory_database() {
 async fn standalone_recovers_the_shared_contract_between_operations() {
     for schedule in [Reopen::Wal, Reopen::Checkpoint] {
         let mut exercised = 0;
-        for vector in vectors(Timestamp(10_000_000)) {
+        for vector in vectors::<Memory>(Timestamp(10_000_000)) {
             if let Some(reason) = standalone_exclusion(&vector) {
                 eprintln!("{} excluded from {schedule:?}: {reason}", vector.name);
                 continue;

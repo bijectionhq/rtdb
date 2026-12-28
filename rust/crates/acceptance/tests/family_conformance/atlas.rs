@@ -1,5 +1,3 @@
-#![cfg(feature = "adapter")]
-
 use std::{
     env,
     fs::File,
@@ -13,10 +11,10 @@ use std::{
 use futures::FutureExt as _;
 use rtdb_conformance::{
     HostedCase, Operation, Result, Timeline,
-    adapter::{Adapter, Metadata, Target, now},
     run, vectors,
 };
 use tonic::transport::Channel;
+use crate::adapter::{Adapter, Metadata, Target, now};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -121,7 +119,7 @@ async fn adapter_server() -> Result<()> {
                 case.features(),
             )?;
             runner.require_revision(revision).await?;
-            case.run(&mut runner).await
+            runner.run(case).await
         })
         .catch_unwind();
         match tokio::time::timeout(hosted_case_budget, run_case).await {
@@ -136,7 +134,7 @@ async fn adapter_server() -> Result<()> {
     // leave an older birth pin and change the floor that vector is meant to observe.
     // A terminal seal would end the shared parent for every later vector.
     let epoch = now();
-    let vectors_at_epoch = vectors(epoch);
+    let vectors_at_epoch = vectors::<Adapter>(epoch);
     let cases: Vec<_> = vectors_at_epoch
         .iter()
         .enumerate()
@@ -170,7 +168,7 @@ async fn adapter_server() -> Result<()> {
         .filter(|share| !share.is_zero())
         .ok_or("Atlas has insufficient time for the native vectors' declared waits")?;
     for (case, wait) in cases {
-        let vector = vectors(now()).into_iter().nth(case).unwrap();
+        let vector = vectors::<Adapter>(now()).into_iter().nth(case).unwrap();
         let run_vector = AssertUnwindSafe(async {
             let mut runner = Adapter::new(
                 channel.clone(),

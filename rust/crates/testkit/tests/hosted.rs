@@ -53,3 +53,15 @@ fn hosted_cut_survives_a_keeper_restart_and_a_client_partition() {
         Ok(())
     }).unwrap();
 }
+
+#[test]
+fn hosted_database_contract() {
+    rtdb_testkit::run(94, NonZeroU16::MIN, async |cell| {
+        let [endpoint] = cell.endpoints() else { panic!("expected one endpoint") };
+        let database = endpoint.create(&CreateDatabase {
+            database: DatabaseId([8; 16]), name: "contract".into(), statement: [9; 32],
+        }).await?;
+        rtdb_conformance::check_database(&database).await.unwrap();
+        Ok(())
+    }).unwrap();
+}

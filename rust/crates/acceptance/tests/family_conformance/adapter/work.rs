@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_typed_model::{
+use rtdb_client_api::{
     filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     query::{
         equijoin::Mode, join_chain::TupleColumn,
@@ -7,10 +7,10 @@ use rtdb_typed_model::{
     },
     submit::{Guard, Mutation, PutRow, Submit, Term},
 };
-use rtdb_storage_encoding::coord::{DatabaseId, LogId};
+use rtdb_client_api::{DatabaseId, LogId};
 
 use super::{Adapter, Result, rules, submit::SubmitTerminal, typed, wire};
-use crate::{Batch, checks};
+use rtdb_conformance::{Batch, applied_position};
 use wire::query_work::AccessPath;
 
 const PLACE: &[u8] = b"tenant\0work";
@@ -123,7 +123,7 @@ impl Adapter {
         let notes = Predicate {
             table, partition_in: [PLACE.to_vec()].into(), partition_prefixes: Default::default(), valid: ValidSelect::All, filter: None,
         };
-        let id = |relation| TupleColumn { relation, field: rtdb_typed_model::model::ID.into() };
+        let id = |relation| TupleColumn { relation, field: rtdb_client_api::model::ID.into() };
         let query = JoinQuery {
             base: notes.clone(),
             joins: vec![Join {
@@ -191,7 +191,7 @@ impl Adapter {
         let database = DatabaseId(self.target.id);
         for (retry, report_work) in [(10, true), (11, false)] {
             let retry_key = rules::retry_key(self.scope.as_bytes(), retry);
-            let retry_key = rtdb_domain::retry_identity::RetryIdentity::perpetual(retry_key)?;
+            let retry_key = rtdb_client_api::RetryIdentity::perpetual(retry_key)?;
             let submit = Submit {
                 fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key,
                 guards: vec![Guard::Absent {
@@ -248,7 +248,7 @@ impl Adapter {
             ],
         };
         let decision = self.submit_batch(&batch).await?;
-        checks::applied_position(&decision).ok_or_else(|| format!("the work table was not written: {decision:?}"))?;
+        applied_position(&decision).ok_or_else(|| format!("the work table was not written: {decision:?}"))?;
         Ok(table)
     }
 
@@ -264,7 +264,7 @@ impl Adapter {
     /// Answer recipes are funded by one shared read envelope across guards rather than by the per-operation budget.
     pub(super) async fn shared_answer_recipe_budget(&mut self) -> Result<()> {
         use rtdb_index::read_token::READ_ENVELOPE_BYTES;
-        use rtdb_typed_model::submit::SUBMIT_ENVELOPE;
+        use rtdb_client_api::submit::SUBMIT_ENVELOPE;
 
         let per_operation = SUBMIT_ENVELOPE.max_bytes_per_operation as usize;
         let guard = |recipe: usize| wire::Guard {

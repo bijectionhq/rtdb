@@ -1,14 +1,14 @@
 use rtdb_adapter_api::{v1::tables as wire, typed};
-use rtdb_typed_model::{
+use rtdb_client_api::{
     model::Defined,
-    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Mutation, Refusal, Submit},
+    submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Mutation, Refusal},
 };
 use rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, Version};
 use rtdb_value::timestamp::Timestamp;
 use tonic::Status;
 
 use super::{Adapter, Reason, rules, status_reason};
-use crate::{Batch, Decision, Receipt, Result};
+use rtdb_conformance::{Batch, Decision, Receipt, Result};
 
 pub(super) enum SubmitTerminal {
     RefusalStatus(Status),
@@ -38,17 +38,9 @@ impl Adapter {
         use wire::submit_reply::Outcome;
 
         let retry = rules::retry_key(self.scope.as_bytes(), batch.retry);
-        let retry = rtdb_domain::retry_identity::RetryIdentity::perpetual(retry)?;
+        let retry = rtdb_client_api::RetryIdentity::perpetual(retry)?;
         let database = DatabaseId(self.target.id);
-        let submit = Submit {
-            fence_lineage: batch.fence_lineage(),
-            blinding: None,
-            database_id: LogId::of(database).bytes(),
-            retry_key: retry,
-            guards: batch.guards.clone(),
-            ops: batch.ops.clone(),
-            within: batch.within,
-        };
+        let submit = batch.request(database, retry);
         let body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, None)?;
         let (reply, decided) = match self.submit_terminal(body).await? {
             SubmitTerminal::Reply(reply, decided) => (reply, decided),
@@ -121,7 +113,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::LogRegressed(reason) => {
             let head = reason.head.ok_or("regression lacks head")?;
             Ok(Refusal::HistoryRegressed {
-                head: rtdb_typed_model::submit::Head {
+                head: rtdb_client_api::submit::Head {
                     cut: LogCut {
                         log: LogId::of(
                             DatabaseId::from_slice(&head.database_id)
@@ -166,7 +158,8 @@ fn capacity(reason: wire::refusal::CapacityExceeded) -> Result<Refusal> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{RefusalKind, refusal_catalogue};
+    use rtdb_conformance::RefusalKind;
+    use crate::refusal::refusal_catalogue;
 
     use super::*;
 

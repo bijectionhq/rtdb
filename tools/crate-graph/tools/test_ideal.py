@@ -320,10 +320,26 @@ class Architecture(unittest.TestCase):
         for name in ('rtdb-cli', 'rtdb-ffi', 'rtdb-host'):
             self.assertFalse(ideal.permits(name, 'rtdb-sim', 'normal'), name)
 
+    def test_conformance_only_drives_the_public_contract_from_internal_tests(self):
+        harness = 'rtdb-conformance'
+        self.assertEqual(ideal.check_conformance_manifest({'package': {'publish': False}}), [])
+        for package in ({}, {'publish': True}, {'publish': {'workspace': True}}):
+            self.assertTrue(ideal.check_conformance_manifest({'package': package}))
+        self.assertTrue(ideal.outright_reason(('normal', 'rtdb-client', harness)))
+        self.assertTrue(ideal.outright_reason(('dev', harness, 'rtdb-index')))
+        for kind in ('normal', 'dev', 'build'):
+            for name in sorted(ideal.MAP):
+                self.assertEqual(ideal.permits(harness, name, kind),
+                                 kind == 'normal' and name in {'rtdb-client-api', 'rtdb-value'}, (name, kind))
+                self.assertEqual(ideal.permits(name, harness, kind),
+                                 kind == 'dev' and name in {'rtdb-acceptance', 'rtdb-embedded', 'rtdb-testkit'}, (name, kind))
+            self.assertEqual(ideal.permits('rtdb-acceptance', 'rtdb-client-api', kind), kind == 'dev')
+            self.assertEqual(ideal.permits('rtdb-embedded', 'rtdb-index', kind), kind == 'dev')
+
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
         self.assertEqual(ideal.check_internal(target, '# comment\nrtdb-client-api\tanother\tpinned'), [])
-        for name in ('budget', 'frame-evidence', 'history', 'storage-encoding', 'typed-engine', 'typed-memory', 'typed-model'):
+        for name in ('budget', 'conformance', 'frame-evidence', 'history', 'storage-encoding', 'typed-engine', 'typed-memory', 'typed-model'):
             self.assertEqual(len(ideal.check_internal(target, f'rtdb-{name}\tanother\tpinned')), 1, name)
         self.assertEqual(len(ideal.check_internal('', '')), len(ideal.INTERNAL))
 

@@ -4,8 +4,7 @@ use vstd::prelude::*;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_index::{total::{Overflow, TotalFrame}};
-use rtdb_typed_model::{
+use rtdb_client_api::{
     filter::{Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, Value},
     query::{Projection, Query, Shape},
@@ -155,7 +154,7 @@ pub(super) fn with_text(base: &TableDef) -> TableDef {
     ensures out.name@ == "total"@ && match out.kind {
         IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire: policy, bound } =>
             group_by@.len() == 0 && sums@.len() == 0 && bound.is_none()
-            && policy == on_expire && overflow == Overflow::Refuse
+            && policy == on_expire && overflow is Refuse
             && keeps_erased == keeps_erased_spec(on_expire == OnExpire::Fold),
         _ => false,
     },
@@ -167,7 +166,7 @@ pub(super) fn total_index(on_expire: OnExpire) -> IndexDef {
             group_by: vec![],
             sums: vec![],
             keeps_erased: matches!(on_expire, OnExpire::Fold),
-            overflow: Overflow::Refuse,
+            overflow: Default::default(),
             on_expire,
             bound: None,
         },
@@ -261,17 +260,17 @@ pub(super) fn ranked(def: &TableDef) -> Query {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures fresh(out, *def) && match out.shape {
         Shape::Total { index, group, frame: window } =>
-            index@ == "total"@ && group@.len() == 0 && window == frame,
+            index@ == "total"@ && group@.len() == 0 && window.is_none(),
         _ => false,
     },
 ))]
-pub(super) fn total(def: &TableDef, frame: Option<TotalFrame>) -> Query {
+pub(super) fn total(def: &TableDef) -> Query {
     shape(
         def,
         Shape::Total {
             index: "total".to_owned(),
             group: vec![],
-            frame,
+            frame: None,
         },
     )
 }
@@ -370,18 +369,23 @@ fn frame_selector(moving: bool, live_at: i64) -> ValidSelect {
 
 /// A moving total selects the same instant at which the frame is evaluated.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match requested {
+        Shape::Total { index, group, frame } => index@ == "total"@ && group@.len() == 0
+            && frame matches Some(f) && f.live_at == live_at && f.moving_valid_time == moving,
+        _ => false,
+    },
     ensures
         selects(out.predicate, *def, home_spec(), frame_valid(moving, live_at.0)),
         out.staged.is_empty() && out.section_after.is_none(),
         match out.shape {
             Shape::Total { index, group, frame } =>
                 index@ == "total"@ && group@.len() == 0
-                && frame == Some(TotalFrame { live_at, moving_valid_time: moving }),
+                && frame matches Some(f) && f.live_at == live_at && f.moving_valid_time == moving,
             _ => false,
         },
 ))]
-pub(super) fn framed_total(def: &TableDef, live_at: Timestamp, moving: bool) -> Query {
-    let mut query = total(def, Some(TotalFrame { live_at, moving_valid_time: moving }));
+pub(super) fn framed_total(def: &TableDef, requested: Shape, live_at: Timestamp, moving: bool) -> Query {
+    let mut query = shape(def, requested);
     query.predicate.valid = frame_selector(moving, live_at.0);
     query
 }
@@ -430,7 +434,7 @@ pub(super) fn frame_count(policy: OnExpire, offset: i64) -> u64 {
 pub(super) fn add(def: &TableDef, place: &[u8], column: &str, delta: i64) -> AtomicAdd {
     AtomicAdd {
         table: def.table.clone(),
-        key: rtdb_typed_model::model::PrimaryKey { prefix: copy_bytes(place), suffix: vec![1] },
+        key: rtdb_client_api::model::PrimaryKey { prefix: copy_bytes(place), suffix: vec![1] },
         column: column.to_owned(),
         delta,
         min: Some(0), max: Some(10),

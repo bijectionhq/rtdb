@@ -22,5 +22,8 @@ rtdb-net = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 tokio.workspace = true
 
+[dev-dependencies]
+rtdb-conformance = { path = "../conformance" }
+
 [lints]
 workspace = true

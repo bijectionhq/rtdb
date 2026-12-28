@@ -27,8 +27,19 @@ tonic = { version = "=0.14.5", default-features = false, features = ["transport"
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-conformance = { path = "../conformance", features = ["adapter"] }
+bytes.workspace = true
+futures.workspace = true
+prost.workspace = true
+rtdb-client-api.workspace = true
+rtdb-conformance = { path = "../conformance" }
+rtdb-history.workspace = true
 rtdb-host = { workspace = true, features = ["test-support"] }
+rtdb-index.workspace = true
+rtdb-storage-encoding.workspace = true
+rtdb-typed-model.workspace = true
+rtdb-value.workspace = true
+rtdb-wire = { workspace = true, features = ["grpc"] }
+tokio-stream = "=0.1.19"
 
 [lints]
 workspace = true

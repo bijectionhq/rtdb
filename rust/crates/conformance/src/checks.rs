@@ -3,7 +3,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use rtdb_typed_model::{changes::ChangeAction, query::Shape, submit::{Mutation, Refusal}};
+use rtdb_client_api::{changes::ChangeAction, query::Shape, submit::{Mutation, Refusal}};
 use crate::{Decision, ReadAnswer, Receipt};
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -12,7 +12,7 @@ use crate::{Decision, ReadAnswer, Receipt};
         Decision::Validated | Decision::Refused(_) => None,
     },
 ))]
-pub(crate) fn applied_position(decision: &Decision) -> Option<u64> {
+pub fn applied_position(decision: &Decision) -> Option<u64> {
     match decision {
         Decision::Applied(Receipt { position, .. }) => Some(*position),
         Decision::Validated | Decision::Refused(_) => None,

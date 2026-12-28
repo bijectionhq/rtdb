@@ -18,15 +18,15 @@ use rtdb_adapter_api::{
     v1::tables::{self as wire, Reason},
     typed,
 };
-use rtdb_typed_model::filter::byte_match::same_bytes;
-use rtdb_typed_model::{interest::{ChangeProjection, Selection}, model::{Defined, TableName}, query::{Answer, Query}};
-use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_client_api::filter::byte_match::same_bytes;
+use rtdb_client_api::{interest::{ChangeProjection, Selection}, model::{Defined, TableName}, query::{Answer, Query}};
+use rtdb_client_api::DatabaseId;
 use rtdb_value::timestamp::Timestamp;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
 use uuid::Uuid;
 
-use crate::{Batch, Change, Database, Decision, Interest, InterestEvents, Read, ReadAnswer, Result, Runner, SealedWindow};
+use rtdb_conformance::{Batch, Change, Database, Decision, Interest, InterestEvents, Read, ReadAnswer, Result, Runner, SealedWindow};
 
 #[derive(Clone)]
 pub struct Target {
@@ -53,7 +53,7 @@ pub struct Adapter {
     receipts: BTreeMap<u64, (wire::Cut, wire::SealEvidence)>,
 }
 
-type WireAnswer = Answer<rtdb_typed_model::read::AdapterRow, typed::SealedSectionCursor, Bytes>;
+type WireAnswer = Answer<rtdb_client_api::AdapterRow, typed::SealedSectionCursor, Bytes>;
 
 impl Adapter {
     pub fn new(
@@ -226,7 +226,7 @@ impl Adapter {
             }),
             typed::changes::HostedChange::ErasedAddress { .. } => Ok(Change {
                 matched, place: Vec::new(), id: Vec::new(), before: Vec::new(),
-                action: rtdb_typed_model::changes::ChangeAction::ErasedAddress,
+                action: rtdb_client_api::changes::ChangeAction::ErasedAddress,
             }),
             other => Err(format!("unexpected change {other:?}").into()),
         }
@@ -308,10 +308,10 @@ impl Adapter {
             position: cut.position,
             answer,
             witness: decoded.section_footprint.and_then(|footprint| footprint.derived).map(|seal| seal.to_vec()),
-            recorded_answer: decoded.recorded_answer.map(|seal| rtdb_typed_model::recorded_answer::AnswerObservation {
+            recorded_answer: decoded.recorded_answer.map(|seal| rtdb_client_api::AnswerObservation {
                 sealed: seal.to_vec(), recipe: decoded.answer_recipe.to_vec(),
             }),
-            count_contributors: decoded.count_contributors,
+            count_contributors: decoded.count_contributors.map(contributors),
         })
     }
 
@@ -356,21 +356,38 @@ impl Adapter {
     }
 }
 
+fn contributors(page: rtdb_typed_model::count_contributors::Page) -> rtdb_conformance::ContributorPage {
+    rtdb_conformance::ContributorPage {
+        more: page.next.is_some(),
+        rows: page.contributors.into_iter().map(|item| {
+            let row = rtdb_client_api::model::Row {
+                id: item.id, place: item.place, units: item.units, valid: item.valid, columns: item.columns, expires: None,
+            };
+            (row, item.occurrence.map(|occurrence| occurrence.position))
+        }).collect(),
+    }
+}
+
 impl Runner for Adapter {
+    fn total_frame(live_at: Timestamp, moving_valid_time: bool) -> rtdb_client_api::query::Shape {
+        rtdb_client_api::query::Shape::Total {
+            index: "total".into(), group: vec![], frame: Some(rtdb_index::total::TotalFrame { live_at, moving_valid_time }),
+        }
+    }
+
+    fn contributor_request(
+        held: rtdb_client_api::AnswerObservation, columns: std::collections::BTreeSet<String>,
+        after: Option<rtdb_conformance::ContributorCursor>,
+    ) -> rtdb_client_api::query::Shape {
+        use rtdb_typed_model::count_contributors::{Position, Request};
+        rtdb_client_api::query::Shape::CountContributors(Request {
+            handle: held.sealed, answer_recipe: held.recipe, columns,
+            after: after.map(|cursor| Position { key: cursor.key, valid_from: cursor.valid_from, delivered: cursor.delivered }),
+        })
+    }
+
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
         self.submit_batch(batch).await
-    }
-
-    async fn submit_on(&mut self, database: Database, batch: &Batch) -> Result<Decision> {
-        let batch = rules::target_for(database, batch, None)
-            .ok_or("fork submit requires a disposable database outside the shared fixture")?;
-        self.submit_batch(batch).await
-    }
-
-    fn database_id(&self, database: Database) -> Result<DatabaseId> {
-        let target = rules::target_for(database, &self.target, self.child.as_ref())
-            .ok_or("adapter fork was not attached")?;
-        Ok(DatabaseId(target.id))
     }
 
     async fn seal(&mut self) -> Result<()> {
@@ -476,7 +493,7 @@ impl Runner for Adapter {
         Ok(())
     }
 
-    async fn raise_floor(&mut self, through: u64) -> Result<rtdb_history::history_pin::RaisedFloor<u64>> {
+    async fn raise_floor(&mut self, through: u64) -> Result<rtdb_client_api::RaisedFloor<rtdb_client_api::Cut>> {
         let request = self.request(wire::AdvanceRetentionFloorRequest {
             database: self.target.name.clone(),
             database_id: Bytes::copy_from_slice(&self.target.id),
@@ -487,7 +504,11 @@ impl Runner for Adapter {
             return Err(format!("floor raise was refused: {reply:?}").into());
         };
         let answer = rtdb_adapter_api::evidence::floors::admit_raise(&self.target.id, through, &raised)?;
-        Ok(rtdb_history::history_pin::RaisedFloor { floor: answer.floor.position, clamp: answer.clamp })
+        let floor = rtdb_storage_encoding::coord::TimedCut {
+            basis: rtdb_storage_encoding::coord::Cut::new(answer.floor.database, answer.floor.position),
+            system_time: Timestamp(answer.floor.time_micros.ok_or("missing retained time")?),
+        };
+        Ok(rtdb_history::history_pin::RaisedFloor { floor, clamp: answer.clamp }.into())
     }
 
     async fn fork(&mut self, at: u64) -> Result<()> {
@@ -549,22 +570,22 @@ pub fn now() -> Timestamp {
     Timestamp(i64::try_from(since_epoch.as_micros()).expect("system time fits in microseconds"))
 }
 
-impl crate::HostedCase {
-    pub async fn run(self, adapter: &mut Adapter) -> Result<()> {
-        use crate::hosted::{Probe, SubmitProbe};
-        match self.probe() {
-            Probe::Read(read) => adapter.run_read(read).await,
-            Probe::Submit(SubmitProbe::RefusalWork) => adapter.refusal_submit_work().await,
-            Probe::Submit(SubmitProbe::RecipeBudget) => adapter.shared_answer_recipe_budget().await,
-            Probe::ErasedAddress => adapter.erased_address().await,
-            Probe::FamilyScopeKeys => adapter.family_scope_keys().await,
+impl Adapter {
+    pub async fn run(&mut self, case: rtdb_conformance::HostedCase) -> Result<()> {
+        use rtdb_conformance::hosted::{Probe, SubmitProbe};
+        match case.probe() {
+            Probe::Read(read) => self.run_read(read).await,
+            Probe::Submit(SubmitProbe::RefusalWork) => self.refusal_submit_work().await,
+            Probe::Submit(SubmitProbe::RecipeBudget) => self.shared_answer_recipe_budget().await,
+            Probe::ErasedAddress => self.erased_address().await,
+            Probe::FamilyScopeKeys => self.family_scope_keys().await,
         }
     }
 }
 
 impl Adapter {
-    async fn run_read(&mut self, probe: crate::hosted::ReadProbe) -> Result<()> {
-        use crate::hosted::ReadProbe;
+    async fn run_read(&mut self, probe: rtdb_conformance::hosted::ReadProbe) -> Result<()> {
+        use rtdb_conformance::hosted::ReadProbe;
         match probe {
             ReadProbe::RequestBytes => self.read_request_bytes().await,
             ReadProbe::Selectors => self.byte_budgeted_selectors().await,
