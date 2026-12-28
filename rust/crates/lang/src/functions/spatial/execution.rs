@@ -14,7 +14,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     value::Value,
 }};
 
-use crate::aggregate::{SpatialAggregate, spatial::Reduction};
+use crate::aggregate::SpatialAggregate;
 use crate::catalog::ScalarId;
 use crate::context::EvalContext;
 
@@ -305,7 +305,8 @@ fn include_poles(
 }
 
 fn extend_arcs(
-    path: &[Pos], spans: &mut Vec<(f64, f64)>, south: &mut f64, north: &mut f64, work: &mut GeometryWork,
+    path: &[Pos], spans: &mut Vec<(f64, f64)>, south: &mut f64, north: &mut f64,
+    full_turn: bool, work: &mut GeometryWork,
 ) -> Result<()> {
     work.charge(path.len()).map_err(geometry_error)?;
     for [a, b] in path.array_windows::<2>() {
@@ -313,6 +314,7 @@ fn extend_arcs(
             let [lo, bottom, hi, top] = arcs::arc_bounds(*a, *b);
             *south = (*south).min(bottom);
             *north = (*north).max(top);
+            if full_turn { continue; }
             if spatial_step::polar_arc_step(bottom == -90.0, top == 90.0) {
                 spans.push((lo, hi));
             } else {
@@ -349,38 +351,129 @@ fn longitude_cover(mut spans: Vec<(f64, f64)>, full_turn: bool, pole_x: f64) -> 
     if (180.0 - end) + (first + 180.0) > widest { (first, end) } else { cover }
 }
 
-/// A pole has no preferred longitude. A path ending there occupies only
-/// the meridian of its other endpoint, even though its index box spans a turn.
-fn envelope_bounds(geometry: &Geometry, work: &mut GeometryWork) -> Result<Option<[f64; 4]>> {
-    let count = geometry.position_count();
-    if count == 0 { return Ok(None); }
-    work.charge(count).map_err(geometry_error)?;
-    let mut south = 90.0_f64;
-    let mut north = -90.0_f64;
-    let mut pole_x = 0.0;
-    let mut seam = 180.0;
-    work.allocate(3 * count * size_of::<(f64, f64)>()).map_err(geometry_error)?;
-    let mut spans = Vec::with_capacity(3 * count);
-    geometry.for_each(|&[x, y]| {
-        south = south.min(y);
-        north = north.max(y);
-        if y.abs() < 90.0 {
-            if x == -180.0 { seam = x; }
-            spans.push((longitude(x), longitude(x)));
-        } else {
-            pole_x = longitude(x);
-        }
-    });
-    let polygons = geometry.polygons();
-    let full_turn = include_poles(&polygons, &mut south, &mut north, work)?;
-    for path in geometry.lines().into_iter().chain(polygons.into_iter().flatten()) {
-        extend_arcs(path, &mut spans, &mut south, &mut north, work)?;
+/// A group needs the union of the occupied longitude intervals until the
+/// widest gap is known. A level, non-equatorial line also needs its vertices.
+struct ExtentState {
+    south: f64,
+    north: f64,
+    pole_x: f64,
+    seam: f64,
+    full_turn: bool,
+    collect_samples: bool,
+    spans: Vec<(f64, f64)>,
+    spans_bytes: usize,
+    samples: Vec<f64>,
+    samples_bytes: usize,
+}
+
+/// Compact at capacity and leave room for another batch. In particular,
+/// repeated or overlapping inputs do not grow the retained allocation.
+fn reserve_batch<T>(
+    values: &mut Vec<T>, charged_bytes: &mut usize, count: usize, work: &mut GeometryWork,
+    compact: impl FnOnce(&mut Vec<T>),
+) -> Result<()> {
+    let capacity = values.capacity();
+    if values.len().checked_add(count).is_some_and(|needed| needed <= capacity) {
+        return Ok(());
     }
-    let (west, east) = longitude_cover(spans, full_turn, pole_x);
-    // Keep a lone +180 sample as written. When both spellings occur
-    // prefer -180, except for the two distinct ends of a full turn.
-    let original = |x| if x == -180.0 && east != 180.0 { seam } else { x };
-    Ok(Some([original(west), south, original(east), north]))
+    work.charge(values.len()).map_err(geometry_error)?;
+    compact(values);
+    let needed = values.len().checked_add(count).ok_or_else(|| invalid("Spatial extent batch size overflow"))?;
+    if needed <= capacity && values.len() <= capacity / 2 {
+        return Ok(());
+    }
+    let target = needed.max(capacity.saturating_mul(2)).max(16);
+    let target_bytes = target.checked_mul(size_of::<T>()).ok_or_else(|| invalid("Spatial extent allocation overflow"))?;
+    if let Some(delta) = target_bytes.checked_sub(*charged_bytes) && delta > 0 {
+        work.allocate(delta).map_err(geometry_error)?;
+        *charged_bytes = target_bytes;
+    }
+    values.reserve_exact(target.saturating_sub(values.len()));
+    Ok(())
+}
+
+fn merge_spans(spans: &mut Vec<(f64, f64)>) {
+    spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    spans.dedup_by(|next, prior| {
+        if next.0 > prior.1 { return false; }
+        prior.1 = prior.1.max(next.1);
+        true
+    });
+}
+
+impl ExtentState {
+    fn new(collect_samples: bool) -> Self {
+        Self {
+            south: 90., north: -90., pole_x: 0., seam: 180., full_turn: false, collect_samples,
+            spans: Vec::new(), spans_bytes: 0, samples: Vec::new(), samples_bytes: 0,
+        }
+    }
+
+    fn extend(&mut self, geometry: &Geometry, work: &mut GeometryWork) -> Result<()> {
+        let count = geometry.position_count();
+        if count == 0 { return Ok(()); }
+        work.charge(count).map_err(geometry_error)?;
+        let polygons = geometry.polygons();
+        self.full_turn |= include_poles(&polygons, &mut self.south, &mut self.north, work)?;
+        let paths = geometry.lines().into_iter().chain(polygons.into_iter().flatten());
+        // One singleton per vertex and up to two intervals per edge.
+        let edges: usize = paths.clone().map(|path| path.len().saturating_sub(1)).sum();
+        if !self.full_turn {
+            let batch = count.saturating_add(edges.saturating_mul(2));
+            reserve_batch(&mut self.spans, &mut self.spans_bytes, batch, work, merge_spans)?;
+        }
+        geometry.for_each(|&[x, y]| {
+            self.south = self.south.min(y);
+            self.north = self.north.max(y);
+            // A pole has no preferred longitude. A path ending there
+            // occupies only the meridian of its other endpoint.
+            if y.abs() == 90.0 {
+                self.pole_x = longitude(x);
+            } else if !self.full_turn {
+                if x == -180.0 { self.seam = x; }
+                self.spans.push((longitude(x), longitude(x)));
+            }
+        });
+        for path in paths {
+            extend_arcs(path, &mut self.spans, &mut self.south, &mut self.north, self.full_turn, work)?;
+        }
+        if self.full_turn {
+            work.release(std::mem::take(&mut self.spans_bytes));
+            self.spans = Vec::new();
+        }
+        if self.collect_samples {
+            let level = arcs::direction([0., self.south]);
+            if level == arcs::direction([0., self.north]) && level != arcs::direction([0., 0.]) {
+                reserve_batch(&mut self.samples, &mut self.samples_bytes, count, work, |xs| {
+                    xs.sort_unstable_by(f64::total_cmp);
+                    xs.dedup();
+                })?;
+                geometry.for_each(|&[x, _]| self.samples.push(x));
+            } else {
+                work.release(std::mem::take(&mut self.samples_bytes));
+                self.samples = Vec::new();
+            }
+        }
+        Ok(())
+    }
+
+    fn bounds(&mut self, work: &mut GeometryWork) -> Option<[f64; 4]> {
+        if self.south > self.north { return None; }
+        let spans = std::mem::take(&mut self.spans);
+        let bytes = std::mem::take(&mut self.spans_bytes);
+        let (west, east) = longitude_cover(spans, self.full_turn, self.pole_x);
+        work.release(bytes);
+        // Keep a lone +180 sample as written. When both spellings occur
+        // prefer -180, except for the two distinct ends of a full turn.
+        let original = |x| if x == -180.0 && east != 180.0 { self.seam } else { x };
+        Some([original(west), self.south, original(east), self.north])
+    }
+}
+
+fn envelope_bounds(geometry: &Geometry, work: &mut GeometryWork) -> Result<Option<[f64; 4]>> {
+    let mut state = ExtentState::new(false);
+    state.extend(geometry, work)?;
+    Ok(state.bounds(work))
 }
 
 fn band_parallel(ring: &[Pos], eastward: bool) -> Option<f64> {
@@ -406,14 +499,14 @@ fn is_envelope_band(geometry: &Geometry) -> bool {
 }
 
 fn parallel_samples(
-    geometry: &Geometry, west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
+    samples: &[f64], west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
 ) -> Result<Vec<Pos>> {
     // A non-equatorial arc misses intermediate samples on the parallel.
-    let count = geometry.position_count() + 2;
+    let count = samples.len() + 2;
     work.allocate(count * (size_of::<f64>() + 2 * size_of::<Pos>())).map_err(geometry_error)?;
     let mut xs = Vec::with_capacity(count);
     xs.extend([west, east]);
-    geometry.for_each(|&[x, _]| xs.push(x));
+    xs.extend_from_slice(samples);
     if spatial_step::merge_seam_step(xs.contains(&-180.0), xs.contains(&180.0), (west, east) == (-180., 180.)) {
         xs.retain(|&x| x != 180.0);
     }
@@ -430,12 +523,12 @@ fn parallel_samples(
 }
 
 fn envelope_parallel(
-    geometry: &Geometry, west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
+    samples: &[f64], west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
 ) -> Result<(Kind, Coords)> {
     if arcs::direction([west, latitude]) == arcs::direction([west, 0.0]) {
         return Ok((Kind::LineString, Coords::Points(envelope_side(west, east, 0.0, true))));
     }
-    let line = parallel_samples(geometry, west, east, latitude, work)?;
+    let line = parallel_samples(samples, west, east, latitude, work)?;
     if line.len() <= LARGE.ring_coordinates {
         return Ok((Kind::LineString, Coords::Points(line)));
     }
@@ -457,7 +550,13 @@ fn envelope_parallel(
 
 pub(super) fn envelope(geometry: &Geometry, work: &mut GeometryWork) -> Result<Geometry> {
     if is_envelope_band(geometry) { return Ok(geometry.clone()); }
-    let bounds = work.scoped(|work| envelope_bounds(geometry, work))?;
+    let mut state = ExtentState::new(true);
+    state.extend(geometry, work)?;
+    finish_extent(state, geometry.space.clone(), work)
+}
+
+fn finish_extent(mut state: ExtentState, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
+    let bounds = state.bounds(work);
     let (kind, coords) = match bounds {
         None => (Kind::Polygon, Coords::Empty),
         Some([west, south, east, north]) => {
@@ -474,49 +573,71 @@ pub(super) fn envelope(geometry: &Geometry, work: &mut GeometryWork) -> Result<G
                     let line = if north - south >= 180.0 { vec![lo, [west, 0.0], hi] } else { vec![lo, hi] };
                     (Kind::LineString, Coords::Points(line))
                 }
-                Envelope::Parallel => work.scoped(|work| envelope_parallel(geometry, west, east, south, work))?,
+                Envelope::Parallel => work.scoped(|work| envelope_parallel(&state.samples, west, east, south, work))?,
                 Envelope::Area => envelope_area([west, south, east, north]),
             }
         }
     };
-    let result = Geometry::new(kind, coords, geometry.space.clone());
+    work.release(std::mem::take(&mut state.samples_bytes));
+    drop(state);
+    let result = Geometry::new(kind, coords, space);
     work.allocate(result.retained_bytes()).map_err(geometry_error)?;
-    wkb::decode_with_work(&result.wkb(), &geometry.space, &LARGE, work).map_err(geometry_error)
+    wkb::decode_with_work(&result.wkb(), &result.space, &LARGE, work).map_err(geometry_error)
 }
 
-impl SpatialAggregate {
-    fn read_members<T: AsRef<Value>>(
-        self, rows: impl Iterator<Item = Result<T>>, work: &mut GeometryWork,
-    ) -> Result<Option<Vec<Geometry>>> {
-        let mut members = None;
-        for row in rows {
-            let row = row?;
-            if is_null(row.as_ref()) { continue; }
-            let Value::Binary(bytes) = row.as_ref() else { return Err(invalid("Expected binary geometry")); };
-            let geometry = decode_geometry(bytes, work)?;
-            self.add_member(members.get_or_insert_with(Vec::new), geometry, work)?;
-        }
-        Ok(members)
-    }
+enum SpatialReduction {
+    Extent { state: ExtentState, band: Option<Geometry> },
+    Collect(Vec<Geometry>),
+}
 
-    fn add_member(self, members: &mut Vec<Geometry>, geometry: Geometry, work: &mut GeometryWork) -> Result<()> {
-        use spatial_step::Member;
-        let empty_extent = self.release_empty(|| geometry.is_empty());
-        match spatial_step::member_step(empty_extent, members.len(), members.capacity()) {
-            Member::Release => {
-                work.release(geometry.retained_bytes());
-                return Ok(());
+impl SpatialReduction {
+    fn add_member(&mut self, geometry: Geometry, work: &mut GeometryWork) -> Result<()> {
+        match self {
+            Self::Extent { state, band } => {
+                let bytes = geometry.retained_bytes();
+                // Hold a completed band until a different nonempty member
+                // requires its actual arc extrema. Duplicates add no bow.
+                if let Some(first) = band.take() {
+                    if first == geometry {
+                        *band = Some(first);
+                        work.release(bytes);
+                        return Ok(());
+                    }
+                    state.extend(&first, work)?;
+                    work.release(first.retained_bytes());
+                } else if state.south > state.north && is_envelope_band(&geometry) {
+                    *band = Some(geometry);
+                    return Ok(());
+                }
+                state.extend(&geometry, work)?;
+                work.release(bytes);
             }
-            Member::Reserve(more) => {
-                work.allocate(more * size_of::<Geometry>()).map_err(geometry_error)?;
-                members.reserve_exact(more);
+            Self::Collect(members) => {
+                if let spatial_step::Member::Reserve(more) = spatial_step::member_step(false, members.len(), members.capacity()) {
+                    work.allocate(more * size_of::<Geometry>()).map_err(geometry_error)?;
+                    members.reserve_exact(more);
+                }
+                members.push(geometry);
             }
-            Member::Append => {}
         }
-        members.push(geometry);
         Ok(())
     }
 
+    fn finish(self, work: &mut GeometryWork) -> Result<Geometry> {
+        let space = GeometrySpace::wgs84_xy();
+        match self {
+            Self::Extent { band: Some(band), .. } => Ok(band),
+            Self::Extent { state, band: None } => finish_extent(state, space, work),
+            Self::Collect(members) => {
+                let collection = Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space);
+                work.allocate(collection.wkb_len()).map_err(geometry_error)?;
+                wkb::decode_with_work(&collection.wkb(), &collection.space, &LARGE, work).map_err(geometry_error)
+            }
+        }
+    }
+}
+
+impl SpatialAggregate {
     /// Reduce one group's selected inputs under one scratch lease. The caller
     /// retains the input pages and funds the result after this call.
     pub fn reduce<T: AsRef<Value>>(
@@ -526,22 +647,24 @@ impl SpatialAggregate {
         let _lease = budget.reserve(WORK_BYTES)?;
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
         let result = work.scoped(|work| -> Result<Option<Geometry>> {
-            let members = self.read_members(rows, work)?;
-            let space = GeometrySpace::wgs84_xy();
-            let result = match self.reduction(members) {
-                Reduction::Absent => return Ok(None),
-                Reduction::Single(only) => envelope(&only, work)?,
-                // Visit every original arc and sample before choosing the widest gap once for the group.
-                Reduction::Extent(members) => {
-                    envelope(&Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space), work)?
-                }
-                Reduction::Collection(members) => {
-                    let collection = Geometry::new(Kind::GeometryCollection, Coords::Collection(members), space);
-                    work.allocate(collection.wkb_len()).map_err(geometry_error)?;
-                    wkb::decode_with_work(&collection.wkb(), &collection.space, &LARGE, work).map_err(geometry_error)?
-                }
+            let mut reduction = match self {
+                Self::Extent => SpatialReduction::Extent { state: ExtentState::new(true), band: None },
+                Self::Collect => SpatialReduction::Collect(Vec::new()),
             };
-            Ok(Some(result))
+            let mut present = false;
+            for row in rows {
+                let row = row?;
+                if is_null(row.as_ref()) { continue; }
+                let Value::Binary(bytes) = row.as_ref() else { return Err(invalid("Expected binary geometry")); };
+                let geometry = decode_geometry(bytes, work)?;
+                present = true;
+                if self.release_empty(|| geometry.is_empty()) {
+                    work.release(geometry.retained_bytes());
+                    continue;
+                }
+                reduction.add_member(geometry, work)?;
+            }
+            present.then(|| reduction.finish(work)).transpose()
         })?;
         result.map_or(Ok(Value::Null), |geometry| tagged_result(geometry, &mut work))
     }

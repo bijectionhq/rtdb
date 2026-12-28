@@ -269,7 +269,7 @@
 -- ST_Collect also accepts argument ORDER BY without an explicit quantifier and keeps members in that order.
 -- ST_Extent rejects argument ordering.
 -- ST_Extent applies the ST_Envelope rules to all original samples, edge extrema and enclosed poles together.
--- It chooses the longitude gap once across the group, preserves a single nonempty envelope band and returns POLYGON EMPTY when every present input is empty.
+-- It chooses the longitude gap once across the group, preserves identical nonempty envelope bands without re-bowing and returns POLYGON EMPTY when every present input is empty.
 -- By default ST_Collect returns a GeometryCollection in input order, including duplicates, typed empty members and nested collections even when every member has the same kind.
 -- Both results use canonical tagged WKB and the large geometry tier.
 

@@ -13,6 +13,7 @@ pub enum SpatialAggregate { Extent, Collect }
 
 /// An absent group has no non-null input.
 /// An extent can retain zero members from present inputs.
+#[cfg_attr(not(verus_keep_ghost), allow(dead_code))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Reduction<T> {
     Absent,
@@ -72,6 +73,7 @@ impl SpatialAggregate {
             },
         },
     ))]
+    #[cfg_attr(not(verus_keep_ghost), allow(dead_code))]
     pub(crate) fn reduction<T>(self, members: Option<Vec<T>>) -> Reduction<T> {
         let Some(mut items) = members else { return Reduction::Absent };
         match self {

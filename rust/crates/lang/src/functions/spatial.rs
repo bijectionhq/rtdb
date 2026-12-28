@@ -242,4 +242,29 @@ mod aggregate_tests {
         let seam = [geometry("POINT(179 0)"), Value::Null, geometry("POINT(-179 0)")];
         assert_eq!(reduce(Extent, &seam).unwrap(), geometry("LINESTRING(179 0,-179 0)"));
     }
+
+    #[test]
+    fn extent_preserves_duplicate_envelope_bands_and_streams_large_point_groups() {
+        let band = call("st_makeenvelope", &[-180., 10., 180., 20.].map(Value::F64)).unwrap();
+        let cap = call("st_makeenvelope", &[-180., 80., 180., 90.].map(Value::F64)).unwrap();
+        let empty = geometry("POINT EMPTY");
+        for shape in [&band, &cap] {
+            assert_eq!(reduce(Extent, &[shape.clone()]).unwrap(), *shape);
+            assert_eq!(reduce(Extent, &[shape.clone(), shape.clone()]).unwrap(), *shape);
+            assert_eq!(reduce(Extent, &[empty.clone(), shape.clone(), Value::Null, shape.clone()]).unwrap(), *shape);
+        }
+        // Stream 50,000 points across a group without exceeding the 8 MiB scratch lease.
+        let count = 50_000usize;
+        let rows = (0..count).map(|i| {
+            let x = -50.0 + (i as f64) * 0.002;
+            let y = -10.0 + ((i % 200) as f64) * 0.1;
+            super::GeometryInput::Point([x, y]).encode(&mut rtdb_geometry::GeometryWork::default()).map(Value::Binary)
+        });
+        let result = Extent.reduce(rows, &MemoryBudget::new(32 << 20)).unwrap();
+        assert_eq!(call("st_geometrytype", std::slice::from_ref(&result)).unwrap(), Value::Utf8("ST_Polygon".into()));
+        let first = call("st_makepoint", &[Value::F64(-50.0), Value::F64(-10.0)]).unwrap();
+        let last = call("st_makepoint", &[Value::F64(-50.0 + ((count - 1) as f64) * 0.002), Value::F64(9.9)]).unwrap();
+        assert_eq!(call("st_covers", &[result.clone(), first]).unwrap(), Value::Bool(true));
+        assert_eq!(call("st_covers", &[result, last]).unwrap(), Value::Bool(true));
+    }
 }
