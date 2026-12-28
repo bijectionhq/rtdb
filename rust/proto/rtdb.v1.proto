@@ -26,8 +26,14 @@ service Rtdb {
 
 message CapabilitiesRequest {}
 message Capabilities {
-  rtdb.session.v1.Capabilities session = 1;
-  tables.Capabilities tables = 2;
+  reserved 1, 2;
+  tables.AppendEnvelope append_envelope = 3;
+  string revision = 4;
+  // Names accepted by the x-rtdb-require header on this listener.
+  repeated string features = 5;
+  string logkeeper_revision = 7;
+  repeated rtdb.session.v1.Feature stream_features = 8;
+  rtdb.session.v1.ServiceLimits limits = 9;
 }
 
 message QueryRequest {

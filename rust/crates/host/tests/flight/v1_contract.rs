@@ -6,8 +6,8 @@ use super::*;
 use rtdb_unit_store::cache::BufferPool;
 
 use arrow_array::ArrayRef;
-use rtdb_native_api::grpc::NativeClient;
-use rtdb_wire::session::v1::{Capabilities, Feature};
+use rtdb_adapter_api::{client::RtdbClient, v1::Capabilities};
+use rtdb_wire::session::v1::Feature;
 use rtdb_wire::v1::sql::{self as v1, at::Selection};
 use rtdb_value::{error::AnomalyCategory, id::EntityId};
 
@@ -23,7 +23,7 @@ const CHANGE_IMAGE_HEADER: &str = "x-rtdb-changes-images";
 /// call carries `headers` (the caller's Basic credentials) and names `database` in its typed request.
 struct V1 {
     flight: Client,
-    native: NativeClient<Channel>,
+    native: RtdbClient<Channel>,
     headers: MetadataMap,
     database: String,
 }
@@ -68,7 +68,7 @@ impl V1 {
         let mut headers = MetadataMap::new();
         let basic = base64::engine::general_purpose::STANDARD.encode(basic.unwrap_or("rtdb:"));
         headers.insert("authorization", format!("Basic {basic}").parse().unwrap());
-        Self { flight, native: NativeClient::new(channel), headers, database: database.into() }
+        Self { flight, native: RtdbClient::new(channel), headers, database: database.into() }
     }
 
     fn call<T>(&self, message: T) -> Request<T> {
@@ -99,7 +99,7 @@ impl V1 {
     ) -> std::result::Result<tonic::Response<tonic::Streaming<rtdb_adapter_api::v1::QueryFrame>>, Status> {
         if request.database.is_empty() { request.database = self.database.clone(); }
         let request = self.call(request);
-        self.native.query(request).await
+        self.native.read(request).await
     }
 }
 
@@ -134,7 +134,9 @@ impl Streamed for rtdb_adapter_api::v1::ChangesScan {
         use rtdb_adapter_api::v1::changes_frame::Outcome as Reply;
         if self.database.is_empty() { self.database = client.database.clone(); }
         let request = client.call(self);
-        let response = client.native.changes(request).await?;
+        let response = client.native.changes(request.map(|scan| futures::stream::iter([rtdb_adapter_api::v1::ChangesRequest {
+            command: Some(rtdb_adapter_api::v1::changes_request::Command::Scan(scan)),
+        }]))).await?;
         let metadata = response.metadata().clone();
         let frames: Vec<rtdb_adapter_api::v1::ChangesFrame> = response.into_inner().try_collect().await?;
         if let Some(Reply::Trailer(trailer)) = frames.last().and_then(|frame| frame.outcome.as_ref()) {
@@ -318,7 +320,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
 
     let mut replica = V1::naming(&running.server, Some("rtdb:secret"), "replica-only").await;
     let capabilities = replica.capabilities().await.unwrap();
-    assert!(capabilities.features.contains(&(Feature::ExactRead as i32)));
+    assert!(capabilities.stream_features.contains(&(Feature::ExactRead as i32)));
 
     let exact_request = |basis: v1::Basis| rtdb_adapter_api::v1::QueryRequest {
         source: Some(v1::Source {
@@ -396,7 +398,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert!(matches!(hidden.outcome, Some(rtdb_adapter_api::v1::receipt::Outcome::Then(_))));
 
     let channel = running.server.channel().await;
-    let mut native = NativeClient::new(channel);
+    let mut native = RtdbClient::new(channel);
     for user in ["label-a", "empty-labels", "public-only"] {
         use base64::Engine;
         use rtdb_wire::error::v1::{Error, ErrorKind, OutcomeEffect};
@@ -411,7 +413,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
             let mut request = Request::new(query);
             let basic = base64::engine::general_purpose::STANDARD.encode(format!("{user}:secret"));
             request.metadata_mut().insert("authorization", format!("Basic {basic}").parse().unwrap());
-            let error = native.query(request).await.unwrap_err();
+            let error = native.read(request).await.unwrap_err();
             let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
             assert_eq!(detail.kind, ErrorKind::InvalidRequest as i32);
             assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
@@ -573,7 +575,7 @@ async fn narrowed_replica_capability_is_refused(
     let stream = network.dial(running.server.address(), Duration::from_secs(5)).await.unwrap()
         .secure_client(HOST.try_into().unwrap(), Arc::new(client_tls), Duration::from_secs(5)).await.unwrap();
     let channel = rtdb_grpc::client::channel(Channel::from_static("http://replica.test"), stream).await.unwrap();
-    let mut native = NativeClient::new(channel);
+    let mut native = RtdbClient::new(channel);
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let leaf = DatabaseClaims {
         pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
@@ -589,7 +591,7 @@ async fn narrowed_replica_capability_is_refused(
         query.database = "replica-only".into();
         let mut request = Request::new(query);
         request.metadata_mut().insert("authorization", format!("Bearer {}", chain).parse().unwrap());
-        let error = native.query(request).await.unwrap_err();
+        let error = native.read(request).await.unwrap_err();
         let detail = Error::decode(error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap()).unwrap();
         assert_eq!(detail.kind, ErrorKind::InvalidRequest as i32);
         assert_eq!(detail.feature.as_deref(), Some("row-visibility"));
@@ -1580,8 +1582,10 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     let caps = client.capabilities().await.unwrap();
-    assert!(caps.features.contains(&(Feature::ChangesProgressOnly as i32)));
-    assert!(caps.features.contains(&(Feature::ChangesAppliedPositions as i32)));
+    assert!(caps.append_envelope.is_some());
+    assert!(caps.features.iter().any(|name| name == "typed.scope-keys"));
+    assert!(caps.stream_features.contains(&(Feature::ChangesProgressOnly as i32)));
+    assert!(caps.stream_features.contains(&(Feature::ChangesAppliedPositions as i32)));
     let limits = caps.limits.unwrap();
     assert_eq!((limits.min_key_bytes, limits.max_key_bytes), (24, 64));
     client

@@ -320,7 +320,7 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
     let before = World::start(Difference::HiddenLabels, false).await;
     let after = World::start(Difference::HiddenLabels, false).await;
     let before_cut = applied_position(&before).await;
-    let hidden = NativeClient::new(after.grpc.clone()).transact(authenticated(OWNER, rtdb_adapter_api::v1::TransactRequest {
+    let hidden = RtdbClient::new(after.grpc.clone()).transact(authenticated(OWNER, rtdb_adapter_api::v1::TransactRequest {
         within: flight_support::any_time(),
         database: MAIN.into(),
         retry_identity: flight_support::native_retry_key(35),
@@ -383,14 +383,16 @@ async fn applied_position(world: &World) -> u64 {
 }
 
 async fn scoped_feed_refusals(world: &World) -> (Refusal, Refusal) {
-    let mut native = NativeClient::new(world.grpc.clone());
+    let mut native = RtdbClient::new(world.grpc.clone());
     let request = authenticated(READER, rtdb_adapter_api::v1::ChangesScan {
         database: MAIN.into(),
         limit: 1,
         progress_only: true,
         ..Default::default()
     });
-    let native = native.changes(request).await.unwrap_err();
+    let native = native.changes(request.map(|scan| futures::stream::iter([rtdb_adapter_api::v1::ChangesRequest {
+        command: Some(rtdb_adapter_api::v1::changes_request::Command::Scan(scan)),
+    }]))).await.unwrap_err();
     let error = rtdb_wire::grpc::decode_status_anomaly(&native).unwrap();
     assert_eq!(native.code(), tonic::Code::Unimplemented);
     assert_eq!(error.context.get("feature").and_then(serde_json::Value::as_str), Some(rtdb_trust::principal::ROW_VISIBILITY));

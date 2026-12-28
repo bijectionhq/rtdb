@@ -10,14 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/native-api/src/grpc/client.rs"
-      ],
-      "require": {
-        "the native client reads whole answers": "inner: Grpc<WholeAnswers<T>>,[\\s\\S]*?Self \\{ inner: Grpc::new\\(WholeAnswers::of\\(inner\\)\\)\\.max_decoding_message_size\\(rtdb_wire::limits::MAX_MESSAGE_BYTES\\) \\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/grpc/src/egress.rs"
       ],
       "require": {

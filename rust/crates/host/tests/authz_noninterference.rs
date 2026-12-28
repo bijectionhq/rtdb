@@ -28,7 +28,6 @@ use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Pol
 use rtdb_cell::seat::Seat;
 use rtdb_history::attachment::{placement::AttachmentGeneration, tenant_access::TenantAccess, access::AttachmentAccess};
 use rtdb_database::serving::HostedDatabase;
-use rtdb_native_api::grpc::NativeClient;
 use rtdb_plan::SystemCatalog;
 use rtdb_session::serving::Attachment;
 use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
@@ -203,7 +202,7 @@ impl World {
         if hidden {
             rows.push(protected_row(2, b"private-b", "report report report", 0, Some("hidden_only")));
         }
-        let mut native = NativeClient::new(self.grpc.clone());
+        let mut native = RtdbClient::new(self.grpc.clone());
         let reply = native
             .transact(authenticated(
                 OWNER,
@@ -298,7 +297,7 @@ impl World {
     }
 
     async fn append_ranked_row(&self, id: u8, label: &'static [u8], place: &[u8], body: &str) {
-        let reply = NativeClient::new(self.grpc.clone()).transact(authenticated(OWNER, rtdb_adapter_api::v1::TransactRequest {
+        let reply = RtdbClient::new(self.grpc.clone()).transact(authenticated(OWNER, rtdb_adapter_api::v1::TransactRequest {
             within: flight_support::any_time(),
             database: MAIN.into(),
             retry_identity: flight_support::native_retry_key(id + 16),

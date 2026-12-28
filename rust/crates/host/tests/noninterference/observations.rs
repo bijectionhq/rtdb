@@ -13,7 +13,6 @@ use prost::Message;
 use rtdb_adapter_api::{RtdbClient, v1::tables as data};
 use rtdb_index::{guard_token::GuardToken, read_token::{AnswerReadToken, AnswerRecipeToken, TokenPayload}};
 use rtdb_read_token::TokenSealer;
-use rtdb_native_api::grpc::NativeClient;
 use rtdb_wire::v1::sql as native;
 use tonic::{Code, Request, Status, metadata::MetadataMap, transport::Channel};
 
@@ -277,8 +276,8 @@ pub async fn native_query(channel: Channel, user: &str, database: &str, sql: &st
             ..Default::default()
         },
     );
-    let mut client = NativeClient::new(channel);
-    let mut stream = client.query(request).await?.into_inner();
+    let mut client = RtdbClient::new(channel);
+    let mut stream = client.read(request).await?.into_inner();
     let mut ipc = Vec::new();
     let trailer = loop {
         match stream.message().await?.expect("native Query ends with a trailer").outcome.unwrap() {

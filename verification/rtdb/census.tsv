@@ -3735,7 +3735,6 @@ rust/crates/maintenance/tests/failures.rs	rust/crates/maintenance	test	25	0	0	0	
 rust/crates/native-api/src/grpc/capabilities_step.rs	rust/crates/native-api	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w27_c20_steps
 rust/crates/native-api/src/grpc/changes.rs	rust/crates/native-api	kernel+test	12	0	0	1	0	10	0	0	1	0	0	0	-
 rust/crates/native-api/src/grpc/changes_step.rs	rust/crates/native-api	kernel	13	12	0	0	0	0	0	0	0	1	12	0	w21_c17_steps
-rust/crates/native-api/src/grpc/client.rs	rust/crates/native-api	kernel	9	0	0	0	0	1	0	8	0	0	0	0	-
 rust/crates/native-api/src/grpc/mod.rs	rust/crates/native-api	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/native-api/src/grpc/query.rs	rust/crates/native-api	kernel+test	24	0	0	1	0	17	0	1	4	1	0	0	-
 rust/crates/native-api/src/grpc/query/page_cut.rs	rust/crates/native-api	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	native_page_cut

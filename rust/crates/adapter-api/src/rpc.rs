@@ -1,11 +1,8 @@
 //! Operations shared by the Rtdb dispatcher and clients.
 use futures::{future::BoxFuture, stream::BoxStream};
-use prost::{Message, Name};
-use rtdb_wire::session::v1::Capabilities;
-use tonic::{Request, Response, Status, codec::{Codec, DecodeBuf, Decoder}};
-use tonic_prost::ProstEncoder;
+use tonic::{Request, Response, Status};
 
-use crate::{evidence::retired_wire::{Affordable, CheckedReply, CheckedReplyCodec}, v1};
+use crate::v1;
 
 pub type Answer<'a, T> = BoxFuture<'a, Result<Response<T>, Status>>;
 pub type Frames<T> = BoxStream<'static, Result<T, Status>>;
@@ -16,47 +13,5 @@ pub trait Statements: Send + Sync {
     fn changes(&self, request: Request<v1::ChangesScan>) -> Answer<'_, Frames<v1::ChangesFrame>>;
     fn transact(&self, request: Request<v1::TransactRequest>) -> Answer<'_, v1::Receipt>;
     fn tx_status(&self, request: Request<v1::TxStatusRequest>) -> Answer<'_, v1::Receipt>;
-    fn capabilities(&self) -> Capabilities;
-}
-
-/// Check the entire frame before extracting the result promised by the request.
-pub struct Projection<W, Frame, T> {
-    codec: CheckedReplyCodec<W, Frame>,
-    take: fn(Frame) -> Option<T>,
-}
-
-impl<W, Frame, T> Projection<W, Frame, T> {
-    pub fn new(take: fn(Frame) -> Option<T>) -> Self { Self::within(take, |_, _| true) }
-
-    pub fn within(take: fn(Frame) -> Option<T>, affordable: Affordable) -> Self {
-        Self { codec: CheckedReplyCodec::within(affordable), take }
-    }
-}
-
-impl<W, Frame, T> Codec for Projection<W, Frame, T>
-where
-    W: Message + Send + 'static,
-    Frame: Name + Default + Send + 'static,
-    T: Send + 'static,
-{
-    type Encode = W;
-    type Decode = T;
-    type Encoder = ProstEncoder<W>;
-    type Decoder = Projected<Frame, T>;
-
-    fn encoder(&mut self) -> Self::Encoder { self.codec.encoder() }
-    fn decoder(&mut self) -> Self::Decoder { Projected(self.codec.decoder(), self.take) }
-}
-
-pub struct Projected<Frame, T>(CheckedReply<Frame>, fn(Frame) -> Option<T>);
-
-impl<Frame: Message + Default, T> Decoder for Projected<Frame, T> {
-    type Item = T;
-    type Error = Status;
-
-    fn decode(&mut self, input: &mut DecodeBuf<'_>) -> Result<Option<T>, Status> {
-        self.0.decode(input)?.map(|frame| {
-            (self.1)(frame).ok_or_else(|| Status::data_loss("Rtdb reply does not match the request"))
-        }).transpose()
-    }
+    fn advertise(&self, offered: &mut v1::Capabilities);
 }

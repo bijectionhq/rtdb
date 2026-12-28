@@ -4,7 +4,9 @@ ChangesRequest carries a scan, an opening cursor, or an interest or authority co
 ChangesFrame directly carries row pages, subscription decisions, invalidations, Arrow data and scan progress.
 The private relay witness travels outside that public frame.
 
-Both SQL and structured clients submit the same rtdb.v1.QueryRequest and consume rtdb.v1.QueryFrame.
+The adapter API owns the single RtdbClient transport for statement and structured requests.
+It submits rtdb.v1.QueryRequest and consumes rtdb.v1.QueryFrame.
+Capabilities returns the append envelope, feature names, revisions, stream features and limits in one response.
 The adapter checks the whole message and its byte budget before selecting the planner.
 An empty program or a mixture of statement and structured options is invalid.
 The SQL planner still prepares Arrow streams and trailers, while indexed reads can deliver pages with cut evidence.
@@ -1076,7 +1078,7 @@ The version in force at the floor is read whole, with the system time it really 
 A system selector that names only instants below the floor is refused `rtdb/history-window` with the earliest readable time, as a cut there is, because an empty answer would say that no row existed.
 Only the target of a SQL `ERASE` includes expired rows and versions still stored below the floor (`Scan::includes_expired`).
 A `rtdb.v1` change page closes a row that expired before the batch, without an image of it.
-The typed change feed (`rtdb.v1.tables.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
+The typed change feed (`rtdb.v1.Rtdb/Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 After reassembly, [`ObservationWindow`](../../rust/crates/typed-model/src/replication.rs) admits a whole page against its database and requested window.
 A quiet advance carries coverage. Only a disclosed retirement strictly ahead of the cursor speaks for a collected prefix.
 A restore must cover the cursor or meet it at its cap, even when the marker is beyond the requested ceiling.

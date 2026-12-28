@@ -158,7 +158,7 @@ impl HostedDatabase {
         Capabilities::new(self.offered().await?.features).map_err(|_| malformed())
     }
 
-    async fn offered(&self) -> Result<proto::Capabilities, Anomaly> {
+    async fn offered(&self) -> Result<rtdb_adapter_api::v1::Capabilities, Anomaly> {
         self.repeated(|| self.in_time(async {
             let token = self.config.credentials.bearer().await?;
             let mut request = Request::new(rtdb_adapter_api::v1::CapabilitiesRequest {});

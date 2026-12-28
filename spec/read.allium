@@ -1,4 +1,5 @@
 -- allium: 3
+-- Capabilities returns one listener-wide description of the append envelope, required-feature names, stream features, service limits and revisions.
 -- Changes consumes one command per ChangesRequest and emits one outcome per ChangesFrame.
 -- A scan is the sole command on its stream.
 -- A subscription starts with Open and accepts only interest and authority commands after that.

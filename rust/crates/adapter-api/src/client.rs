@@ -11,7 +11,7 @@
 //! database name and the writer epoch are typed request fields.
 //! An answer that ends without its gRPC status is an error here (`whole_stream`), never the end of a whole one.
 
-use crate::{rpc::Projection, v1};
+use crate::v1;
 use tonic::{
     IntoRequest, IntoStreamingRequest, Response, Status,
     client::{Grpc, GrpcService},
@@ -228,18 +228,23 @@ where
         self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), CheckedReplyCodec::new()).await
     }
 
+    /// The decision recorded under a bounded transaction key.
+    pub async fn tx_status(&mut self, request: impl IntoRequest<v1::TxStatusRequest>) -> Result<Response<v1::Receipt>, Status> {
+        self.ready().await?;
+        self.inner.unary(request.into_request(), PathAndQuery::from_static(rtdb_paths::TX_STATUS), CheckedReplyCodec::new()).await
+    }
+
     pub async fn history_pin(
         &mut self, request: impl IntoRequest<data::HistoryPinOrder>,
     ) -> Result<Response<data::HistoryPinReceipt>, Status> {
-        self.ready().await?;
         let request = request.into_request().map(|order| v1::TransactRequest {
             history_pin: Some(order), ..Default::default()
         });
-        let projection = Projection::new(|receipt: v1::Receipt| {
-            let v1::receipt::Outcome::HistoryPin(pin) = receipt.outcome? else { return None };
-            Some(pin)
-        });
-        self.inner.unary(request, PathAndQuery::from_static(rtdb_paths::TRANSACT), projection).await
+        let (metadata, receipt, extensions) = self.transact(request).await?.into_parts();
+        let Some(v1::receipt::Outcome::HistoryPin(pin)) = receipt.outcome else {
+            return Err(Status::data_loss("Expected a history pin receipt"));
+        };
+        Ok(Response::from_parts(metadata, pin, extensions))
     }
 
     /// One typed change feed: its first command opens it, each later one registers, renews or unregisters one interest
@@ -269,10 +274,10 @@ where
     /// Switch the same authenticated relay to the administrative service.
     pub fn into_admin(self) -> AdminClient<T> { AdminClient { inner: self.inner } }
 
-    pub async fn capabilities(&mut self, request: impl IntoRequest<v1::CapabilitiesRequest>) -> Result<Response<data::Capabilities>, Status> {
+    pub async fn capabilities(&mut self, request: impl IntoRequest<v1::CapabilitiesRequest>) -> Result<Response<v1::Capabilities>, Status> {
         self.ready().await?;
         self.inner.unary(request.into_request(), PathAndQuery::from_static(rtdb_paths::CAPABILITIES),
-            Projection::new(|reply: v1::Capabilities| reply.tables)).await
+            CheckedReplyCodec::new()).await
     }
 }
 

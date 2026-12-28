@@ -36,6 +36,14 @@ Query semantics (`RTDB.Query`) are hand-written Lean over bridge-translated `rtd
 
 External connectors submit data through RTDB's transaction surface and own upstream ingestion and its cursors.
 
+## Database API
+
+`rtdb-adapter-api` owns the single `RtdbClient` transport and the request, frame, receipt and capability messages for `rtdb.v1.Rtdb`.
+`rtdb-adapter-services` handles dispatch and the structured executor.
+`rtdb-native-api` implements the statement execution port with the SQL session planner.
+Both routes reach the guarded writer.
+The query planners and change producers still have separate execution paths.
+
 ## Row addressing
 
 The SQL binder and typed table definition check that a partition column leads an explicitly declared composite primary key.

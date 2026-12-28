@@ -62,8 +62,3 @@ message ServiceLimits {
   uint32 min_key_bytes = 4;
   uint32 max_key_bytes = 5;
 }
-
-message Capabilities {
-  repeated Feature features = 1;
-  ServiceLimits limits = 2;
-}

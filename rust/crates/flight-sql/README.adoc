@@ -19,7 +19,7 @@ The typed document writer handles layouts that require cell conversion.
 
 == Composition and ownership
 
-Flight SQL is a protocol service and owns no listener: `rtdb-grpc::server` owns the node's one HTTP/2 gRPC listener, and the host mounts Flight SQL on its `GrpcPathRouter` beside `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`.
+Flight SQL is a protocol service and owns no listener: `rtdb-grpc::server` owns the node's one HTTP/2 gRPC listener, and the host mounts Flight SQL on its `GrpcPathRouter` beside `rtdb.v1` and `rtdb.admin.v1`.
 `ServerDriver::new(FlightTransport, FlightPorts, SessionHost, Arc<Authenticator>)` returns the service's `ServerHandle` and unstarted driver, and `ServerDriver::register_flight` adds the `FlightService` and its answer-egress requirement to the router.
 `ServerDriver::with_clock` injects the lease clock; the ordinary constructor uses the session host wall clock.
 The handle exposes the current status, status subscription, and shutdown request.
@@ -217,17 +217,15 @@ Raw host failures still require their source-specific conversion before entering
 
 == Ordered-bytes adapter
 
-The generic adapter contract is `rtdb.data.v1` and `rtdb.cell.v1`: see link:../../../dev/architecture/transaction.md[transaction architecture].
-
 == RTDB v1 gRPC service
 
-Arrow Flight serves Flight SQL only.
-`rtdb.v1.Rtdb` (link:../../proto/rtdb.v1.proto[rtdb.v1]) is a tonic gRPC service on the same `rtdb-grpc` HTTP/2 listener, routed by path and admitted like `rtdb.data.v1` and `rtdb.cell.v1`.
-Each request names its database in its typed `database` field and carries its credentials in `authorization` on every call; there is no handshake or session.
-`Capabilities` answers the typed `rtdb.session.v1.Capabilities`: the features served, the limits enforced and, in `caller`, what the authenticated caller may do.
-`caller` has the grant on every database, the databases with a grant of their own, the reach of a capability and its lifecycle orders. A grant says with `all_places` whether the caller sees the rows of every place.
-`rtdb.data.v1` answers the same message.
-`Query` and `Changes` stream frames: each `arrow_ipc` frame holds one encapsulated Arrow IPC stream message, so the frames concatenate to an Arrow IPC stream (schema first), then one protobuf trailer frame ends the reply.
+Arrow Flight serves Flight SQL.
+Both statement and structured requests use `rtdb.v1.Rtdb` (link:../../proto/rtdb.v1.proto[rtdb.v1]) on the same HTTP/2 listener.
+`RtdbClient` checks the complete reply and final gRPC status for each operation.
+`Capabilities` returns the listener's feature names, append envelope, build revisions, stream features and limits together.
+A statement query delivers one encapsulated Arrow IPC message per frame, starting with the schema and ending with a protobuf trailer.
+A structured query delivers pages with cut evidence or a lookup result on the same RPC.
+See link:../../../dev/architecture/transaction.md[transaction architecture] for transaction admission and receipt semantics.
 A failed call carries a protobuf `Error` in the `rtdb-error-bin` status detail.
 
 `Query` accepts a read-only SQL statement and an optional Arrow IPC stream containing one positional parameter row.

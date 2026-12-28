@@ -33,7 +33,7 @@ use rtdb_database::transaction::native_receipt;
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::{Admitted, NativeWrite, PreparedSql, ReplicaAdmission, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
 use rtdb_value::{ending::WriteState, error::{Anomaly, Code, Key, Result as ValueResult, WriteEnd}, logical::LogicalType};
-use rtdb_wire::session::v1::Capabilities;
+use rtdb_adapter_api::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
 use tonic::{
     Request, Response, Status,
@@ -46,7 +46,7 @@ use rtdb_wire::v1::sql as proto;
 
 use crate::{
     grpc::{
-        native_capabilities,
+        advertise_streams,
         replica::{ExactReplicaAttachment, ExactReplicaResolver},
     },
     transact::{self, decode_retry_key, require_main_source},
@@ -420,8 +420,8 @@ impl rtdb_adapter_api::rpc::Statements for NativeService {
         Box::pin(self.tx_status(request))
     }
 
-    fn capabilities(&self) -> Capabilities {
-        native_capabilities()
+    fn advertise(&self, offered: &mut Capabilities) {
+        advertise_streams(offered)
     }
 }
 
@@ -450,7 +450,10 @@ mod tests {
 
     #[test]
     fn capabilities_advertise_the_limits_the_service_enforces() {
-        let limits = native_capabilities().limits.expect("limits");
+        let mut offered = Capabilities { features: vec!["typed.scope-keys".into()], ..Default::default() };
+        advertise_streams(&mut offered);
+        assert_eq!(offered.features, ["typed.scope-keys"]);
+        let limits = offered.limits.expect("limits");
         assert_eq!(limits.max_page_rows, rtdb_storage_encoding::MAX_ANSWER_ROWS);
         assert_eq!(limits.max_change_groups, MAX_CHANGE_GROUPS);
         assert_eq!(limits.max_wait_millis, MAX_WAIT.as_millis() as u64);

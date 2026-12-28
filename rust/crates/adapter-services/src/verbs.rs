@@ -1156,12 +1156,13 @@ pub(crate) fn data_features() -> &'static [String] {
 }
 
 /// The adapter's limits and advertised contracts. What the caller may do is for the service to add, which knows the caller.
-pub fn capabilities() -> proto::Capabilities {
-    proto::Capabilities {
+pub fn capabilities() -> rtdb_adapter_api::v1::Capabilities {
+    rtdb_adapter_api::v1::Capabilities {
         append_envelope: Some(APPEND_ENVELOPE),
         revision: option_env!("RTDB_REVISION").unwrap_or_default().into(),
         features: data_features().to_vec(),
         logkeeper_revision: option_env!("RTDB_LOGKEEPER_REVISION").unwrap_or_default().into(),
+        stream_features: Vec::new(), limits: None,
     }
 }
 

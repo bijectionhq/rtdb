@@ -24942,18 +24942,8 @@ rust/crates/native-api/src/grpc/changes.rs	tables	shell	parses table names under
 rust/crates/native-api/src/grpc/changes.rs	v1_changes	shell	resolves the merged database with read access and forwards the request
 rust/crates/native-api/src/grpc/changes.rs	write_change_image	shell	joins the synthetic image columns with cells selected by user_cell
 rust/crates/native-api/src/grpc/changes.rs	write_values	shell	builds and serializes Arrow columns under checked field, image and stream reservations
-rust/crates/native-api/src/grpc/client.rs	capabilities	shell	one unary call of the client
-rust/crates/native-api/src/grpc/client.rs	changes	shell	one streaming call of the client
-rust/crates/native-api/src/grpc/client.rs	max_decoding_message_size	shell	passes the limit to the tonic client
-rust/crates/native-api/src/grpc/client.rs	max_encoding_message_size	shell	passes the limit to the tonic client
-rust/crates/native-api/src/grpc/client.rs	new	shell	wraps the service in WholeAnswers::of and hands it to the tonic client
-rust/crates/native-api/src/grpc/client.rs	query	shell	one streaming call of the client
-rust/crates/native-api/src/grpc/client.rs	ready	shell	waits for the connection through tonic and names its error
-rust/crates/native-api/src/grpc/client.rs	statement	shell	selects the statement reply from the receipt decision
-rust/crates/native-api/src/grpc/client.rs	transact	shell	one unary call of the client
-rust/crates/native-api/src/grpc/client.rs	tx_status	shell	one unary call of the client
 rust/crates/native-api/src/grpc/mod.rs	cursor_expired	shell	Maps the fixed cursor expiration anomaly to the native gRPC status.
-rust/crates/native-api/src/grpc/mod.rs	native_capabilities	shell	Assembles the feature order, service limits, bounded wait and key range from capabilities_step.
+rust/crates/native-api/src/grpc/mod.rs	advertise_streams	shell	Assembles the feature order, service limits, bounded wait and key range from capabilities_step.
 rust/crates/native-api/src/grpc/query.rs	admit_query	shell	one admission call with the valid time of a tracked query
 rust/crates/native-api/src/grpc/query.rs	applied_at	shell	reads the selector, the clock and the offset of each kind of selection
 rust/crates/native-api/src/grpc/query.rs	catalog_access	shell	Maps query_progress and ranked proof refusals to the native capability errors.

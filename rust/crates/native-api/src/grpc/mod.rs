@@ -1,4 +1,4 @@
-//! The native RTDB gRPC service and client.
+//! SQL statement execution for the RTDB gRPC service.
 
 pub fn cursor_expired() -> tonic::Status {
     rtdb_wire::grpc::anomaly(Anomaly::from_code(
@@ -10,22 +10,21 @@ pub fn cursor_expired() -> tonic::Status {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod capabilities_step;
 mod changes;
-pub mod client;
 pub mod query;
 pub mod replica;
 pub mod session_service;
 
-pub use client::NativeClient;
 pub use replica::{ExactReplicaAttachment, ExactReplicaRead, ExactReplicaResolver, ExactReplicaTarget};
 pub use session_service::{NativeCall, NativeService, Output};
 
 use rtdb_value::error::Anomaly;
-use rtdb_wire::session::v1::{Capabilities, Feature, ServiceLimits};
+use rtdb_adapter_api::v1::Capabilities;
+use rtdb_wire::session::v1::{Feature, ServiceLimits};
 
 use session_service::{MAX_CHANGE_GROUPS, MAX_WAIT};
 
 /// Session features and limits served by this node.
-pub fn native_capabilities() -> Capabilities {
+fn advertise_streams(offered: &mut Capabilities) {
     let changes = capabilities_step::change_features(
         Feature::ChangesProgressOnly as i32, Feature::ChangesAppliedPositions as i32,
     );
@@ -33,12 +32,10 @@ pub fn native_capabilities() -> Capabilities {
     let (min_key_bytes, max_key_bytes) = capabilities_step::key_bounds(
         crate::transact::MIN_KEY_BYTES, crate::transact::MAX_KEY_BYTES,
     );
-    Capabilities {
-        features: capabilities_step::features(Feature::ExactRead as i32, changes).into(),
-        limits: Some(ServiceLimits {
-            max_page_rows, max_change_groups,
-            max_wait_millis: capabilities_step::wait_millis(MAX_WAIT.as_millis()),
-            min_key_bytes, max_key_bytes,
-        }),
-    }
+    offered.stream_features = capabilities_step::features(Feature::ExactRead as i32, changes).into();
+    offered.limits = Some(ServiceLimits {
+        max_page_rows, max_change_groups,
+        max_wait_millis: capabilities_step::wait_millis(MAX_WAIT.as_millis()),
+        min_key_bytes, max_key_bytes,
+    });
 }

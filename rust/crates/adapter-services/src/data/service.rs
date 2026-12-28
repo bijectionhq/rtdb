@@ -567,7 +567,7 @@ fn needed(feature: &str) -> Needed {
     }
 }
 
-fn advertised_capabilities(owner_feeds: bool) -> proto::Capabilities {
+fn advertised_capabilities(owner_feeds: bool) -> v1::Capabilities {
     let mut reply = verbs::capabilities();
     reply.features.retain(|name| has(Listener { owner_feeds }, needed(name)));
     reply
@@ -1920,10 +1920,9 @@ impl RtdbService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let _controls = self.admit_controls(&admitted, request.metadata(), false)?;
-        let offered = advertised_capabilities(self.supports_owner_feeds());
-        let session = self.1.as_ref().map(|sql| sql.capabilities());
-        let tables = Some(offered);
-        Ok(Response::new(v1::Capabilities { session, tables }))
+        let mut offered = advertised_capabilities(self.supports_owner_feeds());
+        if let Some(statements) = &self.1 { statements.advertise(&mut offered); }
+        Ok(Response::new(offered))
     }
 }
 
@@ -2427,7 +2426,7 @@ mod tests {
         assert_eq!(RtdbService::route(rtdb_paths::CHANGES), Some(Route::OwnerChanges));
 
         let reply = advertised_capabilities(true);
-        let wire = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
+        let wire = v1::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
         assert_eq!(wire.features.iter().filter(|name| name.as_str() == OWNER_RELAY_FEATURE).count(), 1);
         require_features(&metadata, true).unwrap();
 
@@ -2451,7 +2450,7 @@ mod tests {
         let required = "typed.delete-before-image,typed.change-projection,typed.change-transition,typed.vector-closed-distance";
         for owner in [false, true] {
             let reply = advertised_capabilities(owner);
-            let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
+            let decoded = v1::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
             let mut metadata = MetadataMap::new();
             metadata.append(REQUIRE_HEADER, required.parse().unwrap());
             if owner {

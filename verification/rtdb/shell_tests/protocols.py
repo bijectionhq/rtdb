@@ -3279,9 +3279,6 @@ class ProtocolsShellTests(ShellCase):
         for law, original, mutant in (
             ("every client of the services reads whole answers",
              "Grpc::new(WholeAnswers::of(inner))", "Grpc::new(inner)"),
-            ("the native client reads whole answers",
-             "Grpc::new(WholeAnswers::of(inner)).max_decoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES)",
-             "Grpc::new(inner).max_decoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES)"),
             ("every answer of a listener ends in order only after its status",
              "whole_answer(response).map(|body| {", "response.map(|body| {"),
             ("the listener takes a request for whole only where its client ended it",

@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/wire/src/whole_stream.rs",
     "rust/crates/adapter-api/src/client.rs",
-    "rust/crates/native-api/src/grpc/client.rs",
     "rust/crates/grpc/src/egress.rs",
     "rust/crates/grpc/src/server.rs",
     "rust/crates/adapter-services/src/ingress.rs",

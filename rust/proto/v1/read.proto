@@ -8,19 +8,6 @@ import "v1/types.proto";
 
 import "v1/erasure_and_retention.proto";
 
-// Capabilities takes Empty and returns Capabilities with no rows.
-message Capabilities {
-  reserved 2, 6;
-  reserved "max_row_selections";
-  AppendEnvelope append_envelope = 1;
-  // Build revision, empty when the build did not supply it.
-  string revision = 4;
-  repeated string features = 5;
-  // Logkeeper commit compiled into this process, empty when the build did not supply it.
-  // It says nothing about the keepers this process talks to.
-  string logkeeper_revision = 7;
-}
-
 // What one Submit may hold. No caller divides a batch that fits. The erases of one batch
 // and a batch with expect_versions have a smaller limit: 2048 guards, 2048 mutations and 4 MiB.
 message AppendEnvelope {
