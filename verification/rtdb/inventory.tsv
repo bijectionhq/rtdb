@@ -98,6 +98,7 @@ rust/crates/adapter-api/src/status/storage.rs	w42_a16_steps	verus	keep	r-w1-core
 rust/crates/adapter-api/src/status/storage/storage_step.rs	w37_c08_steps	verus	keep	r-w1-core	W37-C08: Pure decisions for a reader's segment keys, the pages of a served log and the effect of a refusal. (w37_c08_steps)	design	active
 rust/crates/adapter-api/src/status/storage/storage_w42_step.rs	w42_a16_steps	verus	keep	r-w1-core	W42-A16: Pure decisions for ordered scan admission, indexed visibility labels, pin settlement and unapplied refusal classes. (w42_a16_steps)	design	active
 rust/crates/adapter-api/src/status/verdict.rs	w19_c05_steps	verus	keep	r-w11-adapter	Unrecorded writer judgments and exchange-specific projections	design	active
+rust/crates/adapter-api/src/status/verdict.rs	w50_a02_steps	verus	keep	r-w11-adapter	Use the wire cause and key tags to decide retry authority and exchange coverage	design	active
 rust/crates/adapter-api/src/status/verdict/step.rs	w19_c05_steps	verus	keep	r-w11-adapter	An unread or repeatable request leaves its key open and a recorded answer cannot be projected	design	active
 rust/crates/adapter-api/src/typed.rs	told	verus	keep	r-w11-adapter	Total frames require both time and valid-time choice on decode.	inferred	active
 rust/crates/adapter-api/src/typed.rs	w7_db_cell_sql_steps	verus	keep	r-w1-core	W7-DB-CELL-SQL-1..5: pure verified decision steps and state machines for database (serving, adapter_changes), adapter-api (typed), cell (agent/residency), and sql-syntax (parser) (w7_db_cell_sql_steps)	inferred	active

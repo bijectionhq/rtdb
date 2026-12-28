@@ -26,6 +26,35 @@ theorem authoritative_position {count : Nat} {detail reply : Bool}
 
 #print axioms authoritative_position
 
+/-- The retry information in a decoded error header. -/
+inductive RetryKeyState where
+  | unspecified
+  | expired
+  | unverifiable
+  | otherAnchor
+  | occupied
+  deriving DecidableEq
+
+/-- Only expiration and a different anchor end retry authority. -/
+def keyClosed (key : RetryKeyState) : Prop :=
+  key = .expired ∨ key = .otherAnchor
+
+/-- An exchange can settle its own open effect only with evidence specific to this send. -/
+def projectExchange (covered relative recorded openEffect : Bool) : Prop :=
+  covered = true ∧ relative = false ∧ recorded = false ∧ openEffect = true
+
+theorem unverifiable_retry_stays_open (covered recorded openEffect : Bool) :
+    ¬ keyClosed .unverifiable ∧ ¬ projectExchange covered true recorded openEffect := by
+  simp [keyClosed, projectExchange]
+
+theorem projection_excludes_receipt {covered relative recorded openEffect : Bool}
+    (projected : projectExchange covered relative recorded openEffect) :
+    recorded = false ∧ openEffect = true :=
+  projected.2.2
+
+#print axioms unverifiable_retry_stays_open
+#print axioms projection_excludes_receipt
+
 /-- How far a write has come, as the server knows it. -/
 inductive WriteState where
   | reads

@@ -1,7 +1,8 @@
 {
-  "summary": "Public refusal classes, reports for unrepresentable mutation indices, recovery without evidence and hosted event admission.",
+  "summary": "Public refusal classes, retry authority, exchange projections, mutation reports, recovery without evidence and hosted event admission.",
   "caller_sources": [
     "rust/crates/adapter-api/src/causes.rs",
+    "rust/crates/adapter-api/src/status/verdict.rs",
     "rust/crates/adapter-api/src/typed/changes.rs",
     "rust/crates/adapter-api/src/typed/submit_refusal.rs"
   ],
@@ -22,7 +23,10 @@
     "proof::laws::unnamed_fault_round_trip": "verification/verus/w50_a02_steps/laws.rs",
     "proof::laws::occupied_key_precedes_spent_fork": "verification/verus/w50_a02_steps/laws.rs",
     "proof::laws::unverifiable_retry_needs_its_position": "verification/verus/w50_a02_steps/laws.rs",
-    "proof::laws::erased_event_identifies_its_row": "verification/verus/w50_a02_steps/laws.rs"
+    "proof::laws::erased_event_identifies_its_row": "verification/verus/w50_a02_steps/laws.rs",
+    "proof::causes_w50_step::key_closed": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "proof::causes_w50_step::key_relative": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "proof::causes_w50_step::creation_denied": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
   },
   "controls": {
     "w50-a02-causes-classify": {
@@ -191,6 +195,57 @@
         {
           "file": "verification/verus/w50_a02_steps/laws.rs",
           "function": "unverifiable_retry_needs_its_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "occupied_key_ends_retry_authority": {
+      "defect": "An occupied key is mistaken for a different anchor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "Key::Expired | Key::OtherAnchor => true,\n        Key::Unspecified | Key::Unverifiable | Key::Occupied => false,",
+          "replace": "Key::Expired | Key::Occupied => true,\n        Key::Unspecified | Key::Unverifiable | Key::OtherAnchor => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "function": "key_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_history_settles_one_send": {
+      "defect": "A lost retry history can be projected as a definite refusal of one send.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "Cause::RetryUnverifiable | Cause::KeyExpired | Cause::RetryHistoryLost | Cause::RetryAnotherPlace)",
+          "replace": "Cause::RetryUnverifiable | Cause::KeyExpired | Cause::RetryAnotherPlace)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "function": "key_relative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unavailability_excludes_creation": {
+      "defect": "A service outage is treated as proof that no database was created.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "Cause::Unauthorized | Cause::Forbidden | Cause::PoolClosed)",
+          "replace": "Cause::Unauthorized | Cause::Forbidden | Cause::PoolClosed | Cause::Unavailable)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "function": "creation_denied",
           "category": "postcondition not satisfied"
         }
       ]

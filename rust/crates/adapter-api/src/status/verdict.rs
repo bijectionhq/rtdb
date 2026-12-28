@@ -1,8 +1,8 @@
 //! Interpret an unsigned refusal for the exchange it answers. No projection is a receipt.
 
-use rtdb_wire::error::v1::{Error, KeyState};
+use rtdb_wire::error::v1::Error;
 
-use crate::v1::tables::{self as data_wire, Refusal, Reason, refusal::{Effect}};
+use crate::v1::tables::{self as data_wire, Refusal, Reason, causes_w50_step as causes, refusal::Effect};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
@@ -67,12 +67,11 @@ impl Exchange {
     /// A definite refusal of this exchange alone. Never forward the projection as wire
     /// evidence or use it to settle another attempt. The original effect stays intact.
     pub fn projection(self, reply: &Refusal) -> Option<Refusal> {
-        let reason = reply.reason()?;
-        let relative = matches!(reason, Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) |
-            Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_));
+        let cause = reply.reason()?.cause_tag();
+        let relative = causes::key_relative(&cause);
         let covered = match self {
             Self::OnlySend => reply.appended_nothing,
-            Self::Create => matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::PoolClosed(_)),
+            Self::Create => causes::creation_denied(&cause),
             Self::GrantedFeed => true,
         };
         if !step::project(covered, relative, reply.recorded_cut.is_some(), reply.effect == Effect::MayHaveApplied as i32) {
@@ -88,7 +87,7 @@ impl Exchange {
 /// These observations survive an open order effect. A missing reservation
 /// describes the lookup alone and never certifies that a fork ended.
 pub fn reports_fork_state(reason: &Reason) -> bool {
-    matches!(reason, Reason::ForkIdSpent(_))
+    causes::fork_spent(&reason.cause_tag())
 }
 
 /// The same fork observations in an RTDB metadata error.
@@ -96,9 +95,9 @@ pub fn error_reports_fork_state(error: &Error) -> bool {
     error.fork_id_spent
 }
 
-/// The request has lost its receipt, its history, or its anchor.
+/// The retry key expired or belongs to another anchor.
 pub fn key_is_closed(error: &Error) -> bool {
-    matches!(error.key_state(), KeyState::Expired | KeyState::OtherAnchor)
+    causes::key_closed(data_wire::key_tag(error.key_state()))
 }
 
 #[cfg(test)]
@@ -149,12 +148,15 @@ mod tests {
 
     #[test]
     fn metadata_distinguishes_fork_observations_from_closed_keys() {
-        use super::{Error, KeyState, error_reports_fork_state, key_is_closed};
+        use rtdb_wire::error::v1::KeyState;
+        use super::{Error, error_reports_fork_state, key_is_closed};
 
         for (state, fork, key) in [
             (KeyState::Unspecified as i32, true, false),
             (KeyState::Expired as i32, false, true),
             (KeyState::OtherAnchor as i32, false, true),
+            (KeyState::Occupied as i32, true, false),
+            (KeyState::Unverifiable as i32, false, false),
             (-1, false, false),
         ] {
             let error = Error { key_state: state, fork_id_spent: fork, ..Default::default() };

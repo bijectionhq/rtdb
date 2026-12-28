@@ -94,14 +94,19 @@ macro_rules! causes {
         }
 
         impl Reason {
-            fn public_fields(&self) -> (ErrorKind, bool) {
-                use causes_w50_step::{Cause, Class};
-                let cause = match self {
+            pub(crate) fn cause_tag(&self) -> causes_w50_step::Cause {
+                use causes_w50_step::Cause;
+                match self {
                     $(Self::$fact(_) => Cause::$fact,)*
                     $(Self::$local(_) => Cause::$local,)*
                     $(Self::$plain(_) => Cause::$plain,)*
                     Self::ClockExhausted(_) => Cause::ClockExhausted,
-                };
+                }
+            }
+
+            fn public_fields(&self) -> (ErrorKind, bool) {
+                use causes_w50_step::Class;
+                let cause = self.cause_tag();
                 let spent = causes_w50_step::fork_spent(&cause);
                 (refusal_class!(causes_w50_step::classify(cause), Class => ErrorKind), spent)
             }
@@ -199,16 +204,21 @@ fn request_reason(reason: causes_w50_step::Request, feature: &Option<String>) ->
     })
 }
 
-fn unwitnessed_reason(class: ErrorKind, error: &rtdb_wire::error::v1::Error) -> Option<Reason> {
-    use causes_w50_step::{Class, Fallback, Key};
-    let class = refusal_class!(class, ErrorKind => Class, ErrorKind::Unspecified => return None);
-    let key = match error.key_state() {
+pub(crate) fn key_tag(state: KeyState) -> causes_w50_step::Key {
+    use causes_w50_step::Key;
+    match state {
         KeyState::Unspecified => Key::Unspecified,
         KeyState::Expired => Key::Expired,
         KeyState::OtherAnchor => Key::OtherAnchor,
         KeyState::Unverifiable => Key::Unverifiable,
         KeyState::Occupied => Key::Occupied,
-    };
+    }
+}
+
+fn unwitnessed_reason(class: ErrorKind, error: &rtdb_wire::error::v1::Error) -> Option<Reason> {
+    use causes_w50_step::{Class, Fallback};
+    let class = refusal_class!(class, ErrorKind => Class, ErrorKind::Unspecified => return None);
+    let key = key_tag(error.key_state());
     match causes_w50_step::fallback(class, key, error.fork_id_spent, error.receipt_position, error.feature.is_some())? {
         Fallback::Retry(reason) => Some(retry_reason(reason)),
         Fallback::Service(reason) => Some(service_reason(reason, error.overload)),

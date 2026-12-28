@@ -11,8 +11,9 @@ pub(super) fn judged(at_head: bool, recorded: bool, nothing: bool, unapplied: bo
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (covered && !relative && !recorded && open_effect),
+    out == (covered && !relative && !recorded && open_effect),
 ))]
+// lean-link: write_told = RTDB.Core.WriteTold.projectExchange
 pub(super) fn project(covered: bool, relative: bool, recorded: bool, open_effect: bool) -> bool {
     open_effect && !recorded && !relative && covered
 }

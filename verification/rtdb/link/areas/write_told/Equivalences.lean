@@ -27,6 +27,31 @@ theorem omitted_position_stays_absent {count : Nat} {detail reply : Bool}
 #print axioms link_receipt_position_spec
 #print axioms omitted_position_stays_absent
 
+def keyOf : Key → WriteTold.RetryKeyState
+  | .Unspecified => .unspecified
+  | .Expired => .expired
+  | .Unverifiable => .unverifiable
+  | .OtherAnchor => .otherAnchor
+  | .Occupied => .occupied
+
+theorem link_key_closed (key : Key) :
+    key_closed key ↔ WriteTold.keyClosed (keyOf key) := by
+  cases key <;> simp [key_closed, keyOf, WriteTold.keyClosed]
+
+theorem link_project (covered relative recorded openEffect : Bool) :
+    project covered relative recorded openEffect ↔ WriteTold.projectExchange covered relative recorded openEffect := by
+  cases covered <;> cases relative <;> cases recorded <;> cases openEffect <;>
+    simp [project, WriteTold.projectExchange]
+
+theorem unverifiable_cannot_settle (covered recorded openEffect : Bool) :
+    ¬ key_closed .Unverifiable ∧ ¬ project covered true recorded openEffect := by
+  rw [link_key_closed, link_project]
+  exact WriteTold.unverifiable_retry_stays_open covered recorded openEffect
+
+#print axioms link_key_closed
+#print axioms link_project
+#print axioms unverifiable_cannot_settle
+
 def stateOf : WriteState → WriteTold.WriteState
   | .Reads => .reads
   | .NotSent => .notSent

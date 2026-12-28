@@ -1,5 +1,19 @@
 [
   {
+    "name": "unverifiable_metadata_closes_the_key",
+    "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "find": "out == (key is Expired || key is OtherAnchor)",
+    "replace": "out == (key is Expired || key is OtherAnchor || key is Unverifiable)",
+    "theorem": "link_key_closed"
+  },
+  {
+    "name": "a_recorded_refusal_is_projected",
+    "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+    "find": "out == (covered && !relative && !recorded && open_effect)",
+    "replace": "out == (covered && !relative && open_effect)",
+    "theorem": "link_project"
+  },
+  {
     "name": "a_mismatched_refusal_witness_is_accepted",
     "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "find": "out == (same_effect && witness != Some(false))",

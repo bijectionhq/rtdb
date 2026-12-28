@@ -1,6 +1,8 @@
 path	item	status	reason
+rust/crates/adapter-api/src/causes.rs	cause_tag	shell	Copies each reason variant into its matching payload-free tag.
 rust/crates/adapter-api/src/causes.rs	evidence	shell	Projects only evidence-bearing reasons and the exhausted clock, omitting service-local facts.
 rust/crates/adapter-api/src/causes.rs	from_reason	shell	Encodes the anomaly and its public class, fork marker, effect and projected evidence.
+rust/crates/adapter-api/src/causes.rs	key_tag	shell	Translates each protobuf key state to the identically named retry tag.
 rust/crates/adapter-api/src/causes.rs	mark_effect	shell	Writes one effect to the refusal and any attached diagnostics.
 rust/crates/adapter-api/src/causes.rs	public_fields	shell	Projects the reason tag for classify and fork_spent and translates the public class by name.
 rust/crates/adapter-api/src/causes.rs	reason	shell	Uses consistent to check the diagnostic effect and witnessed class before returning the witness or calling unwitnessed_reason.
@@ -433,9 +435,9 @@ rust/crates/adapter-api/src/status/storage.rs	outcome_class	shell	is_unapplied d
 rust/crates/adapter-api/src/status/storage.rs	stated	shell	the reason of the same name; none for a number that names none
 rust/crates/adapter-api/src/status/storage.rs	unapplied_class	shell	projects each wire reason by name and renders storage_w42_step::classify as an outcome
 rust/crates/adapter-api/src/status/verdict.rs	judged_by_writer	shell	Classifies writer reasons and passes the unsigned envelope to step::judged.
-rust/crates/adapter-api/src/status/verdict.rs	key_is_closed	shell	Names the three metadata errors that end retry authority.
-rust/crates/adapter-api/src/status/verdict.rs	projection	shell	Projects the exchange-specific reason and wire fields through step::project.
-rust/crates/adapter-api/src/status/verdict.rs	reports_fork_state	shell	Names the fork observations in the refusal body.
+rust/crates/adapter-api/src/status/verdict.rs	key_is_closed	shell	Passes the decoded metadata state through key_tag to key_closed.
+rust/crates/adapter-api/src/status/verdict.rs	projection	shell	Passes key_relative and exchange coverage from the append flag, creation_denied or feed grant to project before updating the copy.
+rust/crates/adapter-api/src/status/verdict.rs	reports_fork_state	shell	Passes the refusal tag to the same fork_spent rule as the encoder.
 rust/crates/adapter-api/src/typed.rs	at_least	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	change_projection	shell	builds the projection that typed_step::change_projection_kind names
 rust/crates/adapter-api/src/typed.rs	change_selection	shell	bounds each selected key and routes a place set to its index

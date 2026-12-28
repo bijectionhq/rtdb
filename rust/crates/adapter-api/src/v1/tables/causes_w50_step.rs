@@ -9,7 +9,7 @@
 use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Cause {
+pub(crate) enum Cause {
     AppendEnvelopeExceeded, AssertFailed, BackupErased, BasisAfterPredecessor, BasisRetired, BirthEndedUnborn,
     BirthPoolUncovered, Busy, Cancelled, CapacityExceeded, CertificateRequired, ClockExhausted,
     ConfigurationDrift, Conflict, ConstraintAboveWriter, CounterBound, CounterType, CursorExpired, CutRetired,
@@ -38,7 +38,8 @@ pub(super) enum Class {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Key {
+// lean-link: write_told
+pub(crate) enum Key {
     Unspecified, Expired, Unverifiable, OtherAnchor, Occupied,
 }
 
@@ -295,8 +296,37 @@ pub(super) fn fallback(
 
 /// Only this conflict exhausts a fork id.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (*cause) is ForkIdSpent))]
-pub(super) fn fork_spent(cause: &Cause) -> bool {
+pub(crate) fn fork_spent(cause: &Cause) -> bool {
     matches!(cause, Cause::ForkIdSpent)
+}
+
+/// An unverifiable receipt still has a position to resolve.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (key is Expired || key is OtherAnchor),
+))]
+// lean-link: write_told = RTDB.Core.WriteTold.keyClosed
+pub(crate) fn key_closed(key: Key) -> bool {
+    match key {
+        Key::Expired | Key::OtherAnchor => true,
+        Key::Unspecified | Key::Unverifiable | Key::Occupied => false,
+    }
+}
+
+/// A report about the key cannot settle an individual exchange.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((*cause) is RetryUnverifiable || (*cause) is KeyExpired
+        || (*cause) is RetryHistoryLost || (*cause) is RetryAnotherPlace),
+))]
+pub(crate) fn key_relative(cause: &Cause) -> bool {
+    matches!(cause, Cause::RetryUnverifiable | Cause::KeyExpired | Cause::RetryHistoryLost | Cause::RetryAnotherPlace)
+}
+
+/// Only an access or pool denial rules out this creation attempt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((*cause) is Unauthorized || (*cause) is Forbidden || (*cause) is PoolClosed),
+))]
+pub(crate) fn creation_denied(cause: &Cause) -> bool {
+    matches!(cause, Cause::Unauthorized | Cause::Forbidden | Cause::PoolClosed)
 }
 
 /// Evidence, when supplied, must agree with the reported class, even when the class alone would suffice.

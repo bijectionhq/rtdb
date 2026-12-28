@@ -5,6 +5,9 @@
         "rust/crates/adapter-api/src/carried.rs"
       ],
       "required": {
+        "rtdb_adapter_api::v1::tables::causes_w50_step::key_closed": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+        "rtdb_adapter_api::v1::tables::causes_w50_step::key_relative": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+        "rtdb_adapter_api::v1::tables::causes_w50_step::creation_denied": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::fork_spent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::consistent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::domain": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
@@ -460,6 +463,24 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "occupied_key_ends_retry_authority": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::key_closed",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "Key::Expired | Key::OtherAnchor => true,\n        Key::Unspecified | Key::Unverifiable | Key::Occupied => false,",
+          "replace": "Key::Expired | Key::Occupied => true,\n        Key::Unspecified | Key::Unverifiable | Key::OtherAnchor => false,"
+        },
+        "lost_history_settles_one_send": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::key_relative",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "Cause::RetryUnverifiable | Cause::KeyExpired | Cause::RetryHistoryLost | Cause::RetryAnotherPlace)",
+          "replace": "Cause::RetryUnverifiable | Cause::KeyExpired | Cause::RetryAnotherPlace)"
+        },
+        "unavailability_excludes_creation": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::creation_denied",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "Cause::Unauthorized | Cause::Forbidden | Cause::PoolClosed)",
+          "replace": "Cause::Unauthorized | Cause::Forbidden | Cause::PoolClosed | Cause::Unavailable)"
+        },
         "a_canonical_point_reverses_its_coordinates": {
           "function": "rtdb_adapter_api::evidence::audit::value_step::project",
           "file": "rust/crates/adapter-api/src/evidence/audit/value_step.rs",
