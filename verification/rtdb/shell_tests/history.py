@@ -166,6 +166,26 @@ class HistoryShellTests(ShellCase):
             ("store.delete(name, None).await?; match store.delete(name, Some(tag)).await",),
         )
 
+    def test_only_the_release_action_retires_the_ended_nodes_log(self):
+        shell = "deletion-sites"
+        law = "the release action disposes of the named node's served log and reports only complete retirement"
+        for original, mutant in (
+            ("Act::Release => self.release(node, logs).await?", "Act::Release => self.forget(node).await?"),
+            ("self.own_log.database(logs.database().db)", "self.own_log.database(other)"),
+            ("dispose_node_log(log_node(node)?)", "dispose_node_log(log_node(other)?)"),
+            ("disposed.retirement.is_complete()", "true"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(
+            shell, "the ended node worker makes another log deletion", "let disposed = self.own_log",
+            ("log.dispose_node_log(log_node(node)?).await?; let disposed = self.own_log",
+             "log.trim_through(&basis, &accounted, through).await?; let disposed = self.own_log"),
+        )
+        self.check_forbidden_replacements(
+            shell, "the ended node worker invokes release outside the plan", "Act::Look => found(logs.standing().await?)",
+            ("Act::Look => self.release(node, logs).await?",),
+        )
+
     def test_family_retirement_deletes_only_the_reviewed_records(self):
         for law, original, mutant in (
             ("forgetting a birth releases its member lease before deleting its own record",

@@ -221,6 +221,7 @@
         "rust/crates/*/src/**/test_support/**/*.rs",
         "rust/crates/*/src/**/test_support.rs",
         "rust/crates/cell/src/lifecycle/seats/parking.rs",
+        "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs",
         "rust/crates/erasure/src/passes/collection.rs",
         "rust/crates/gc/src/disposed_log.rs",
         "rust/crates/log/src/database_scope/retirement.rs",
@@ -236,6 +237,18 @@
       ],
       "forbid": {
         "a log segment is dropped by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*(?:trim_through|shred_through|shred_ended|dispose_log|dispose_node_log|retire_ended_log|retire_dropped_log|drop_parked_\\w+|drop_covered_segments|drop_prepared_segments|drop_seated_segments|give_up_(?:through|covered|parked))\\(|\\brecords\\s*\\.\\s*retire_through\\(|\\blog\\s*\\.\\s*dispose\\()"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs"
+      ],
+      "require": {
+        "the release action disposes of the named node's served log and reports only complete retirement": "Act::Release => self\\.release\\(node, logs\\)\\.await\\?,\\s*Act::Forget => self\\.forget\\(node\\)\\.await\\?,[\\s\\S]*?async fn release\\(&self, node: &NodeId, logs: &EndedNodeLogs\\) -> Result<Told> \\{\\s*let disposed = self\\.own_log\\.database\\(logs\\.database\\(\\)\\.db\\)\\.dispose_node_log\\(log_node\\(node\\)\\?\\)\\.await\\?;\\s*Ok\\(ended_nodes_step::answer\\(disposed\\.retirement\\.is_complete\\(\\), Told::Released, Told::Not\\)\\)\\s*\\}"
+      },
+      "forbid": {
+        "the ended node worker makes another log deletion": "(?:(?:\\.|::)\\s*(?:trim_through|shred_through|shred_ended|dispose_log|dispose_node_log|retire_ended_log|retire_dropped_log|drop_parked_\\w+|drop_covered_segments|drop_prepared_segments|drop_seated_segments|give_up_(?:through|covered|parked)|retire_through|dispose)\\s*\\([\\s\\S]*?){2}",
+        "the ended node worker invokes release outside the plan": "(?:(?:\\.|::)\\s*release\\s*\\([\\s\\S]*?){2}"
       }
     },
     {
