@@ -59,6 +59,9 @@
     "proof::cells::settled": "verification/verus/filter_meaning/cells.rs",
     "proof::byte_match::bytes_begin": "rust/crates/typed-model/src/filter/byte_match.rs",
     "proof::byte_match::same_bytes": "rust/crates/typed-model/src/filter/byte_match.rs",
+    "proof::filter::Filter::contains_key_in": "rust/crates/typed-model/src/filter/meaning.rs",
+    "proof::meaning::any_key_in": "rust/crates/typed-model/src/filter/meaning.rs",
+    "proof::meaning::keyed_term_is_present": "rust/crates/typed-model/src/filter/meaning.rs",
     "proof::meaning::one_ties": "rust/crates/typed-model/src/filter/meaning.rs",
     "proof::expiry::a_test_follows_the_instants": "verification/verus/filter_meaning/expiry.rs",
     "proof::expiry::only_a_missing_expiry_is_null": "verification/verus/filter_meaning/expiry.rs",
@@ -125,6 +128,21 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "negation_hides_place_selection": {
+      "defect": "A negated place selection passes as a row-only filter.",
+      "mutate": [{"file": "rust/crates/typed-model/src/filter/meaning.rs", "find": "Self::Not(term) => term.contains_key_in(),", "replace": "Self::Not(_) => false,"}],
+      "expect": [{"file": "rust/crates/typed-model/src/filter/meaning.rs", "function": "contains_key_in", "category": "postcondition not satisfied"}]
+    },
+    "compound_drops_place_selection": {
+      "defect": "A compound filter reports no place selection even after finding one.",
+      "mutate": [{"file": "rust/crates/typed-model/src/filter/meaning.rs", "find": "proof! { keyed_term_is_present(*terms, at as int, terms@.len()); }\n            return true;", "replace": "proof! { keyed_term_is_present(*terms, at as int, terms@.len()); }\n            return false;"}],
+      "expect": [{"file": "rust/crates/typed-model/src/filter/meaning.rs", "function": "any_key_in", "category": "postcondition not satisfied"}]
+    },
+    "only_last_term_selects_places": {
+      "defect": "Drops all earlier witnesses from the meaning of a filter prefix.",
+      "mutate": [{"file": "rust/crates/typed-model/src/filter/meaning.rs", "find": "(keyed_prefix(terms, (n - 1) as nat) || selects_places(terms@[n - 1]))", "replace": "selects_places(terms@[n - 1])"}],
+      "expect": [{"file": "rust/crates/typed-model/src/filter/meaning.rs", "function": "keyed_term_is_present", "category": "postcondition not satisfied"}]
+    },
     "cells_rejects_a_resolved_column": {
       "defect": "Refuses a column even after finding its array.",
       "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    Ok(cells)\n}", "replace": "    Err(Refused::Column)\n}"}],

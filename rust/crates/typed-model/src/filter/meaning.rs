@@ -27,6 +27,32 @@ use vstd::prelude::*;
 verus! {
 pub open spec fn null(value: Value) -> bool { value is Null }
 
+/// Place selection depends on the presence of a KeyIn node, regardless of the truth of any row test.
+pub open spec fn selects_places(filter: Filter) -> bool
+    decreases filter, 0nat,
+{
+    match filter {
+        Filter::KeyIn { .. } => true,
+        Filter::And(terms) | Filter::Or(terms) => keyed_prefix(terms, terms@.len()),
+        Filter::Not(term) => selects_places(*term),
+        _ => false,
+    }
+}
+
+pub open spec fn keyed_prefix(terms: Vec<Filter>, n: nat) -> bool
+    decreases terms, n,
+{
+    0 < n <= terms@.len() && (keyed_prefix(terms, (n - 1) as nat) || selects_places(terms@[n - 1]))
+}
+
+proof fn keyed_term_is_present(terms: Vec<Filter>, i: int, n: nat)
+    requires 0 <= i < n <= terms@.len(), selects_places(terms@[i]),
+    ensures keyed_prefix(terms, n),
+    decreases n,
+{
+    if i < n - 1 { keyed_term_is_present(terms, i, (n - 1) as nat); }
+}
+
 pub open spec fn holds_null(values: Seq<Value>) -> bool {
     exists|i: int| 0 <= i < values.len() && null(#[trigger] values[i])
 }
@@ -305,6 +331,48 @@ pub(super) fn may_hold(valid: bool, address: Address, keyed: bool) -> bool {
         Address::Unreadable => valid && !keyed,
         Address::At { placed, named } => valid && placed && named,
     }
+}
+
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
+impl Filter {
+    /// Whether some part of the filter selects places, which no row test decides.
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
+        ensures out == selects_places(*self),
+        decreases *self, 0nat,
+    ))]
+    pub fn contains_key_in(&self) -> bool {
+        match self {
+            Self::KeyIn { .. } => true,
+            Self::And(terms) | Self::Or(terms) => any_key_in(terms),
+            Self::Not(term) => term.contains_key_in(),
+            Self::Compare { .. } | Self::In { .. } | Self::Prefix { .. } | Self::IsNull(_)
+            | Self::Contains { .. } | Self::Keyset { .. } | Self::Spatial { .. } => false,
+        }
+    }
+}
+
+#[allow(clippy::ptr_arg)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
+    ensures out == keyed_prefix(*terms, terms@.len()),
+    decreases *terms, 1nat,
+))]
+fn any_key_in(terms: &Vec<Filter>) -> bool {
+    let mut at = 0usize;
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
+        invariant
+            at <= terms@.len(),
+            !keyed_prefix(*terms, at as nat),
+        decreases terms@.len() - at,
+    ))]
+    while at < terms.len() {
+        if terms[at].contains_key_in() {
+            #[cfg(all(verus_keep_ghost, typed_area))]
+            proof! { keyed_term_is_present(*terms, at as int, terms@.len()); }
+            return true;
+        }
+        at += 1;
+    }
+    false
 }
 
 /// The ids that `term` names, where it pins `_id` to them.

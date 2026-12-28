@@ -538,16 +538,6 @@ impl Filter {
         }
     }
 
-    /// Whether some part of the filter selects places, which no row test decides.
-    pub fn contains_key_in(&self) -> bool {
-        match self {
-            Self::KeyIn { .. } => true,
-            Self::And(terms) | Self::Or(terms) => terms.iter().any(Self::contains_key_in),
-            Self::Not(term) => term.contains_key_in(),
-            _ => false,
-        }
-    }
-
     /// The one id that `terms` leave together: from an id on, and below that id followed by a zero byte. No other id lies
     /// between the two in the order of ids.
     pub(crate) fn only_id(terms: &[Self]) -> Option<&[u8]> {
@@ -914,6 +904,19 @@ mod tests {
     }
 
     fn n(op: Compare, value: i64) -> Filter { Filter::Compare { column: Column::Field("n".into()), op, value: Value::Int64(value) } }
+
+    #[test]
+    fn place_selection_survives_negation_and_either_connective() {
+        let row = n(Compare::Eq, 1);
+        let keyed = Filter::KeyIn {
+            union: KeyInputs::new([KeySource::Literal(b"p".to_vec())]).unwrap(),
+            residual: Some(Box::new(row.clone())),
+        };
+        assert!(keyed.contains_key_in());
+        let nested = Filter::Or(vec![row.clone(), Filter::Not(Box::new(keyed))]);
+        assert!(Filter::And(vec![row.clone(), nested]).contains_key_in());
+        assert!(!Filter::Or(vec![Filter::And(Vec::new()), Filter::Not(Box::new(row))]).contains_key_in());
+    }
 
     #[test]
     fn row_terms_borrow_wide_cells_and_a_decided_keyset_skips_later_fields() {
