@@ -19743,17 +19743,17 @@ rust/crates/history/src/attachment/due.rs	try_from	shell	projects UUID inequalit
 rust/crates/history/src/attachment/errors.rs	not_held	shell	formats the fixed DATABASE_NOT_HELD refusal and adds the database name as context
 rust/crates/history/src/attachment/tenancy.rs	explicit_ceilings	shell	projects the stated ceilings; tenancy_w41_step::stated_or_nothing decides
 rust/crates/history/src/attachment/tenancy.rs	for_local	shell	restricts the access to the one local account that TenantSelectors::for_local names
-rust/crates/history/src/basis.rs	basis_ahead	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
-rust/crates/history/src/basis.rs	check_time_floor	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
-rust/crates/history/src/basis.rs	cut_retired	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
-rust/crates/history/src/basis.rs	finish	shell	check_time_floor decides; open callees: check_time_floor (this file)
-rust/crates/history/src/basis.rs	first_surviving_version_at_or_after	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
-rust/crates/history/src/basis.rs	open_as_of	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
+rust/crates/history/src/basis.rs	basis_ahead	shell	Constructs the typed refusal for a cut beyond the observed head.
+rust/crates/history/src/basis.rs	check_time_floor	shell	Passes an active floor to before_time_floor and reports HISTORY_WINDOW for a rejected time.
+rust/crates/history/src/basis.rs	cut_retired	shell	Attaches the requested version and the observed floor to the retirement refusal.
+rust/crates/history/src/basis.rs	finish	shell	Checks the recorded time and packages the cut with the supplied coverage.
+rust/crates/history/src/basis.rs	first_surviving_version_at_or_after	shell	Feeds the requested timestamps to FirstReached and returns its answer.
+rust/crates/history/src/basis.rs	open_as_of	shell	Opens the surviving exact cut from select_time, reuses head time through uses_head_time and retains the requested cap.
 rust/crates/history/src/basis.rs	open_basis	shell	Opens caller coverage for the cut from select_basis and passes it with the recorded time to finish.
 rust/crates/history/src/basis.rs	open_basis_async	shell	Reads the recorded time of the cut from select_basis and passes it with the supplied coverage to finish.
-rust/crates/history/src/basis.rs	retention_version_at	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
+rust/crates/history/src/basis.rs	retention_version_at	shell	Projects the surviving version or the undoing restore’s cap from select_time.
 rust/crates/history/src/basis.rs	select_basis	shell	Resolves the requested version from the selector and translates History::selection into the corresponding cut or typed refusal.
-rust/crates/history/src/basis.rs	select_time	shell	async/closure and Anomaly adapter delegating version/time selection to basis::{selection,time_search,time_span}
+rust/crates/history/src/basis.rs	select_time	shell	Passes recorded times to LastSeen and returns its surviving version or the undoing restore.
 rust/crates/history/src/change_positions.rs	cover	shell	imbl::OrdMap and BinaryHeap posting wrapper delegating range cover to prefix::Prefix::widest
 rust/crates/history/src/change_positions.rs	insert	shell	posts the position at each prefix of the hash with the count of positions_step::posted
 rust/crates/history/src/change_positions.rs	is_passed	shell	compares the start of a window with the last receipt to read and hands the answer to positions_step::passed

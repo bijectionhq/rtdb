@@ -99,8 +99,7 @@ impl History {
     /// Classify before opening coverage. Restore links are newest first.
     /// This also lets a client preserve the exact reason for a failed open.
     pub fn selection(&self, version: Version, restores: &[RestoreLink]) -> Selection {
-        let Self { head, version_floor, .. } = *self;
-        classify_version(version_floor, head.version(), restores, version)
+        classify_version(self.version_floor, self.head.version(), restores, version)
     }
 
     fn select_basis(&self, selector: BasisSelector, restores: &[RestoreLink]) -> Result<Cut> {
