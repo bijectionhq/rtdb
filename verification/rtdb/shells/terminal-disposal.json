@@ -150,7 +150,7 @@
         "rust/crates/unit-store/src/birth_records.rs"
       ],
       "require": {
-        "the key home checks retirement of the exact founder lineage": "async fn destroyed\\(&self, founder: Uuid\\) -> Result<bool> \\{\\s*self\\.keys\\.retired\\(lineage\\(founder\\)\\)\\.await\\.map_err\\(\\|error\\| key_home_error\\(founder, error\\)\\)\\s*\\}[\\s\\S]*?fn lineage\\(founder: Uuid\\) -> LineageId \\{ LineageId\\(founder\\.into_bytes\\(\\)\\) \\}"
+        "the key home checks retirement of the exact founder lineage": "async fn destroyed\\(&self, founder: Uuid\\) -> Result<bool> \\{\\s*self\\.keys\\.retired\\(LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await\\.map_err\\(\\|error\\| lineage_error\\(founder, error\\)\\)\\s*\\}"
       }
     },
     {

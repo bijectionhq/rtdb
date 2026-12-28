@@ -34,11 +34,12 @@
       ],
       "require": {
         "forgetting a birth releases its member lease before deleting its own record": "pub async fn forget_birth\\([^{]*\\{\\s*if let Some\\(birth\\) = read_birth\\(store, database\\)\\.await\\? && step::release_lease\\(database\\.as_u128\\(\\), birth\\.founder\\(\\)\\.as_u128\\(\\)\\) \\{\\s*let founder = birth\\.founder\\(\\);\\s*super::lineage::fork_fence::delete_lease\\(store, founder, database\\)\\.await\\?;\\s*\\}\\s*crate::passthrough::delete_missing_ok\\(store, &record_key\\(database\\)\\?\\)\\.await",
+        "the key home deletes only the condemned founder lineage": "async fn destroy\\(&self, condemned: CondemnedFamily\\) -> Result<\\(\\)> \\{\\s*let founder = condemned\\.founder\\(\\)\\.uuid\\(\\);\\s*self\\.keys\\.delete\\(LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await\\.map_err\\(\\|error\\| lineage_error\\(founder, error\\)\\)\\s*\\}",
         "only the condemned family supplies the destruction under its founder slot": "pub async fn destroy_last_member\\([^{]*condemned: CondemnedFamily\\)[^{]*\\{\\s*let \\[database, founder\\] = \\[condemned\\.last\\(\\), condemned\\.founder\\(\\)\\]\\.map\\(\\|id\\| id\\.uuid\\(\\)\\);\\s*if step::release_lease\\(database\\.as_u128\\(\\), founder\\.as_u128\\(\\)\\) \\{\\s*super::lineage::fork_fence::delete_lease\\(store, founder, database\\)\\.await\\?;\\s*\\}\\s*super::lineage::fork_fence::retire_slot\\(store, founder, secrets\\.destroy\\(condemned\\)\\)\\.await"
       },
       "forbid": {
         "birth records issue another key destruction": "\\A(?:(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*(?:destroy_generation|destroy_recovery_generation|destroy_key|destroy_series(?:_in)?|puncture_(?:object|page|frame|row|accepted|segment_records|staged_filter))\\(|\\bbirth_records::destroy_last_member\\(|\\.\\s*destroy\\(condemned\\))){2}",
-        "birth records issue another record deletion": "\\A(?:(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*delete_tagged\\(|\\b(?:store|objects|inner|\\w*keys|fences|space|\\w+\\(\\)|\\w+_index)\\s*\\.\\s*delete\\(|\\bdelete_missing_ok\\()){2}"
+        "birth records issue another record deletion": "\\A(?:(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?(?:\\.\\s*delete(?:_tagged)?\\s*\\(|\\bdelete_missing_ok\\s*\\()){3}"
       }
     },
     {

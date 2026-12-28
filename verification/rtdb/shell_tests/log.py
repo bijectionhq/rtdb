@@ -1651,7 +1651,8 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "terminal-disposal", "the key home checks retirement of the exact founder lineage",
-            "self.0.keys.retired(lineage(founder)).await", ("Ok(true)",),
+            "self.keys.retired(LineageId(founder.into_bytes())).await",
+            ("self.keys.retired(LineageId([0; 16])).await", "Ok(true)"),
         )
 
     def test_collection_keeps_registered_open_edge_and_cold_birth_roots(self):

@@ -189,6 +189,8 @@ class HistoryShellTests(ShellCase):
              "delete_missing_ok(store, &record_key(database)?)", "delete_missing_ok(store, &record_key(founder)?)"),
             ("only the condemned family supplies the destruction under its founder slot",
              "retire_slot(store, founder, secrets.destroy(condemned))", "retire_slot(store, database, secrets.destroy(condemned))"),
+            ("the key home deletes only the condemned founder lineage",
+             "let founder = condemned.founder().uuid();", "let founder = condemned.last().uuid();"),
             ("a spent stream loses only its observed lease and the slot retires by tag after destruction",
              "if !lineage(store, stream).await?.is_spent() { return Ok(false); }", ""),
             ("a spent stream loses only its observed lease and the slot retires by tag after destruction",
@@ -200,6 +202,9 @@ class HistoryShellTests(ShellCase):
              "secrets.destroy(condemned)", "{ secrets.destroy(condemned).await?; secrets.destroy(condemned) }"),
             ("birth records issue another record deletion",
              "pub async fn forget_birth(", "async fn extra() { store.delete(key).await; }\npub async fn forget_birth("),
+            ("birth records issue another record deletion",
+             "self.keys.delete(LineageId(founder.into_bytes())).await",
+             "self.keys.delete(LineageId([0; 16])).await?; self.keys.delete(LineageId(founder.into_bytes())).await"),
             ("the fence issues another record deletion",
              "destroy.await?;", "store.delete(key).await?; destroy.await?;"),
         ):
