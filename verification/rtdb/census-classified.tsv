@@ -19921,19 +19921,17 @@ rust/crates/host/src/assemble.rs	validate_configuration	shell	runs the analytica
 rust/crates/host/src/assemble.rs	validate_listeners	shell	asks each serving configuration to validate authentication and bound addresses
 rust/crates/host/src/config/authentication.rs	accepted_clients	shell	collects the client ids; names_a_client refuses a blank or repeated one
 rust/crates/host/src/config/authentication.rs	administrator_selector	shell	Parses a typed local or issuer identity from YAML.
-rust/crates/host/src/config/authentication.rs	administrator_selectors	shell	Collects configured principals for TenantSelectors validation.
+rust/crates/host/src/config/authentication.rs	administrator_selectors	shell	Collects principals and validates a nonempty set through DatabaseAudience.
 rust/crates/host/src/config/authentication.rs	authorize	shell	Checks typed installation principals for the requested administration action.
 rust/crates/host/src/config/authentication.rs	check_local_methods	shell	Applies local_method to the configured login rules.
 rust/crates/host/src/config/authentication.rs	configured_roles	shell	Applies the edits of the membership script and merges only disjoint database policies.
 rust/crates/host/src/config/authentication.rs	database_administrators	shell	Builds the database administration authority when either selector set is populated.
 rust/crates/host/src/config/authentication.rs	decode	shell	selects the reader of the tagged method and refuses the fields that it left
-rust/crates/host/src/config/authentication.rs	decode_grant	shell	Passes explicit flags and label scope to stated_grant and collects its rights.
+rust/crates/host/src/config/authentication.rs	decode_grant	shell	Routes named tables through table_grant or collects the rights from stated_grant::give and applies control.
 rust/crates/host/src/config/authentication.rs	decode_grants	shell	Reads subject and database mappings from YAML.
-rust/crates/host/src/config/authentication.rs	default_auth	shell	Maps a nonempty environment password to the default root configuration.
 rust/crates/host/src/config/authentication.rs	edit_membership	shell	Looks up the member and the role and applies the edit to the set.
 rust/crates/host/src/config/authentication.rs	endpoint_host	shell	parses one exact host name or IP literal
-rust/crates/host/src/config/authentication.rs	grant_access	shell	Maps the four YAML access spellings to the grant enum.
-rust/crates/host/src/config/authentication.rs	grant_scope	shell	Decodes nonempty label strings and rejects unused fields.
+rust/crates/host/src/config/authentication.rs	grant_access	shell	Maps the six YAML access spellings to the grant enum.
 rust/crates/host/src/config/authentication.rs	issuer_anchors	shell	reads the pinned certificates; bundle_fits bounds them
 rust/crates/host/src/config/authentication.rs	issuer_url	shell	parses the issuer URL and passes its parts to issuer_admitted
 rust/crates/host/src/config/authentication.rs	local_account	shell	Parses the incarnation and constructs the password hash selected by password_kind.
@@ -19943,9 +19941,8 @@ rust/crates/host/src/config/authentication.rs	merge_roles	shell	inserts the data
 rust/crates/host/src/config/authentication.rs	names_only_accounts	shell	Looks up the subjects of grants and login rules in the configured account list.
 rust/crates/host/src/config/authentication.rs	open_id_connect	shell	reads the issuer, its clients, rules and grants; proof_age bounds the age of a proof
 rust/crates/host/src/config/authentication.rs	required_audience	shell	refuses a blank audience
-rust/crates/host/src/config/authentication.rs	root_password	shell	reads the password of the configuration, or of the environment where none is mentioned
 rust/crates/host/src/config/authentication.rs	rules	shell	reads each login rule in its order
-rust/crates/host/src/config/authentication.rs	single_root	shell	names the root login of the flag and the password; root_password reads the second
+rust/crates/host/src/config/authentication.rs	single_root	shell	Reads insecureLocal and the optional password, refusing conflicting settings or a missing credential.
 rust/crates/host/src/config/authentication.rs	table_grant	shell	checks read-only authority through table_reader_step and parses qualified names
 rust/crates/host/src/config/authentication.rs	user_list	shell	reads the local accounts, their grants and rules; names_only_accounts refuses a foreign name
 rust/crates/host/src/config/domain.rs	authorize	shell	EnabledRetirement::authorize decides; open callees: authorize (host/src/config/authentication.rs)
@@ -19977,9 +19974,7 @@ rust/crates/host/src/config/mod.rs	cache_size	shell	thin wrapper delegating pure
 rust/crates/host/src/config/mod.rs	compactor	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
 rust/crates/host/src/config/mod.rs	configured_access	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
 rust/crates/host/src/config/mod.rs	control_modules	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
-rust/crates/host/src/config/mod.rs	decode	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
 rust/crates/host/src/config/mod.rs	decode_flight_sql	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
-rust/crates/host/src/config/mod.rs	decode_ingest_config	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
 rust/crates/host/src/config/mod.rs	decode_serving_config	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 6 <= 8)
 rust/crates/host/src/config/mod.rs	decode_serving_modules	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
 rust/crates/host/src/config/mod.rs	decode_serving_services	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 3 <= 8)
@@ -19995,22 +19990,16 @@ rust/crates/host/src/config/mod.rs	duration_range_error	shell	thin wrapper deleg
 rust/crates/host/src/config/mod.rs	empty	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
 rust/crates/host/src/config/mod.rs	flight	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
 rust/crates/host/src/config/mod.rs	from_engine	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	from_ingest_yaml	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	from_value	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	from_yaml	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	from_yaml_with_environment	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
 rust/crates/host/src/config/mod.rs	garbage	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
 rust/crates/host/src/config/mod.rs	grpc	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
 rust/crates/host/src/config/mod.rs	integer	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
 rust/crates/host/src/config/mod.rs	invalid	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
-rust/crates/host/src/config/mod.rs	is_stateless_reader	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
 rust/crates/host/src/config/mod.rs	memory_cache	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
 rust/crates/host/src/config/mod.rs	module	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
 rust/crates/host/src/config/mod.rs	nullable_i64	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
 rust/crates/host/src/config/mod.rs	otlp	shell	reads the endpoint, anchors and interval and delegates validation to OtlpSettings::new
 rust/crates/host/src/config/mod.rs	outbound_anchors	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
 rust/crates/host/src/config/mod.rs	parse_analytical_endpoints	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
-rust/crates/host/src/config/mod.rs	parse_analytical_mode	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
 rust/crates/host/src/config/mod.rs	parse_analytical_u32	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
 rust/crates/host/src/config/mod.rs	parse_analytical_u64	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
 rust/crates/host/src/config/mod.rs	parse_duration	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 0 <= 8)
@@ -20024,7 +20013,6 @@ rust/crates/host/src/config/mod.rs	reject_retired_compactor_setting	shell	thin w
 rust/crates/host/src/config/mod.rs	search	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
 rust/crates/host/src/config/mod.rs	string_or	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 1 <= 8)
 rust/crates/host/src/config/mod.rs	tracing	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 2 <= 8)
-rust/crates/host/src/config/mod.rs	validate	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
 rust/crates/host/src/config/mod.rs	validate_analytical_endpoint_uri	shell	thin wrapper delegating pure decisions to verified config_step and domain helpers (score 4 <= 8)
 rust/crates/host/src/config/node.rs	analytical_memory_bytes	shell	maps node_step reader budget and addressability checks to configuration errors
 rust/crates/host/src/config/node.rs	erase_reserve_shortage	shell	passes the combined erase reservation to setting_step
@@ -20051,18 +20039,13 @@ rust/crates/host/src/config/yaml.rs	parse_yaml	shell	one serde_yaml call
 rust/crates/host/src/config/yaml.rs	remove	shell	removes one key and applies the nullable field policy
 rust/crates/host/src/config/yaml.rs	require	shell	reports a missing required key
 rust/crates/host/src/config/yaml.rs	required_string	shell	takes the field and passes it to scalar_string; open callees: scalar_string (this file), require (this file)
-rust/crates/host/src/config/yaml.rs	resolve_env_vars	shell	recurses through collection values and substitutes only environment tags
 rust/crates/host/src/config/yaml.rs	scalar_string	shell	copies strings and renders boolean and numeric scalars
 rust/crates/host/src/config/yaml.rs	sequence	shell	unwraps a sequence or reports a field error
 rust/crates/host/src/config/yaml.rs	string	shell	converts an optional scalar to text
 rust/crates/host/src/config/yaml.rs	tagged	shell	unpacks the provider tag and reads its mapping
 rust/crates/host/src/config/yaml.rs	take	shell	removes one named value
 rust/crates/host/src/config/yaml.rs	take_nullable	shell	filters an explicit null after removing a field
-rust/crates/host/src/control.rs	current	shell	passes the call to grant_root_set; open callees: grant_root_set (cell/src/control.rs)
-rust/crates/host/src/control.rs	edit	shell	passes the version and the transition to edit_grant_root
-rust/crates/host/src/control.rs	for_pool	shell	delegates operator grant root requests to Control
 rust/crates/host/src/control.rs	presence	shell	names each state of the member record
-rust/crates/host/src/control.rs	rotate	shell	delegates operator grant root requests to Control
 rust/crates/host/src/control.rs	telemetry	shell	opens the registry and the exporter with each door when exports finds a module
 rust/crates/host/src/database_runtime.rs	frame_facts	shell	projects the frame facts of the aligned interpreters
 rust/crates/host/src/database_runtime.rs	head_codec	shell	projects the head extension of the aligned interpreters
@@ -20106,10 +20089,6 @@ rust/crates/host/src/handle.rs	pool	shell	reads the pool of the node, by its rol
 rust/crates/host/src/handle.rs	role	shell	role_of decides
 rust/crates/host/src/handle.rs	server	shell	reads the engine of the node, by its role
 rust/crates/host/src/handle.rs	shutdown	shell	sends the command; a process that ended needs none
-rust/crates/host/src/handle.rs	simulated_frame	shell	one read between two looks at the seats, in a simulation
-rust/crates/host/src/handle.rs	simulated_replay_differences	shell	one read between two looks at the seats, in a simulation
-rust/crates/host/src/handle.rs	simulated_seats	shell	reads the seats of a serving writer in a simulation
-rust/crates/host/src/handle.rs	simulated_writer	shell	one read between two looks at the seats, in a simulation
 rust/crates/host/src/handle.rs	wait_for_pool_capacity	shell	keeps_waiting decides; awaits each change of the membership
 rust/crates/host/src/handle.rs	writer	shell	opens the parts of a writer
 rust/crates/host/src/health.rs	bind	shell	asks admits_config and builds the driver around the bound listener
@@ -20149,7 +20128,6 @@ rust/crates/host/src/key_births.rs	require_successor_access	shell	asks for the a
 rust/crates/host/src/key_births.rs	require_unchanged	shell	reads the binding and the scope again; births_step::is_confirmed judges the binding
 rust/crates/host/src/key_births.rs	resolve	shell	one call and its answer
 rust/crates/host/src/key_births.rs	resolve_at_control	shell	reads the binding and requires its anchor
-rust/crates/host/src/key_births.rs	shown_labels	shell	projects the labels of a scope
 rust/crates/host/src/key_births.rs	unbindable	shell	names one error
 rust/crates/host/src/key_births.rs	unknown	shell	names one error
 rust/crates/host/src/local_listener.rs	bind	shell	binds each named protocol through its own binder and refuses one that this build lacks
@@ -20173,7 +20151,6 @@ rust/crates/host/src/meters/awaited_births.rs	register_awaited_births	shell	regi
 rust/crates/host/src/meters/due_failures.rs	register_due_failures	shell	registers series with the totals of the runner
 rust/crates/host/src/meters/due_failures.rs	series	shell	names each total by series_name and tags
 rust/crates/host/src/meters/keeper_premises.rs	metrics	shell	reserves the gauge budget and converts the paired microsecond readings to seconds
-rust/crates/host/src/meters/keeper_premises.rs	register_destroyed_store_answers	shell	registers the process counter with a single sample callback
 rust/crates/host/src/meters/keeper_premises.rs	register_wall_gap	shell	installs the paired incident counters and the wall gap provider
 rust/crates/host/src/meters/key_home.rs	metrics	shell	Reserves and publishes the silence gauge using key_home_w42_step::longer over the bucket readings.
 rust/crates/host/src/meters/key_home.rs	register_key_homes	shell	registers the series that key_home_step names over the readings of each home
@@ -20219,7 +20196,6 @@ rust/crates/host/src/process.rs	worker_jobs	shell	refuses media of another key r
 rust/crates/host/src/process.rs	writer	shell	the principal, its capability and the mover decide; dispatches by the purpose of the writer
 rust/crates/host/src/proof_clock.rs	of	shell	Wires the monotonic clock and optional keeper floor into CredentialClock.
 rust/crates/host/src/proof_clock.rs	passed	shell	Forwards the keeper floor read to WallGap::passed without changing the optional timestamp.
-rust/crates/host/src/providers.rs	database_secrets	shell	Passes the selected key service and effects to DatabaseSecrets::new.
 rust/crates/host/src/providers.rs	role_name	shell	Projects the sealed provider variant into the diagnostic role selected by providers_step.
 rust/crates/host/src/providers.rs	service	shell	Borrows the shared service directly or through its retirement capability.
 rust/crates/host/src/providers.rs	standing	shell	Clones the fixed receiver or requests the current receiver from the renewal handle.
