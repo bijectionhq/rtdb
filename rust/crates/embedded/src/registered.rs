@@ -1,35 +1,24 @@
-//! Opaque host projections. Only a live, admitted writer can lend a projection.
-//! A failed turn drops its answers. Recovery settles physical evidence before
-//! repair and never uses that evidence to manufacture a logical answer.
-use std::{cell::RefCell, collections::BTreeMap, io, num::NonZeroU64, sync::Arc, time::Duration};
+//! Host-owned projections and rosters. Only the local journal owns durable publication.
+use std::{collections::BTreeMap, io, num::NonZeroU64, sync::Arc, time::Duration};
 
 use rtdb_domain::lapse::WitnessedLower;
-use rtdb_journal::Expectation;
+use rtdb_journal::{CommitError, Expectation, Journal, JournalDirectory, Kind};
 use rtdb_local_log::Directory;
-use rtdb_typed_memory::{
-    durable::{
-        DecisionOutcome, FamilyError, FamilyMetadata, GroupFailure, Installation, Installed, InstalledSession,
-        ManagedFamilyDirectory, PendingReply, Recovery, RotationError, Transition,
-    },
-    memory::{CollectionPace, MemoryDatabase, RetentionPolicy, family::ManagedFamilies},
-};
 use rtdb_storage_encoding::coord::{TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::database::erase_work;
-use crate::maintenance::{Failure, Maintenance, Probe};
-use self::{registered_step::ClockWork, registered_w46_step::Replayed};
+use crate::{NodePorts, engine::Engine, local::{decode, encode}, maintenance::{Failure, Maintenance}};
 
-mod registered_step;
 mod registered_w41_step;
-mod registered_w46_step;
+
+type Id = [u8; 16];
 
 struct Site {
     directory: Directory,
     id: [u8; 16],
     key: Zeroizing<[u8; 32]>,
-    now: Box<dyn Fn() -> Timestamp + Send + Sync>,
 }
 
 enum Writer<T> {
@@ -59,314 +48,270 @@ pub trait HostProjection: Sized {
     fn encode(&self) -> io::Result<Vec<u8>>;
 }
 
-struct Replay<P>(P);
-
-impl<P: HostProjection> Recovery for Replay<P> {
-    type Error = io::Error;
-    fn checkpoint_host_bytes(&self) -> io::Result<usize> { self.0.bound() }
-    fn project(&mut self, _: &MemoryDatabase, step: Transition, installed: Installed, bytes: &[u8]) -> io::Result<()> {
-        let contributes = match installed {
-            Installed::Submission { .. } | Installed::Register => true,
-            Installed::Stationary | Installed::Collection(_) => false,
-        };
-        match registered_w46_step::replayed(contributes, bytes.is_empty()) {
-            Replayed::Applied => self.0.apply(step.before(), step.after(), bytes),
-            Replayed::Kept => Ok(()),
-            Replayed::Refused => Err(io::ErrorKind::InvalidData.into()),
-        }
-    }
-}
-
-struct InstalledWriter<P> {
-    session: InstalledSession,
-    projection: P,
-}
-
 /// A missing registered site never implies permission to recreate it.
 pub enum RegisteredOpening<'a> {
     Create { token_key: [u8; 32], metadata: &'a [u8] },
     Open,
 }
 
+
+impl Site {
+    fn open(&self, kind: Kind, pending: &mut Option<Expectation>) -> io::Result<Box<dyn Journal>> {
+        let journal = self.directory.clone().open(kind, self.id, *self.key)?;
+        if let Some(expected) = *pending {
+            journal.settle(expected)?;
+            *pending = None;
+        }
+        Ok(journal)
+    }
+}
+
+fn uncertain(error: &io::Error) -> Option<Expectation> {
+    match error.get_ref()?.downcast_ref::<CommitError>()? {
+        CommitError::Unknown(expected, _) => Some(*expected),
+        CommitError::Refused(_) => None,
+    }
+}
+
+fn engine(id: Id, key: [u8; 32]) -> io::Result<Engine> {
+    Engine::open(id, key, &NodePorts::host()).map_err(io::Error::other)
+}
+
+#[derive(Serialize, Deserialize)]
+struct Image {
+    token: [u8; 32],
+    metadata: Vec<u8>,
+    lower: Option<i64>,
+    sequence: u64,
+}
+
+struct Installed<P> {
+    journal: Box<dyn Journal>,
+    image: Image,
+    checkpoint: u64,
+    db: Engine,
+    projection: P,
+}
+
+impl<P: HostProjection> Installed<P> {
+    fn recover(id: Id, journal: Box<dyn Journal>) -> io::Result<Self> {
+        let mut image: Image = decode(journal.root().1)?;
+        let checkpoint = image.sequence;
+        journal.replay(&mut |_, bytes| {
+            let (sequence, lower): (u64, i64) = decode(bytes)?;
+            if sequence <= image.sequence || image.lower.is_some_and(|held| lower <= held) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            image.sequence = sequence;
+            image.lower = Some(lower);
+            Ok(())
+        })?;
+        let mut db = engine(id, image.token)?;
+        if let Some(at) = image.lower {
+            db.state.fold_control(|head| Ok(head.witnessed(Timestamp(at)))).map_err(io::Error::other)?;
+        }
+        let projection = P::load(db.cut(), image.token, &image.metadata)?;
+        Ok(Self { journal, image, checkpoint, db, projection })
+    }
+
+    fn since_checkpoint(&self) -> u64 { self.image.sequence - self.checkpoint }
+
+    fn witness(&mut self, samples: &[WitnessedLower]) -> io::Result<Vec<bool>> {
+        let mut next = self.db.clone();
+        let mut sequence = self.image.sequence;
+        let mut replies = Vec::with_capacity(samples.len());
+        for sample in samples {
+            let at = sample.as_timestamp();
+            let changed = next.storage_witness().is_none_or(|held| at > held);
+            if changed {
+                next.state.fold_control(|head| Ok(head.witnessed(at))).map_err(io::Error::other)?;
+                sequence = sequence.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
+            }
+            replies.push(changed);
+        }
+        if sequence != self.image.sequence {
+            let lower = next.storage_witness().ok_or(io::ErrorKind::InvalidData)?.0;
+            self.journal.append(&encode(&(sequence, lower))?)?;
+            self.db = next;
+            self.image.lower = Some(lower);
+            self.image.sequence = sequence;
+        }
+        let _guard = self.journal.answer_guard()?;
+        Ok(replies)
+    }
+
+    fn rotate(&mut self) -> Result<(), Failure<io::Error>> {
+        let bound = self.projection.bound().map_err(Failure::Other)?;
+        let metadata = self.projection.encode().map_err(Failure::Other)?;
+        if metadata.len() > bound { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
+        self.image.metadata = metadata;
+        let image = encode(&self.image).map_err(Failure::Other)?;
+        if image.len() > self.journal.object_limit() { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
+        self.journal.checkpoint(self.journal.end(), &image).map_err(Failure::Other)?;
+        self.checkpoint = self.image.sequence;
+        Ok(())
+    }
+}
+
 pub struct Registered<P> {
     site: Site,
-    writer: Writer<InstalledWriter<P>>,
+    writer: Writer<Installed<P>>,
     maintenance: Maintenance,
 }
 
 impl<P: HostProjection> Registered<P> {
     pub fn open(
-        directory: impl AsRef<std::path::Path>, id: [u8; 16], wrapping: [u8; 32], opening: RegisteredOpening<'_>,
-        now: impl Fn() -> Timestamp + Send + Sync + 'static,
+        directory: impl AsRef<std::path::Path>, id: Id, wrapping: [u8; 32], opening: RegisteredOpening<'_>,
+        _now: impl Fn() -> Timestamp + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let site = Site { directory: Directory::new(directory), id, key: Zeroizing::new(wrapping), now: Box::new(now) };
-        let mut pending = None;
-        let live = Self::recover(&site, opening, &mut pending).or_else(|error| {
-            if pending.is_none() { return Err(error); }
-            Self::recover(&site, RegisteredOpening::Open, &mut pending)
-        })?;
-        Ok(Self { site, writer: Writer::Live(live), maintenance: Maintenance::default() })
-    }
-
-    fn recover(site: &Site, opening: RegisteredOpening<'_>, pending: &mut Option<Expectation>) -> io::Result<InstalledWriter<P>> {
-        let directory = site.directory.clone();
-        let store = match opening {
-            RegisteredOpening::Create { token_key, metadata } => Installation::create(directory, site.id, *site.key, token_key, metadata)?,
-            RegisteredOpening::Open => Installation::open(directory, site.id, *site.key)?,
-        };
-        let load = |db: &MemoryDatabase, key, bytes: &[u8]| P::load(db.cut(), key, bytes).map(Replay);
-        let recovered = match *pending {
-            None => store.recover(load, &site.now),
-            Some(expected) => store.recover_and_settle(load, &site.now, expected, |_| *pending = None),
-        };
-        let (session, Replay(projection)) = recovered.map_err(|error| {
-            if let Some(repair) = error.get_ref().and_then(|e| e.downcast_ref::<RotationError>()) {
-                *pending = repair.uncertain();
+        let site = Site { directory: Directory::new(directory), id, key: Zeroizing::new(wrapping) };
+        let journal = match opening {
+            RegisteredOpening::Create { token_key, metadata } => {
+                let image = Image { token: token_key, metadata: metadata.to_vec(), sequence: 0, lower: None };
+                site.directory.clone().create(Kind::Installation, id, wrapping, &encode(&image)?)?
             }
-            io::Error::new(error.kind(), error.to_string())
-        })?;
-        Ok(InstalledWriter { session, projection })
+            RegisteredOpening::Open => site.open(Kind::Installation, &mut None)?,
+        };
+        Ok(Self { site, writer: Writer::Live(Installed::recover(id, journal)?), maintenance: Maintenance::default() })
     }
 
-    fn live(&mut self) -> io::Result<&mut InstalledWriter<P>> {
+    fn live(&mut self) -> io::Result<&mut Installed<P>> {
         let site = &self.site;
-        self.writer.resume(|pending| Self::recover(site, RegisteredOpening::Open, pending))
+        self.writer.resume(|pending| Installed::recover(site.id, site.open(Kind::Installation, pending)?))
     }
 
     pub fn observe<R>(&mut self, read: impl FnOnce(TimedCut, &P) -> R) -> io::Result<R> {
         let live = self.live()?;
-        live.session.observe_source(|_| read(live.session.database().cut(), &live.projection))
+        let _guard = live.journal.answer_guard()?;
+        Ok(read(live.db.cut(), &live.projection))
     }
 
-    pub fn is_erase_pending(&mut self, id: &[u8; 16]) -> io::Result<bool> {
-        let session = &self.live()?.session;
-        let _guard = session.answer_guard()?;
-        erase_work(session.erase_status(id)).map_err(io::Error::other)
+    pub fn is_erase_pending(&mut self, id: &Id) -> io::Result<bool> {
+        let live = self.live()?;
+        let _guard = live.journal.answer_guard()?;
+        live.db.erase_pending(id).map_err(io::Error::other)
     }
 
-    /// The caller receives the entire batch after its barrier or no replies.
     pub fn witness(&mut self, samples: &[WitnessedLower]) -> io::Result<Vec<bool>> {
-        let mut expected = None;
-        let result = witness_group(&mut self.live()?.session, samples, &mut expected);
-        if result.is_err() { self.writer = Writer::Reopen(expected); }
+        let result = self.live()?.witness(samples);
+        if let Err(error) = &result { self.writer = Writer::Reopen(uncertain(error)); }
         result
     }
 
-    /// Advance the retained window and discharge erases under the writer's
-    /// checkpoint bound. A capacity refusal waits for a changed sequence.
-    pub fn maintain(&mut self, limit: NonZeroU64, window_micros: u64, lower: Option<WitnessedLower>) -> io::Result<Duration> {
+    pub fn maintain(&mut self, limit: NonZeroU64, _window_micros: u64, lower: Option<WitnessedLower>) -> io::Result<Duration> {
+        if let Some(sample) = lower { self.witness(&[sample])?; }
         let site = &self.site;
-        let InstalledWriter { session, projection } =
-            self.writer.resume(|pending| Self::recover(site, RegisteredOpening::Open, pending))?;
-        let session = RefCell::new(session);
-        let mut expected = None;
-        let (pause, result) = self.maintenance.turn(
-            || rotation_due(&session.borrow(), limit),
-            |probe| release_history(&mut session.borrow_mut(), probe, window_micros, lower),
-            || rotate(&mut session.borrow_mut(), projection, site, &mut expected),
-        );
-        if registered_w46_step::reopens(expected.is_some(), session.into_inner().stopped()) {
-            self.writer = Writer::Reopen(expected);
-            self.maintenance = Maintenance::default();
-        }
+        let live = self.writer.resume(|pending| Installed::recover(site.id, site.open(Kind::Installation, pending)?))?;
+        let sequence = live.image.sequence;
+        let due = registered_w41_step::needs_maintenance(false, false, live.since_checkpoint(), limit.get());
+        let (pause, result) = self.maintenance.turn(|| Ok(due.then_some(sequence)), |_| Ok(sequence), || live.rotate());
+        if let Err(error) = &result { self.writer = Writer::Reopen(uncertain(error)); }
         result.map(|()| pause)
     }
 }
 
-/// Every sample in one group. `expected` takes the append whose end is not known.
-fn witness_group(
-    session: &mut InstalledSession, samples: &[WitnessedLower], expected: &mut Option<Expectation>,
-) -> io::Result<Vec<bool>> {
-    if !session.begin_group() { return Err(io::ErrorKind::NotConnected.into()); }
-    let mut replies = Vec::with_capacity(samples.len());
-    for &sample in samples { replies.push(witness_one(session, sample)?); }
-    match session.end_group() {
-        Ok(done) => {
-            let _delivery = session.answer_guard()?;
-            replies.into_iter().map(|reply| done.release(reply)).collect()
-        }
-        Err(failure) => {
-            withhold(&failure, replies, expected)?;
-            Err(io::Error::from(failure.kind()))
-        }
-    }
-}
-
-/// One sample as a turn of its own. The answer stays behind the barrier of the group.
-fn witness_one(session: &mut InstalledSession, sample: WitnessedLower) -> io::Result<PendingReply<bool>> {
-    let turn = session.begin_reply()?;
-    let changed = session.witness(sample)?;
-    match registered_step::clock_work(session.grouping()) {
-        ClockWork::Group => session.flush()?,
-        ClockWork::Alone => session.finish_reply(())?,
-    }
-    session.defer(turn, changed)
-}
-
-/// Drops the answers of a failed group and keeps the last append whose end is not known.
-fn withhold(failure: &GroupFailure, replies: Vec<PendingReply<bool>>, expected: &mut Option<Expectation>) -> io::Result<()> {
-    for reply in replies {
-        for outcome in failure.discard(reply)? {
-            if let DecisionOutcome::Unknown(claim) = outcome { *expected = Some(claim); }
-        }
-    }
-    Ok(())
-}
-
-/// The sequence at which a new image is due.
-fn rotation_due(session: &InstalledSession, limit: NonZeroU64) -> io::Result<Option<u64>> {
-    let needed = registered_w41_step::needs_maintenance(
-        session.stopped(), session.newest_outstanding_erase().is_some(), session.since_checkpoint(), limit.get(),
-    );
-    Ok((needed && session.checkpoint_due(limit)?).then(|| session.sequence()))
-}
-
-/// Advances the retained window where the probe asks for it. The answer is the sequence after that.
-fn release_history(
-    session: &mut InstalledSession, probe: Probe, window_micros: u64, lower: Option<WitnessedLower>,
-) -> io::Result<u64> {
-    if registered_w41_step::needs_collection(session.stopped(), probe == Probe::Capacity, session.newest_outstanding_erase().is_some()) {
-        session.advance_retention(RetentionPolicy::Window { micros: window_micros, pace: CollectionPace::Through }, lower)?;
-    }
-    Ok(session.sequence())
-}
-
-/// Puts a new image in place of the journal. `expected` takes the publication whose end is not known.
-fn rotate(
-    session: &mut InstalledSession, projection: &impl HostProjection, site: &Site, expected: &mut Option<Expectation>,
-) -> Result<(), Failure<io::Error>> {
-    let bytes = projection.encode().map_err(Failure::Other)?;
-    let mut rotation = session.prepare_rotation().map_err(Failure::Other)?;
-    let encoded = rotation.encode(&bytes);
-    // Even an abandoned capture must return its identity to the writer.
-    match session.finish_rotation(rotation, &site.now) {
-        Ok(_) => encoded.map_err(Failure::Other),
-        Err(RotationError::Capacity) => Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())),
-        Err(error) => {
-            *expected = error.uncertain();
-            Err(Failure::Other(io::Error::other(error.to_string())))
-        }
-    }
-}
-
-type Id = [u8; 16];
-
+#[derive(Clone, Serialize, Deserialize)]
 struct Roster {
-    directory: ManagedFamilyDirectory,
-    families: ManagedFamilies,
-    members: BTreeMap<Id, MemoryDatabase>,
+    roots: BTreeMap<Id, [u8; 32]>,
     metadata: Vec<u8>,
     evidence: BTreeMap<(Id, u64), Arc<[u8]>>,
 }
 
-/// A linked publication always includes the full admitted roster. No member
-/// can be published or reopened independently of its evidence.
+struct Family {
+    journal: Box<dyn Journal>,
+    members: BTreeMap<Id, Engine>,
+    roster: Roster,
+}
+
+impl Family {
+    fn recover(journal: Box<dyn Journal>) -> io::Result<Self> {
+        let mut roster: Roster = decode(journal.root().1)?;
+        journal.replay(&mut |_, bytes| {
+            let next: Roster = decode(bytes)?;
+            if next.roots != roster.roots { return Err(io::ErrorKind::InvalidData.into()); }
+            roster = next;
+            Ok(())
+        })?;
+        let members = roster.roots.iter().map(|(&id, &key)| Ok((id, engine(id, key)?))).collect::<io::Result<_>>()?;
+        Ok(Self { journal, members, roster })
+    }
+}
+
+/// Member keys, host metadata and evidence are one journal publication.
 pub struct Linked {
     site: Site,
-    writer: Writer<Roster>,
+    writer: Writer<Family>,
 }
 
 impl Linked {
     pub fn create(
         directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], roots: BTreeMap<Id, [u8; 32]>, metadata: Vec<u8>,
-        now: impl Fn() -> Timestamp + Send + Sync + 'static,
+        _now: impl Fn() -> Timestamp + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let site = Site { directory: Directory::new(directory), id: scope, key: Zeroizing::new(key), now: Box::new(now) };
-        let mut families = ManagedFamilies::default();
-        let mut members = BTreeMap::new();
-        for (id, token) in roots {
-            let db = MemoryDatabase::create(id, token);
-            families.register_root(&db, None).map_err(io::Error::other)?;
-            members.insert(id, db);
-        }
-        let projection = FamilyMetadata::changes(&families, metadata.clone(), BTreeMap::new());
-        let directory = ManagedFamilyDirectory::create(
-            site.directory.clone(), scope, &site.key, &families, members.iter().map(|(&id, db)| (id, db)), &projection, &site.now,
-        ).map_err(|error| io::Error::other(error.to_string()))?;
-        let writer = Writer::Live(Roster { directory, families, members, metadata, evidence: BTreeMap::new() });
-        Ok(Self { site, writer })
+        let site = Site { directory: Directory::new(directory), id: scope, key: Zeroizing::new(key) };
+        let roster = Roster { roots, metadata, evidence: BTreeMap::new() };
+        let journal = site.directory.clone().create(Kind::Family, scope, key, &encode(&roster)?)?;
+        Ok(Self { site, writer: Writer::Live(Family::recover(journal)?) })
     }
 
     pub fn open(
-        directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], now: impl Fn() -> Timestamp + Send + Sync + 'static,
+        directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], _now: impl Fn() -> Timestamp + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let site = Site { directory: Directory::new(directory), id: scope, key: Zeroizing::new(key), now: Box::new(now) };
-        let mut pending = None;
-        let roster = Self::recover(&site, &mut pending).or_else(|error| {
-            if pending.is_none() { return Err(error); }
-            Self::recover(&site, &mut pending)
-        })?;
-        Ok(Self { site, writer: Writer::Live(roster) })
+        let site = Site { directory: Directory::new(directory), id: scope, key: Zeroizing::new(key) };
+        let family = Family::recover(site.open(Kind::Family, &mut None)?)?;
+        Ok(Self { site, writer: Writer::Live(family) })
     }
 
-    fn recover(site: &Site, pending: &mut Option<Expectation>) -> io::Result<Roster> {
-        let dir = site.directory.clone();
-        let opened = match *pending {
-            None => ManagedFamilyDirectory::open(dir, site.id, &site.key, &site.now),
-            Some(expected) => ManagedFamilyDirectory::open_and_settle(dir, site.id, &site.key, &site.now, expected, |_| *pending = None),
-        };
-        let (directory, state) = opened.map_err(|error| {
-            if let Some(expected) = error.uncertain() { *pending = Some(expected); }
-            io::Error::other(error.to_string())
-        })?;
-        let (families, members, metadata, evidence) = state.into_parts();
-        Ok(Roster { directory, families, members, metadata, evidence })
-    }
-
-    fn live(&mut self) -> io::Result<&mut Roster> {
+    fn live(&mut self) -> io::Result<&mut Family> {
         let site = &self.site;
-        self.writer.resume(|pending| Self::recover(site, pending))
+        self.writer.resume(|pending| Family::recover(site.open(Kind::Family, pending)?))
     }
 
     pub fn observe<R>(&mut self, member: Id, read: impl FnOnce(TimedCut, &[u8], &BTreeMap<(Id, u64), Arc<[u8]>>) -> R) -> io::Result<R> {
         let live = self.live()?;
         let db = live.members.get(&member).ok_or(io::ErrorKind::NotFound)?;
-        live.directory.observe_member(db, |_| read(db.cut(), &live.metadata, &live.evidence))
+        let _guard = live.journal.answer_guard()?;
+        Ok(read(db.cut(), &live.roster.metadata, &live.roster.evidence))
     }
 
     pub fn is_erase_pending(&mut self, member: Id, erase: &Id) -> io::Result<bool> {
         let live = self.live()?;
         let db = live.members.get(&member).ok_or(io::ErrorKind::NotFound)?;
-        erase_work(live.directory.erase_status(db, erase)).map_err(io::Error::other)
+        let _guard = live.journal.answer_guard()?;
+        db.erase_pending(erase).map_err(io::Error::other)
     }
 
-    /// Publish metadata, evidence edits and any newly collectible member history together.
     pub fn publish(
         &mut self, metadata: Vec<u8>, edits: BTreeMap<(Id, u64), Option<Arc<[u8]>>>, floors: BTreeMap<Id, Version>,
     ) -> io::Result<()> {
-        let site = &self.site;
-        let live = self.writer.resume(|pending| Self::recover(site, pending))?;
-        let result = (|| -> Result<(), FamilyError> {
-            for (id, target) in floors {
-                let db = live.members.get_mut(&id).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-                db.reclaim(target).map_err(io::Error::other)?;
-                live.families.trim_member(db).map_err(io::Error::other)?;
+        let live = self.live()?;
+        for (id, target) in floors {
+            let member = live.members.get(&id).ok_or(io::ErrorKind::NotFound)?;
+            if target > member.cut().basis.version() { return Err(io::ErrorKind::InvalidInput.into()); }
+        }
+        let mut next = live.roster.clone();
+        next.metadata = metadata;
+        for (key, edit) in edits {
+            if !live.members.contains_key(&key.0) { return Err(io::ErrorKind::NotFound.into()); }
+            match edit {
+                Some(bytes) => { next.evidence.insert(key, bytes); }
+                None => { next.evidence.remove(&key); }
             }
-            let projection = FamilyMetadata::changes(&live.families, metadata.clone(), edits.clone());
-            live.directory.publish(&live.families, live.members.iter().map(|(&id, db)| (id, db)), &projection, &site.now)?;
-            let _guard = live.directory.answer_guard()?;
-            live.metadata = metadata;
-            for (key, edit) in edits {
-                match edit {
-                    Some(bytes) => { live.evidence.insert(key, bytes); }
-                    None => { live.evidence.remove(&key); }
-                }
-            }
+        }
+        let result = live.journal.append(&encode(&next)?).and_then(|()| {
+            let _guard = live.journal.answer_guard()?;
+            live.roster = next;
             Ok(())
-        })();
-        self.finish(result)
+        });
+        if let Err(error) = &result { self.writer = Writer::Reopen(uncertain(error)); }
+        result
     }
 
     pub fn compact(&mut self) -> io::Result<()> {
-        let result = self.live()?.directory.checkpoint();
-        self.finish(result)
-    }
-
-    fn finish(&mut self, result: Result<(), FamilyError>) -> io::Result<()> {
-        result.map_err(|error| {
-            self.writer = Writer::Reopen(error.uncertain());
-            io::Error::other(error.to_string())
-        })
+        let live = self.live()?;
+        let result = live.journal.checkpoint(live.journal.end(), &encode(&live.roster)?);
+        if let Err(error) = &result { self.writer = Writer::Reopen(uncertain(error)); }
+        result
     }
 }
 
@@ -396,19 +341,19 @@ mod tests {
             temp.path().join("store"), [1; 16], [2; 32], opening, || Timestamp(30),
         );
         let mut db = open(RegisteredOpening::Create { token_key: [3; 32], metadata: b"class" })?;
-        let birth = db.live()?.session.observe_source(|s| s.incarnation())?;
-        assert!(birth.is_some());
+        let birth = db.live()?.journal.incarnation();
+        assert_ne!(birth, [0; 16]);
         let samples = [17, 18].map(|time| WitnessedLower::from_persisted_widened(Timestamp(time)));
         assert_eq!(db.witness(&samples)?, [true, true]);
         drop(db);
         let mut db = open(RegisteredOpening::Open)?;
-        assert_eq!(db.live()?.session.since_checkpoint(), 2);
+        assert_eq!(db.live()?.since_checkpoint(), 2);
         db.maintain(NonZeroU64::MIN, 50, None)?;
         drop(db);
         let mut db = open(RegisteredOpening::Open)?;
-        assert_eq!(db.live()?.session.sequence(), 2);
-        assert_eq!(db.live()?.session.since_checkpoint(), 0);
-        assert_eq!(db.live()?.session.observe_source(|s| s.incarnation())?, birth);
+        assert_eq!(db.live()?.image.sequence, 2);
+        assert_eq!(db.live()?.since_checkpoint(), 0);
+        assert_eq!(db.live()?.journal.incarnation(), birth);
         assert_eq!(db.observe(|_, p| p.0.clone())?, b"class");
         Ok(())
     }

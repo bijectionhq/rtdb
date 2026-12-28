@@ -2,15 +2,14 @@
 use std::{fmt, io, path::{Path, PathBuf}};
 
 use {rtdb_frame_evidence::{decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::RaisedFloor};
-use rtdb_typed_model::{purge::ErasureState, query::Query, submit::{Evidence, Refusal, Submit}};
+#[cfg(test)]
+use rtdb_typed_model::purge::ErasureState;
+use rtdb_typed_model::{query::Query, submit::{Evidence, Refusal, Submit}};
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_journal::AnswerGuard;
-use rtdb_typed_memory::{
-    durable::{
-        DEFAULT_IMAGE_LIMIT, LocalDatabase, MAX_IMAGE_LIMIT, SubmissionFailure, SweepFailure, Swept,
-        WitnessedSubmission,
-    },
-    memory::{MemoryDatabase, MemoryRead, ReadOptions},
+use crate::{
+    engine::{Engine, Page, ReadOptions},
+    local::{DEFAULT_IMAGE_LIMIT, Local, MAX_IMAGE_LIMIT, SweepFailure, Swept, WitnessedSubmission},
 };
 use {rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest}, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use sha2::{Digest as _, Sha256};
@@ -28,6 +27,7 @@ mod database_w40_step;
 mod database_w47_step;
 use database_w33_step::Opening;
 use database_w40_step::{Settlement, failed};
+#[cfg(test)]
 use database_w47_step::Progress;
 
 /// Separates the name that a key gives its database from every other hash of the key.
@@ -116,19 +116,6 @@ impl std::error::Error for OpenError {}
 
 pub(crate) type SubmitError = crate::submission::SubmitError<LogRefusal, Box<Claim>, DeclaredLoss, Tip, io::Error>;
 
-impl From<SubmissionFailure> for SubmitError {
-    fn from(error: SubmissionFailure) -> Self {
-        match error {
-            SubmissionFailure::TooLarge => Self::TooLarge,
-            SubmissionFailure::Refused(reason) => Self::Refused(reason),
-            SubmissionFailure::Unknown(claim) => Self::Unknown(claim),
-            SubmissionFailure::DeclaredLoss(loss) => Self::DeclaredLoss(loss),
-            SubmissionFailure::Withheld { held, delivery } => Self::Withheld { held, delivery, interrupted: None },
-            SubmissionFailure::Storage(error) => Self::Storage(error),
-        }
-    }
-}
-
 impl fmt::Display for SubmitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -172,6 +159,7 @@ impl Decided {
 }
 
 /// Standalone, registered and linked writers report the same physical erase obligation.
+#[cfg(test)]
 pub(crate) fn erase_work(status: Result<ErasureState, Anomaly>) -> Result<bool, Anomaly> {
     database_w47_step::erase_pending(status.map(|state| match state {
         ErasureState::Pending { .. } => Progress::Pending,
@@ -218,7 +206,7 @@ pub(crate) struct Standalone {
 
 /// Before the client, so that the log ends first.
 struct Running {
-    local: LocalDatabase,
+    local: Local,
     client: Client,
 }
 
@@ -269,7 +257,7 @@ impl Recipe {
     fn open(&self) -> io::Result<Running> {
         let log = log::open(self.place.open()?, self.id, &self.key, self.installation.clone(), self.effects.clone())?;
         let client = log.client().clone();
-        let local = LocalDatabase::from_log(log, self.id, *self.key, || client.stopwatch().map(|clock| clock.now()))?;
+        let local = Local::from_log(log, self.id, *self.key, &self.effects)?;
         self.limited(local, client)
     }
 
@@ -278,12 +266,12 @@ impl Recipe {
         let creating = Creating {
             site: self.place.create()?, installation: self.installation.clone(), effects: self.effects.clone(), client: &mut client,
         };
-        let local = LocalDatabase::create(creating, self.id, *self.key)?;
+        let local = Local::create(creating, self.id, *self.key, &self.effects)?;
         self.limited(local, client.ok_or_else(|| io::Error::other("the new log has no client"))?)
     }
 
-    fn limited(&self, mut local: LocalDatabase, client: Client) -> io::Result<Running> {
-        local.limit_image(self.image_limit)?;
+    fn limited(&self, mut local: Local, client: Client) -> io::Result<Running> {
+        local.limit_image(self.image_limit);
         Ok(Running { local, client })
     }
 }
@@ -366,13 +354,13 @@ impl Standalone {
     pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { self.running()?.local.guard_cut() }
 
     /// A detached copy with every read of the typed engine. It shares what it can with the database.
-    pub fn snapshot(&self) -> io::Result<MemoryDatabase> { self.running()?.local.snapshot() }
+    pub fn snapshot(&self) -> io::Result<Engine> { self.running()?.local.snapshot() }
 
     /// Reads at `at`, or at the newest cut. An answer that is recorded is durable before it is returned.
     pub async fn read(
         &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         clock: Option<WorkClock<'_>>,
-    ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
+    ) -> io::Result<Result<Page, ReadRefusal>> {
         let Running { local, client } = self.resumed()?;
         let now = client.clock()?.now;
         local.read_with_options(queries, at, scope, budget, options, now, clock).await
@@ -465,14 +453,12 @@ impl Standalone {
     }
 
     /// Writes the database as one image, makes it the root of the log and erases what it covers: the keys, then the records.
-    /// Returns once the keeper signed that they are gone, and dates their removal by the time that the log signs after that. A
-    /// failure stops the engine, and the next call opens it again and goes on. Only a time that nobody could read leaves the handle open, and
-    /// the erase pending until a later checkpoint dates it.
+    /// The new image becomes visible only after the keeper confirms replacement of the covered prefix.
+    /// On a failed log checkpoint the next call reopens the log.
     ///
     /// A [`Claim`] on a decision that the image covers cannot be settled any more. The retry identity still answers.
     pub fn checkpoint(&mut self) -> io::Result<()> {
-        let Running { local, client } = self.resumed()?;
-        local.try_checkpoint(|| client.stopwatch().map(|clock| clock.now()))
+        self.resumed()?.local.checkpoint()
     }
 
     /// Whether the next submission runs a checkpoint first. A host can run it earlier, while nobody waits.
@@ -480,7 +466,7 @@ impl Standalone {
 
     /// Whether local maintenance still owes work. An embedded store cannot attest destruction.
     pub fn is_erase_pending(&self, id: &[u8; 16]) -> io::Result<Result<bool, Anomaly>> {
-        Ok(erase_work(self.running()?.local.erase_status(id)?))
+        Ok(self.snapshot()?.erase_pending(id))
     }
 
     /// Random bytes of the host.
@@ -516,7 +502,7 @@ impl Standalone {
     }
 
     fn at_end_of_life<T>(
-        &mut self, work: impl FnOnce(&mut LocalDatabase, Timestamp) -> io::Result<T>,
+        &mut self, work: impl FnOnce(&mut Local, Timestamp) -> io::Result<T>,
     ) -> io::Result<Lifetime<T>> {
         let Running { local, client } = self.resumed()?;
         let reading = client.clock()?;

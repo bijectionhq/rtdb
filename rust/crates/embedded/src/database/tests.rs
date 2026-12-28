@@ -8,7 +8,7 @@ use crate::{
 };
 use rtdb_frame_evidence::certificate::single_log;
 use rtdb_typed_model::{model::TableName, submit::{Evidence, Mutation, Submit}};
-use rtdb_typed_memory::durable::MAX_IMAGE_LIMIT;
+use crate::local::MAX_IMAGE_LIMIT;
 use {rtdb_storage_encoding::coord::Version, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 
 fn decide(database: &mut Standalone, request: &Submit) -> Decided {
@@ -162,7 +162,6 @@ fn a_superseded_writer_withholds_clock_and_maintenance_answers() {
 #[test]
 fn declared_loss_preserves_coverage_without_deciding_packet_admission() {
     use {logkeeper_contract::{FenceCertificate, SegmentId}, logkeeper_proto::{LossCertificate, LossEvidence, LostClaim}};
-    use rtdb_typed_memory::durable::SubmissionFailure;
 
     // Transport the evidence through both error layers. Logkeeper owns verification.
     let certificate = LossCertificate {
@@ -172,7 +171,7 @@ fn declared_loss_preserves_coverage_without_deciding_packet_admission() {
     };
     for covered in [true, false] {
         let evidence = Box::new(LostClaim { certificate: certificate.clone(), covered });
-        let error = SubmitError::from(SubmissionFailure::DeclaredLoss(evidence.into()));
+        let error = SubmitError::DeclaredLoss(evidence.into());
         let SubmitError::DeclaredLoss(loss) = error else { panic!("missing database loss") };
         assert_eq!(loss.certificate(), &certificate);
         assert_eq!(loss.covers_positions(), covered);
@@ -192,7 +191,8 @@ fn the_evidence_shows_the_newest_version_also_behind_a_stationary_decision() {
     assert!(single_log(&frame, ID, 2).is_err());
     assert!(single_log(&frame, [8; 16], 1).is_err());
 
-    // Folding a time is a decision that leaves the version as it is.
+    let later = Timestamp(database.cut().unwrap().system_time.0 + 1);
+    database.resumed().unwrap().local.witness_time(later).unwrap();
     let tip = database.tip().unwrap();
     assert!(tip.sequence > shown.sequence && tip.version == shown.version && tip.ordinal > 0);
     let (behind, frame) = database.evidence().unwrap();
@@ -218,6 +218,27 @@ fn contents(path: &Path) -> BTreeSet<Vec<u8>> {
 }
 
 #[test]
+fn checkpoint_and_tail_restore_the_same_transaction_head() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let mut database = Standalone::open_local(&path, config()).unwrap();
+    decide(&mut database, &request(1, vec![define(), put(1, "first")]));
+    database.checkpoint().unwrap();
+    let tail = request(2, vec![put(2, "second")]);
+    decide(&mut database, &tail);
+    let before = database.snapshot().unwrap();
+    drop(database);
+
+    let mut database = Standalone::open_local(&path, existing(config())).unwrap();
+    decide(&mut database, &tail);
+    let after = database.snapshot().unwrap();
+    assert_eq!(before.cut(), after.cut());
+    assert_eq!(before.commits, after.commits);
+    assert_eq!(before.head().meta.index().table_versions(), after.head().meta.index().table_versions());
+    assert_eq!(texts(&database), ["first", "second"]);
+}
+
+#[test]
 fn an_erase_reports_purged_and_retires_its_old_images() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
@@ -234,6 +255,10 @@ fn an_erase_reports_purged_and_retires_its_old_images() {
     };
     assert_eq!(texts(&database), ["kept"]);
     assert!(!database.is_erase_pending(&erasures[0]).unwrap().unwrap());
+    let snapshot = database.snapshot().unwrap();
+    let image = crate::checkpoint::Image::capture(&snapshot, database.tip().unwrap()).unwrap();
+    let bytes = crate::local::encode(&image).unwrap();
+    assert!(!bytes.windows(6).any(|window| window == b"secret"));
     assert!(contents(&images).is_disjoint(&before));
     drop(database);
 

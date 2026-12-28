@@ -22,7 +22,13 @@ impl std::error::Error for Suspended {}
 /// the caller returns to its runtime. Exceeding it drops the future and
 /// refuses delivery. Work and byte budgets still apply inside the engine.
 pub fn run_inline<F: Future>(operation: F) -> Result<F::Output, Suspended> {
-    rtdb_typed_memory::complete_read(tokio::task::coop::unconstrained(operation)).ok_or(Suspended)
+    use std::task::{Context, Poll, Waker};
+    let mut operation = std::pin::pin!(tokio::task::coop::unconstrained(operation));
+    let mut cx = Context::from_waker(Waker::noop());
+    for _ in 0..4096 {
+        if let Poll::Ready(value) = operation.as_mut().poll(&mut cx) { return Ok(value); }
+    }
+    Err(Suspended)
 }
 
 #[cfg(test)]

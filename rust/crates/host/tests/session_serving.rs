@@ -5807,7 +5807,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
 }
 
 #[tokio::test]
-async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interests() {
+async fn embedded_and_hosted_paths_answer_the_same_pages_guards_and_interests() {
     use rtdb_adapter_feeds::feeds::{AdapterChanges, AdapterChangesRequest, AdapterReadEvidence};
     use rtdb_embedded::reference::Model;
     use rtdb_typed_model::{interest::Selection, query::Answer, submit::{Evidence, Guard, Refusal}};

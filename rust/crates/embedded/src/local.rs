@@ -1,0 +1,432 @@
+//! An exclusive Logkeeper decision log over an in-process transaction fold.
+//! Recovery consumes the very same record bytes as a follower. No rows or indexes have a local encoding.
+use std::{io, sync::Arc, time::Duration};
+
+use bincode::Options;
+use rtdb_domain::scope::{DecisionScope, ScopeFilter};
+use rtdb_fold_persisted::sections::{HistoryFloorRaised, HistoryPin, HistoryPinReleased};
+use rtdb_frame_evidence::{
+    decision_log::{Claim, CreateLog, Decision, DecisionLog, ReplayLog, ReplayedLog, Settled, Tip},
+    frame_header::DecisionKind,
+};
+use rtdb_history::history_pin::{self, FeedPinRequest, FloorClamp, FloorHolder, PinTerms, RaisedFloor};
+use rtdb_journal::AnswerGuard;
+use rtdb_query::sections::read::{ReadRefusal, WorkClock};
+use rtdb_storage_encoding::{coord::{LogId, TimedCut, Version}, hash::Digest, schema::{Framed, Schema}};
+use rtdb_typed_model::{
+    query::Query,
+    submit::{Evidence, ExpiryEntry, Head, Mutation, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, maintenance_key},
+};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
+use serde::{Deserialize, Serialize};
+
+use crate::checkpoint::Image;
+use crate::{NodePorts, SubmitError, engine::{Decision as Prepared, Engine, Page, ReadOptions, inline, invalid}};
+
+pub(crate) const DEFAULT_IMAGE_LIMIT: usize = 256 << 20;
+pub(crate) const MAX_IMAGE_LIMIT: usize = 1 << 30;
+
+#[derive(Debug)]
+pub(crate) struct Swept {
+    pub cut: Option<Head>,
+    pub next: Option<Timestamp>,
+}
+
+#[derive(Debug)]
+pub(crate) enum SweepFailure {
+    Database(Anomaly),
+    Refused(Refusal),
+}
+
+pub(crate) struct WitnessedSubmission {
+    pub outcome: Result<Evidence, Refusal>,
+    pub held: Option<Tip>,
+}
+
+fn corrupt() -> io::Error { io::ErrorKind::InvalidData.into() }
+
+pub(crate) fn encode<T: Serialize>(value: &T) -> io::Result<Vec<u8>> {
+    bincode::DefaultOptions::new().with_limit(MAX_IMAGE_LIMIT as u64).serialize(value).map_err(io::Error::other)
+}
+
+pub(crate) fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
+    bincode::DefaultOptions::new().with_limit(bytes.len() as u64).reject_trailing_bytes().deserialize(bytes).map_err(|_| corrupt())
+}
+
+#[derive(Serialize, Deserialize)]
+enum Entry {
+    Transaction(Vec<u8>),
+    Register(i64, Vec<u8>),
+    Collection(Vec<u8>),
+    Witness(i64),
+    Answers(u64, Vec<Vec<u8>>),
+}
+
+impl Entry {
+    fn kind(&self) -> DecisionKind {
+        match self {
+            Self::Transaction(_) => DecisionKind::Submit,
+            Self::Register(..) => DecisionKind::Register,
+            Self::Collection(_) => DecisionKind::Collection,
+            Self::Witness(_) => DecisionKind::Witness,
+            Self::Answers(..) => DecisionKind::Answers,
+        }
+    }
+
+    fn apply(&self, db: &mut Engine) -> Result<(), Anomaly> {
+        match self {
+            Self::Transaction(record) => inline(db.replay(record)),
+            Self::Witness(time) => db.state.fold_control(|head| Ok(head.witnessed(Timestamp(*time)))),
+            Self::Register(at, bytes) => db.register(Timestamp(*at), bytes),
+            Self::Collection(bytes) => {
+                let entry = rtdb_history::Entry::try_decode(bytes)?;
+                let [section] = entry.sections() else { return Err(invalid()) };
+                db.state.fold_control(|head| head.fold_control(section, head.head().basis.position()))
+            }
+            Self::Answers(at, bodies) => {
+                inline(db.restore_answers(*at, bodies))?;
+                db.held.entry(*at).or_insert_with(Vec::new).extend(bodies.iter().cloned());
+                Ok(())
+            }
+        }
+    }
+}
+
+pub(crate) struct Local {
+    db: Engine,
+    log: Box<dyn DecisionLog>,
+    ports: NodePorts,
+    limit: usize,
+    answering: Arc<()>,
+    stopped: bool,
+}
+
+impl Local {
+    pub fn create(store: impl CreateLog, id: [u8; 16], key: Digest, ports: &NodePorts) -> io::Result<Self> {
+        let db = Engine::open(id, key, ports).map_err(io::Error::other)?;
+        let tip = Tip::birth(db.cut().basis.version());
+        let image = Image::capture(&db, tip).map_err(io::Error::other)?;
+        let log = store.create(id, key, tip, &encode(&image)?)?;
+        Ok(Self::new(db, ports.clone(), log))
+    }
+
+    fn new(db: Engine, ports: NodePorts, log: Box<dyn DecisionLog>) -> Self {
+        Self { db, log, ports, limit: DEFAULT_IMAGE_LIMIT, answering: Arc::default(), stopped: false }
+    }
+
+    pub fn from_log(log: impl ReplayLog, id: [u8; 16], key: Digest, ports: &NodePorts) -> io::Result<Self> {
+        let mut db = Engine::open(id, key, ports).map_err(io::Error::other)?;
+        let (root, bytes) = log.root();
+        let image: Image = decode(bytes)?;
+        inline(image.install(&mut db, root)).map_err(io::Error::other)?;
+        let mut tip = root;
+        let replayed = log.replay(&mut |decision| {
+            let entry: Entry = decode(decision.body())?;
+            if decision.prior() != tip || entry.kind() != decision.kind() { return Err(corrupt()); }
+            entry.apply(&mut db).map_err(io::Error::other)?;
+            tip = tip.after(decision.kind(), db.cut().basis.version()).ok_or_else(corrupt)?;
+            if decision.next() != tip { return Err(corrupt()); }
+            Ok(())
+        })?;
+        if replayed.tip() != tip { return Err(corrupt()); }
+        Ok(Self::new(db, ports.clone(), replayed.activate()?))
+    }
+
+    pub fn limit_image(&mut self, limit: usize) { self.limit = limit; }
+    pub fn stopped(&self) -> bool { self.stopped }
+    pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.log.settle(claim) }
+    #[cfg(all(test, feature = "sim"))]
+    pub fn unsettled(&self) -> Option<Claim> { self.log.unsettled().cloned() }
+    #[cfg(test)]
+    pub fn witness(&self) -> io::Result<(Tip, rtdb_frame_evidence::certificate::SealedFrame)> { self.log.witness() }
+    #[cfg(test)]
+    pub fn tip(&self) -> io::Result<Tip> { self.guard().map(|_| self.log.tip()) }
+
+    fn guard(&self) -> io::Result<AnswerGuard> {
+        if self.stopped { return Err(io::ErrorKind::NotConnected.into()); }
+        Ok(AnswerGuard::new((self.log.answer_guard()?, self.answering.clone())))
+    }
+
+    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { Ok((self.db.cut(), Some(self.guard()?))) }
+    pub fn current_cut(&self) -> io::Result<TimedCut> { self.guard().map(|_| self.db.cut()) }
+    pub fn snapshot(&self) -> io::Result<Engine> { self.guard().map(|_| self.db.clone()) }
+    pub fn checkpoint_due(&self) -> io::Result<bool> {
+        let _guard = self.guard()?;
+        Ok(self.log.compaction_due() || self.erase_target()?.is_some())
+    }
+
+    fn erase_target(&self) -> io::Result<Option<Version>> {
+        let Some(last) = self.db.erases.values().map(|at| at.basis.version()).max() else { return Ok(None) };
+        if last <= self.db.checkpoint_floor { return Ok(None); }
+        let floor = self.db.plan_floor(last, None).map_err(io::Error::other)?.floor.basis.version();
+        Ok((floor > self.db.checkpoint_floor).then_some(floor))
+    }
+
+    pub fn checkpoint(&mut self) -> io::Result<()> {
+        if Arc::strong_count(&self.answering) != 1 { return Err(io::ErrorKind::ResourceBusy.into()); }
+        if let Some(target) = self.erase_target()? {
+            self.reclaim(target)?.map_err(io::Error::other)?;
+        }
+        let tip = self.log.tip();
+        let snapshot = Image::capture(&self.db, tip).map_err(io::Error::other)?;
+        let image = encode(&snapshot)?;
+        let mut next = Engine::open(self.db.id().0, *self.db.key, &self.ports).map_err(io::Error::other)?;
+        inline(snapshot.install(&mut next, tip)).map_err(io::Error::other)?;
+        if let Err(error) = self.log.checkpoint(&image) {
+            self.stopped = true;
+            return Err(error);
+        }
+        self.db = next;
+        Ok(())
+    }
+
+    fn publish(&mut self, entry: Entry, next: Engine, reducing: bool) -> Result<Tip, SubmitError> {
+        let body = encode(&entry).map_err(SubmitError::Storage)?;
+        if body.len() > self.log.append_limit() { return Err(SubmitError::TooLarge); }
+        let decision = Decision::new(self.log.tip(), entry.kind(), next.cut().basis.version(), &body)
+            .ok_or_else(|| SubmitError::Storage(corrupt()))?;
+        let expected = decision.next();
+        let limit = if reducing { MAX_IMAGE_LIMIT } else { self.limit };
+        if body.len() > limit { return Err(SubmitError::TooLarge); }
+        let snapshot = Image::capture(&next, expected).map_err(|error| SubmitError::Storage(io::Error::other(error)))?;
+        let size = bincode::DefaultOptions::new().serialized_size(&snapshot).map_err(|_| SubmitError::TooLarge)?;
+        if size > limit as u64 { return Err(SubmitError::TooLarge); }
+        drop(snapshot);
+        self.log.append(decision).map_err(SubmitError::Refused)?;
+        match self.log.barrier() {
+            Settled::Held(tip) if tip == expected => {
+                self.db = next;
+                Ok(tip)
+            }
+            Settled::Held(_) => { self.stopped = true; Err(SubmitError::Storage(corrupt())) }
+            Settled::Unknown(claim) => { self.stopped = true; Err(SubmitError::Unknown(claim)) }
+            Settled::DeclaredLoss(loss) => { self.stopped = true; Err(SubmitError::DeclaredLoss(loss)) }
+            Settled::Refused(reason) => Err(SubmitError::Refused(reason)),
+        }
+    }
+
+    fn control(&mut self, entry: Entry) -> io::Result<Result<(), Anomaly>> {
+        let mut next = self.db.clone();
+        if let Err(error) = entry.apply(&mut next) { return Ok(Err(error)); }
+        self.publish(entry, next, true).map_err(io::Error::other)?;
+        let _guard = self.guard()?;
+        Ok(Ok(()))
+    }
+
+    fn section(&mut self, now: Option<Timestamp>, section: Result<Framed, Anomaly>) -> io::Result<Result<(), Anomaly>> {
+        match section.and_then(|section| rtdb_history::Entry::new(vec![section])?.encode()) {
+            Ok(bytes) => self.control(match now {
+                Some(at) => Entry::Register(at.0, bytes),
+                None => Entry::Collection(bytes),
+            }),
+            Err(error) => Ok(Err(error)),
+        }
+    }
+
+    pub fn witness_time(&mut self, now: Timestamp) -> io::Result<()> {
+        if self.db.storage_witness().is_none_or(|held| now > held) {
+            self.control(Entry::Witness(now.0))?.map_err(io::Error::other)?;
+        }
+        Ok(())
+    }
+
+    pub fn submit_witnessed(
+        &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<WitnessedSubmission, SubmitError> {
+        self.witness_time(now).map_err(SubmitError::Storage)?;
+        self.submit(request, principal, scope, now)
+    }
+
+    pub fn submit(
+        &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<WitnessedSubmission, SubmitError> {
+        let prepared = inline(self.db.prepare(request, principal, scope, now)).map_err(|error| SubmitError::Storage(io::Error::other(error)))?;
+        let (outcome, held) = match prepared {
+            Prepared::Answer(evidence) => (evidence, None),
+            Prepared::Append { next, bytes, evidence } => {
+                let reducing = !request.ops.is_empty() && request.ops.iter().all(|op| matches!(op,
+                    Mutation::Delete { .. } | Mutation::Erase(_) | Mutation::SweepExpired(_) | Mutation::DropTable { .. }
+                ));
+                let tip = self.publish(Entry::Transaction(bytes), *next, reducing)?;
+                (evidence, Some(tip))
+            }
+        };
+        self.guard().map_err(|delivery| SubmitError::Withheld { held, delivery, interrupted: None })?;
+        Ok(WitnessedSubmission { outcome: Ok(outcome), held })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn read_with_options(
+        &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions, now: Timestamp,
+        clock: Option<WorkClock<'_>>,
+    ) -> io::Result<Result<Page, ReadRefusal>> {
+        let mut result = self.db.read_with_options(queries, at, scope, budget, options, now, clock).await;
+        if let Ok(page) = &mut result && !page.holds.is_empty() {
+            let at = page.cut.basis.position();
+            let mut next = self.db.clone();
+            let held = next.held.entry(at).or_insert_with(Vec::new);
+            let mut added = Vec::new();
+            for body in std::mem::take(&mut page.holds) {
+                if held.contains(&body) { continue; }
+                held.push(body.clone());
+                added.push(body);
+            }
+            if !added.is_empty() {
+                self.publish(Entry::Answers(at, added), next, false).map_err(io::Error::other)?;
+            }
+        }
+        let _guard = self.guard()?;
+        Ok(result)
+    }
+
+    pub fn pin_feed(
+        &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, now: Timestamp,
+    ) -> io::Result<Result<TimedCut, Anomaly>> {
+        self.witness_time(now)?;
+        let name = history_pin::feed_pin_name(principal, request.client_id);
+        if let Some(rejection) = match self.db.head().meta.pin_rejection(&name, request.until, terms.settling) {
+            Ok(rejection) => rejection,
+            Err(error) => return Ok(Err(error)),
+        } {
+            if let Some(expired) = rejection.record {
+                let rejected = rtdb_fold_persisted::sections::HistoryPinRejected(expired);
+                if let Err(error) = self.section(Some(now), Framed::encode(&rejected))? { return Ok(Err(error)); }
+            }
+            return Ok(Err(rejection.answer));
+        }
+        match self.db.plan_pin(&request, &name, terms) {
+            Ok(Some(pin)) => if let Err(error) = self.section(Some(now), Framed::encode(&pin))? { return Ok(Err(error)); },
+            Ok(None) => {}
+            Err(error) => return Ok(Err(error)),
+        }
+        let _guard = self.guard()?;
+        let at = self.db.head().meta.pin(&name).and_then(|pin| pin.at).ok_or_else(corrupt)?;
+        Ok(inline(self.db.stamp(Version(at))))
+    }
+
+    pub fn release_feed_pin(&mut self, id: u64, principal: &[u8], now: Timestamp) -> io::Result<Result<(), Anomaly>> {
+        self.witness_time(now)?;
+        self.section(Some(now), Framed::encode(&HistoryPinReleased { name: history_pin::feed_pin_name(principal, id) }))
+    }
+
+    pub fn reclaim(&mut self, requested: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
+        let raised = match self.db.plan_floor(requested, None) {
+            Ok(raised) => raised,
+            Err(error) => return Ok(Err(error)),
+        };
+        let version = raised.floor.basis.version();
+        let floor = raised.floor;
+        if version > self.db.retained_floor() {
+            let section = HistoryFloorRaised { position: version, time: floor.system_time.0 };
+            if let Err(error) = self.section(None, Framed::encode(&section))? { return Ok(Err(error)); }
+        }
+        let _guard = self.guard()?;
+        Ok(Ok(raised))
+    }
+
+    pub fn sweep_expired(&mut self, now: Timestamp, nonce: [u8; 24]) -> io::Result<Result<Swept, SweepFailure>> {
+        self.witness_time(now)?;
+        let mut rows = match inline(self.db.expiries()) {
+            Ok(rows) => rows,
+            Err(error) => return Ok(Err(SweepFailure::Database(error))),
+        };
+        let due = rows.partition_point(|entry| entry.expires <= now.0);
+        let next = rows.get(due).map(|entry| Timestamp(entry.expires));
+        if due == 0 { return Ok(Ok(Swept { cut: None, next })); }
+        rows.truncate(due);
+        let key = maintenance_key(now, Duration::MAX, nonce).map_err(io::Error::other)?;
+        let request = Submit::sweep(LogId::of(self.db.id()).bytes(), key, rows);
+        let result = self.submit(&request, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), now).map_err(io::Error::other)?;
+        Ok(match result.outcome {
+            Ok(Evidence::Applied { head, .. }) => Ok(Swept { cut: Some(head), next }),
+            Ok(Evidence::Validated { .. }) => Ok(Swept { cut: None, next }),
+            Ok(Evidence::Unrecorded(reason) | Evidence::Refused(reason)) | Err(reason) => Err(SweepFailure::Refused(reason)),
+        })
+    }
+}
+
+impl Engine {
+    async fn expiries(&self) -> Result<Vec<ExpiryEntry>, Anomaly> {
+        use rtdb_fold_persisted::expiry_entries::{expiry_keys, shown_ends};
+        use rtdb_typed_model::{erase::row_ends::ShownEnd, seek};
+        let cut = self.cut();
+        let mut page = std::collections::BTreeSet::new();
+        for (index, _) in self.head().meta.tables(cut.basis) {
+            let Some(table) = seek::expiry_table(index) else { continue };
+            let rows = table.table_ref();
+            let head = self.head().make_resident(&[index.clone(), rows.clone()]).await?;
+            let mut from = vec![];
+            loop {
+                let keys = expiry_keys(&head, self.buffers(), self.state.memory(), index, cut, &from, &[], SWEEP_PAGE_SIZE).await?;
+                let Some((last, _)) = keys.last() else { break };
+                from = last.clone();
+                from.push(0);
+                let mut candidates = Vec::new();
+                for (bytes, live) in keys {
+                    if !live { continue; }
+                    let (place, expires, id) = seek::split_expires_key(&bytes).ok_or_else(invalid)?;
+                    candidates.push((rtdb_storage_encoding::row_key::row_key(&place, id), expires));
+                }
+                let named = candidates.iter().map(|(key, _)| key.clone()).collect();
+                let ends = shown_ends(&head, self.buffers(), self.state.memory(), &rows, cut, named).await?;
+                for (key, expires) in candidates {
+                    let Some(shown) = ends.get(&key) else { continue };
+                    if shown.contains(&ShownEnd::Unread) || (shown.contains(&ShownEnd::At(expires))
+                        && shown.iter().all(|end| matches!(end, ShownEnd::At(at) if *at <= expires))) {
+                        page.insert((expires, table.clone(), key));
+                        if page.len() > SWEEP_PAGE_SIZE { page.pop_last(); }
+                    }
+                }
+            }
+        }
+        Ok(page.into_iter().map(|(expires, table, key)| ExpiryEntry { table, key, expires }).collect())
+    }
+}
+
+impl Engine {
+    pub(crate) fn register(&mut self, now: Timestamp, bytes: &[u8]) -> Result<(), Anomaly> {
+        use rtdb_storage_encoding::{coord::Cut, position::TransactionKey};
+        use rtdb_tx::{system_time::{TimeReq, assign, time_refusal}, transact::TransactState};
+        let position = self.cut().basis.position().checked_add(1).ok_or_else(invalid)?;
+        let time = assign(None, self.cut().predecessor_time().map(|t| t.0), TimeReq::Observed(now.0)).map_err(time_refusal)?;
+        let cut = TimedCut { basis: Cut::new(self.id().0, position), system_time: Timestamp(time) };
+        let entry = rtdb_history::Entry::try_decode(bytes)?;
+        let [section] = entry.sections() else { return Err(invalid()) };
+        let meta = self.head().meta.advance(cut)?.fold_control(section, position)?;
+        let key = TransactionKey::from_version(Version(position), cut.system_time).ok_or_else(invalid)?;
+        let write = rtdb_fold_persisted::live::StagedWrite::new(key, self.head().live().latest_completed_tx(), Default::default())?;
+        let head = self.head().recorded(&[&write], Arc::new(meta))?.with_applied_version(Version(position));
+        self.state = TransactState::new(head, self.state.memory().clone());
+        self.record_digest(bytes);
+        Ok(())
+    }
+
+    pub(crate) fn plan_pin(&self, request: &FeedPinRequest, name: &str, terms: PinTerms) -> Result<Option<HistoryPin>, Anomaly> {
+        let meta = &self.head().meta;
+        let existing = meta.live_pins(None).find(|(held, _)| held.as_str() == name).map(|(_, pin)| pin);
+        meta.require_applied(rtdb_storage_encoding::coord::Cut::new(request.database.0, request.after.0))?;
+        history_pin::require_feed_owner(name, existing, terms)?;
+        let expires = if let Some(held) = existing {
+            history_pin::feed_renewal(name, held, request.after.0, request.until, request.class, terms, meta.witnessed_lower())?
+        } else { Some(request.until) };
+        let time = match existing {
+            Some(pin) => pin.time,
+            None => inline(self.stamp(request.after))?.system_time,
+        };
+        Ok(expires.map(|expires| HistoryPin {
+            name: name.to_owned(), time: time.0, expires: expires.0, after: Some(request.after),
+            original_at: existing.and_then(|pin| pin.at).map(Version), cursor_started: None, class: request.class,
+            settling: terms.settling, account: terms.account,
+        }))
+    }
+
+    pub(crate) fn plan_floor(&self, requested: Version, birth: Option<u64>) -> Result<RaisedFloor<TimedCut>, Anomaly> {
+        if requested > self.cut().basis.version() { return Err(crate::session::basis_ahead()); }
+        let held = self.head().meta.live_pins(None).filter_map(|(_, pin)| pin.after).min();
+        let clamp = held.into_iter().map(|at| FloorClamp { holder: FloorHolder::Hold, at })
+            .chain(birth.map(|at| FloorClamp { holder: FloorHolder::ForkBirth, at }))
+            .filter(|pin| pin.at < requested.0).min_by_key(|pin| pin.at);
+        let version = Version(clamp.map_or(requested.0, |pin| pin.at)).max(self.retained_floor());
+        Ok(RaisedFloor { floor: inline(self.stamp(version))?, clamp })
+    }
+}

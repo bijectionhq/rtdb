@@ -1,0 +1,34 @@
+use super::Model;
+use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Evidence, Mutation, Submit}};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
+
+#[test]
+fn embedded_replays_a_typed_submit_receipt_at_its_original_cut() {
+    let id = DatabaseId([1; 16]);
+    let mut database = Model::create(id.0, [7; 32]);
+    let request = Submit {
+        blinding: None,
+        database_id: LogId::of(id).bytes(),
+        retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(),
+        guards: Vec::new(),
+
+        within: None,
+        ops: vec![Mutation::Define(TableDef {
+            table: TableName::new("app", "records").unwrap(),
+            columns: Vec::new(),
+            indexes: Vec::new(),
+            valid_mode: false.into(),
+            expires: false,
+            primary_key: vec!["_id".into()], partition_by: None,
+        })],
+    };
+    let scope = DecisionScope::unrestricted();
+    let first = database.submit(&request, [9; 32], &scope, Timestamp(1)).unwrap();
+    assert!(matches!(first, Evidence::Applied { .. }));
+    let committed = database.cut();
+    assert_eq!(committed.system_time, Timestamp(1));
+
+    let retry = database.submit(&request, [9; 32], &scope, Timestamp(2)).unwrap();
+    assert_eq!(retry, first);
+    assert_eq!(database.cut(), committed);
+}

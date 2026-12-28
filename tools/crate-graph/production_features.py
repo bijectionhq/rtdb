@@ -78,7 +78,7 @@ HARNESSES = frozenset({"rtdb-acceptance", "rtdb-conformance", "rtdb-sim", "rtdb-
 EMBEDDING_FREE = frozenset({"rtdb-cli"})
 EMBEDDING_ONLY = frozenset({("rtdb-host", "memory"), ("rtdb-log", "memory")})
 # The in-process engines, durable and in memory, which only the embedding library ships.
-EMBEDDED_ENGINE = frozenset({"rtdb-embedded", "rtdb-engine-memory", "rtdb-local-log", "rtdb-typed-memory"})
+EMBEDDED_ENGINE = frozenset({"rtdb-embedded", "rtdb-engine-memory", "rtdb-local-log"})
 
 
 def workspace_packages(meta):

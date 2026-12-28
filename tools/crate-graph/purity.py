@@ -395,7 +395,7 @@ def selftest():
     ]
     for crate, path, source in constructors:
         mutants.append(('second host draw', crate, path, source + ' rtdb_effects::system::entropy()', 'host_effects'))
-    for crate in ('rtdb-unit-store', 'rtdb-typed-memory', 'rtdb-cell-records'):
+    for crate in ('rtdb-unit-store', 'rtdb-cell-records'):
         mutants.append(('random hasher', crate, 'src/lib.rs', 'RandomState::new()', 'hash_order'))
 
     positives = [

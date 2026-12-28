@@ -121,7 +121,6 @@ default-members = [
     "rust/crates/tx",
     "rust/crates/tx-contract",
     "rust/crates/typed-engine",
-    "rust/crates/typed-memory",
     "rust/crates/typed-model",
     "rust/crates/unit-store",
     "rust/crates/value",
@@ -296,7 +295,6 @@ rtdb-database = { path = "rust/crates/database" }
 rtdb-embedded = { path = "rust/crates/embedded" }
 rtdb-sim = { path = "rust/crates/sim" }
 rtdb-testkit = { path = "rust/crates/testkit" }
-rtdb-typed-memory = { path = "rust/crates/typed-memory" }
 rtdb-deploy = { path = "rust/crates/deploy" }
 rtdb-deploy-config = { path = "rust/crates/deploy-config" }
 rtdb-telemetry = { path = "rust/crates/telemetry" }

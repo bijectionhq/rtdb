@@ -26,7 +26,7 @@ BANDS = {
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes typed-engine xtql',
     'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index writer-retention dr-export flush-cut',
-    'Database serving': 'database adapter-feeds typed-memory embedded',
+    'Database serving': 'database adapter-feeds embedded',
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell head-look cell-ingress cell-custody pool-feed',
     'Data plane': 'session',
@@ -56,7 +56,11 @@ PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
     'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-storage-encoding',
-    'rtdb-query', 'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model', 'rtdb-value',
+    'rtdb-query', 'rtdb-typed-model', 'rtdb-value',
+    'rtdb-arrow-ipc', 'rtdb-format',
+    'rtdb-adapter-feeds', 'rtdb-blob', 'rtdb-budget', 'rtdb-catalog', 'rtdb-crypto', 'rtdb-effects',
+    'rtdb-fold-persisted', 'rtdb-index', 'rtdb-index-witness', 'rtdb-keys', 'rtdb-reclaim-ledger',
+    'rtdb-tx', 'rtdb-tx-contract', 'rtdb-unit-store',
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
@@ -138,7 +142,6 @@ USES = {
     'tx': 'query typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
     'adapter-feeds': 'plan query typed-engine',  # It serves the typed storage port over persisted pages.
     'database': 'query adapter-feeds typed-engine',
-    'typed-memory': 'query typed-engine typed-model',  # It serves the typed storage port over retained memory.
     'resolve': 'database eval plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-registers': 'cell-records head-look pool-feed',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
@@ -182,7 +185,7 @@ CLI_USES = {'deploy', 'deploy-config', 'effects', 'host', 'iam', 'storage-encodi
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'storage-encoding', 'typed-model', 'value'}
 # Consumers name database requests, answers and storage evidence through the public client facade.
 INTERNAL = {
-    'rtdb-budget', 'rtdb-conformance', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-storage-encoding', 'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model',
+    'rtdb-budget', 'rtdb-conformance', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-storage-encoding', 'rtdb-typed-engine', 'rtdb-typed-model',
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
@@ -310,7 +313,6 @@ FORBIDDEN = {
     ('rtdb-ffi-sql', 'logkeeper-keeper'): 'Only Logkeeper’s local journal supplies the directory keeper and its key home.',
     ('rtdb-ffi-sql', 'parquet'): 'The directory ABI needs only the embedded engine and its local journal.',
     ('rtdb-restore-plan', 'tokio'): 'Passive decisions and memory reads use the caller’s executor.',
-    ('rtdb-typed-memory', 'tokio'): 'Only the query engine may bring an executor to memory reads. Frame evidence uses Tokio synchronization alone.',
     ('rtdb-cell-records', 'rustls'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-sql-indexes', 'rtdb-store'): 'Section objects are reached only through the captured section ports.',
     ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',
@@ -373,12 +375,12 @@ def permits(src_crate, dst_crate, kind):
     if src_crate == 'rtdb-acceptance' and dst_crate == 'rtdb-client-api':
         return kind == 'dev'
     # Only the local log opens a local Logkeeper installation. The keeper itself stays behind `logkeeper-local`, for tests as
-    # well. The embedded composition joins the typed writer to that log, so it takes the writer and the log.
+    # well. The embedded composition joins the transaction fold to that log, so it takes the writer and the log.
     if src_crate == 'rtdb-local-log':
         return kind == 'normal' and dst_crate in LOCAL_LOG_USES
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'rtdb-index'})
+                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'rtdb-guidance', 'rtdb-index'})
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
     if src == 'client-api':
@@ -398,9 +400,7 @@ def permits(src_crate, dst_crate, kind):
     if dst in {'ffi', 'ffi-ephemeral', 'ffi-sql'}:
         return False  # A C library is a leaf, for tests as well.
     if dst == 'local-log':
-        return src == 'typed-memory' and kind == 'dev'  # The passive writer takes the ports, and its tests a real store.
-    if dst == 'typed-memory':
-        return False  # Only the embedded composition above can take the writer.
+        return False  # Only embedded opens local storage.
     if dst == 'embedded':
         return (src in {'ffi-core', 'sim'} and kind == 'normal'
                 or src in {'host', 'sim'} and kind == 'dev')
@@ -422,8 +422,6 @@ def permits(src_crate, dst_crate, kind):
         return kind == 'dev'  # Regional recovery exercises real single-host custody.
     if points_upward(src_crate, dst_crate):
         return False
-    if src == 'typed-memory':
-        return target == 'Foundation' or dst in USES[src]
     if dst in BACKENDS:
         return source in ROOTS
     if target == 'Artifacts':
@@ -540,19 +538,7 @@ def owned_external_paths(src, requests):
         journal = ('rtdb-local-log', 'logkeeper-local')
         return {journal + ('logkeeper-keeper',), journal + ('keyhome',),
                 journal + ('logkeeper-segment-keys', 'keyhome')}
-    if src == 'rtdb-typed-memory':
-        features = {feature for name, feature in requests if name == 'tokio'}
-        if 'sync' in features and features <= {'default', 'sync'}:
-            return {('rtdb-frame-evidence', 'logkeeper-proto', 'bijection-object-store', 'tokio')}
     return set()
-
-
-def runtime_owners(graph, src):
-    # The query engine owns execution. Check every other route from the memory store to a runtime,
-    # including dependencies reached independently by both the store and the engine.
-    if src == 'rtdb-typed-memory' and 'rtdb-query' in graph:
-        return {**graph, 'rtdb-query': dict(graph['rtdb-query'], dependencies=[])}
-    return graph
 
 
 def forbidden_edges(packages, meta=None):
@@ -562,7 +548,7 @@ def forbidden_edges(packages, meta=None):
     # All external bans follow production links through the workspace. Only embedded artifacts
     # also prohibit transitive workspace crates. Direct bans above still cover every dependency kind.
     roots = set(EMBEDDED_ARTIFACTS) | {src for src, dst in FORBIDDEN if dst not in MAP}
-    linked = {src: production_features.closure(runtime_owners(packages, src), src).reached for src in roots & packages.keys()}
+    linked = {src: production_features.closure(packages, src).reached for src in roots & packages.keys()}
     found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached
               if (src, dst) in FORBIDDEN and (src in EMBEDDED_ARTIFACTS or dst not in MAP)}
     if not meta or not meta.get('resolve'):
@@ -596,7 +582,7 @@ def forbidden_edges(packages, meta=None):
             # Dev and build dependencies can request features of their own. They do not
             # enable every optional dependency that some other workspace member uses.
             extra = [dep for dep in package['dependencies'] if dep['kind'] == kind]
-            links = production_features.closure(runtime_owners(graph, src), src, extra_dependencies=extra)
+            links = production_features.closure(graph, src, extra_dependencies=extra)
             paths = owned_external_paths(src, links.requests) if kind == 'normal' else set()
             prefixes = {path[:i] for path in paths for i in range(1, len(path))}
             # A package reached through its owner and through a second consumer must be checked twice.
