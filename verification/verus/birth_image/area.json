@@ -47,7 +47,20 @@
     "proof::laws::a_made_fork_is_admitted": "verification/verus/birth_image/laws.rs",
     "proof::laws::a_signed_fork_reads_back": "verification/verus/birth_image/laws.rs",
     "proof::laws::a_created_database_reads_back": "verification/verus/birth_image/laws.rs",
-    "proof::birth_image::OriginRecord::decode": "rust/crates/history/src/identity/birth_image.rs"
+    "proof::birth_image::OriginRecord::decode": "rust/crates/history/src/identity/birth_image.rs",
+    "proof::proto_field::has": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::put_number": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::put_signed": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::put_bytes": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::take_number": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::take_signed": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::take_bytes": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::take_fixed": "rust/crates/value/src/proto_field.rs",
+    "proof::proto_field::end": "rust/crates/value/src/proto_field.rs",
+    "proof::submessage::append": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::split": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::pack": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::unpack": "rust/crates/value/src/submessage.rs"
   },
   "controls": {
     "a_cut_loses_its_time": {
@@ -442,6 +455,227 @@
         {
           "file": "rust/crates/history/src/identity/birth_image.rs",
           "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_following_key_counts_as_present": {
+      "defect": "A larger tag is mistaken for the requested field.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "!input.is_empty() && input[0] == key",
+          "replace": "!input.is_empty() && input[0] >= key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "has",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "number_tag_is_duplicated": {
+      "defect": "Another field tag follows the encoded number.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "proof! { assert(out@ =~= before + number_spec(key, n)); }",
+          "replace": "proof! { assert(out@ =~= before + number_spec(key, n)); }\n    out.push(key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "put_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "signed_number_is_unsigned": {
+      "defect": "A signed number uses its raw bits instead of the signed wire encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "put_number(out, key, varint::zigzag(n));",
+          "replace": "put_number(out, key, n as u64);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "put_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "byte_field_loses_its_tag": {
+      "defect": "The byte field is written under tag zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "submessage::append(out, key, value);",
+          "replace": "submessage::append(out, 0, value);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "put_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "number_parse_reuses_the_input": {
+      "defect": "The number is read but the cursor never advances.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "            Ok((n, rest))\n",
+          "replace": "            Ok((n, input))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "signed_read_keeps_the_wire_code": {
+      "defect": "The signed reader returns the raw wire code.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "Ok((varint::unzigzag(code), rest))",
+          "replace": "Ok((code as i64, rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "byte_field_swaps_value_and_tail": {
+      "defect": "The caller receives the unconsumed suffix as the field body.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "Some((value, rest)) => Ok((value, rest)),",
+          "replace": "Some((value, rest)) => Ok((rest, value)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fixed_field_consumes_the_suffix": {
+      "defect": "A fixed field consumes all following fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "Ok((array, rest))",
+          "replace": "Ok((array, &[]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_trailing_octet_is_ignored": {
+      "defect": "A single extra byte is accepted as a clean end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "find": "if rest.is_empty() { Ok(()) } else { Err(FieldError::Trailing) }",
+          "replace": "if rest.len() <= 1 { Ok(()) } else { Err(FieldError::Trailing) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "length_prefix_includes_header": {
+      "defect": "The byte count measures the encoded prefix instead of the body.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "varint::append(out, value.len() as u64);",
+          "replace": "let len = out.len() as u64;\n    varint::append(out, len);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_fit_is_truncated": {
+      "defect": "Reject a final field that occupies exactly the available bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "if size > data.len() as u64 { return None; }",
+          "replace": "if size >= data.len() as u64 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_extra_empty_field_follows_the_rows": {
+      "defect": "Append an extra empty occurrence after the last row.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "    out\n}",
+          "replace": "    append(&mut out, tag, &[]);\n    out\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_reader_discards_the_next_field": {
+      "defect": "Decoding consecutive rows discards the suffix under the next tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "find": "    Some((values, rest))\n",
+          "replace": "    Some((values, &[]))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/submessage.rs",
+          "function": "unpack",
           "category": "postcondition not satisfied"
         }
       ]
