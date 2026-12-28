@@ -2709,7 +2709,7 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a database asked for by id that is not served is told as not covered",
-                "FirstRead::Missing => {\n                        not_covered.insert(database);",
+                "FirstRead::Missing => {\n                    not_covered.insert(database);",
                 "FirstRead::Missing => {",
             ),
             (

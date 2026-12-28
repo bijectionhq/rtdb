@@ -11,6 +11,7 @@ use rtdb_pool_feed::{
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use pool_feed_step::FirstRead;
 use super::*;
 use super::head_reads::{HeadRead, held_point};
 use crate::protocol::renewed::RENEWAL_PATIENCE;
@@ -255,12 +256,14 @@ fn followed_database(held: &HeldCursor) -> Option<uuid::Uuid> {
 impl HeadSweep {
     /// Returns once the feed can no longer go on, having sent why.
     async fn run(self) {
-        use pool_feed_step::FirstRead;
-
         let Some(watch) = self.node.pool_watch.as_ref() else {
             let _ = self.tx.send(Err(Reason::Unavailable(Empty {}))).await;
             return;
         };
+        self.run_sweeps(watch).await;
+    }
+
+    async fn run_sweeps(&self, watch: &PoolWatch) {
         let mut seen = BTreeMap::<uuid::Uuid, HeadReads>::new();
         // The databases asked for by id that the reader was told are not covered.
         let mut told = BTreeSet::new();
@@ -271,59 +274,83 @@ impl HeadSweep {
                 due = due.saturating_add(HEAD_READ_PERIOD).max(watch.monotonic.now());
                 watch.monotonic.sleep_until(due).await;
             }
-            let Round { followed, unproved, unheld } = self.begin(watch).await;
-            let unproved = &unproved;
-            // A change that named one took the statement back.
-            told.retain(|database| !followed.contains(database));
-            let sweep = &self;
-            seen.retain(|database, _| followed.contains(database));
-            let mut not_covered = BTreeSet::new();
-            let mut heads = stream::iter(unheld)
-                .map(|database| async move { (database, sweep.read_covered(watch, database).await) })
-                .buffer_unordered(HEAD_READS_IN_FLIGHT);
-            while let Some((database, head)) = heads.next().await {
-                match pool_feed_step::first_read(head, told.contains(&database)) {
-                    FirstRead::Open(change) => {
-                        told.remove(&database);
-                        if !self.open(watch, database, change).await {
-                            return;
-                        }
-                    }
-                    FirstRead::Missing => {
-                        not_covered.insert(database);
-                    }
-                    FirstRead::Retry => {}
-                }
-            }
-            drop(heads);
-            let mut heads = stream::iter(followed)
-                .map(|database| async move {
-                    let head = if unproved.contains(&database) {
-                        sweep.read_covered(watch, database).await
-                    } else {
-                        sweep.node.access.read_feed_head(&watch.pool, database).await
-                    };
-                    (database, head)
-                })
-                .buffer_unordered(HEAD_READS_IN_FLIGHT);
-            while let Some((database, change)) = heads.next().await {
-                if pool_feed_step::report_missing(matches!(change, Ok(None)), self.by_id.contains(&database)) {
-                    not_covered.insert(database);
-                }
-                if !self.settle(watch, database, change, seen.entry(database).or_default()).await {
-                    return;
-                }
-            }
-            drop(heads);
-            // All at once, so the time of an answer does not tell which of the reasons it has.
-            if !self.tell_not_covered(watch, not_covered.iter().copied().collect()).await {
-                return;
-            }
-            told.extend(not_covered);
-            if !self.claim(watch).await {
+            if !self.sweep_round(watch, &mut seen, &mut told).await {
                 return;
             }
         }
+    }
+
+    /// Batch missing ids so the time of an answer does not disclose the reason for an absence.
+    async fn sweep_round(
+        &self, watch: &PoolWatch, seen: &mut BTreeMap<uuid::Uuid, HeadReads>, told: &mut BTreeSet<uuid::Uuid>,
+    ) -> bool {
+        let Round { followed, unproved, unheld } = self.begin(watch).await;
+        // A change that named one took the statement back.
+        told.retain(|database| !followed.contains(database));
+        seen.retain(|database, _| followed.contains(database));
+        let mut not_covered = BTreeSet::new();
+        if !self.open_requested(watch, unheld, told, &mut not_covered).await {
+            return false;
+        }
+        if !self.refresh_followed(watch, followed, &unproved, seen, &mut not_covered).await {
+            return false;
+        }
+        if !self.tell_not_covered(watch, not_covered.iter().copied().collect()).await {
+            return false;
+        }
+        told.extend(not_covered);
+        self.claim(watch).await
+    }
+
+    async fn open_requested(
+        &self, watch: &PoolWatch, unheld: BTreeSet<uuid::Uuid>, told: &mut BTreeSet<uuid::Uuid>,
+        not_covered: &mut BTreeSet<uuid::Uuid>,
+    ) -> bool {
+        let sweep = self;
+        let mut heads = stream::iter(unheld)
+            .map(|database| async move { (database, sweep.read_covered(watch, database).await) })
+            .buffer_unordered(HEAD_READS_IN_FLIGHT);
+        while let Some((database, head)) = heads.next().await {
+            match pool_feed_step::first_read(head, told.contains(&database)) {
+                FirstRead::Open(change) => {
+                    told.remove(&database);
+                    if !self.open(watch, database, change).await {
+                        return false;
+                    }
+                }
+                FirstRead::Missing => {
+                    not_covered.insert(database);
+                }
+                FirstRead::Retry => {}
+            }
+        }
+        true
+    }
+
+    async fn refresh_followed(
+        &self, watch: &PoolWatch, followed: BTreeSet<uuid::Uuid>, unproved: &BTreeSet<uuid::Uuid>,
+        seen: &mut BTreeMap<uuid::Uuid, HeadReads>, not_covered: &mut BTreeSet<uuid::Uuid>,
+    ) -> bool {
+        let sweep = self;
+        let mut heads = stream::iter(followed)
+            .map(|database| async move {
+                let head = if unproved.contains(&database) {
+                    sweep.read_covered(watch, database).await
+                } else {
+                    sweep.node.access.read_feed_head(&watch.pool, database).await
+                };
+                (database, head)
+            })
+            .buffer_unordered(HEAD_READS_IN_FLIGHT);
+        while let Some((database, change)) = heads.next().await {
+            if pool_feed_step::report_missing(matches!(change, Ok(None)), self.by_id.contains(&database)) {
+                not_covered.insert(database);
+            }
+            if !self.settle(watch, database, change, seen.entry(database).or_default()).await {
+                return false;
+            }
+        }
+        true
     }
 
     /// Ends a sweep, and tells the reader at once when it is complete further than it was told. Returns whether

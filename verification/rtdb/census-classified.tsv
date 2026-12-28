@@ -1939,9 +1939,13 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	begin	
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	deliver_head	shell	reserves memory and delivers changes at the held position
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	feed_end_refusal	shell	maps each keeper ending to its directory feed fault and forwards feed_reason with Unavailable for an exhausted keeper
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	followed_database	shell	decodes ids of cursors that can still advance
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	open_requested	shell	Dispatches bounded covered reads through first_read and opens the returned changes.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	read_covered	shell	reads the pool head only after covered_birth returns a key inside the requested feed intervals
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	refresh_followed	shell	Reads resumed cursors under coverage, batches report_missing results and settles each held cursor.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	refuse_head	shell	sends the terminal refusal and ends the sweep
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	run	shell	schedules bounded reads of unheld and followed ids, dispatches first_read and report_missing, and delivers a single batch of new absences before the sweep claim
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	run	shell	Starts the feed with the configured watch or reports its absence on the reply channel.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	run_sweeps	shell	Uses read_immediately to start the periodic bounded head reads and stops when the feed closes.
+rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	sweep_round	shell	Reconciles the held snapshot, reads both sets, then delivers all missing ids together before claiming the sweep.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	sweep_start	shell	samples the watch clock and verifier spread
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	until_refused	shell	Forwards the received item and cancellation guard to pool_feed_step::receive.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs	changed	shell	passes each part of a change to its own function in order
