@@ -40763,26 +40763,20 @@ rust/crates/unit-store/src/lineage/unread.rs	incident_key	shell	formats the disp
 rust/crates/unit-store/src/lineage/unread.rs	of	shell	reads the incident and checks the database named by the record
 rust/crates/unit-store/src/lineage/unread.rs	read_record	shell	fetches a tagged value and decodes the checked frame
 rust/crates/unit-store/src/lineage/unread.rs	record	shell	writes all promised relative flags before the incident
-rust/crates/unit-store/src/lineage/unread.rs	rests_on_a_statement	shell	checks destroyed store counts only for stored-nowhere evidence
 rust/crates/unit-store/src/lineage/unread.rs	write	shell	stores one disposal record with its format and key
 rust/crates/unit-store/src/lineage/unread.rs	write_record	shell	frames the record and issues a create or conditional replacement only for a changed value
 rust/crates/unit-store/src/memory.rs	default	shell	gives back what new answers
 rust/crates/unit-store/src/memory.rs	new	shell	opens a new memory leaf and a writer over it
-rust/crates/unit-store/src/memory.rs	publisher	shell	leaves the publication database to the default rule
-rust/crates/unit-store/src/memory.rs	publisher	shell	names the nil database for publisher_for
-rust/crates/unit-store/src/memory.rs	publisher_for	shell	opens a genesis writer of the database under a new publication keyring
-rust/crates/unit-store/src/memory.rs	publisher_for	shell	uses the selected database and confines the publication to its lineage
+rust/crates/unit-store/src/memory.rs	publisher	shell	passes no database to publisher_for so memory_step::writer_database supplies the default
+rust/crates/unit-store/src/memory.rs	publisher_for	shell	tags a genesis writer with memory_step::writer_database and confines publication to the given lineage
 rust/crates/unit-store/src/memory.rs	put	shell	passes the bytes to put_unit; open callees: put_unit (unit-store/src/unit_store.rs)
 rust/crates/unit-store/src/memory.rs	reader	shell	opens another reader of the same leaf
-rust/crates/unit-store/src/memory.rs	retire	shell	erases the family key and propagates the retirement result
-rust/crates/unit-store/src/memory.rs	retire	shell	one erase of the key; open callees: erase (unit-store/src/retirement.rs)
-rust/crates/unit-store/src/memory.rs	stage_recovery_image	shell	writes each selected image unit and records its ordered pair of seals before publishing
-rust/crates/unit-store/src/memory.rs	stage_recovery_image	shell	writes each unit of the image and maps its certified digest to the staged one
+rust/crates/unit-store/src/memory.rs	retire	shell	erases the key in its family space and passes the result to memory_step::retired
+rust/crates/unit-store/src/memory.rs	stage_recovery_image	shell	writes the units selected by first_unit and following_unit and records each pair from recovery_seals before publishing the keys
 rust/crates/unit-store/src/memory.rs	units	shell	opens a new memory leaf under keyrings in memory
 rust/crates/unit-store/src/memory.rs	units_and_retirement	shell	opens a new memory leaf and keeps its right to delete
 rust/crates/unit-store/src/memory.rs	units_of	shell	opens the leaf under the given keyrings
-rust/crates/unit-store/src/memory.rs	writer	shell	names the nil database for the memory writer
-rust/crates/unit-store/src/memory.rs	writer	shell	opens a default publisher on a new memory leaf
+rust/crates/unit-store/src/memory.rs	writer	shell	opens a publisher on a fresh memory leaf or borrows the writer already held by MemoryUnits
 rust/crates/unit-store/src/memory.rs	writer_for	shell	gives new units and the database to publisher_for
 rust/crates/unit-store/src/page_view.rs	base	shell	the unit that a source names, or that its view is of
 rust/crates/unit-store/src/page_view.rs	key	shell	numbered and the verified overlay::write decide; encodes the key
@@ -40843,12 +40837,9 @@ rust/crates/unit-store/src/publication.rs	commit	shell	keeps the dependencies of
 rust/crates/unit-store/src/publication.rs	covers	shell	shares_admission_mount decides; open callees: shares_admission_mount (unit-store/src/retirement.rs)
 rust/crates/unit-store/src/publication.rs	erase_job	shell	a tag of the job at a position
 rust/crates/unit-store/src/publication.rs	erase_job_leased	shell	a tag of a job with an end that it renews
-rust/crates/unit-store/src/publication.rs	existing_immutable_unit	shell	answer_step decides whether the object is the caller's; reads its bytes where no digest is listed
 rust/crates/unit-store/src/publication.rs	fresh_tracked	shell	copies the tag with an empty set of claims
 rust/crates/unit-store/src/publication.rs	issuer	shell	the issuer of a job
 rust/crates/unit-store/src/publication.rs	new	shell	keeps_claims decides whether the tag tracks its claims
-rust/crates/unit-store/src/publication.rs	publish_fork_staged_bytes	shell	passes the digest and the size of the bytes to publish_fork_staged; open callees: publish_fork_staged (this file)
-rust/crates/unit-store/src/publication.rs	publish_fork_staged_file	shell	passes the spool to publish_fork_staged; open callees: publish_fork_staged (this file)
 rust/crates/unit-store/src/publication.rs	release_all	shell	deletes each recorded claim, for a test
 rust/crates/unit-store/src/publication.rs	release_landed	shell	leaves out the objects of an unknown outcome
 rust/crates/unit-store/src/publication.rs	release_objects	shell	deletes the recorded claims on the given objects
@@ -41063,7 +41054,6 @@ rust/crates/unit-store/src/unit_store.rs	put	shell	dispatches on the key family;
 rust/crates/unit-store/src/unit_store.rs	put_in_space	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	put_register	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	put_sealed	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/unit-store/src/unit_store.rs	put_sealed_file	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	put_space_of	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	put_unit	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	put_unit_scratch	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
@@ -41103,7 +41093,6 @@ rust/crates/unit-store/src/unit_store.rs	sealed_family	shell	KeyFamily::of and s
 rust/crates/unit-store/src/unit_store.rs	sealer	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	sealing_flags	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	send_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
-rust/crates/unit-store/src/unit_store.rs	settle_fork_upload	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	ship_copy	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	ship_recovery_loaded	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
 rust/crates/unit-store/src/unit_store.rs	ship_recovery_object	shell	delegates pure storage transitions to verified unit_store_step and answer_step/copy_trust/digest_step/unit
