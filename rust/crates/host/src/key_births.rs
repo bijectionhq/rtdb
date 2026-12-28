@@ -59,7 +59,7 @@ impl ControlKeyBirths {
         let feed = rtdb_log::feed_key::at_birth(&named.value.feed_key, database.0);
         // The principal's stable actor alone fixes the namespace, so a binding made under another grant, label set or
         // credential of the same actor names this one.
-        let namespace = principal.receipt_namespace();
+        let namespace = principal.receipt_owner();
         let (position, place) = if let Some(anchor) = anchor {
             let directory = self.directory(database).await?;
             (directory.position(), directory.anchor(Some(anchor))?)
@@ -73,7 +73,7 @@ impl ControlKeyBirths {
     /// The principal as Control is to know it.
     fn caller(&self, principal: &Principal) -> Result<KeyCaller> {
         let realm = CellName::try_from(self.cell.as_str().to_owned())?;
-        principal.tenant_member().and_then(|member| KeyCaller::of(&realm, member, principal.capability())).ok_or_else(unbindable)
+        principal.tenant_member().and_then(|member| KeyCaller::of(&realm, member, principal.role_session())).ok_or_else(unbindable)
     }
 
     /// The binding of `key` that this principal made. Control keys it by the whole stable actor, so a local name given to
@@ -81,7 +81,7 @@ impl ControlKeyBirths {
     /// database refuses it.
     async fn bound(&self, principal: &Principal, key: &RetryIdentity) -> std::result::Result<Option<ReceiptBirth>, Unserved> {
         let birth = self.control.original_receipt_birth(self.caller(principal)?, key).await?;
-        if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_namespace().into_bytes())?; }
+        if let Some(birth) = &birth { require_incarnation(birth, principal.receipt_owner().into_bytes())?; }
         Ok(birth)
     }
 
@@ -91,7 +91,7 @@ impl ControlKeyBirths {
         let feed = rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0);
         let same_birth = births_step::same_bytes(birth.feed_key(), &feed);
         if !births_step::may_tell(binding.access.admits(principal.tenant_member()), same_birth) { return Err(unknown()); }
-        if let Some(capability) = principal.capability() {
+        if let Some(capability) = principal.role_session() {
             let permit = capability.authorize_database(
                 self.log.scope.pool.name.as_str(), db.0.into_bytes(), birth.feed_key(), binding.access.explicit_ceilings(),
                 RightSet::only(Right::Write), self.wall.now(),
@@ -109,7 +109,7 @@ impl ControlKeyBirths {
     async fn require_successor_access(&self, principal: &Principal, successor: Db, scope: &ScopeFilter) -> Result<()> {
         let binding = self.records.binding(&self.cell, successor).await?.ok_or_else(unknown)?;
         if !binding.access.admits(principal.tenant_member()) { return Err(unknown()); }
-        if let Some(capability) = principal.capability() {
+        if let Some(capability) = principal.role_session() {
             let permit = capability.authorize_database(
                 self.log.scope.pool.name.as_str(), successor.0.into_bytes(),
                 &rtdb_log::feed_key::at_birth(&binding.birth.feed_key, successor.0), binding.access.explicit_ceilings(),
@@ -252,7 +252,7 @@ impl KeyBirths for ControlKeyBirths {
 
     async fn original_receipt(&self, principal: &Principal, key: &RetryIdentity, original: DatabaseId) -> Result<OriginalReceipt> {
         let birth = self.control.original_receipt_birth(self.caller(principal)?, key).await?.ok_or_else(unknown)?;
-        require_incarnation(&birth, principal.receipt_namespace().into_bytes())?;
+        require_incarnation(&birth, principal.receipt_owner().into_bytes())?;
         if birth.database().0 != original.uuid() { return Err(unknown()); }
         let scope = self.disclosure(principal, &birth).await?;
         let lost = self.log.loss_chain(birth.database().0).await?;

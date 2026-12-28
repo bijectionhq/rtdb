@@ -5,7 +5,7 @@ use rtdb_storage_encoding::{hash::Digest as ActorDigest};
 use rtdb_domain::{names::CellName, tenant::{ActorKey, PrincipalIdentity}};
 use sha2::{Digest, Sha256};
 
-use crate::{capability::LabelCoverage, rights::RightSet};
+use crate::{acl::LabelCoverage, rights::RightSet};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod layout;
@@ -63,7 +63,7 @@ pub fn configured_grant(
 }
 
 pub fn credential_digest(cell: &CellName, member: &[u8; 32]) -> ActorDigest {
-    layout::of_authority(TERMINAL_AUTHORITY, cell.as_str().as_bytes(), Authority::Capability(member))
+    layout::of_authority(TERMINAL_AUTHORITY, cell.as_str().as_bytes(), Authority::Role(member))
 }
 
 /// A lifecycle reservation belongs to the stable assigned member and its authenticated actor.
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn a_configured_grant_id_is_stable_and_names_every_coordinate() {
-        use crate::{capability::LabelCoverage, rights::{Right, RightSet}};
+        use crate::{acl::LabelCoverage, rights::{Right, RightSet}};
         let realm = CellName::try_from("east".to_owned()).unwrap();
         let local = PrincipalIdentity::Local { realm: realm.clone(), subject: "service".to_owned(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         let read = RightSet::only(Right::Read);
@@ -175,5 +175,62 @@ mod tests {
             assert_ne!(terminal, candidate);
             assert_ne!(candidate, owner);
         }
+    }
+}
+
+/// A retry key is private to the account incarnation or authenticated subject that issued it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct OwnerId([u8; 32]);
+
+impl OwnerId {
+    fn identity(fields: &[&[u8]]) -> Self {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new_with_prefix(b"rtdb.db/receipt-owner/v1\0");
+        for field in fields {
+            hash.update((field.len() as u64).to_be_bytes());
+            hash.update(field);
+        }
+        Self(hash.finalize().into())
+    }
+
+    pub fn account(name: &str, incarnation: &[u8; 16]) -> Self {
+        Self::identity(&[b"local", name.as_bytes(), incarnation])
+    }
+
+    pub fn member(cell: &rtdb_domain::names::CellName, subject: &[u8; 32]) -> Self {
+        Self::identity(&[b"db", cell.as_str().as_bytes(), subject])
+    }
+
+    pub(crate) fn oidc(issuer: &str, subject: &str) -> Self {
+        Self::identity(&[b"oidc", issuer.as_bytes(), subject.as_bytes()])
+    }
+
+    pub(crate) fn named(name: &str) -> Self { Self::identity(&[b"named", name.as_bytes()]) }
+    pub const fn as_bytes(&self) -> &[u8; 32] { &self.0 }
+    pub const fn into_bytes(self) -> [u8; 32] { self.0 }
+}
+
+#[cfg(test)]
+mod owner_tests {
+    use super::OwnerId;
+    use rtdb_domain::names::CellName;
+    use sha2::{Digest, Sha256};
+
+    fn framed(fields: &[&[u8]]) -> OwnerId {
+        let mut hash = Sha256::new_with_prefix(b"rtdb.db/receipt-owner/v1\0");
+        for field in fields {
+            hash.update((field.len() as u64).to_be_bytes());
+            hash.update(field);
+        }
+        OwnerId(hash.finalize().into())
+    }
+
+    #[test]
+    fn owner_domains_preserve_field_order_and_empty_fields() {
+        let cell = CellName::try_from("west".to_owned()).unwrap();
+        assert_eq!(OwnerId::account("alice", &[7; 16]), framed(&[b"local", b"alice", &[7; 16]]));
+        assert_eq!(OwnerId::member(&cell, &[8; 32]), framed(&[b"db", b"west", &[8; 32]]));
+        assert_eq!(OwnerId::oidc("issuer", ""), framed(&[b"oidc", b"issuer", b""]));
+        assert_eq!(OwnerId::named("issuer"), framed(&[b"named", b"issuer"]));
     }
 }

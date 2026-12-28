@@ -9,7 +9,7 @@
 
 use rtdb_log::{FreshCut, FreshProbe, PoolLog, log_error};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_trust::capability::{AccessTarget, Coverage, LabelCoverage};
+use rtdb_trust::acl::{AccessTarget, Coverage, LabelCoverage};
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
@@ -76,7 +76,7 @@ impl PoolReads {
     /// database is told where it went, or to ask again. Anybody else is told what an unknown name is told.
     pub async fn admit(
         &self, name: &str, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
-        capability: Option<&rtdb_trust::trust_roots::DatabaseSession>,
+        capability: Option<&rtdb_trust::session::DatabaseSession>,
     ) -> Result<(DatabaseId, AttachmentAccess)> {
         let Some(db_id) = self.addressed(name, capability.is_some()).await? else {
             return Err(match self.left(name).await? {
@@ -97,7 +97,7 @@ impl PoolReads {
     }
 
     /// Whether `capability` is one of this pool and reaches `db_id`, born with `birth_key`.
-    fn covers(&self, capability: &rtdb_trust::trust_roots::DatabaseSession, db_id: DatabaseId, birth_key: &[u8]) -> bool {
+    fn covers(&self, capability: &rtdb_trust::session::DatabaseSession, db_id: DatabaseId, birth_key: &[u8]) -> bool {
         step::opens(capability.pool().as_str() == self.pool.as_str(), reaches(capability.coverage(), db_id, birth_key))
     }
 
@@ -116,7 +116,7 @@ impl PoolReads {
     /// stays as long as its disposal waits.
     async fn unserved(
         &self, db: Db, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
-        capability: Option<&rtdb_trust::trust_roots::DatabaseSession>,
+        capability: Option<&rtdb_trust::session::DatabaseSession>,
     ) -> Result<Anomaly> {
         let records = self.registers.control_records();
         let route = self.route_elsewhere(db).await?;

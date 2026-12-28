@@ -159,7 +159,7 @@ fn malformed() -> Anomaly { rtdb_frame_evidence::certificate::Invalid::Malformed
 #[cfg(test)]
 mod tests {
     use rtdb_crypto::Signer as _;
-    use rtdb_trust::capability::PoolSigner;
+    use rtdb_crypto::evidence::PoolSigner;
 
     use super::*;
 

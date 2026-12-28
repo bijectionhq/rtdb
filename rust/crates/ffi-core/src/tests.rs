@@ -5,7 +5,7 @@ use arrow_array::{Array, Int64Array, RecordBatch, StructArray, ffi::from_ffi};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_trust::{Right, RightSet};
+use rtdb_trust::rights::{Right, RightSet};
 use super::*;
 
 /// # Safety

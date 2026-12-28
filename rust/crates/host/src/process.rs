@@ -506,7 +506,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
         &self, name: &str, database: rtdb_storage_encoding::coord::DatabaseId, principal: &rtdb_auth::Principal,
     ) -> Result<()> {
         let agent = self.agent()?;
-        let (current, _) = agent.residency().reads().admit(name, principal.tenant_member(), principal.capability()).await?;
+        let (current, _) = agent.residency().reads().admit(name, principal.tenant_member(), principal.role_session()).await?;
         if !step::still_serves(u128::from_be_bytes(current.0), u128::from_be_bytes(database.0)) {
             return Err(Anomaly::gone("The followed database no longer serves under this name"));
         }
@@ -526,7 +526,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
         }
         let agent = self.agent()?;
         let reads = agent.residency().reads();
-        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.role_session()).await?;
         let qos_lease = self.qos.admit_request(db_id)?;
         if self.demand.place(&origin, db_id, self.monotonic.now()) == ReadPlace::Pool
             && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await
@@ -545,7 +545,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
     ) -> Result<Option<rtdb_adapter_services::data::adapter::SuspendedReader>> {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
-        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.role_session()).await?;
         let qos_lease = self.qos.admit_request(db_id)?;
         let feed_key = reads.feed_key(db_id).await?;
         let (handle, head) = reads.suspended_read(db_id).await?;
@@ -566,12 +566,12 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
         let agent = self.agent()?;
         use rtdb_adapter_services::data::adapter::{WriterPurpose, WriterTarget};
         let reads = agent.residency().reads();
-        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.role_session()).await?;
         let qos_lease = self.qos.admit_request(db_id)?;
         if purpose == WriterPurpose::Erasure {
             principal.revalidate(rtdb_value::timestamp::Timestamp(self.wall.now().as_micros())).await?;
             principal.require_erasure(name)?;
-            if let Some(capability) = principal.capability() {
+            if let Some(capability) = principal.role_session() {
                 let birth_key = reads.feed_key(db_id).await?;
                 capability.authorize_database(self.pool.as_str(), db_id.0, &birth_key, access.explicit_ceilings(),
                     rtdb_auth::RightSet::only(rtdb_auth::Right::Erase), self.wall.now())?;
@@ -667,7 +667,7 @@ impl AdapterIngress for PoolGrpc {
 #[cfg(not(feature = "servers"))]
 struct CellTrustRoots {
     cell: String,
-    roots: Arc<rtdb_trust::trust_roots::TrustRootFreshness>,
+    roots: Arc<rtdb_auth::policy_cache::PolicyCache>,
 }
 
 #[cfg(not(feature = "servers"))]
@@ -679,19 +679,19 @@ impl std::fmt::Debug for CellTrustRoots {
 
 #[cfg(not(feature = "servers"))]
 #[async_trait::async_trait]
-impl rtdb_auth::TrustRootLookup for CellTrustRoots {
-    async fn roots_for(
-        &self, cell: &str, versions: rtdb_trust::capability::RootVersions,
-    ) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+impl rtdb_auth::PolicyLookup for CellTrustRoots {
+    async fn policy_for(
+        &self, cell: &str, versions: rtdb_trust::policy::PolicyVersions,
+    ) -> Result<Arc<rtdb_auth::policy_cache::PolicyCache>> {
         if cell != self.cell {
-            return Err(rtdb_trust::trust_roots::unavailable());
+            return Err(rtdb_trust::policy::unavailable());
         }
         self.roots.for_version(versions).await
     }
 
     fn require_policy(&self, cell: &str, digest: &[u8; 32]) -> Result<()> {
         if cell != self.cell {
-            return Err(rtdb_trust::trust_roots::unavailable());
+            return Err(rtdb_trust::policy::unavailable());
         }
         self.roots.observed()?.require_policy(digest)
     }
@@ -944,7 +944,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let parent_roots = root_resolver(&settings.logs)?;
                 let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
                 let grants = rtdb_cell_registers::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
-                let roots = rtdb_trust::trust_roots::signer_watch::SignerWatch::with_proof_clock(
+                let roots = rtdb_auth::policy_cache::signer_watch::SignerWatch::with_proof_clock(
                     crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
@@ -1440,10 +1440,10 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
             )
         })?;
         let (db_id, access) = reads
-            .admit(database, principal.tenant_member(), principal.capability())
+            .admit(database, principal.tenant_member(), principal.role_session())
             .await
             .map_err(|_| rtdb_session::catalog_not_admitted())?;
-        let reader_scope = if let Some(capability) = principal.capability() {
+        let reader_scope = if let Some(capability) = principal.role_session() {
             if capability.cell() != &self.cell {
                 return Err(rtdb_session::catalog_not_admitted());
             }
@@ -1530,7 +1530,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for StatelessAnalytica
         let starting = || Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting");
         let reads = self.reads.get().ok_or_else(starting)?;
         let views = self.views.get().ok_or_else(starting)?;
-        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.role_session()).await?;
         let feed_key = reads.feed_key(db_id).await?;
         let (hosted, view) = views
             .open_cut_view(db_id, rtdb_cell::cut_views::HeadSelector::Latest)
@@ -1560,7 +1560,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for StatelessAnalytica
     ) -> Result<()> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting"))?;
-        let (current, _) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let (current, _) = reads.admit(name, principal.tenant_member(), principal.role_session()).await?;
         if !step::still_serves(u128::from_be_bytes(current.0), u128::from_be_bytes(database.0)) {
             return Err(Anomaly::gone("The followed database no longer serves under this name"));
         }
@@ -1620,7 +1620,7 @@ async fn stateless_analytical_node(
                 let grants = rtdb_cell_registers::grant_roots::GrantSource::new(
                     settings.registers.directory().shared().clone(), cell.clone(), pool.clone(),
                 );
-                let roots = rtdb_trust::trust_roots::signer_watch::SignerWatch::with_proof_clock(
+                let roots = rtdb_auth::policy_cache::signer_watch::SignerWatch::with_proof_clock(
                     crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;

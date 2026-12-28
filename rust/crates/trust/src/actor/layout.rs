@@ -35,7 +35,7 @@ pub(super) struct Grant<'a> {
 /// The credential or grant that an event was committed under.
 pub(super) enum Authority<'a> {
     Configured(&'a [u8; 32]),
-    Capability(&'a [u8; 32]),
+    Role(&'a [u8; 32]),
     Development(&'a [u8; 32]),
 }
 
@@ -63,7 +63,7 @@ pub(super) open spec fn grant_layout(grant: Grant<'_>) -> Seq<u8> {
 pub(super) open spec fn authority_layout(cell: Seq<u8>, authority: Authority<'_>) -> Seq<u8> {
     match authority {
         Authority::Configured(id) => tagged_layout(0u8, framed_layout(cell) + id@),
-        Authority::Capability(id) => tagged_layout(1u8, framed_layout(cell) + id@),
+        Authority::Role(id) => tagged_layout(1u8, framed_layout(cell) + id@),
         Authority::Development(id) => tagged_layout(2u8, framed_layout(cell) + id@),
     }
 }
@@ -139,7 +139,7 @@ pub(super) fn of_authority(domain: &[u8], cell: &[u8], authority: Authority<'_>)
     let mut input = Framing::new(domain);
     let id = match &authority {
         Authority::Configured(id) => { input.tag(0); *id }
-        Authority::Capability(id) => { input.tag(1); *id }
+        Authority::Role(id) => { input.tag(1); *id }
         Authority::Development(id) => { input.tag(2); *id }
     };
     input.bytes(cell);

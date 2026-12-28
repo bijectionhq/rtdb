@@ -1,7 +1,7 @@
-use rtdb_trust::trust_roots::DatabaseSession;
+use rtdb_trust::session::DatabaseSession;
 use rtdb_cell::head_access::{Incarnation, IncarnationFloors};
 use rtdb_history::attachment::access::AttachmentAccess;
-use rtdb_trust::{capability::{AccessTarget, LabelCoverage}, rights::Right};
+use rtdb_trust::{acl::{AccessTarget, LabelCoverage}, rights::Right};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod footprint_step;
@@ -20,7 +20,7 @@ impl FootprintGrant<'_> {
     fn release(self, renewed: Renewed<'_>, binding: &Binding) -> Reply<()> {
         match self {
             Self::Capability { watch, .. } => {
-                let capability = renewed.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
+                let capability = renewed.role_session().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
                 let key = rtdb_log::feed_key::at_birth(&binding.feed_key, binding.database.uuid());
                 let (sampled, now) = (watch.monotonic.now(), watch.wall.now());
                 capability.authorize_footprint(&binding.pool, *binding.database.uuid().as_bytes(), &key, now)
@@ -46,7 +46,7 @@ impl BoundHeads {
     pub(crate) fn footprint_right(&self) -> Reply<()> { self.footprint_grant().map(|_| ()) }
 
     fn footprint_grant(&self) -> Reply<FootprintGrant<'_>> {
-        let Some(capability) = self.principal.capability() else {
+        let Some(capability) = self.principal.role_session() else {
             if !self.principal.reads_some_footprint().map_err(|error| refusal(&error))? {
                 return Err(Reason::Unauthorized(Default::default()));
             }
@@ -170,7 +170,7 @@ impl NodeHeads {
 
 /// What seals a database's restorable floors for one admitted call: the pool signer of its capability's pool, or the
 /// local pool's signer for a configured principal when the deployment has one.
-pub struct FloorsSealer(Option<(String, String, Arc<rtdb_trust::capability::PoolSigner>)>);
+pub struct FloorsSealer(Option<(String, String, Arc<rtdb_crypto::evidence::PoolSigner>)>);
 
 impl FloorsSealer {
     fn of(grant: FootprintGrant<'_>, pool_watch: Option<&pool_watch::PoolWatch>) -> Reply<Self> {

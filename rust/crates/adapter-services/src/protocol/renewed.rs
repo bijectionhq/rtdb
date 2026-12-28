@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bijection_effects::{Monotonic, WallClock, WallTime};
 use rtdb_auth::Principal;
-use rtdb_trust::trust_roots::DatabaseSession;
+use rtdb_trust::session::DatabaseSession;
 use rtdb_value::error::Result;
 use rtdb_value::timestamp::Timestamp;
 
@@ -34,7 +34,7 @@ impl<'a> Renewed<'a> {
         let patience_us = retry_micros(patience.as_micros());
         let started = monotonic.now();
         loop {
-            if let Some(capability) = principal.capability() {
+            if let Some(capability) = principal.role_session() {
                 capability.check(wall.now())?;
             }
             let asked = Self::once(principal, wall.now()).await.map(drop);
@@ -50,7 +50,7 @@ impl<'a> Renewed<'a> {
 
     pub(crate) fn principal(&self) -> &'a Principal { self.principal }
 
-    pub(crate) fn capability(&self) -> Option<&'a DatabaseSession> { self.principal.capability() }
+    pub(crate) fn role_session(&self) -> Option<&'a DatabaseSession> { self.principal.role_session() }
 }
 
 #[cfg(test)]

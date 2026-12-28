@@ -1,7 +1,7 @@
-//! The access bits of an assigned chain, and which rights they leave of a leaf.
+//! The access bits of an assigned role, and which rights they leave of a role.
 //!
-//! An access gives no right. It keeps a right of the leaf only where the matching bit is signed too. A right that waits for a
-//! birth applies only where the birth names it. The Verus area `leaf_rights` proves both, right by right.
+//! An access gives no right. It keeps a right of the role only where the matching bit is signed too. A right that waits for a
+//! birth applies only where the birth names it. The Verus area `role_rights` proves both, right by right.
 
 #![allow(unexpected_cfgs)]
 
@@ -47,7 +47,7 @@ impl Access {
     pub closed spec fn mask(self) -> u16 { self.0 }
 }
 
-/// The access bit without which an assigned chain does not keep `right` on a database. A right that is none on a database has no bit.
+/// The access bit without which an assigned role does not keep `right` on a database. A right that is none on a database has no bit.
 pub open spec fn bit_of(right: Right) -> u16 {
     match right {
         Right::Read | Right::ReadFootprint | Right::ReadProtected => 1,
@@ -60,7 +60,7 @@ pub open spec fn bit_of(right: Right) -> u16 {
 
 pub open spec fn keeps(bits: u16, right: Right) -> bool { bits & bit_of(right) != 0 }
 
-/// What a leaf may do on a database as far as its access goes: only an assigned chain has one.
+/// What a role may do on a database as far as its access goes: only an assigned role has one.
 pub open spec fn kept(access: Option<Access>, right: Right) -> bool {
     match access { Some(access) => keeps(access.mask(), right), None => true }
 }
@@ -101,13 +101,13 @@ impl Access {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admitted(self.mask(), verb)))]
     pub const fn admits(self, verb: AccessVerb) -> bool { access_step::admits(self.0, verb) }
 
-    /// Whether this access admits the lifecycle `verb` for a chain of this `reach` with these signed `rights`.
+    /// Whether this access admits the lifecycle `verb` for a role of this `reach` with these signed `rights`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lifecycle_admitted(reach, rights.mask(), self.mask(), verb)))]
     pub(crate) const fn admits_lifecycle(self, reach: Reach, rights: RightSet, verb: AccessVerb) -> bool {
         access_step::lifecycle_admits(reach, rights.bits(), self.0, verb)
     }
 
-    /// Whether this access holds the lifecycle `verb` for a chain with these signed `rights`, over whatever it covers.
+    /// Whether this access holds the lifecycle `verb` for a role with these signed `rights`, over whatever it covers.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == held(rights.mask(), self.mask(), verb)))]
     pub(crate) const fn holds_lifecycle(self, rights: RightSet, verb: AccessVerb) -> bool {
         access_step::lifecycle_holds(rights.bits(), self.0, verb)
@@ -154,26 +154,26 @@ impl Access {
     }
 }
 
-/// What a request asks of a leaf without naming a birth.
+/// What a request asks of a role without naming a birth.
 #[derive(Clone, Copy)]
 pub(crate) enum Asked {
-    /// Something that the leaf does not cover.
+    /// Something that the role does not cover.
     Beyond,
     Feed,
     /// A database, a pool or the cell.
     Other,
 }
 
-/// What a verified leaf holds: the rights that were signed, its access, and which of the rights wait for a birth.
+/// What a verified role holds: the rights that were signed, its access, and which of the rights wait for a birth.
 #[derive(Clone, Copy)]
-pub(crate) struct LeafRights {
+pub(crate) struct RoleRights {
     pub(crate) signed: RightSet,
     pub(crate) access: Option<Access>,
     pub(crate) gated: RightSet,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl LeafRights {
+impl RoleRights {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures forall|right: Right| #[trigger] out.holds(right) <==> rights.holds(right) && kept(self.access, right),
     ))]
@@ -184,13 +184,13 @@ impl LeafRights {
         }
     }
 
-    /// Every right that the leaf holds at some birth. It answers whether an actor can have a right at all, and grants none.
+    /// Every right that the role holds at some birth. It answers whether an actor can have a right at all, and grants none.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures forall|right: Right| #[trigger] out.holds(right) <==> self.signed.holds(right) && kept(self.access, right),
     ))]
     pub(crate) const fn at_some_birth(self) -> RightSet { self.within_access(self.signed) }
 
-    /// The rights at a birth that extends Erase or Export to the key of the chain, or neither. A gated right applies only where
+    /// The rights at a birth that extends Erase or Export to the key of the role, or neither. A gated right applies only where
     /// the birth extends exactly this one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures forall|right: Right| #[trigger] out.holds(right) <==> {
@@ -206,7 +206,7 @@ impl LeafRights {
         self.within_access(self.signed.without(waiting))
     }
 
-    /// The rights on what is asked without a birth. What the leaf does not cover gets none, and no gated right applies.
+    /// The rights on what is asked without a birth. What the role does not cover gets none, and no gated right applies.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             asked is Beyond ==> forall|right: Right| !#[trigger] out.holds(right),
@@ -223,19 +223,6 @@ impl LeafRights {
             (Asked::Beyond, _) => RightSet::empty(),
             (Asked::Feed, Some(access)) => access.feed_rights(rights),
             (Asked::Feed | Asked::Other, _) => self.within_access(rights),
-        }
-    }
-
-    /// Whether the leaf retires a pool that its ceiling names. The leaf covers the whole cell, holds that very right, and under
-    /// the assignment root the access Recover too. It asks for no other right, so it needs no word on what waits for a birth.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (names_pool && whole_cell && signed.holds(Right::RetirePool)
-            && (access matches Some(access) ==> access.mask() & 8 != 0)),
-    ))]
-    pub(crate) const fn retires_pool(signed: RightSet, access: Option<Access>, names_pool: bool, whole_cell: bool) -> bool {
-        names_pool && whole_cell && signed.contains(Right::RetirePool) && match access {
-            Some(access) => access.0 & access_step::RECOVER != 0,
-            None => true,
         }
     }
 }

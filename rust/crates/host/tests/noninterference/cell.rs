@@ -14,17 +14,16 @@ use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_crypto::{ConnectionProof, signed::Signed};
 use bijection_effects::{WallClock, WallTime};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_trust::{
-    capability::{
-        DatabaseToken, Coverage, DatabaseClaims, PoolCeiling, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet,
-    },
-    trust_roots::TrustRootFreshness,
-};
+use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
+use rtdb_trust::acl::{Coverage, PoolCeiling};
+use rtdb_crypto::evidence::PoolSigner;
+use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot};
+use rtdb_auth::policy_cache::PolicyCache;
 use rtdb_value::{
     timestamp::Timestamp,
 };
 use rtdb_domain::{
-    names::{CellName, PoolName, RootId},
+    names::{CellName, PoolName},
     tenant::{PrincipalIdentity, DatabaseAudience},
 };
 
@@ -62,14 +61,13 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let visitor_key = [22; 32];
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     let issuer = PoolSigner::new(1, &[19; 32]);
-    let root = RootId::try_from("assignment".to_owned()).unwrap();
-    let roots = RootSet::genesis()
+    let roots = CellPolicySnapshot::genesis()
         .with_issuer(&rtdb_trust::access::AssignmentRoot::new(issuer.slot().key().clone()))
         .unwrap();
     let monotonic = rtdb_effects::system::monotonic();
-    let current = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+    let current = Arc::new(PolicyCache::new(Arc::clone(&monotonic)));
     current.install(
-        PoolRoots::new(realm.clone(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()),
+        PoolPolicy::new(realm.clone(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None).in_stream(rtdb_trust::policy::PolicyStream::new([9; 32], [9; 16]).unwrap()),
         rtdb_effects::HeldSince::now(&monotonic),
     );
     let wall: Arc<dyn WallClock> = Arc::new(flight_support::ManualClock(500_000_000.into()));
@@ -86,8 +84,6 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         let leaf = DatabaseClaims {
             pool_ceiling: PoolCeiling::CellWide,
             cell: realm.clone(),
-            root: RootRef::Operator(root.clone()),
-            root_version: 1,
             issued_at: rtdb_value::timestamp::Timestamp(now.as_micros()),
             subject_key,
             coverage: Coverage::Cell,

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{Authenticator, Principal, TrustRootLookup};
+use crate::{Authenticator, Principal, PolicyLookup};
 use bijection_effects::WallTime;
 use rtdb_value::error::Result;
 
@@ -8,22 +8,12 @@ use rtdb_value::error::Result;
 #[derive(Clone)]
 pub struct BearerAdmission {
     authenticator: Arc<Authenticator>,
-    roots: Arc<dyn TrustRootLookup>,
+    roots: Arc<dyn PolicyLookup>,
 }
 
 impl BearerAdmission {
-    pub fn new(authenticator: Arc<Authenticator>, roots: Arc<dyn TrustRootLookup>) -> Self {
+    pub fn new(authenticator: Arc<Authenticator>, roots: Arc<dyn PolicyLookup>) -> Self {
         Self { authenticator, roots }
-    }
-
-    /// Reads the listener's own pool roots for a separately authenticated member read.
-    pub async fn member_grant_roots(
-        &self, raw: &[u8],
-    ) -> Result<(rtdb_trust::capability::DatabaseToken, Arc<rtdb_trust::trust_roots::TrustRootFreshness>)> {
-        let chain = rtdb_trust::capability::DatabaseToken::decode_cbor(raw)?;
-        let versions = rtdb_trust::capability::RootVersions::default();
-        let roots = self.roots.roots_for(chain.cell().as_str(), versions).await?;
-        Ok((chain, roots))
     }
 
     pub async fn admit(&self, token: &[u8], now: WallTime) -> Result<Arc<Principal>> {

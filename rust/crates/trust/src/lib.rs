@@ -10,16 +10,13 @@ pub mod access;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod access_step;
 pub mod actor;
-pub mod admin;
 pub mod authorization;
-pub mod capability;
+pub mod acl;
+pub mod policy;
 pub mod operator;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operator_step;
 pub mod principal;
-pub mod receipt_namespace;
 pub mod rights;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod root_watch;
-pub mod trust_roots;
+pub mod session;
 pub mod errors;

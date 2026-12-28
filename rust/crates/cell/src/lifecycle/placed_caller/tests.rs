@@ -6,10 +6,12 @@ use rtdb_crypto::signed::Signed;
 use rtdb_domain::names::RootId;
 use rtdb_history::lineage::BirthStatement;
 use rtdb_store::register::RegisterStore;
+use rtdb_trust::acl::{Coverage, LabelCoverage, PoolCeiling};
+use rtdb_auth::token::DatabaseClaims;
+use rtdb_crypto::evidence::PoolSigner;
 use rtdb_trust::{
-    access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
-    capability::{Coverage, LabelCoverage, DatabaseClaims, PoolCeiling, PoolSigner, RootRef},
-    rights::{Right, RightSet},
+    access::{Access, AssignmentRoot},
+    rights::{Right, RightSet}
 };
 use rtdb_storage_encoding::coord::TerminalCut;
 use rtdb_value::{key_range::KeyRange, timestamp::Timestamp};
@@ -73,7 +75,6 @@ impl Fixture {
     pub(in crate::lifecycle) fn proof(&self, holder: [u8; 32], coverage: Coverage, access: Access, lives_micros: i64) -> CallerProof {
         let leaf = DatabaseClaims {
             pool_ceiling: PoolCeiling::CellWide, cell: self.realm(),
-            root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()), root_version: 1,
             issued_at: rtdb_value::timestamp::Timestamp(self.wall.now().as_micros()), subject_key: holder, rights: RightSet::only(Right::Read), access: Some(access), coverage,
             expires_at: Timestamp(self.wall.now().as_micros() + lives_micros),
         };
@@ -125,7 +126,7 @@ async fn a_node_orders_a_birth_only_as_the_holder_of_a_live_chain_that_admits_it
 
     let refused = [
         fixture.proof(HOLDER, Coverage::Cell, Access::RECOVER, -1),
-        fixture.proof(HOLDER, Coverage::Cell, Access::RECOVER, 2 * rtdb_trust::capability::MAX_LEAF_MICROS),
+        fixture.proof(HOLDER, Coverage::Cell, Access::RECOVER, 2 * rtdb_auth::token::MAX_TOKEN_MICROS),
         fixture.proof(HOLDER, Coverage::Cell, Access::READ, 60_000_000),
         fixture.proof(HOLDER, over(Db(Uuid::from_u128(43)), &[7]), Access::RECOVER, 60_000_000),
         CallerProof { signed_token: Vec::new().into(), ..live.clone() },

@@ -6,7 +6,7 @@
 
 use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
-use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
+use rtdb_crypto::evidence::{PoolSigner, PoolSignerSlot};
 use {rtdb_domain::end_order::{DropOrdered, EndOrder}, rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind, Result}, record_field::fixed, timestamp::Timestamp}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

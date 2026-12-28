@@ -75,7 +75,7 @@ pub struct Grpc {
     /// What `rtdb.admin.v1.Admin` administers databases through; absent, the service is not served.
     pub admin: Option<rtdb_adapter_services::admin::AdminRoutes>,
     /// The trusted issuer for database bearers.
-    pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+    pub trust_roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>,
     /// A cell realm whose recorded configured policy this fixture serves.
     pub configured_realm: Option<rtdb_domain::names::CellName>,
     pub tls: Option<rustls::ServerConfig>,

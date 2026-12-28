@@ -114,15 +114,15 @@ fn read_request(database: &str) -> rtdb_adapter_api::v1::QueryRequest {
 struct NoRootLookup;
 
 #[async_trait::async_trait]
-impl rtdb_auth::TrustRootLookup for NoRootLookup {
-    async fn roots_for(
-        &self, _: &str, _: rtdb_trust::capability::RootVersions,
-    ) -> rtdb_value::error::Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+impl rtdb_auth::PolicyLookup for NoRootLookup {
+    async fn policy_for(
+        &self, _: &str, _: rtdb_trust::policy::PolicyVersions,
+    ) -> rtdb_value::error::Result<Arc<rtdb_auth::policy_cache::PolicyCache>> {
         panic!("a bearer token on an anonymous connection must be refused before looking up trust roots")
     }
 
     fn require_policy(&self, _: &str, _: &[u8; 32]) -> rtdb_value::error::Result<()> {
-        Err(rtdb_trust::trust_roots::unavailable())
+        Err(rtdb_trust::policy::unavailable())
     }
 
 }
@@ -149,8 +149,8 @@ async fn token_on_anonymous_connection_is_refused_before_root_lookup() {
 }
 
 struct FixtureTrustRoots(
-    Arc<rtdb_trust::trust_roots::TrustRootFreshness>,
-    Option<rtdb_trust::capability::PoolRoots>,
+    Arc<rtdb_auth::policy_cache::PolicyCache>,
+    Option<rtdb_trust::policy::PoolPolicy>,
 );
 
 impl FixtureTrustRoots {
@@ -168,10 +168,10 @@ impl std::fmt::Debug for FixtureTrustRoots {
 }
 
 #[async_trait::async_trait]
-impl rtdb_auth::TrustRootLookup for FixtureTrustRoots {
-    async fn roots_for(
-        &self, _: &str, _: rtdb_trust::capability::RootVersions,
-    ) -> rtdb_value::error::Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+impl rtdb_auth::PolicyLookup for FixtureTrustRoots {
+    async fn policy_for(
+        &self, _: &str, _: rtdb_trust::policy::PolicyVersions,
+    ) -> rtdb_value::error::Result<Arc<rtdb_auth::policy_cache::PolicyCache>> {
         self.refresh_recorded_policy();
         Ok(Arc::clone(&self.0))
     }
@@ -478,7 +478,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_adapter_api::evidence::certificate::ClientState;
     use rtdb_frame_evidence::certificate::Selection;
     use rtdb_store::register::{Cell as CellId, Db, Pool};
-    use rtdb_trust::trust_roots::TrustRootFreshness;
+    use rtdb_auth::policy_cache::PolicyCache;
     use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit}};
     use rtdb_storage_encoding::{coord::LogId};
     use rtdb_domain::{cell::CellRange};
@@ -509,7 +509,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     records.claim_route(&cell, "tenant", &pool, db, true).await.unwrap();
     records.put_name(&pool, "tenant", None, &NameRecord::bound(db)).await.unwrap();
     let monotonic = rtdb_effects::system::monotonic();
-    let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+    let roots = Arc::new(PolicyCache::new(Arc::clone(&monotonic)));
     let heads = NodeHeads::new(
         HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), &AlignedFacts,
         CellHeadsCollaborators {
@@ -1738,15 +1738,16 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let mut grpc = super::Grpc { data: Some(DataRoutes::Catalog), ..Default::default() };
         if recorded {
             use rtdb_domain::names::{CellName, PoolName};
-            use rtdb_trust::{capability::{PoolRoots, RootSet, RootStream}, trust_roots::TrustRootFreshness};
+            use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot, PolicyStream};
+            use rtdb_auth::policy_cache::PolicyCache;
 
             let realm = CellName::try_from("cell".to_owned()).unwrap();
             let pool = PoolName::try_from("pool".to_owned()).unwrap();
-            let root_set = RootSet::genesis().record_policy(auth.policy_digest(&realm).unwrap()).unwrap();
+            let root_set = CellPolicySnapshot::genesis().record_policy(auth.policy_digest(&realm).unwrap()).unwrap();
             let monotonic = rtdb_effects::system::monotonic();
-            let roots = Arc::new(TrustRootFreshness::new(monotonic.clone()));
-            let recorded = PoolRoots::new(realm.clone(), pool, root_set, None)
-                .in_stream(RootStream::new([9; 32], [9; 16]).unwrap());
+            let roots = Arc::new(PolicyCache::new(monotonic.clone()));
+            let recorded = PoolPolicy::new(realm.clone(), pool, root_set, None)
+                .in_stream(PolicyStream::new([9; 32], [9; 16]).unwrap());
             roots.install(recorded.clone(), rtdb_effects::HeldSince::now(&monotonic));
             grpc.configured_realm = Some(realm);
             grpc.trust_roots = Some(Arc::new(super::FixtureTrustRoots(roots, Some(recorded))));

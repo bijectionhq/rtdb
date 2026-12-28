@@ -138,10 +138,11 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     use rtdb_cell::lifecycle::desk::GenesisDatabase;
     use rtdb_cell_registers::name::DatabaseName;
     use rtdb_store::register::{Db, Pool};
+    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_crypto::evidence::PoolSigner;
     use rtdb_trust::{
         access::{Access, AssignmentRoot},
-        capability::{Coverage, LabelCoverage, PoolSigner},
-        rights::{Right, RightSet},
+        rights::{Right, RightSet}
     };
 
     let media = media();
@@ -566,7 +567,7 @@ async fn a_control_operator_records_the_accounts_of_the_cell() {
 #[tokio::test]
 async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_and_never_again() {
     let media = media();
-    let key = |seed| rtdb_trust::capability::PoolSigner::new(1, &[seed; 32]).slot().key().clone();
+    let key = |seed| rtdb_crypto::evidence::PoolSigner::new(1, &[seed; 32]).slot().key().clone();
     let grants = rtdb_cell_registers::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
     let mut genesis = None;
     for seed in [3, 4] {

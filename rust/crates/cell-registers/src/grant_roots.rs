@@ -1,16 +1,14 @@
-//! The cell's grant root register and each pool's signer register (Pass M §3.2, round 28 item 6).
-//!
-//! A cell has one grant root set, which every pool of the cell admits chains under: its roots are registered once for
-//! the cell and rotate in-band. Each pool has its own signer slot, which only that pool trusts.
+//! One cell issuer fixed at genesis, mutable policy revisions and independent evidence slots.
+
+pub mod admin;
+use admin::{Genesis, Held, PolicyWrite, SignerRegisterWrite, Successor, PolicyAdmin};
 
 use rtdb_blob::RegisterSpace;
 use rtdb_store::register::{CasOutcome, Cell, Expected, Pool, RegisterStore, Tag, Tagged, decode_envelope, encode_envelope};
 use rtdb_cell_records::records::ControlFamily;
-use rtdb_trust::{
-    access::AssignmentRoot,
-    admin::{Genesis, Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
-    capability::{PoolRoots, PoolSignerSlot, RootRegisterRead, RootSet, RootStream, SignerCustody},
-};
+use rtdb_crypto::evidence::{PoolSignerSlot, SignerCustody};
+use rtdb_trust::policy::{PoolPolicy, PolicyRead, CellPolicySnapshot, PolicyStream};
+use rtdb_trust::access::AssignmentRoot;
 use rtdb_storage_encoding::hash::Digest;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::{
@@ -32,14 +30,14 @@ const POOL_SIGNER_FORMAT: u32 = ControlFamily::PoolSigner.declaration().format()
 #[serde(deny_unknown_fields)]
 struct Snapshot {
     incarnation: Uuid,
-    roots: RootSet,
+    roots: CellPolicySnapshot,
 }
 
 /// The cell's grant roots as read from its register, with the authority incarnation they belong to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldRoots {
     pub incarnation: Uuid,
-    pub roots: RootSet,
+    pub roots: CellPolicySnapshot,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -72,7 +70,7 @@ impl<'a> GrantRootRegisters<'a> {
         Ok(Sha256::new_with_prefix(b"rtdb.authz/grant-root-source/v1\0").chain_update(Self::key(cell)?.as_bytes()).finalize().into())
     }
 
-    pub fn encode(incarnation: Uuid, roots: &RootSet) -> Result<Vec<u8>> {
+    pub fn encode(incarnation: Uuid, roots: &CellPolicySnapshot) -> Result<Vec<u8>> {
         if !valid_snapshot(incarnation, roots) {
             return Err(invalid_roots());
         }
@@ -83,7 +81,7 @@ impl<'a> GrantRootRegisters<'a> {
     /// A register already holding another incarnation keeps the epoch closed.
     pub(crate) async fn install_epoch(&self, cell: &Cell, incarnation: Uuid) -> Result<()> {
         let key = Self::key(cell)?;
-        if let CasOutcome::Applied(_) = self.store.create(&key, Self::encode(incarnation, &RootSet::genesis())?).await? {
+        if let CasOutcome::Applied(_) = self.store.create(&key, Self::encode(incarnation, &CellPolicySnapshot::genesis())?).await? {
             return Ok(());
         }
         let held = self.current(cell).await?.map(|record| record.value.incarnation.as_u128());
@@ -115,7 +113,7 @@ impl<'a> GrantRootRegisters<'a> {
 }
 
 /// A nonzero version carries a valid set; version zero is only the empty predecessor.
-fn valid_snapshot(incarnation: Uuid, roots: &RootSet) -> bool {
+fn valid_snapshot(incarnation: Uuid, roots: &CellPolicySnapshot) -> bool {
     roots_step::admits_snapshot(incarnation.as_u128(), roots.valid(), roots.version(), usize::from(roots.issuer().is_some()))
 }
 
@@ -162,7 +160,7 @@ impl GrantRoots {
     }
 
     /// The cell's current grant root set, when it has published one.
-    pub async fn current(&self) -> Result<Option<RootSet>> {
+    pub async fn current(&self) -> Result<Option<CellPolicySnapshot>> {
         Ok(GrantRootRegisters::new(&self.registers).current(&self.cell).await?
             .map(|held| held.value.roots).filter(|roots| roots_step::is_published(roots.version())))
     }
@@ -174,28 +172,28 @@ impl GrantRoots {
 
     /// Registers the deployment's assignment root as the cell's first root, once, when the cell has published no set.
     pub async fn genesis(&self, root: &AssignmentRoot) -> Result<Genesis> {
-        TrustRootAdmin::new(CellRegister { grants: self }).genesis(root).await
+        PolicyAdmin::new(CellRegister { grants: self }).genesis(root).await
     }
 
 
     /// Records `digest` as the cell's configured access policy at the next stream version, unless it is the latest
     /// revision already.
     pub async fn record_policy(&self, digest: [u8; 32]) -> Result<()> {
-        TrustRootAdmin::new(CellRegister { grants: self }).record_policy(digest).await
+        PolicyAdmin::new(CellRegister { grants: self }).record_policy(digest).await
     }
 
     /// Carries Control's accepted terminal revocation snapshot in the root set at the next stream version, unless the
     /// latest version already carries every row.
     pub async fn record_revocations(&self, accepted: &rtdb_domain::principal_revocation::PrincipalRevocations) -> Result<()> {
-        TrustRootAdmin::new(CellRegister { grants: self }).record_revocations(accepted).await
+        PolicyAdmin::new(CellRegister { grants: self }).record_revocations(accepted).await
     }
 
 
-    /// [`TrustRootAdmin::activate_signer`] over the signer register of `pool`.
+    /// [`PolicyAdmin::activate_signer`] over the signer register of `pool`.
     pub async fn activate_signer(
         &self, pool: &Pool, version: u64, custody: &impl SignerCustody, still_home: impl Future<Output = Result<()>> + Send,
     ) -> Result<()> {
-        TrustRootAdmin::new(SignerRegister { grants: self, pool }).activate_signer(version, custody, still_home).await
+        PolicyAdmin::new(SignerRegister { grants: self, pool }).activate_signer(version, custody, still_home).await
     }
 }
 
@@ -209,17 +207,17 @@ struct Observed {
     incarnation: Uuid,
 }
 
-impl RootRegisterWrite for CellRegister<'_> {
+impl PolicyWrite for CellRegister<'_> {
     /// Control writes the stream only after activating the epoch installed its empty predecessor.
     type Tag = Observed;
 
-    async fn current(&self) -> Result<Held<RootSet, Observed>> {
+    async fn current(&self) -> Result<Held<CellPolicySnapshot, Observed>> {
         let held = GrantRootRegisters::new(&self.grants.registers).current(&self.grants.cell).await?
             .ok_or_else(epoch_closed)?;
         Ok(Held::new(held.value.roots, Observed { tag: held.tag, incarnation: held.value.incarnation }))
     }
 
-    async fn publish(&self, successor: Successor<RootSet, Observed>) -> Result<()> {
+    async fn publish(&self, successor: Successor<CellPolicySnapshot, Observed>) -> Result<()> {
         let (value, observed) = successor.into_parts();
         match self.grants.registers.cas(
             Expected::held(&observed.tag),
@@ -270,18 +268,18 @@ impl GrantSource {
     }
 }
 
-impl RootRegisterRead for GrantSource {
-    async fn current(&self) -> Result<PoolRoots> {
+impl PolicyRead for GrantSource {
+    async fn current(&self) -> Result<PoolPolicy> {
         let registers = GrantRootRegisters::new(&self.registers);
         let (roots, signer) = tokio::try_join!(registers.current(&self.cell), registers.signer(&self.pool))?;
         let cell = CellName::try_from(self.cell.as_str().to_owned())?;
         let pool = PoolName::try_from(self.pool.as_str().to_owned())?;
         let signer = signer.map(|held| held.value);
         Ok(match roots {
-            None => PoolRoots::new(cell, pool, RootSet::genesis(), signer),
+            None => PoolPolicy::new(cell, pool, CellPolicySnapshot::genesis(), signer),
             Some(held) => {
-                let stream = RootStream::new(GrantRootRegisters::stream(&self.cell)?, held.value.incarnation.into_bytes())?;
-                PoolRoots::new(cell, pool, held.value.roots, signer).in_stream(stream)
+                let stream = PolicyStream::new(GrantRootRegisters::stream(&self.cell)?, held.value.incarnation.into_bytes())?;
+                PoolPolicy::new(cell, pool, held.value.roots, signer).in_stream(stream)
             }
         })
     }
@@ -290,12 +288,8 @@ impl RootRegisterRead for GrantSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_trust::{
-        capability::{DatabaseToken, Coverage, LabelCoverage, DatabaseClaims, PoolSigner, RootCeiling, RootRef, RootVersions},
-        rights::{Right, RightSet},
-    };
-    use rtdb_crypto::signed::Signed;
-    use rtdb_value::{key_range::KeyRange, timestamp::Timestamp};
+    use rtdb_crypto::evidence::PoolSigner;
+    use rtdb_trust::policy::PolicyVersions;
 
     struct SeedCustody(u8);
 
@@ -337,27 +331,22 @@ mod tests {
 
 
     #[tokio::test]
-    async fn pool_signer_rotation_refuses_old_chains_in_its_pool_and_leaves_other_pools_alone() {
+    async fn evidence_rotation_changes_only_the_selected_pool() {
         let grants = GrantRoots::in_memory().await;
         let pool = Pool::new("pool");
-        let cell_name = CellName::try_from("cell".to_owned()).unwrap();
-        let pool_name = PoolName::try_from("pool".to_owned()).unwrap();
         let first = PoolSigner::new(1, &[1; 32]);
         let second = PoolSigner::new(2, &[2; 32]);
-        let (db, subject_key, now) = ([1; 16], [2; 32], Timestamp(1));
-        let old = first.issue(&cell_name, &pool_name, db, vec![0], subject_key, now).unwrap();
         grants.activate_signer(&pool, 1, &SeedCustody(1), std::future::ready(Ok(()))).await.unwrap();
         let before = source(&grants, "pool").current().await.unwrap();
-        assert_eq!(before.versions(), RootVersions { cell: 0, signer: 1 });
-        assert!(old.verify(&before, subject_key, now).is_ok());
-        assert!(old.verify(&source(&grants, "other").current().await.unwrap(), subject_key, now).is_err());
+        assert_eq!(before.versions(), PolicyVersions { cell: 0, signer: 1 });
+        assert_eq!(before.pool_signer(), Some(&first.slot()));
+        assert!(source(&grants, "other").current().await.unwrap().pool_signer().is_none());
 
         grants.activate_signer(&pool, 2, &SeedCustody(2), std::future::ready(Ok(()))).await.unwrap();
         let after = source(&grants, "pool").current().await.unwrap();
-        assert_eq!(after.versions(), RootVersions { cell: 0, signer: 2 });
-        assert!(old.verify(&after, subject_key, now).is_err());
-        let fresh = second.issue(&cell_name, &pool_name, db, vec![0], subject_key, now).unwrap();
-        assert!(fresh.verify(&after, subject_key, now).is_ok());
+        assert_eq!(after.versions(), PolicyVersions { cell: 0, signer: 2 });
+        assert_eq!(after.pool_signer(), Some(&second.slot()));
+        assert_eq!(after.roots(), before.roots());
     }
 
     #[tokio::test]
@@ -389,7 +378,7 @@ mod tests {
     #[tokio::test]
     async fn each_configured_policy_revision_is_an_ordered_stream_position() {
         let grants = GrantRoots::in_memory().await;
-        let stream = RootStream::new(GrantRootRegisters::stream(&grants.cell).unwrap(), Uuid::from_u128(7).into_bytes()).unwrap();
+        let stream = PolicyStream::new(GrantRootRegisters::stream(&grants.cell).unwrap(), Uuid::from_u128(7).into_bytes()).unwrap();
         let observed = source(&grants, "pool").current().await.unwrap();
         assert_eq!(observed.require_policy(&[1; 32]).unwrap_err().code, rtdb_trust::errors::GRANT_ROOTS,
             "no revision is recorded before Control records one");
@@ -466,13 +455,13 @@ mod tests {
         registers.install_epoch(&grants.cell, Uuid::from_u128(7)).await.unwrap();
         assert!(registers.install_epoch(&grants.cell, Uuid::from_u128(8)).await.is_err());
         assert!(grants.current().await.unwrap().is_none());
-        let stream = RootStream::new(GrantRootRegisters::stream(&grants.cell).unwrap(), Uuid::from_u128(7).into_bytes()).unwrap();
+        let stream = PolicyStream::new(GrantRootRegisters::stream(&grants.cell).unwrap(), Uuid::from_u128(7).into_bytes()).unwrap();
         let empty = source(&grants, "pool").current().await.unwrap();
 
         assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Registered);
         let held = registers.current(&grants.cell).await.unwrap().unwrap().value;
         assert_eq!((held.incarnation, held.roots.version()), (Uuid::from_u128(7), 1));
         assert!(GrantRootRegisters::encode(Uuid::nil(), &held.roots).is_err());
-        assert!(GrantRootRegisters::encode(Uuid::from_u128(7), &RootSet::genesis()).is_ok());
+        assert!(GrantRootRegisters::encode(Uuid::from_u128(7), &CellPolicySnapshot::genesis()).is_ok());
     }
 }

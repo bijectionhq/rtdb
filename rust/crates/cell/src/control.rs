@@ -31,7 +31,7 @@ use bijection_effects::{WallClock, WallTime};
 use rtdb_identity::{Certified, network_caps::CellChannel};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
-use rtdb_trust::capability::PoolCeiling;
+use rtdb_trust::acl::PoolCeiling;
 use rtdb_cell_registers::founder_declaration::FounderAuthority;
 use rtdb_domain::stale_work::StaleWorkBound;
 use {rtdb_value::error::{AfterApply, Anomaly, Kind, MayStand, Result, Retry, behind_what_stands}, rtdb_domain::retry_identity::BoundedIdentity};
@@ -377,7 +377,7 @@ pub struct ControlPlane {
     registers: DueStore,
     heads: Arc<rtdb_log::scoped_head::HeadCensus>,
     grant_roots: rtdb_cell_registers::grant_roots::GrantRoots,
-    proof_clock: Arc<rtdb_trust::trust_roots::CredentialClock>,
+    proof_clock: Arc<rtdb_auth::policy_cache::CredentialClock>,
     wall: Arc<dyn WallClock>,
     edge: Arc<MembershipRouter>,
     dialer: Dialer,
@@ -593,7 +593,7 @@ impl ControlPlane {
         let wall = effects.wall().clone();
         let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)?;
         let grant_roots = rtdb_cell_registers::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
-        let proof_clock = Arc::new(rtdb_trust::trust_roots::CredentialClock::new(Arc::clone(dialer.monotonic())));
+        let proof_clock = Arc::new(rtdb_auth::policy_cache::CredentialClock::new(Arc::clone(dialer.monotonic())));
         let registers = Registers::new(registers);
         let (route_appender, appender_driver) = RouteAppends::new(
             registers.control_records(), cell.clone(), instance, Arc::new(ControlAppendAuthority {
@@ -654,7 +654,7 @@ impl ControlPlane {
         let wall = effects.wall().clone();
         let clock_policy_floor = ValidatedClockBounds::new(clock_bounds)?;
         let grant_roots = rtdb_cell_registers::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
-        let proof_clock = Arc::new(rtdb_trust::trust_roots::CredentialClock::new(Arc::clone(dialer.monotonic())));
+        let proof_clock = Arc::new(rtdb_auth::policy_cache::CredentialClock::new(Arc::clone(dialer.monotonic())));
         let registers = Registers::new(registers);
         let (route_appender, appender_driver) = RouteAppends::new(
             registers.control_records(), cell.clone(), instance, Arc::new(ControlAppendAuthority {
@@ -744,9 +744,9 @@ impl ControlPlane {
         self.desk.raise_stale_work_bound(caller, founder, request, receipt, now, self.dialer.identity()).await
     }
 
-    /// The cell's published grant root set, [`rtdb_trust::capability::RootSet::genesis`] when it has published none.
-    pub async fn grant_root_set(&self) -> Result<rtdb_trust::capability::RootSet> {
-        Ok(self.grant_roots.current().await?.unwrap_or_else(rtdb_trust::capability::RootSet::genesis))
+    /// The cell's published grant root set, [`rtdb_trust::policy::CellPolicySnapshot::genesis`] when it has published none.
+    pub async fn grant_root_set(&self) -> Result<rtdb_trust::policy::CellPolicySnapshot> {
+        Ok(self.grant_roots.current().await?.unwrap_or_else(rtdb_trust::policy::CellPolicySnapshot::genesis))
     }
 
     /// Opens the cell's root authority epoch before serving. A fresh cell activates its first cut here, before its
@@ -757,9 +757,9 @@ impl ControlPlane {
 
     /// DueStore the deployment's assignment root as the cell's first root when the cell has published no root set,
     /// under this process's own control-pool tenure, and wakes the data pools' nodes when it did.
-    pub async fn genesis(&self, root: &rtdb_trust::access::AssignmentRoot) -> Result<rtdb_trust::admin::Genesis> {
+    pub async fn genesis(&self, root: &rtdb_trust::access::AssignmentRoot) -> Result<rtdb_cell_registers::grant_roots::admin::Genesis> {
         let genesis = self.grant_roots.genesis(root).await?;
-        if genesis == rtdb_trust::admin::Genesis::Registered {
+        if genesis == rtdb_cell_registers::grant_roots::admin::Genesis::Registered {
             self.push_grant_roots(1).await;
         }
         Ok(genesis)

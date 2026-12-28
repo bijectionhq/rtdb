@@ -1,4 +1,4 @@
-//! Which new names an order may bind under a leaf.
+//! Which new names an order may bind under a role.
 //!
 //! `verification/verus/w41_c02_steps` mounts this file and `rust/crates/trust` verifies it in place.
 
@@ -17,8 +17,8 @@ pub(super) open spec fn may_bind(cell: bool, under: Option<bool>) -> bool {
 
 }
 
-/// `cell` says that the leaf covers the whole cell. `under` says whether the name begins with the id of the one database that
-/// the leaf covers, and is `None` where it covers no single database.
+/// `cell` says that the role covers the whole cell. `under` says whether the name begins with the id of the one database that
+/// the role covers, and is `None` where it covers no single database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> may_bind(cell, under)))]
 pub(super) fn binds(cell: bool, under: Option<bool>) -> bool {
     if cell {

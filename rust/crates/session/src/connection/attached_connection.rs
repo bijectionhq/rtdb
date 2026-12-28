@@ -312,7 +312,7 @@ impl Node {
             QueryCaller::Wire(principal) => (principal, None),
         };
         let (held, authority) = self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
-        let principal_binding = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(principal.receipt_namespace().as_bytes());
+        let principal_binding = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(principal.receipt_owner().as_bytes());
         let restored = self.restore_resume_token(basis, &authority, &held, &principal_binding)?;
         let build = |snapshot: DatabaseSnapshot, read: Option<&HeldRead>, guard| {
             self.build_captured_admission(
@@ -349,7 +349,7 @@ impl Node {
         self.require_writable().map_err(|error| key.unasked(error))?;
         let needed = session_rights(operations.row_use(|writes| self.row_use(writes)).map_err(|error| key.unasked(error))?);
         let operations = operations.into_inner();
-        let namespace = principal.receipt_namespace().into_bytes();
+        let namespace = principal.receipt_owner().into_bytes();
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz).map_err(|error| key.unasked(error))?;
         if let Some(original) = self.original_outcome(&key, (operations.as_slice(), &options), database, needed, principal, placement, cancellation).await? {
@@ -387,7 +387,7 @@ impl Node {
             KeyOrigin::Rebound { original } => original,
             KeyOrigin::Unanswered => DatabaseId(database.database_id()),
         };
-        let namespace = principal.receipt_namespace().into_bytes();
+        let namespace = principal.receipt_owner().into_bytes();
         let recorded = crate::connection::recorded_commit(&database, commit.0, commit.1, &ledger_key, namespace, cancellation);
         let Some(receipt) = settle_origin(origin, births.as_ref(), principal, &ledger_key, recorded).await? else { return Ok(None) };
         let result = crate::connection::receipt_result(receipt, self.memory())?;
@@ -400,7 +400,7 @@ impl Node {
         let key = SubmissionKey::Client(key);
         self.admit_write(database, open_session_rights(), principal, placement, cancellation).await.map_err(|error| key.unasked(error))?;
         let database = self.writable_database(database, placement).map_err(|error| key.unasked(error))?;
-        let (ledger_key, namespace) = (key.ledger_key(), principal.receipt_namespace().into_bytes());
+        let (ledger_key, namespace) = (key.ledger_key(), principal.receipt_owner().into_bytes());
         let writer = database.serving().write();
         let own = || writer.tx_status_at(&ledger_key, namespace, rtdb_storage_encoding::id::Place::Home, cancellation);
         let elsewhere = match self.key_births() {

@@ -49,7 +49,7 @@ pub use credentials::{BearerToken, Credentials, FixedCredentials};
 /// The network and the TLS that an [`Origin`] is made of.
 pub use rtdb_net::{MemoryNetwork, Network, TcpNetwork};
 pub use rtdb_outbound::{ClientIdentity, TransportSecurity};
-pub use rtdb_trust::receipt_namespace::OwnerId;
+pub use rtdb_trust::actor::OwnerId;
 pub use admin::{AdminClient, FailoverOutcome, RegionCut};
 pub use database::{HostedConfig, HostedDatabase, SpeculativeCut};
 pub use evidence::{TrustBundle, EvidenceVerifier, HandleEvidence};

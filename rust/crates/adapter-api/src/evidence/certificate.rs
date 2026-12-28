@@ -247,7 +247,7 @@ impl super::reply::ReplyVerifier<'_> {
     /// The caller still judges row contents and disclosure.
     pub fn strict_scan(
         &self, page: &proto::ReadPage, queries: &[proto::Query], pool: &str,
-        slot: &rtdb_trust::capability::PoolSignerSlot, state: &ClientState,
+        slot: &rtdb_crypto::evidence::PoolSignerSlot, state: &ClientState,
         previous: Option<&core::ScanContinuation>,
     ) -> Result<(Verified, Option<core::ScanContinuation>)> {
         let invalid = || Invalid::ScanWindow.anomaly();

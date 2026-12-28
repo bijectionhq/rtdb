@@ -40,13 +40,6 @@ pub(crate) fn advance(same_use: bool, accepted: (u64, u64), observed: (u64, u64)
     same_use && observed.0 >= accepted.0 && observed.1 >= accepted.1
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (current == issued && now < expires_at),
-))]
-pub(crate) fn root_live(current: u64, issued: u64, now: i64, expires_at: i64) -> bool {
-    current == issued && expires_at > now
-}
-
 /// Whether `bytes` contains at least one nonzero byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == nonzero(bytes@)))]
 pub(crate) fn is_nonzero(bytes: &[u8]) -> bool {
@@ -86,7 +79,7 @@ pub(crate) fn copy_actor_bound(
     needed_bits == expected_bits && unrestricted && key_matches
 }
 
-/// Whether a family member page is admitted: nonzero member id and strictly before chain expiry.
+/// Whether a family member page is admitted: nonzero member id and strictly before role expiry.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (nonzero(member@) && now < expires_at),
 ))]

@@ -1,4 +1,4 @@
-//! Decisions over verified capability and database facts.
+//! Decisions over verified role and database facts.
 
 use std::sync::Arc;
 
@@ -7,9 +7,10 @@ use {rtdb_value::error::Result, rtdb_domain::scope::{DecisionScope, ScopeFilter}
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, PrincipalIdentity}};
 
 use crate::{
-    capability::{AccessTarget, RootVersions},
+    acl::AccessTarget,
+    policy::PolicyVersions,
     rights::{Right, RightSet},
-    trust_roots::{DatabaseSession, IssuerObservation, TrustRootFreshness, invalid_grant},
+    session::{DatabaseSession, RoleObservation, RoleLease, invalid_grant},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -17,7 +18,7 @@ mod authorization_w46_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod decision;
 
-/// Exact database scope and requested rights of an admitted capability use.
+/// Exact database scope and requested rights of an admitted role use.
 pub struct DatabaseTarget {
     cell: CellName,
     pool: PoolName,
@@ -27,9 +28,8 @@ pub struct DatabaseTarget {
     ceilings: rtdb_domain::tenant::KeyGrants,
     needed: RightSet,
     token_digest: [u8; 32],
-    member_key: Option<[u8; 32]>,
-    roots: Arc<TrustRootFreshness>,
-    positions: RootVersions,
+    roots: Arc<dyn RoleLease>,
+    positions: PolicyVersions,
     fresh_until: FreshUntil,
     visibility: DecisionScope,
 }
@@ -39,13 +39,13 @@ pub struct Authorized<Target> {
     target: Target,
 }
 
-/// One whole database footprint admitted at the chain's current root observation.
+/// One whole database footprint admitted at the role's current root observation.
 pub struct FootprintTarget {
     fresh_until: FreshUntil,
     expires_at: WallTime,
 }
 
-/// One page of a family member's answer, admitted under the chain that reads the family, at one root observation.
+/// One page of a family member's answer, admitted under the role that reads the family, at one root observation.
 pub struct MemberPageTarget {
     member: [u8; 16],
     fresh_until: FreshUntil,
@@ -73,37 +73,37 @@ impl Authorized<DirectoryPageTarget> {
 }
 
 impl DirectoryRead<'_> {
-    fn facts(self, observation: &IssuerObservation<'_>) -> decision::DirectoryFacts {
-        use crate::capability::{LabelCoverage, PoolCeiling};
+    fn facts(self, observation: &RoleObservation<'_>) -> decision::DirectoryFacts {
+        use crate::acl::{LabelCoverage, PoolCeiling};
         use decision::DirectoryFacts;
 
-        let capability = observation.capability();
+        let role = observation.role_session();
         let reads = |target| observation.rights_on(target).contains(Right::Read);
         match self {
             DirectoryRead::Feed { pool, ranges } => DirectoryFacts::Feed {
-                same_pool: pool == capability.pool().as_str(), ranges: ranges.len(), readable: reads(AccessTarget::Feed(ranges)),
+                same_pool: pool == role.pool().as_str(), ranges: ranges.len(), readable: reads(AccessTarget::Feed(ranges)),
             },
             DirectoryRead::Route { pool, id, birth_key } => DirectoryFacts::Route {
-                pool_allowed: capability.leaf().pool_ceiling.admits(pool), key_len: birth_key.len(),
+                pool_allowed: role.pool_ceiling().admits(pool), key_len: birth_key.len(),
                 readable: reads(AccessTarget::Database { id, birth_key, labels: &LabelCoverage::All }),
             },
             DirectoryRead::Journal => DirectoryFacts::Journal {
-                cell_wide: matches!(capability.leaf().pool_ceiling, PoolCeiling::CellWide), readable: reads(AccessTarget::Cell),
+                cell_wide: matches!(role.pool_ceiling(), PoolCeiling::CellWide), readable: reads(AccessTarget::Cell),
             },
         }
     }
 }
 
 pub(crate) fn authorize_directory_page(
-    observation: IssuerObservation<'_>, cell: &str, page: DirectoryRead<'_>,
+    observation: RoleObservation<'_>, cell: &str, page: DirectoryRead<'_>,
 ) -> Result<Authorized<DirectoryPageTarget>> {
-    let capability = observation.capability();
+    let role = observation.role_session();
     let facts = page.facts(&observation);
-    if !decision::directory_admitted(cell == capability.cell().as_str(), facts) {
+    if !decision::directory_admitted(cell == role.cell().as_str(), facts) {
         return Err(invalid_grant());
     }
     Ok(Authorized { target: DirectoryPageTarget {
-        fresh_until: observation.fresh_until(), expires_at: capability.expires_at(),
+        fresh_until: observation.fresh_until(), expires_at: role.expires_at(),
     } })
 }
 
@@ -116,14 +116,14 @@ pub struct CopyExportTarget {
 impl Authorized<DatabaseTarget> {
     /// Re-admits the same use at the current root observation.
     pub fn advance(
-        &self, capability: &DatabaseSession, pool: &str, id: [u8; 16], birth_key: &[u8], now: WallTime,
+        &self, role: &DatabaseSession, pool: &str, id: [u8; 16], birth_key: &[u8], now: WallTime,
     ) -> Result<Self> {
-        let current = capability.observed_roots(now)?;
-        let same_target = self.target.cell == *capability.cell() && self.target.pool.as_str() == pool
+        let current = role.observation(now)?;
+        let same_target = self.target.cell == *role.cell() && self.target.pool.as_str() == pool
             && self.target.id == id && self.target.birth_key.as_slice() == birth_key;
-        let same_source = Arc::ptr_eq(&self.target.roots, capability.root_source());
+        let same_source = Arc::ptr_eq(&self.target.roots, role.source());
         if !decision::advance(
-            same_target && same_source && self.target.token_digest == capability.token_digest(),
+            same_target && same_source && self.target.token_digest == role.token_digest(),
             (self.target.positions.cell, self.target.positions.signer),
             (current.versions().cell, current.versions().signer),
         ) {
@@ -141,13 +141,13 @@ impl Authorized<DatabaseTarget> {
     }
 
     /// Requires a current Read permit for this exact token.
-    pub fn check_page(self, capability: &DatabaseSession, sampled: Tick, wall: WallTime) -> Result<()> {
+    pub fn check_page(self, role: &DatabaseSession, sampled: Tick, wall: WallTime) -> Result<()> {
         if !authorization_w46_step::read_bound(
-            self.target.needed.contains(Right::Read), self.target.token_digest == capability.token_digest(),
+            self.target.needed.contains(Right::Read), self.target.token_digest == role.token_digest(),
         ) {
             return Err(invalid_grant());
         }
-        check_freshness(self.target.fresh_until, capability.expires_at(), sampled, wall)
+        check_freshness(self.target.fresh_until, role.expires_at(), sampled, wall)
     }
 
 
@@ -210,59 +210,58 @@ fn check_freshness(fresh_until: FreshUntil, expires_at: WallTime, sampled: Tick,
 }
 
 pub(crate) fn authorize_footprint(
-    observation: IssuerObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
+    observation: RoleObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
 ) -> Result<Authorized<FootprintTarget>> {
-    let capability = observation.capability();
-    if capability.label_coverage() != &crate::capability::LabelCoverage::All {
+    let role = observation.role_session();
+    if role.label_coverage() != &crate::acl::LabelCoverage::All {
         return Err(invalid_grant());
     }
-    let expires_at = capability.expires_at();
+    let expires_at = role.expires_at();
     let permit = authorize(observation, pool, id, birth_key, &rtdb_domain::tenant::KeyGrants::NONE,
         RightSet::only(Right::ReadFootprint))?;
     Ok(Authorized { target: FootprintTarget { fresh_until: permit.fresh_until(), expires_at } })
 }
 
 pub(crate) fn authorize_member_page(
-    observation: IssuerObservation<'_>, member: [u8; 16], now: WallTime,
+    observation: RoleObservation<'_>, member: [u8; 16], now: WallTime,
 ) -> Result<Authorized<MemberPageTarget>> {
-    let capability = observation.capability();
-    if !decision::member_page_admitted(&member, now.as_micros(), capability.expires_at().as_micros()) {
+    let role = observation.role_session();
+    if !decision::member_page_admitted(&member, now.as_micros(), role.expires_at().as_micros()) {
         return Err(invalid_grant());
     }
     Ok(Authorized {
         target: MemberPageTarget {
             member, fresh_until: observation.fresh_until(),
-            expires_at: capability.expires_at(),
+            expires_at: role.expires_at(),
         },
     })
 }
 
 pub(crate) fn authorize(
-    observation: IssuerObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
+    observation: RoleObservation<'_>, pool: &str, id: [u8; 16], birth_key: &[u8],
     ceilings: &rtdb_domain::tenant::KeyGrants, needed: RightSet,
 ) -> Result<Authorized<DatabaseTarget>> {
-    let capability = observation.capability();
-    let labels = capability.label_coverage();
+    let role = observation.role_session();
+    let labels = role.label_coverage();
     let target = AccessTarget::Database { id, birth_key, labels };
-    let rights = capability.rights_at_birth(ceilings);
-    let admits_export = capability.access().is_some_and(crate::access::Access::admits_copy_export);
-    if !decision::export_admitted(needed.contains(Right::Export), admits_export, labels == &crate::capability::LabelCoverage::All) {
+    let rights = role.rights_at_birth(ceilings);
+    let admits_export = role.access().is_some_and(crate::access::Access::admits_copy_export);
+    if !decision::export_admitted(needed.contains(Right::Export), admits_export, labels == &crate::acl::LabelCoverage::All) {
         return Err(invalid_grant());
     }
     if !decision::authorize(
-        capability.pool().as_str() == pool, capability.leaf().pool_ceiling.admits(capability.pool()),
+        role.pool().as_str() == pool, role.pool_ceiling().admits(role.pool()),
         id != [0; 16] && !birth_key.is_empty(),
-        capability.coverage().admits(target), rights.bits(), needed.bits(),
+        role.coverage().admits(target), rights.bits(), needed.bits(),
     ) {
         return Err(invalid_grant());
     }
     Ok(Authorized {
         target: DatabaseTarget {
-            cell: capability.cell().clone(), pool: capability.pool().clone(), id, birth_key: birth_key.to_vec(),
+            cell: role.cell().clone(), pool: role.pool().clone(), id, birth_key: birth_key.to_vec(),
             ceilings: ceilings.clone(), needed,
-            token_digest: capability.token_digest(),
-            member_key: capability.tenant_member_key(),
-            roots: Arc::clone(capability.root_source()),
+            token_digest: role.token_digest(),
+            roots: Arc::clone(role.source()),
             positions: observation.versions(),
             fresh_until: observation.fresh_until(),
             visibility: labels.decision_visibility(rights),

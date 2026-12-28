@@ -25,7 +25,7 @@ use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
 use rtdb_cell_registers::{name::DatabaseName, records::{Db, Pool}};
 use bijection_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
-use rtdb_trust::trust_roots::DatabaseSession;
+use rtdb_trust::session::DatabaseSession;
 use rtdb_value::error::{Anomaly, BusyKind, IncorrectKind, Kind, Result};
 
 use crate::protocol::proto::Reason;
@@ -168,12 +168,12 @@ impl std::fmt::Debug for PoolLifecycle {
 impl PoolLifecycle {
     /// Binds the capability or configured control operator admitted on this listener.
     pub fn bind(&self, principal: &rtdb_auth::Principal) -> Option<BoundLifecycle> {
-        if let Some(capability) = principal.capability() {
+        if let Some(capability) = principal.role_session() {
             if capability.pool().as_str() != self.pool.as_str() {
                 return None;
             }
             let creator = principal.stable_actor(capability.cell())?;
-            let principal = rtdb_trust::actor::lifecycle_principal(capability.tenant_member_key()?, &creator);
+            let principal = rtdb_trust::actor::lifecycle_principal(capability.subject_key(), &creator);
             return Some(BoundLifecycle {
                 api: Arc::clone(&self.api),
                 caller: CallerScope::Pool { principal, pool: self.pool.clone() },

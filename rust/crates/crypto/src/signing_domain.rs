@@ -53,7 +53,7 @@ signing_domains! {
         ReadSelection = "rtdb.data.v1/read-selection/v1",
         RegionalHead = "rtdb.cell.v1/regional-head/v1",
         DatabaseEnd = "rtdb.cell.v1/database-end/v1",
-    DatabaseBearer = "rtdb.db/bearer/v1",
+    DatabaseBearer = "rtdb.db/bearer/v2",
         DatabaseCertificate = "rtdb/recovery/database-certificate/v7",
         WriterTenure = "rtdb/recovery/writer-tenure/v1",
         DeclaredLossBirth = "rtdb/recovery/declared-loss-birth/v3",

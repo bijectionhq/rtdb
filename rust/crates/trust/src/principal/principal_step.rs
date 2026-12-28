@@ -47,26 +47,26 @@ pub fn configured_heap_bytes(account_bytes: usize, policy_bytes: usize, entry_by
     }
 }
 
-/// Saturating heap byte estimate for a capability principal (includes fixed 256-byte overhead).
+/// Saturating heap byte estimate for a role principal (includes fixed 256-byte overhead).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= 256,
         out >= bearer_bytes,
         out >= coverage_bytes,
-        out >= chain_len,
-        (bearer_bytes as int + coverage_bytes as int + chain_len as int + 256 <= usize::MAX as int)
-            ==> out as int == bearer_bytes as int + coverage_bytes as int + chain_len as int + 256,
-        (bearer_bytes as int + coverage_bytes as int + chain_len as int + 256 > usize::MAX as int)
+        out >= token_len,
+        (bearer_bytes as int + coverage_bytes as int + token_len as int + 256 <= usize::MAX as int)
+            ==> out as int == bearer_bytes as int + coverage_bytes as int + token_len as int + 256,
+        (bearer_bytes as int + coverage_bytes as int + token_len as int + 256 > usize::MAX as int)
             ==> out == usize::MAX,
 ))]
-pub fn capability_heap_bytes(bearer_bytes: usize, coverage_bytes: usize, chain_len: usize) -> usize {
+pub fn role_heap_bytes(bearer_bytes: usize, coverage_bytes: usize, token_len: usize) -> usize {
     let s1 = if bearer_bytes <= usize::MAX - coverage_bytes {
         bearer_bytes + coverage_bytes
     } else {
         usize::MAX
     };
-    let s2 = if s1 <= usize::MAX - chain_len {
-        s1 + chain_len
+    let s2 = if s1 <= usize::MAX - token_len {
+        s1 + token_len
     } else {
         usize::MAX
     };

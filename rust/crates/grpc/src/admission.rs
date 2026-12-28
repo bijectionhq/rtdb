@@ -9,7 +9,7 @@
 
 use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
-use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
+use rtdb_auth::{Authenticator, Principal, PolicyLookup};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
 use bijection_effects::{Monotonic, Tick, WallClock};
 use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, Overload}};
@@ -220,7 +220,7 @@ impl CallLimits {
     }
 
     pub fn share(&self, principal: &Principal) -> Result<ActorShare, Status> {
-        self.shares.take(principal.receipt_namespace().into_bytes()).ok_or_else(|| {
+        self.shares.take(principal.receipt_owner().into_bytes()).ok_or_else(|| {
             anomaly(Anomaly::overloaded(Overload::Connections, "The caller's share of the concurrent calls is in use"))
         })
     }
@@ -285,7 +285,7 @@ impl AdmissionLayer {
     /// `trust_roots` absent: the listener admits no capability chain. `cancellation` stops every admitted call.
     pub fn new(
         authenticator: Arc<Authenticator>,
-        trust_roots: Option<Arc<dyn TrustRootLookup>>,
+        trust_roots: Option<Arc<dyn PolicyLookup>>,
         memory: &Arc<MemoryBudget>,
         clock: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,

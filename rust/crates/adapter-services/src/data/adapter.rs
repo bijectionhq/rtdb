@@ -299,7 +299,7 @@ impl Call<()> {
 }
 
 fn held(principal: &Principal, name: &str) -> Held {
-    let rights = principal.capability().map_or_else(|| principal.rights_on(name), |capability| capability.rights());
+    let rights = principal.role_session().map_or_else(|| principal.rights_on(name), |capability| capability.rights());
     Held {
         reads: rights.contains(Right::Read), writes: rights.contains(Right::Write),
         hands_off: principal.may_handoff_writer(name), every_row: principal.reader_scope(name) == ScopeFilter::Unrestricted,
@@ -311,9 +311,9 @@ fn held(principal: &Principal, name: &str) -> Held {
 fn capability_permit(
     principal: &Principal, attachment: &HostedDatabase, rights: RightSet, now: WallTime,
 ) -> rtdb_value::error::Result<Option<Authorized<DatabaseTarget>>> {
-    let Some(capability) = principal.capability() else { return Ok(None) };
+    let Some(capability) = principal.role_session() else { return Ok(None) };
     let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| {
-        Anomaly::from_code(rtdb_trust::principal::errors::CAPABILITY_TARGET, "The database birth and pool are unavailable")
+        Anomaly::from_code(rtdb_trust::principal::errors::ROLE_TARGET, "The database birth and pool are unavailable")
     })?;
     capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), rights, now).map(Some)
 }
@@ -360,7 +360,7 @@ impl<D: Serves> Call<D> {
     async fn scope_at(&self, epoch: Option<u64>) -> Outcome<()> {
         if let Some(epoch) = epoch {
             self.attachment()
-                .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str()))
+                .adapter_scope(epoch, self.principal.role_session().map(|cap| cap.pool().as_str()))
                 .await
                 .map_err(|error| refusal_of(&error))?;
         }
@@ -377,7 +377,7 @@ impl<D: Serves> Call<D> {
             .revalidate(rtdb_value::timestamp::Timestamp(now.as_micros()))
             .await
             .map_err(|error| refusal_of(&error))?;
-        if let Some(capability) = self.principal.capability() {
+        if let Some(capability) = self.principal.role_session() {
             let unavailable = || Reason::Unauthorized(Default::default());
             let permit = self.capability_scope.as_ref().ok_or_else(unavailable)?;
             let attachment = self.attachment();
@@ -399,7 +399,7 @@ impl<D: Serves> Call<D> {
     fn validate_read_clock(&self) -> Outcome<()> {
         match self.database.serving().fleet_clock_bounds() {
             Some(bounds) if bounds.is_valid() => Ok(()),
-            None if self.principal.capability().is_none() => Ok(()),
+            None if self.principal.role_session().is_none() => Ok(()),
             _ => Err(Reason::Unavailable(proto::Empty {})),
         }
     }
@@ -469,7 +469,7 @@ impl ReadCall {
         let Some(permit) = self.advance_reader_authority().await? else {
             return self.principal.configured_read(self.database.name()).map(drop).map_err(|error| refusal_of(&error));
         };
-        let capability = self.principal.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
+        let capability = self.principal.role_session().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
         permit.check_page(capability, self.monotonic.now(), self.wall.now()).map_err(|error| refusal_of(&error))
     }
 
@@ -477,7 +477,7 @@ impl ReadCall {
         self.check_reader_authority().await?;
         let scope = self.writer_epoch.map(|epoch| rtdb_typed_engine::read::ReadIndexScope {
             epoch: WriterEpoch(epoch),
-            pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
+            pool: self.principal.role_session().map(|capability| capability.pool().as_str().to_owned()),
         });
         self.attachment().adapter_read_index(scope).await.map_err(|error| refusal_of(&error))
     }
@@ -567,7 +567,7 @@ impl ReadCall {
                 let queries = queries.into_queries()
                     .ok_or_else(|| Reason::Unsupported(proto::Unsupported { feature: JOIN_FEATURE.into() }))?;
                 let (rows, view, generation, position) = self.attachment().adapter_read_speculative_columnar_bounded(
-                    queries, self.writer_epoch, self.principal.capability().map(|capability| capability.pool().as_str()),
+                    queries, self.writer_epoch, self.principal.role_session().map(|capability| capability.pool().as_str()),
                     scope, &self.cancellation, request.work.clone(), request.max_page_bytes,
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))?;
                 return Ok((rows, view, None, Some(proto::SpeculativeReadHeader {
@@ -697,7 +697,7 @@ impl ReadCall {
             && !read.read_bindings.is_empty()
         {
             let required = || Reason::CertificateRequired(proto::CertificateRequired { cut: Some(cut.clone()) });
-            let capability = self.principal.capability().ok_or_else(required)?;
+            let capability = self.principal.role_session().ok_or_else(required)?;
             let signer = capability.pool_signer().ok_or_else(required)?;
             rtdb_adapter_api::evidence::read_selection::seal(
                 cut, certificate, request.query_digest, &read.read_bindings,
@@ -1158,7 +1158,7 @@ impl WriteCall {
             is_writer_bound: self.writer_epoch.is_some(),
             serving_scope: serving.map(|current| rtdb_tx_contract::adapter::SubmitScope {
                 epoch: current,
-                pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
+                pool: self.principal.role_session().map(|capability| capability.pool().as_str().to_owned()),
             }),
             require_dedicated_turn: false,
             basis_generation,
@@ -1331,7 +1331,7 @@ impl WriteCall {
             }
         };
         if erased.basis.position() != position.0 { return Err(Reason::Unavailable(proto::Empty {})); }
-        let capability = self.principal.capability().ok_or(Reason::Unavailable(proto::Empty {}))?;
+        let capability = self.principal.role_session().ok_or(Reason::Unavailable(proto::Empty {}))?;
         let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
         let origin = rtdb_adapter_api::evidence::answer::Origin {
             cell: capability.cell().as_str(), pool: capability.pool().as_str(),
@@ -1373,7 +1373,7 @@ impl WriteCall {
             }),
             seal: bytes::Bytes::new(),
         };
-        if let Some(capability) = self.principal.capability() {
+        if let Some(capability) = self.principal.role_session() {
             let signer = capability.pool_signer().ok_or_else(|| WriteRefused::open(Reason::Unavailable(proto::Empty {})))?;
             rtdb_adapter_api::evidence::floors::seal_raise(
                 &mut raised, &database, capability.cell().as_str(), capability.pool().as_str(), &signer,
@@ -1496,7 +1496,7 @@ impl WriteCall {
         match authority_step::refusal_work(basis, work, refusal) {
             Some((basis, work)) => {
                 let attachment = self.attachment();
-                let pool = self.principal.capability().map(|capability| capability.pool().as_str());
+                let pool = self.principal.role_session().map(|capability| capability.pool().as_str());
                 if attachment.check_erased_since(&basis, &self.cancellation).await.is_ok()
                     && attachment.adapter_scope(writer.epoch.0, pool).await.is_ok()
                     && self.check_reader_authority().await.is_ok()
@@ -1550,7 +1550,7 @@ fn floor_holder_to_wire(holder: rtdb_history::history_pin::FloorHolder) -> proto
 
 /// A capability's expiry and independently granted erasure authority for writer order.
 fn submit_grant(principal: &Principal) -> Option<rtdb_typed_model::submit::SubmitGrant> {
-    principal.capability().map(|cap| rtdb_typed_model::submit::SubmitGrant {
+    principal.role_session().map(|cap| rtdb_typed_model::submit::SubmitGrant {
         expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),
         erases: cap.rights().contains(Right::Erase),
     })
@@ -1561,9 +1561,9 @@ fn submit_grant(principal: &Principal) -> Option<rtdb_typed_model::submit::Submi
 /// here is refused Unavailable, to retry.
 fn pool_statement(
     principal: &Principal,
-    state: impl FnOnce(rtdb_adapter_api::evidence::answer::Origin<'_>, &rtdb_trust::capability::PoolSigner) -> Result<(), Anomaly>,
+    state: impl FnOnce(rtdb_adapter_api::evidence::answer::Origin<'_>, &rtdb_crypto::evidence::PoolSigner) -> Result<(), Anomaly>,
 ) -> Outcome<()> {
-    let Some(capability) = principal.capability() else { return Ok(()) };
+    let Some(capability) = principal.role_session() else { return Ok(()) };
     let Some(signer) = capability.stating_signer().map_err(|error| refusal_of(&error))? else { return Ok(()) };
     let origin = rtdb_adapter_api::evidence::answer::Origin { cell: capability.cell().as_str(), pool: capability.pool().as_str() };
     state(origin, &signer).map_err(|error| refusal_of(&error))
@@ -1888,7 +1888,9 @@ mod tests {
 
         #[tokio::test]
         async fn data_binding_rejects_a_verified_chain_for_another_birth_or_pool() {
-            use rtdb_trust::{capability::{PoolRoots, PoolSigner, RootSet}, trust_roots::TrustRootFreshness};
+            use rtdb_crypto::evidence::PoolSigner;
+            use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot};
+            use rtdb_auth::policy_cache::PolicyCache;
             use rtdb_domain::names::{CellName, PoolName};
 
             let registers = DueStore::in_memory();
@@ -1899,10 +1901,20 @@ mod tests {
             let signed_pool = PoolName::try_from("pool".to_owned()).unwrap();
             let monotonic = rtdb_effects::system::monotonic();
             let wall = rtdb_effects::system::wall();
-            let roots = Arc::new(TrustRootFreshness::new(monotonic.clone()));
-            roots.install(PoolRoots::new(cell_name.clone(), signed_pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
+            let roots = Arc::new(PolicyCache::new(monotonic.clone()));
+            let issuer = PoolSigner::new(1, &[37; 32]);
+            let policy = CellPolicySnapshot::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(issuer.slot().key().clone())).unwrap();
+            roots.install(PoolPolicy::new(cell_name.clone(), signed_pool.clone(), policy, Some(signer.slot())).in_stream(rtdb_trust::policy::PolicyStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
             let now = wall.now();
-            let chain = signer.issue(&cell_name, &signed_pool, TENANT.0, vec![1], [9; 32], Timestamp(now.as_micros())).unwrap();
+            let issued_at = rtdb_value::timestamp::Timestamp(now.as_micros());
+            let chain = rtdb_auth::token::DatabaseToken::sign(&rtdb_auth::token::DatabaseClaims {
+                cell: cell_name, pool_ceiling: rtdb_trust::acl::PoolCeiling::only(signed_pool),
+                subject_key: [9; 32], issued_at, expires_at: rtdb_value::timestamp::Timestamp(issued_at.0 + 30_000_000),
+                coverage: rtdb_trust::acl::Coverage::Database {
+                    id: TENANT.0, birth_key: vec![1], labels: rtdb_trust::acl::LabelCoverage::All,
+                },
+                rights: rtdb_auth::RightSet::only(rtdb_auth::Right::Read).with(rtdb_auth::Right::Write), access: None,
+            }, &issuer).unwrap();
             let capability = roots.admit(&chain, [9; 32], now).unwrap();
             let principal = Principal::keyed(capability, &cell.memory).unwrap();
             for (pool, birth_key, expected) in [("pool", 1, true), ("pool", 2, false), ("other", 1, false)] {

@@ -9,7 +9,7 @@ use rtdb_history::history_pin::{FloorClamp, FloorHolder, HoldingPins, MAX_INCARN
 use rtdb_wire::told::cut::Named;
 use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
-use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
+use rtdb_crypto::evidence::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use sha2::{Digest as _, Sha256};
 

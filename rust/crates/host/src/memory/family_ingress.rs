@@ -3,7 +3,7 @@ use rtdb_value::error::public;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_store::register::{Cell, Db};
-use rtdb_trust::capability::DatabaseToken;
+use rtdb_auth::token::DatabaseToken;
 
 use super::{MEMORY_CELL, MemoryMedia};
 use crate::assemble::assemble;
@@ -50,26 +50,22 @@ pub(super) fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, cla
 }
 
 pub(super) fn assignment_chain(
-    signer: &rtdb_trust::capability::PoolSigner, subject_key: rtdb_crypto::KeyDigest,
-    coverage: rtdb_trust::capability::Coverage, rights: rtdb_trust::rights::RightSet,
+    signer: &rtdb_crypto::evidence::PoolSigner, subject_key: rtdb_crypto::KeyDigest,
+    coverage: rtdb_trust::acl::Coverage, rights: rtdb_trust::rights::RightSet,
     access: rtdb_trust::access::Access, now: bijection_effects::WallTime,
-) -> rtdb_trust::capability::DatabaseToken {
-    use rtdb_trust::{
-        access::ASSIGNMENT_ROOT,
-        capability::{DatabaseToken, DatabaseClaims, RootRef},
-    };
+) -> rtdb_auth::token::DatabaseToken {
+    use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
     let leaf = DatabaseClaims {
-        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
+        pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
         cell: rtdb_domain::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
-        root: RootRef::Operator(rtdb_domain::names::RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
-        root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(now.as_micros()), subject_key, coverage, rights,
+        issued_at: rtdb_value::timestamp::Timestamp(now.as_micros()), subject_key, coverage, rights,
         expires_at: rtdb_value::timestamp::Timestamp(now.as_micros() + 120_000_000),
         access: Some(access),
     };
     DatabaseToken::from_signed(rtdb_crypto::signed::Signed::sign(&leaf, signer).unwrap()).unwrap()
 }
 
-pub(super) fn with_chain<T>(body: T, chain: &rtdb_trust::capability::DatabaseToken) -> tonic::Request<T> {
+pub(super) fn with_chain<T>(body: T, chain: &rtdb_auth::token::DatabaseToken) -> tonic::Request<T> {
     let mut request = tonic::Request::new(body);
     request.metadata_mut().insert("authorization", format!("Bearer {}", chain.encode_base64url()).parse().unwrap());
     request
@@ -94,7 +90,9 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     use rtdb_adapter_api::peer::directory::v1::PoolEnvelopeRequest;
     use rtdb_identity::ingress::ClientPoolTrust;
     use rtdb_net::Network;
-    use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
+    use rtdb_trust::acl::Coverage;
+    use rtdb_crypto::evidence::PoolSigner;
+    use rtdb_trust::{access::{Access, AssignmentRoot}, rights::{Right, RightSet}};
     use rtdb_domain::names::CellName;
     use rtdb_wire::grpc::database::{DatabaseTarget, target_database};
     use rustls::pki_types::PrivatePkcs8KeyDer;
@@ -212,7 +210,7 @@ pub async fn with_family_ingress<T>(exercise: impl AsyncFnOnce(FamilyIngress) ->
     let now = media.effects.wall().now();
     let grant = move |database: Db, rights: RightSet, access: Access| assignment_chain(&signer, holder, Coverage::Database {
         id: *database.0.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
-        labels: rtdb_trust::capability::LabelCoverage::All,
+        labels: rtdb_trust::acl::LabelCoverage::All,
     }, rights, access, now);
     let result = exercise(FamilyIngress { authorization: OWNER, channel, root_id, local_id, writer, grant: Box::new(grant) }).await;
     drop(root);

@@ -418,10 +418,9 @@ async fn client_credentials_refresh_requires_expiry_and_uses_its_own_client() {
 async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
     use rtdb_crypto::ConnectionProof;
     use bijection_effects::WallTime;
-    use rtdb_trust::{
-        capability::{PoolRoots, PoolSigner, RootSet},
-        trust_roots::TrustRootFreshness,
-    };
+    use rtdb_crypto::evidence::PoolSigner;
+    use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot};
+    use rtdb_auth::policy_cache::PolicyCache;
     use rtdb_domain::names::{CellName, PoolName};
 
     let (auth, script, clock) = setup(
@@ -441,10 +440,20 @@ async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
     let pool = PoolName::try_from("pool".to_owned()).unwrap();
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let signer = PoolSigner::new(1, &[7; 32]);
-    let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
-    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(clock.as_ref()));
+    let roots = Arc::new(PolicyCache::new(clock.clone()));
+    let issuer = PoolSigner::new(1, &[37; 32]);
+    let policy = CellPolicySnapshot::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(issuer.slot().key().clone())).unwrap();
+    roots.install(PoolPolicy::new(cell.clone(), pool.clone(), policy, Some(signer.slot())).in_stream(rtdb_trust::policy::PolicyStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(clock.as_ref()));
     let key = [8; 32];
-    let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
+    let issued_at = rtdb_value::timestamp::Timestamp(1);
+    let chain = rtdb_auth::token::DatabaseToken::sign(&rtdb_auth::token::DatabaseClaims {
+        cell: cell, pool_ceiling: rtdb_trust::acl::PoolCeiling::only(pool),
+        subject_key: key, issued_at, expires_at: rtdb_value::timestamp::Timestamp(issued_at.0 + 30_000_000),
+        coverage: rtdb_trust::acl::Coverage::Database {
+            id: [1; 16], birth_key: vec![7], labels: rtdb_trust::acl::LabelCoverage::All,
+        },
+        rights: rtdb_auth::RightSet::only(rtdb_auth::Right::Read).with(rtdb_auth::Right::Write), access: None,
+    }, &issuer).unwrap();
     let capability = auth.admit_test_token(
         &chain.encode_cbor(), ConnectionProof::Keyed(key),
         TokenSubject::Account(configured.proved_account().unwrap()), &roots, WallTime::from_micros(1),
@@ -540,7 +549,7 @@ async fn oidc_checks_configured_audience_and_ignores_custom_issuer_claims() {
     let principal = auth.verify_client_credentials("client", "secret").await.unwrap();
     assert_eq!(principal.user_id(), Some("service"));
     assert!(principal.configured_account().is_some());
-    assert!(principal.capability().is_none());
+    assert!(principal.role_session().is_none());
     for _ in 0..2 {
         assert_eq!(auth.verify_client_credentials("client", "secret").await.err().unwrap().code, errors::FAILED);
     }
@@ -574,7 +583,7 @@ async fn a_provisioning_grant_claim_confers_nothing_and_the_login_is_configured_
         let principal = auth.verify_client_credentials("client", "secret").await.unwrap();
         assert_eq!(principal.user_id(), Some("provisioner"));
         assert!(principal.configured_account().is_some());
-        assert!(principal.capability().is_none());
+        assert!(principal.role_session().is_none());
         assert_eq!(principal.rights_on("tenant"), rtdb_trust::rights::RightSet::NONE);
     }
 }

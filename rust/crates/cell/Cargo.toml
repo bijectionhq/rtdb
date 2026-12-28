@@ -32,6 +32,7 @@ verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "logkeeper-law/v
     "rtdb-reclaim/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-store/verus",
+    "rtdb-auth/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
     "rtdb-typed-model/verus",
@@ -69,6 +70,7 @@ rtdb-recovery-proof.workspace = true
 rtdb-typed-model.workspace = true
 rtdb-blob.workspace = true
 rtdb-read-tiers = { workspace = true, features = ["peer-server"] }
+rtdb-auth.workspace = true
 rtdb-trust.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true

@@ -1,15 +1,8 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod grant_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod set;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod write_step;
-
-pub use grant_step::Grant;
-pub use set::{Right, RightSet};
-pub use write_step::{WritePath, WriteUse};
+pub use set::{Grant, Right, RightSet, WritePath, WriteUse};
 
 impl RightSet {
     pub fn iter(self) -> impl Iterator<Item = Right> {
@@ -101,7 +94,6 @@ mod tests {
         for grant in [RightSet::ALL, RightSet::DATABASE_ALL, reads_writes_erases] {
             assert!(!grant.contains(Right::Export));
         }
-        assert!(!crate::access::AssignmentRoot::ceiling().rights.contains(Right::Export));
     }
 
     #[test]

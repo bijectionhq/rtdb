@@ -258,7 +258,9 @@ Its feature `grpc` owns the channel of gRPC to one origin (`grpc::GrpcOrigin`): 
 Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins, using that same client; EC2 and ECS credentials use typed metadata exchanges owned by `rtdb-identity-aws`.
 `rtdb-identity::network_caps` issues scoped capabilities for membership gossip, the job and cache endpoints, and admitted Cell peer channels.
 `rtdb-net::tls` owns PEM encoding and key-material loading and the certificate path validation used by outbound HTTPS and node identity.
-`rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
+`rtdb-trust` checks principal, database and table roles against a passive policy snapshot.
+`rtdb-crypto` owns the pool evidence envelopes and signer custody port.
+`rtdb-cell-registers` owns the conditional writes for policy revisions and evidence signer activation.
 It takes the owner of a receipt namespace as an opaque `OwnerId`, which `rtdb-trust` makes from the authenticated principal.
 `rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.
 Its `cell_authority` is what a client uses to verify which writers and keepers a cell's CAs certify, over Logkeeper's own certificate reader.
@@ -267,7 +269,8 @@ It also owns the Logkeeper subject codec and reserved keeper pool.
 It also owns the process's AWS composition (`network::Aws`): one environment snapshot, a closed credential-source selection acquired once before any service client exists, and per-service origin scopes issued as `rtdb_outbound::AwsScope`.
 `rtdb-trust` owns `Principal`: configured accounts and their policy, rights-based authorization, the stable actor and the owner of a retry-key space.
 It proves nobody and opens no connection.
-`rtdb-auth` owns native credentials, OIDC authentication, login rules, and capability admission against `rtdb-trust`; it proves an account and forms its principal.
+`rtdb-auth` owns native credentials, OIDC authentication, login rules, bearer verification and policy freshness.
+`rtdb-cell` uses that verifier to authenticate a forwarded bearer at the placement owner.
 
 **Allowed dependencies.** Foundation plus these named edges, within this band or to Storage and log.
 `rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`), `rtdb-trust`, plus `rtdb-outbound` for the OIDC exchange.

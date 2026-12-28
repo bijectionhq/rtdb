@@ -12318,6 +12318,14 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Regenerate v1 bindings and descriptor budgets, reconcile persisted names and review protocol diffs. Compile and lint adapter-api, adapter-services, native-api, client, conformance and host consumers.
   - [ ] Run targeted admission, unknown field, receipt, history pin, publication, relay, retry, erasure and native transaction tests, including malformed mixed requests. Recheck transaction shells and Verus told and service proofs. Review direct callers and the remaining separation between execution plans.
 
+- `refactor(trust): authorize database roles after direct authentication (unverified)`
+  - [ ] Reconcile the manifest and lockfile, generated inventories, persisted names, signing domains and codegen outputs.
+    Run `cargo check --locked --all-targets -p rtdb-trust -p rtdb-auth -p rtdb-crypto -p rtdb-cell-registers -p rtdb-cell-custody -p rtdb-cell -p rtdb-adapter-api -p rtdb-adapter-services -p rtdb-client -p rtdb-session -p rtdb-grpc -p rtdb-host -p rtdb-ffi-core -p rtdb-flight-sql -p rtdb-pgwire` and the matching targeted builds, Clippy and docs.
+  - [ ] Run `cargo test --locked -p rtdb-trust -p rtdb-auth -p rtdb-crypto -p rtdb-cell-registers` and the affected listener, host, adapter, session, client, custody and placed lifecycle suites.
+    Qualify the v2 bearer cutover, subject and pool isolation, key separation, expiry, rollback, signer rotation, policy drift, configured table reads, OIDC renewal, retry owners, revocations and birth-gated rights.
+  - [ ] Run `dev/check-static.sh` and `python3 -I verification/verify_queue.py --plan`.
+    Reconcile and requalify Allium, Lean, Verus, links, TLA+, mutation checks and shell registrations for the deleted delegation, receipt, rights and observation modules and the new role, issuer, custody and freshness boundaries.
+
 - `refactor(client): verify regional recovery under one trust bundle (unverified)`
   - [ ] Regenerate admin bindings, descriptor fixtures and persisted names with the new cut attestation and signing domain.
     Run `cargo build --locked -p rtdb-wire`, `cargo test --locked -p rtdb-client -p rtdb-recovery-proof -p rtdb-adapter-api -p rtdb-adapter-services -p rtdb-cell -p rtdb-host -p rtdb-cli -p rtdb-testkit`, `dev/check-static.sh` and `python3 -I verification/verify_queue.py --plan`.

@@ -1297,7 +1297,7 @@ mod birth_cut {
     #[test]
     fn a_receipt_of_an_ancestor_is_taken_only_with_the_signed_birth_that_leads_there() {
         use rtdb_adapter_api::evidence::answer::{seal_erasure, Origin};
-        use rtdb_trust::capability::PoolSigner;
+        use rtdb_crypto::evidence::PoolSigner;
         let (signer, trust, pool) = (Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap(), TestIdentities::new(), PoolSigner::new(1, &[7; 32]));
         let birth = evidence(&signer, &forked_segment(&signer), successor(SOURCE), VERSION as i64, 0);
         let opened = |issuer: [u8; 16], position: u64, lineage: Vec<proto::ReadCutEvidence>| {

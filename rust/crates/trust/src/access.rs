@@ -1,25 +1,14 @@
-//! The cell's assignment root and the access field of a chain under it.
-//!
-//! Every link of a chain under the cell's [`ASSIGNMENT_ROOT`] carries an [`Access`], no link narrows to a wider
-//! access than its parent's, and the leaf's access decides which verbs the chain admits, beside its rights.
-//! A chain under any other root carries no access.
-//!
-//! The deployment declares the root's key ([`AssignmentRoot`]), and the cell's control process registers it as the
-//! cell's first root at genesis (round 28 items 6 and 8): no operator and no stored credential registers it.
+//! Lifecycle permissions attached directly to an authenticated database role.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rtdb_crypto::PublicKey;
 use rtdb_value::{
     error::{Anomaly, Result},
 };
-use rtdb_domain::{
-    names::RootId,
-};
 use serde::Deserialize;
 
 use crate::{
     access_step,
-    capability::{Coverage, RootCeiling},
     rights::{Right, RightSet},
 };
 
@@ -43,13 +32,6 @@ impl AssignmentRoot {
         &self.key
     }
 
-    /// The default assignment authority for the cell, narrowed by each link's access.
-    pub fn ceiling() -> RootCeiling {
-        let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::HandoffWriter)
-            .with(Right::ReadFootprint).with(Right::ReadProtected).with(Right::Erase).with(Right::Export);
-        RootCeiling { pool_ceiling: crate::capability::PoolCeiling::CellWide, coverage: Coverage::Cell, rights }
-    }
-
 }
 
 impl TryFrom<String> for AssignmentRoot {
@@ -66,7 +48,7 @@ impl TryFrom<String> for AssignmentRoot {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bits;
 pub use bits::Access;
-pub(crate) use bits::{Asked, LeafRights};
+pub(crate) use bits::{Asked, RoleRights};
 pub use crate::access_step::AccessVerb;
 pub(crate) use crate::access_step::Reach;
 
@@ -128,7 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn an_act_needs_its_own_bit_and_a_chain_over_one_database() {
+    fn an_act_needs_its_own_bit_and_a_role_over_one_database() {
         for (own, verb) in ACTS {
             assert!(own.admits_lifecycle(Reach::Database, READER, verb), "{verb:?}");
             for (_, other) in ACTS.into_iter().filter(|(_, other)| *other != verb) {
@@ -179,6 +161,5 @@ mod tests {
         assert_eq!(Access::ERASE.database_rights(erase), erase);
         assert_eq!(Access::ERASE.database_rights(RightSet::ALL), RightSet::NONE);
         assert_eq!(Access::WRITE.union(Access::RECOVER).database_rights(erase), RightSet::NONE);
-        assert!(!AssignmentRoot::ceiling().rights.contains(Right::Erase));
     }
 }

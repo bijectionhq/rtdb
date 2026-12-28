@@ -498,22 +498,23 @@ async fn narrowed_replica_capability_is_refused(
 ) {
     use rtdb_crypto::{ConnectionProof, signed::Signed};
     use rtdb_net::Network;
-    use rtdb_trust::{
-        capability::{DatabaseToken, Coverage, LabelCoverage, DatabaseClaims, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet, RootVersions},
-        trust_roots::TrustRootFreshness,
-    };
+    use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
+    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_crypto::evidence::PoolSigner;
+    use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot, PolicyVersions};
+    use rtdb_auth::policy_cache::PolicyCache;
     use rtdb_domain::scope::ScopeGrant;
-    use rtdb_domain::{names::{CellName, PoolName, RootId}};
+    use rtdb_domain::{names::{CellName, PoolName}};
     use rtdb_wire::error::v1::{Error, ErrorKind, OutcomeEffect};
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
-    struct Roots(Arc<TrustRootFreshness>);
+    struct Roots(Arc<PolicyCache>);
     impl std::fmt::Debug for Roots {
         fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("ReplicaTrustRoots") }
     }
     #[async_trait::async_trait]
-    impl rtdb_auth::TrustRootLookup for Roots {
-        async fn roots_for(&self, _: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
+    impl rtdb_auth::PolicyLookup for Roots {
+        async fn policy_for(&self, _: &str, _: PolicyVersions) -> Result<Arc<PolicyCache>> {
             Ok(Arc::clone(&self.0))
         }
 
@@ -548,12 +549,11 @@ async fn narrowed_replica_capability_is_refused(
     client_tls.alpn_protocols = vec![b"h2".to_vec()];
 
     let signer = PoolSigner::new(1, &[19; 32]);
-    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
     let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-    let roots = RootSet::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(signer.slot().key().clone())).unwrap();
+    let roots = CellPolicySnapshot::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(signer.slot().key().clone())).unwrap();
     let monotonic = rtdb_effects::system::monotonic();
-    let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-    freshness.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
+    let freshness = Arc::new(PolicyCache::new(Arc::clone(&monotonic)));
+    freshness.install(PoolPolicy::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), roots, None).in_stream(rtdb_trust::policy::PolicyStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
     let running = Running::start_with_grpc(
         None, FlightTransport::default(), FlightPorts::default(),
         support::Grpc {
@@ -568,8 +568,8 @@ async fn narrowed_replica_capability_is_refused(
     let mut native = NativeClient::new(channel);
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let leaf = DatabaseClaims {
-        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-        cell: cell.clone(), root: RootRef::Operator(root_id), root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(running.node.now().0), subject_key,
+        pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
+        cell: cell.clone(), issued_at: rtdb_value::timestamp::Timestamp(running.node.now().0), subject_key,
         coverage: Coverage::Database {
             id, birth_key: id.to_vec(),
             labels: LabelCoverage::Only(ScopeGrant { read: [b"a".to_vec()].into(), ..Default::default() }),
@@ -2585,7 +2585,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     assert_eq!(principal.reader_scope(DEFAULT_DATABASE), ScopeFilter::PublicOnly);
     let serving = running.serving(DEFAULT_DATABASE);
     // A label-scoped principal's receipts lie in its actor's one namespace, the same one an unrestricted grant uses.
-    let namespace = principal.receipt_namespace().into_bytes();
+    let namespace = principal.receipt_owner().into_bytes();
     let raw = serving.placed().tx_status_at(&key, Some(namespace), Place::Home).await.unwrap();
     assert_eq!(raw.system_time.0, status.system_time_micros);
     assert!(raw.basis.position() > projected_cut.position());

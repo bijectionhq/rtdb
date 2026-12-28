@@ -270,7 +270,7 @@ impl ChangeFeedPort for FeedPort {
         ).bind_read(opened.database.clone()).map_err(|error| refusal_of(&error))?;
         call.interest_scope().await?;
         let scope = call.reader_scope();
-        let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
+        let lapses_at = call.principal.role_session().map(|capability| capability.expires_at());
         Ok(Admission { authority: call, scope, lapses_at })
     }
 

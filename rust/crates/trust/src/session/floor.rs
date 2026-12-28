@@ -1,4 +1,4 @@
-//! What an admitted capability may ask of a floor, and with whose signature its answers are stated.
+//! What an admitted role may ask of a floor, and with whose signature its answers are stated.
 //!
 //! `verification/verus/w38_c06_steps` mounts this file.
 
@@ -18,7 +18,7 @@ pub(super) open spec fn whole(covers: bool, unrestricted: bool, reads: bool, wri
 
 }
 
-/// Whether a capability may raise the floor of a database.
+/// Whether a role may raise the floor of a database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> acts && whole(covers, unrestricted, reads, writes),
 ))]

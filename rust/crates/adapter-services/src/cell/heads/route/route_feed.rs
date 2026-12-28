@@ -15,7 +15,7 @@ impl BoundHeads {
     /// Read on the cell: a capability chain of this cell whose coverage is the whole cell and whose rights there
     /// include Read. The journal names every database of the cell, so nothing narrower reads it.
     fn reads_the_cell(&self) -> Reply<()> {
-        match route_feed_step::journal_gate(self.principal.capability(), self.heads.pool_watch.as_ref()) {
+        match route_feed_step::journal_gate(self.principal.role_session(), self.heads.pool_watch.as_ref()) {
             JournalGate::Unauthorized => Err(Reason::Unauthorized(Default::default())),
             JournalGate::Unavailable => Err(Reason::Unavailable(Empty {})),
             JournalGate::Judge(capability, watch) => {

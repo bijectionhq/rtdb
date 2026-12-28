@@ -13,7 +13,7 @@ use std::{collections::BTreeMap, num::NonZeroU64};
 use bytes::Bytes;
 use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
-use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
+use rtdb_crypto::evidence::{PoolSigner, PoolSignerSlot};
 use rtdb_crypto::PublicKey;
 use rtdb_recovery_proof::{Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window};
 use rtdb_value::{

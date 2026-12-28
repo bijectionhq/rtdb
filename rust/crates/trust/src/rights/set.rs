@@ -9,7 +9,54 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::{grant_step::{self, Grant}, write_step::{self, WritePath, WriteUse}};
+/// What a configured grant answers to a request.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Grant {
+    /// It holds every right that the request needs.
+    Whole,
+    /// It may read and may not write, and the request needs Write. The refusal says so.
+    ReadOnly,
+    /// The refusal tells nothing of the rights that it holds.
+    Refused,
+}
+
+/// The path by which a write reaches its database.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: write_rights
+pub enum WritePath {
+    /// Native Transact, which names its effects. One without effects only validates.
+    Native,
+    /// A session's SQL and document operations, which the session resolves to effects.
+    Session,
+    /// Typed Submit, which names its effects.
+    Typed,
+}
+
+/// What a write does, as far as its rights depend on it.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: write_rights
+pub struct WriteUse {
+    /// An effect of either branch erases.
+    pub erases: bool,
+    /// An effect of either branch does something else.
+    pub writes: bool,
+    /// The resolution or the decision reads stored rows that the caller did not supply.
+    pub reads: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl WriteUse {
+    /// What a write can do whose statements are not known when it opens: anything but an erase. The client can also read
+    /// through it. An erase is judged at the statement that asks for it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (WriteUse { erases: false, writes: true, reads: true })))]
+    pub fn unknown() -> Self { Self { erases: false, writes: true, reads: true } }
+}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Ord, PartialOrd, Hash, serde::Serialize, serde::Deserialize))]
@@ -154,7 +201,6 @@ proof fn single(one: u16, at: u16)
     assert(((1u16 << one) & (1u16 << at) == 1u16 << at <==> one == at) && 1u16 << one != 0) by (bit_vector)
         requires one < 16u16, at < 16u16;
 }
-
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -186,10 +232,13 @@ impl RightSet {
             },
     ))]
     pub fn of_write(path: WritePath, used: WriteUse) -> Self {
-        let bits = write_step::WriteBits {
-            erase: Self::only(Right::Erase).0, write: Self::only(Right::Write).0, read: Self::only(Right::Read).0,
-        };
-        Self(write_step::needed_bits(path, used, bits))
+        let mut needed = Self::empty();
+        if used.erases { needed = needed.with(Right::Erase); }
+        if used.writes || matches!(path, WritePath::Session) { needed = needed.with(Right::Write); }
+        if used.reads || (matches!(path, WritePath::Native) && !used.erases && !used.writes) {
+            needed = needed.with(Right::Read);
+        }
+        needed
     }
 
     /// What a configured grant of these rights answers to a request that needs all of `needed`.
@@ -202,16 +251,13 @@ impl RightSet {
             out is ReadOnly ==> self.holds(Right::Read) && !self.holds(Right::Write) && needed.holds(Right::Write),
     ))]
     pub fn grant(self, needed: Self) -> Grant {
-        let told = grant_step::Told { read: Self::only(Right::Read).0, write: Self::only(Right::Write).0 };
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            single(0, 0);
-            let (held, asked, read) = (self.0, needed.0, told.read);
-            if held == 0 {
-                assert(held & asked == 0 && held & read == 0) by (bit_vector) requires held == 0u16;
-            }
+        if !needed.is_empty() && needed.is_subset_of(self) {
+            Grant::Whole
+        } else if needed.contains(Right::Write) && !self.contains(Right::Write) && self.contains(Right::Read) {
+            Grant::ReadOnly
+        } else {
+            Grant::Refused
         }
-        grant_step::grant(self.0, needed.0, told)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

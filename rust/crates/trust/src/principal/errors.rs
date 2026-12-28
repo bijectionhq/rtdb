@@ -3,7 +3,7 @@
 use rtdb_value::error::public;
 use rtdb_value::error::{Code, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind};
 
-pub const CAPABILITY_TARGET: Code = Code::new(
+pub const ROLE_TARGET: Code = Code::new(
     "rtdb.auth/capability-target",
     Kind::Forbidden(ForbiddenKind::PermissionDenied),
 );

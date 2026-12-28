@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
-use rtdb_auth::{Authenticator, TrustRootLookup};
+use rtdb_auth::{Authenticator, PolicyLookup};
 use rtdb_net::NetStream;
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::{Anomaly, Result};
@@ -67,10 +67,10 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     }
 }
 
-pub struct ServerDriver { pooled: mpsc::Receiver<NetStream>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
+pub struct ServerDriver { pooled: mpsc::Receiver<NetStream>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn PolicyLookup>>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl ServerDriver {
     /// Serves handoff streams. A startup can use a capability chain when supplied with its cell's trust roots.
-    pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>) -> Result<(ServerHandle, Self)> {
+    pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn PolicyLookup>>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_connections > Semaphore::MAX_PERMITS || config.pending_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() || config.startup_message_timeout.is_zero() {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and startup timeouts must be positive"));
         }

@@ -38,12 +38,12 @@ Malformed metrics modules refuse configuration, including HTTPS without explicit
 The passive OTLP delivery function retries only through the original bound port and retains the budgeted payload until the last byte reference drops.
 
 `rtdb-crypto` owns canonical SPKI public keys, deterministic signed envelopes, AES-GCM, and HKDF-SHA256 over AWS-LC.
-`rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.
-`AdmittedCapability::observed_roots` returns a capability-bound observation with the resolved leaf-root generation and both register positions from one freshness-validated snapshot.
-A root observation is fresh for `ROOT_SET_REFRESH` after its read began, counted through a host suspend (`rtdb_effects::HeldSince`), so a host that wakes later admits and signs nothing until it reads the roots again.
-A write also passes a fence of data at its decision: `AdmissionRoots::require_current` (`rtdb_writer::writer::admission_roots`) refuses a Permit that was given under an earlier root set than the writer's node observes then.
-Lean `RTDB.Trust.RootStaleness` states both bounds.
-Rotation, removal and supersession are visible at the positions of their respective registers, while freshness and leaf expiry limit the use of an observation.
+`rtdb-trust` applies database and table roles to authenticated principals.
+`rtdb-auth` verifies one signed bearer against the cell issuer and tracks the configured policy revision.
+A policy observation lasts at most thirty seconds from the beginning of a read, counting host suspend.
+The credential clock also enforces exclusive expiry across revalidation and wall clock rollback.
+`rtdb-cell-registers` records policy revisions, revocations and evidence signer activations.
+`rtdb_crypto::evidence` signs pool evidence independently of database authentication.
 `rtdb_domain::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
 The fold identifies new rows at the deciding predecessor in principal order and refuses conflicting row identities.
 A row that is held never changes. The snapshot of Control and the ordered fold in a database's log take each row by one step, `RevocationRows::take`.
@@ -57,9 +57,9 @@ A passive Control read runs as a readiness input to the writer, which uses the n
 The authenticated TxBatch either carries an application decision with its trust rows or carries trust rows alone.
 The database checkpoint preserves each row and its first local position across compaction, and rewind preserves the pre-rewind fold.
 Holder work uses that ordered fold and can continue while discovery is pending.
-`rtdb-trust` owns `Principal`: the account or admitted capability that acts, its configured policy, its rights and its stable actor.
+`rtdb-trust` owns `Principal`: the account or authenticated bearer that acts, its configured policy, its rights and its stable actor.
 It opens no connection, so an embedded database links it without `rtdb-auth`.
-`rtdb-auth` owns native credentials, login rules, OIDC authentication and capability admission against `rtdb-trust`, and forms the principal of the account it proved.
+`rtdb-auth` owns native credentials, login rules, OIDC authentication and database bearer verification, and forms the principal of the account it proved.
 A provider proof is renewed through the `CredentialRefresh` port of `rtdb-trust`, which `rtdb-auth` implements.
 User-list and OIDC account logins require an explicit matching authentication rule.
 OIDC startup requires a configured audience, a finite maximum proof age, a byte-exact issuer identifier and a pinned introspection endpoint.
@@ -82,9 +82,9 @@ A refused renewal ends the answer at once.
 A provider that gives no answer is not a withdrawal: a read is refused as unavailable, and a watch keeps its page back and asks once a second for up to two minutes, then ends as unavailable.
 No page leaves in that time on any path, a retry or a new connection included.
 A database token authenticates its own subject until its exclusive expiry.
-A receipt namespace is an opaque `rtdb_trust::receipt_namespace::OwnerId`, and neither Trust nor the ledger knows which account, subject or key it stands for.
+A receipt namespace is an opaque `rtdb_trust::actor::OwnerId`, and neither Trust nor the ledger knows which account, subject or key it stands for.
 The receipt owner is derived from the verified subject or the configured account and incarnation.
-A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_owner::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
+A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `OwnerId::account` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
 `TenantSelector::Local` and `TenantMember::Local` carry that incarnation too, so tenant audiences, fence lineages, permit provenance and Control birth-binding owners name the person and never the name.
 A record names its actor by one opaque `rtdb_domain::tenant::ActorKey` in place of the selector: the digest of the assigned key for a holder, and for a local or OIDC account SHA-256 over `rtdb.authz/account-key/v1`, one zero byte and the whole identity (`TenantSelector::actor_key`).
 A tenant audience admits an opaque key that an account in it derives (`TenantSelectors::admits`).
@@ -114,7 +114,7 @@ Trust checks database capability uses against the attachment's exact birth key, 
 Session admission and Data binding use that same check.
 Trust constructs a non-cloneable capability decision bound to the exact database target and required rights.
 Data and Session retain the bound decision and re-admit the same use before subsequent protected phases, with root positions covering the original observation.
-This capability decision currently covers root registers and credential expiry.
+The decision binds the observed policy positions and credential expiry.
 The terminal Control snapshot and ordered predecessor evidence remain separate cutover work.
 Exact-replica enrollment provides the authenticated cell, logical pool, database birth and immutable publication audience.
 Pgwire authenticates and admits the database before it checks the requested installation.
@@ -145,7 +145,7 @@ One value of the caller crosses that boundary, and Trust carries it without read
 
 | Value | Made by | What Trust does with it |
 |---|---|---|
-| `receipt_namespace::OwnerId` | `rtdb_trust::receipt_namespace` | It is the namespace of the owner's receipts. Trust knows no account, subject or key behind it. |
+| `OwnerId` | `rtdb_trust::actor` | It is the namespace of the owner's receipts. Trust knows no account, subject or key behind it. |
 
 A committed write is never judged again.
 Its record says who admitted it, and an application that must not act on the work of a revoked actor reads that and decides for itself.
@@ -219,8 +219,7 @@ The edge splices `postgresql` unchanged to the advertised front of a member of t
 Only `h2` terminates under the ingress wildcard.
 The cell HTTP/2 ingress also verifies the client certificate's issuer and scope using the client trust configuration of its own certified cell.
 The certificate's URI SANs name the cell and each authorized pool.
-[Capability metadata](../../rust/crates/trust/src/capability.rs) defines the header name and encoded value budget for clients, ingress and feed registrations.
-The selected pool still admits each protected RPC's capability chain against the TLS client key.
+[Bearer verification](../../rust/crates/auth/src/token.rs) checks the encoded value budget, signature and role of a credential at ingress.
 Keepers verify node certificates by chain and URN, and RTDB verifies keepers' fence replies the same way (`CaIdentityVerifier` over the cell's anchors), so neither side caches the other's key and either may renew or rotate.
 Two sets of anchors decide two questions.
 `deployment.trust` decides who may connect and judges every reply of this moment, and `deployment.cloud.retiredTrust` adds former CAs, each with the time it was retired, for retained evidence alone.
@@ -262,9 +261,9 @@ Removing a role's [endpoint service permission](https://docs.aws.amazon.com/vpc/
 On gRPC and Flight SQL a TLS client can use the configured local account named by mtls- followed by its public key digest in lowercase hex.
 The standard Authorization bearer field carries a single unpadded base64url COSE Sign1 credential.
 The cell issuer signs the subject, target coverage, rights, issuance and expiration directly.
-The verifier checks its signature, cell, pool, key version, lifetime and target.
+The verifier checks its signature, cell, pool, subject, lifetime and target.
 The maximum lifetime is five minutes.
-A pool signer issues only thirty-second tickets for an exact database birth.
+The pool evidence signer cannot issue a database role.
 
 Configured database roles provide read, read and write, handoff, or denial.
 Control and erase require explicit grants.

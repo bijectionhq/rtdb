@@ -593,7 +593,7 @@ async fn relay_channel(peer: CellChannel) -> Result<Channel, Status> {
 /// every row of the database, which a capability has to show as a configured account does.
 fn authorize(admitted: &Admitted, name: &str, needed: Right, whole: bool, pool: Option<&str>) -> Result<(), Status> {
     let principal = admitted.principal();
-    let capability = principal.capability();
+    let capability = principal.role_session();
     authorize_configured_principal(principal, capability.is_some(), name, needed, pool.is_some())?;
     // A birth-gated Erase is decided at the exact birth when the call binds its attachment.
     let holds = service_step::capability_holds_right(capability.is_some(), capability.is_some_and(|c| c.held_rights().contains(needed)));
@@ -846,7 +846,7 @@ fn owner_feed_refusal(reason: Reason, explanation: &str) -> Status {
 
 /// The capability right a capability principal needs for a data directory read.
 fn read_right(admitted: &Admitted) -> Result<(), Status> {
-    match admitted.principal().capability() {
+    match admitted.principal().role_session() {
         Some(capability) if !capability.rights().contains(Right::Read) => {
             Err(forbidden_status("The capability does not grant read access"))
         }
@@ -1062,7 +1062,7 @@ impl RtdbService {
     fn check(&self, admitted: &Admitted, database: &Arc<dyn ServingAttachment>, effect: RefusalEffect) -> Result<(), Status> {
         check_attachment(
             database.as_ref(), admitted.principal().tenant_member(), || {
-                if let Some(capability) = admitted.principal().capability() {
+                if let Some(capability) = admitted.principal().role_session() {
                     capability.check(self.0.wall.now())?;
                 }
                 Ok(())
@@ -1775,7 +1775,7 @@ impl RtdbService {
         let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
         let body = &request.body;
         let principal = request.admitted.principal();
-        if let Some(capability) = principal.capability() {
+        if let Some(capability) = principal.role_session() {
             let decoded = DecodedRaiseFloor::try_from(body).map_err(before)?;
             if !capability.admits_floor_request(decoded.database.0, self.0.wall.now()).map_err(|error| before(pre(error)))? {
                 return Err(before(forbidden_status("History floor authority requires a grant for this database")));

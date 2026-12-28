@@ -21,7 +21,8 @@ use rtdb_crypto::{PublicKey, cbor::{Reader, Writer}};
 use rtdb_domain::names::{CellName, PoolName};
 use rtdb_identity::cell_authority::{CellAuthority, EvidenceVerifier as WriterVerifier};
 use rtdb_outbound::{ClientIdentity, TransportSecurity, TrustAnchors};
-use rtdb_trust::{capability::PoolSignerSlot, receipt_namespace::OwnerId};
+use rtdb_crypto::evidence::PoolSignerSlot;
+use rtdb_trust::{actor::OwnerId};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 
@@ -211,7 +212,7 @@ fn unproven(anomaly: Anomaly) -> Anomaly { anomaly.with_prior_use_unknown() }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_trust::capability::PoolSigner;
+    use rtdb_crypto::evidence::PoolSigner;
 
     use super::*;
 

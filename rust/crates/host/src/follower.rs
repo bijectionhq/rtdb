@@ -87,7 +87,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for FollowerAdapter {
     ) -> Result<rtdb_adapter_services::data::adapter::ReaderTarget> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
-        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.role_session()).await?;
         let attachment = followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?;
         Ok(rtdb_adapter_services::data::adapter::ReaderTarget::Replica { attachment, hold: None })
     }
@@ -106,7 +106,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for FollowerAdapter {
     ) -> Result<()> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
-        let (current, _) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
+        let (current, _) = reads.admit(name, principal.tenant_member(), principal.role_session()).await?;
         if !follower_step::still_names(current.uuid().as_u128(), database.uuid().as_u128()) {
             return Err(Anomaly::gone("The certified database no longer serves under this name"));
         }
@@ -169,7 +169,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     claims.open().await?;
     let grants = rtdb_cell_registers::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());
-    let roots = rtdb_trust::trust_roots::signer_watch::SignerWatch::with_proof_clock(
+    let roots = rtdb_auth::policy_cache::signer_watch::SignerWatch::with_proof_clock(
         crate::proof_clock::of(effects.monotonic(), Some(logs.wall_gap())), grants, due_keys,
     );
     let heads = NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(

@@ -26,7 +26,8 @@ use rtdb_domain::tenant::PrincipalIdentity;
 use rtdb_history::lineage::{AdmittedDigest, BirthStatement};
 use rtdb_log::physical::Replication;
 use rtdb_log::sealed_frame::{FrameProof, SealedBirth};
-use rtdb_trust::{capability::Coverage, trust_roots::DatabaseSession};
+use rtdb_trust::acl::Coverage;
+use rtdb_trust::session::DatabaseSession;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_storage_encoding::coord::{TerminalCut, Version};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result};
@@ -299,7 +300,7 @@ impl LifecycleApi {
 
     pub(super) async fn dispatch(
         &self, caller: &CallerScope, creator: Option<&rtdb_domain::tenant::PrincipalIdentity>,
-        capability: Option<&rtdb_trust::trust_roots::DatabaseSession>, request: Request,
+        capability: Option<&rtdb_trust::session::DatabaseSession>, request: Request,
     ) -> Ordered<Done> {
         self.dispatch_as(caller, creator, capability, Acts::of(capability), request).await
     }

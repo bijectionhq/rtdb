@@ -16,7 +16,7 @@ impl BoundHeads {
     /// The proof and the pool of `id`, once its audience and the caller's capability admit a read of all its
     /// rows. `None` for a configured principal, which the caller resolves by name.
     async fn confirmed_capability(&self, id: uuid::Uuid) -> Reply<Option<(AdmittedDatabase, String)>> {
-        let watch = match history_access(self.principal.is_capability(), self.heads.pool_watch.as_ref()) {
+        let watch = match history_access(self.principal.has_role_session(), self.heads.pool_watch.as_ref()) {
             HistoryAccess::Resolve => return Ok(None),
             HistoryAccess::Unavailable => return Err(Reason::Unavailable(Empty {})),
             HistoryAccess::Confirm(watch) => watch,

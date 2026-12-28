@@ -9,10 +9,10 @@ use rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_trust::principal::Principal;
+use rtdb_trust::acl::LabelCoverage;
 use rtdb_trust::{
     authorization::{Authorized, DatabaseTarget},
-    capability::LabelCoverage,
-    rights::{Right, RightSet, WritePath, WriteUse},
+    rights::{Right, RightSet, WritePath, WriteUse}
 };
 use rtdb_history::attachment::access::AttachmentAccess;
 use rtdb_domain::scope::{ScopeGrant, ScopeFilter};
@@ -46,7 +46,7 @@ impl DatabaseAdmission {
     fn check_access(self, principal: &Principal, database: &str, node: &Node) -> Result<()> {
         match self {
             Self::Capability(permit) => {
-                let capability = principal.capability().ok_or_else(catalog_not_admitted)?;
+                let capability = principal.role_session().ok_or_else(catalog_not_admitted)?;
                 permit.check_page(capability, node.monotonic().now(), WallTime::from_micros(node.now().0))
             }
             Self::Configured(_) => principal.configured_read(database).map(drop),
@@ -134,7 +134,7 @@ impl ServiceAdmission {
         let principal = &caller.principal;
         let authority = authorize_principal(principal, database, right, node.now())?;
         let coverage = principal.labels_on(database.name());
-        let receipt_namespace = principal.receipt_namespace().into_bytes();
+        let receipt_namespace = principal.receipt_owner().into_bytes();
         let coordinates = ReadCoordinates::of(coverage, authority.reader_scope(), receipt_namespace);
         let admitted = Admitted { ports: Ports { database, node, principal, cancellation }, authority, coordinates };
         admitted.check_still_attached()?;
@@ -150,7 +150,7 @@ impl ServiceAdmission {
         if !target.access.admits(principal.tenant_member()) {
             return Err(catalog_not_admitted());
         }
-        let authority = if let Some(capability) = principal.capability() {
+        let authority = if let Some(capability) = principal.role_session() {
             if capability.cell() != &target.cell {
                 return Err(catalog_not_admitted());
             }
@@ -191,7 +191,7 @@ pub fn catalog_not_admitted() -> Anomaly {
 /// Checks the part of a named request's authority that does not depend on an attachment.
 pub(crate) fn authorize_database_request(principal: &Principal, name: &str, needed: impl Into<RightSet>, now: Timestamp) -> Result<()> {
     let needed = needed.into();
-    let result = if let Some(capability) = principal.capability() {
+    let result = if let Some(capability) = principal.role_session() {
         // A birth-gated right is decided at the exact birth ([`authorize_principal`]).
         admission_step::request_answer(
             capability.check(WallTime::from_micros(now.0)), needed.is_subset_of(capability.held_rights()),
@@ -213,7 +213,7 @@ pub(crate) fn authorize_principal(
     now: Timestamp,
 ) -> Result<DatabaseAdmission> {
     let needed = needed.into();
-    if let Some(capability) = principal.capability() {
+    if let Some(capability) = principal.role_session() {
         let (pool, birth_key) = database.serving().placed().capability_scope().ok_or_else(catalog_not_admitted)?;
         let ceilings = database.serving().placed().explicit_ceilings();
         capability.authorize_database(pool, database.database_id(), birth_key, ceilings, needed, WallTime::from_micros(now.0))
@@ -231,7 +231,7 @@ pub fn check_attachment(
 ) -> Result<()> {
     rtdb_database::serving::check_attachment(
         database.as_ref(), principal.tenant_member(), || {
-            if let Some(capability) = principal.capability() {
+            if let Some(capability) = principal.role_session() {
                 capability.check(WallTime::from_micros(node.now().0))?;
             }
             Ok(())
@@ -269,7 +269,7 @@ impl Admitted<'_> {
     fn advanced(&self, permit: &Authorized<DatabaseTarget>) -> Result<Authorized<DatabaseTarget>> {
         let ports = &self.ports;
         let attachment = ports.database.serving().placed();
-        let (capability, (pool, birth_key)) = admission_step::attached_scope(ports.principal.capability(), attachment.capability_scope())
+        let (capability, (pool, birth_key)) = admission_step::attached_scope(ports.principal.role_session(), attachment.capability_scope())
             .ok_or_else(catalog_not_admitted)?;
         permit.advance(capability, pool, ports.database.database_id(), birth_key, WallTime::from_micros(ports.node.now().0))
     }

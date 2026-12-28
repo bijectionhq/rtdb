@@ -6,7 +6,7 @@ use {logkeeper_contract::Lsn, logkeeper_proto::Next};
 use prost::Message as _;
 use crate::cell::heads::route::{refused, test_fixtures::{
     Fixture, address, configured_reader, evidence_record, evidence_record_at, footprint_reader,
-    query, reader, restored_evidence_record, route_feed_chains, sealed_restore_from_singleton,
+    query, reader, restored_evidence_record, route_feed_roles, sealed_restore_from_singleton,
 }};
 use crate::protocol::{decode::{cell::DecodedRestoreChain, data::{DecodedSealedChanges}}, proto::{self, Empty, Reason}};
 use crate::protocol::seal_evidence::seal_evidence;
@@ -23,11 +23,12 @@ async fn floor_access_grants_no_heads_or_sealed_changes() {
     use rtdb_cell_registers::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
+    use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
+    use rtdb_trust::acl::{Coverage, LabelCoverage};
     use rtdb_trust::{
-        capability::{DatabaseToken, Coverage, DUE_TICKET_MICROS, LabelCoverage, DatabaseClaims, RootCeiling, RootRef},
-        rights::{Right, RightSet},
+        rights::{Right, RightSet}
     };
-    use rtdb_domain::names::{CellName, RootId};
+    use rtdb_domain::names::{CellName};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
@@ -41,25 +42,22 @@ async fn floor_access_grants_no_heads_or_sealed_changes() {
     let coverage = Coverage::Database { id: *allowed.0.as_bytes(), birth_key, labels: LabelCoverage::All };
     let rights = RightSet::only(Right::ReadFootprint);
     let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
-    let root_id = RootId::try_from("assignment".to_owned()).unwrap();
     let roots = GrantRoots::new(store, Cell::new("cell"));
     roots.install_test_epoch().await.unwrap();
     roots.genesis(&rtdb_trust::access::AssignmentRoot::new(PublicKey::from_spki(key.spki()).unwrap())).await.unwrap();
     let (roots, wall) = fixture.watch_authority();
-    roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
+    roots.for_version(rtdb_trust::policy::PolicyVersions { cell: 1, signer: 0 }).await.unwrap();
     let wall_now = wall.now();
     let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let leaf = DatabaseClaims {
-        pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
+        pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
         cell: cell.clone(),
-        root: RootRef::Operator(root_id),
-        root_version: 1,
         issued_at: rtdb_value::timestamp::Timestamp(now.0),
         subject_key: KeyDigest::from([7; 32]),
         coverage: coverage.clone(),
         rights,
-        expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
+        expires_at: rtdb_value::timestamp::Timestamp(now.0 + 30_000_000),
         access: None,
     };
     let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
@@ -440,7 +438,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // A grant over the database hears the same head and the same chain, from the head and from a marker. One over another
     // database hears nothing.
-    let issue = route_feed_chains(&fixture, registers).await;
+    let issue = route_feed_roles(&fixture, registers).await;
     let over = |id: Uuid| issue(
         rtdb_auth::Coverage::Database { id: id.into_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], id), labels: LabelCoverage::All },
         RightSet::only(Right::Read),

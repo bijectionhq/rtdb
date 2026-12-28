@@ -95,7 +95,7 @@ pub struct GarbageSettings { pub enabled: bool }
 #[derive(Clone)]
 pub(crate) struct CellTrust {
     pub(crate) realm: rtdb_domain::names::CellName,
-    pub(crate) roots: std::sync::Arc<dyn rtdb_auth::TrustRootLookup>,
+    pub(crate) roots: std::sync::Arc<dyn rtdb_auth::PolicyLookup>,
 }
 
 #[derive(Clone)]

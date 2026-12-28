@@ -298,13 +298,15 @@ fn wall_millis() -> i64 {
 async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_adapter_api::peer::directory::v1::PoolEnvelopeRequest;
-    use rtdb_domain::names::{CellName, RootId};
+    use rtdb_domain::names::{CellName};
     use rtdb_host::{assemble::assemble, memory::{MEMORY_CELL, MemoryMedia}, spec::{IngressSections, ProcessSpec, Role}};
     use rtdb_identity::ingress::ClientPoolTrust;
+    use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
+    use rtdb_trust::acl::{Coverage, PoolCeiling};
+    use rtdb_crypto::evidence::PoolSigner;
     use rtdb_trust::{
-        access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
-        capability::{DatabaseToken, Coverage, DatabaseClaims, PoolCeiling, PoolSigner, RootRef},
-        rights::{Right, RightSet},
+        access::{Access, AssignmentRoot},
+        rights::{Right, RightSet}
     };
     use rustls::pki_types::PrivatePkcs8KeyDer;
 
@@ -369,8 +371,7 @@ async fn one_edge_port_splices_pgwire_and_relays_authorized_http2_rpcs() {
         .await.unwrap();
     let mut client = rtdb_adapter_api::PeerPortClient::new(channel.clone());
     let leaf = DatabaseClaims {
-        cell, pool_ceiling: PoolCeiling::CellWide, root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
-        root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(effects.wall().now().as_micros()),
+        cell, pool_ceiling: PoolCeiling::CellWide, issued_at: rtdb_value::timestamp::Timestamp(effects.wall().now().as_micros()),
         subject_key: rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap(),
         coverage: Coverage::Cell, rights: RightSet::only(Right::Read), access: Some(Access::READ),
         expires_at: rtdb_value::timestamp::Timestamp(effects.wall().now().as_micros() + 120_000_000),

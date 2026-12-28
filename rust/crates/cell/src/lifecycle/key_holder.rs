@@ -2,7 +2,7 @@
 
 use rtdb_cell_registers::records::{Pool, ReceiptBirth, ReceiptBirthOwner, birth_not_admitted, unknown_birth};
 use rtdb_domain::{names::CellName, tenant::{TenantMember, PrincipalIdentity}};
-use rtdb_trust::trust_roots::DatabaseSession;
+use rtdb_trust::session::DatabaseSession;
 use {rtdb_value::error::Result, rtdb_domain::retry_identity::BoundedIdentity};
 use serde::{Deserialize, Serialize};
 
@@ -59,7 +59,7 @@ impl LifecycleDesk {
         match caller {
             KeyCaller::Member { subject_key, signed_token } => {
                 let grant = judge.admit(&signed_token, subject_key).await?;
-                let member = grant.tenant_member_key().ok_or_else(birth_not_admitted)?;
+                let member = grant.subject_key();
                 let actor = PrincipalIdentity::CapabilityKey { cell: CellName::try_from(self.cell().as_str().to_owned())?, key_digest: member };
                 self.require_unrevoked(&grant, &actor, member, judge.wall).await?;
                 Ok(KeyHolder { owner: ReceiptBirthOwner::new(actor, key), grant: Some(grant) })
@@ -93,7 +93,8 @@ mod tests {
     use rtdb_domain::tenant::AccountIncarnation;
     use rtdb_history::lineage::BirthStatement;
     use rtdb_store::register::Db;
-    use rtdb_trust::{access::Access, capability::Coverage};
+    use rtdb_trust::acl::Coverage;
+    use rtdb_trust::{access::Access};
     use rtdb_storage_encoding::id::Place;
     use rtdb_value::{error::Kind, timestamp::Timestamp};
     use uuid::Uuid;

@@ -200,7 +200,7 @@ mod tests {
     use rtdb_adapter_api::evidence::failover;
     use rtdb_crypto::Signer as _;
     use rtdb_domain::names::{CellName, PoolName};
-    use rtdb_trust::capability::PoolSigner;
+    use rtdb_crypto::evidence::PoolSigner;
 
     use super::*;
 

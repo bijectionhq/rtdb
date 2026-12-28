@@ -69,7 +69,7 @@ impl AdminService {
         let (authority, lifecycle) = service_step::both_parts(self.0.authority.as_ref(), self.0.lifecycle.clone()).map_err(unserved)?;
         let principal = admitted.principal();
         let deny = || crate::protocol::status::forbidden_status("Database administration requires proved configured authority");
-        admin_step::configured_account(principal.capability(), principal.proved_account()).ok_or_else(deny)?;
+        admin_step::configured_account(principal.role_session(), principal.proved_account()).ok_or_else(deny)?;
         let realm = lifecycle.realm().map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let actor = principal.stable_actor(&realm).ok_or_else(deny)?;
         authority.authorize(&actor, action).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;

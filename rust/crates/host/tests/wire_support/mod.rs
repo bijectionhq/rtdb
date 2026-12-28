@@ -61,7 +61,7 @@ impl Running {
     }
     /// A server whose startups admit capability chains under `roots`.
     pub async fn start_with_roots(
-        config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+        config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>,
         configure: impl FnOnce(&mut NodeServices),
     ) -> Self {
         Self::start_with_databases(config, Front::Plain, authentication, roots, configure, 0).await
@@ -70,13 +70,13 @@ impl Running {
     /// Serves pgwire behind a direct-TLS front, as a node's client front terminates TLS before pgwire startup.
     pub async fn start_behind_tls(
         config: ServerConfig, tls: Arc<rustls::ServerConfig>, authentication: AuthConfig,
-        roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+        roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>,
     ) -> Self {
         Self::start_with_databases(config, Front::Tls(tls), authentication, roots, |_| {}, 0).await
     }
 
     pub async fn start_with_databases(
-        config: ServerConfig, front: Front, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+        config: ServerConfig, front: Front, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>,
         configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
         let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
@@ -89,7 +89,7 @@ impl Running {
 
     pub(super) async fn start_on(
         clock: Arc<dyn WallClock>, cell: HostedCell, config: ServerConfig, front: Front, authentication: AuthConfig,
-        roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>, configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
+        roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>, configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
@@ -179,7 +179,7 @@ pub async fn listen(
     front: Front,
     sessions: rtdb_session::host::SessionHost,
     auth: Arc<Authenticator>,
-    roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+    roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>,
     memory: Arc<MemoryBudget>,
 ) -> (Served, JoinHandle<Result<()>>) {
     use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};

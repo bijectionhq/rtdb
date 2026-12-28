@@ -57,7 +57,7 @@ impl HostHandle {
         fingerprint: [u8; 32],
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         let result = self.simulated_seats(db)?.simulated_receipt(
-            db.serving_scope(), principal.receipt_namespace().into_bytes(), retry, fingerprint,
+            db.serving_scope(), principal.receipt_owner().into_bytes(), retry, fingerprint,
         ).await?;
         self.simulated_seats(db)?;
         Ok(result)

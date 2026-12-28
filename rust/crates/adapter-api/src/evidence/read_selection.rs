@@ -10,7 +10,7 @@ use rtdb_crypto::cbor::Reader;
 use prost::Message as _;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_frame_evidence::certificate::{Invalid, Selection};
-use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
+use rtdb_crypto::evidence::{PoolSigner, PoolSignerSlot};
 use rtdb_typed_model::read::{ReadBinding, RowCell};
 use rtdb_value::error::Result;
 use rtdb_domain::cell::CellRange;

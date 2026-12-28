@@ -98,7 +98,7 @@ impl PoolWatch {
         &self, node: &NodeHeads, renewed: Renewed<'_>, db: uuid::Uuid, key: Vec<u8>,
     ) -> Result<()> {
         let forbidden = || denied("The capability does not admit this database");
-        let capability = renewed.capability().ok_or_else(forbidden)?;
+        let capability = renewed.role_session().ok_or_else(forbidden)?;
         // The permit below judges the right.
         if !matches!(pool_reach(true, Some(self.held(node, capability, Some(true)))), PoolReach::Served) {
             return Err(forbidden());
@@ -127,7 +127,7 @@ impl PoolWatch {
     fn covered_key(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Vec<u8>,
     ) -> Result<Option<FeedInterval>> {
-        let Some(capability) = principal.capability() else { return Ok(None) };
+        let Some(capability) = principal.role_session() else { return Ok(None) };
         let interval = database_interval(key);
         let target = AccessTarget::Database {
             id: *db.as_bytes(),
@@ -189,7 +189,7 @@ impl Subscriber {
         let node = Arc::clone(&self.node);
         let watch = node.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         loop {
-            let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
+            let capability = self.principal.role_session().ok_or(Reason::Forbidden(Empty {}))?;
             let target = AccessTarget::Database {
                 id: *self.database.as_bytes(),
                 birth_key: &self.interval.start,

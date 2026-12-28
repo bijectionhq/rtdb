@@ -31,7 +31,9 @@ use rtdb_unit_store::birth_records::{region_destruction, replaced_regions};
 use rtdb_log::database_scope::PoolLog;
 use rtdb_store::register::{Cell, Db};
 use rtdb_domain::stale_work::StaleWorkBound;
-use rtdb_trust::{capability::PoolSigner, trust_roots::{TrustRootFreshness, unavailable}};
+use rtdb_crypto::evidence::PoolSigner;
+use rtdb_trust::policy::unavailable;
+use rtdb_auth::policy_cache::PolicyCache;
 use rtdb_storage_encoding::coord::WriterEpoch;
 use rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp};
 use rtdb_writer::ParkImage;
@@ -237,7 +239,7 @@ pub trait HeldPoolSigner: Send + Sync {
     fn held(&self) -> Result<Arc<PoolSigner>>;
 }
 
-impl HeldPoolSigner for TrustRootFreshness {
+impl HeldPoolSigner for PolicyCache {
     fn held(&self) -> Result<Arc<PoolSigner>> { self.signer().ok_or_else(unavailable) }
 }
 

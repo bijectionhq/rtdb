@@ -35,7 +35,7 @@ impl AdmittedRoutes for PeerDirectory {
 }
 
 fn require_read(admitted: &Admitted) -> Result<(), Status> {
-    if admitted.principal().capability().is_some_and(|grant| !grant.rights().contains(Right::Read)) {
+    if admitted.principal().role_session().is_some_and(|grant| !grant.rights().contains(Right::Read)) {
         return Err(forbidden_status("The capability does not grant read access"));
     }
     Ok(())

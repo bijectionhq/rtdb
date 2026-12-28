@@ -4095,6 +4095,7 @@ dependencies = [
  "logkeeper-testkit",
  "parking_lot",
  "rtdb-adapter-feeds",
+ "rtdb-auth",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-buggify",
@@ -4201,6 +4202,7 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-cell-membership",
  "rtdb-cell-registers",
+ "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-erase-ledger",
@@ -6788,9 +6790,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tokio",
- "tokio-util",
- "tracing",
  "uuid",
 ]
 

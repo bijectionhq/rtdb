@@ -5,7 +5,8 @@ use std::{future::pending, time::Duration};
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_adapter_feeds::read_capture::CapturedHead;
 use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
-use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::DatabaseSession};
+use rtdb_trust::session::DatabaseSession;
+use rtdb_trust::{authorization::{Authorized, DatabaseTarget}};
 use rtdb_auth::RightSet;
 use rtdb_typed_model::{changes::KeyedSelection, interest::{IndexedSelection, Selection as Rows}};
 use rtdb_storage_encoding::coord::Version;
@@ -75,7 +76,7 @@ impl OwnerAuthority {
     }
 
     fn admit_reader(&self, principal: &Principal, owner_pool: &str, now: WallTime) -> Reply<rtdb_domain::scope::ScopeFilter> {
-        let scope = match principal.capability() {
+        let scope = match principal.role_session() {
             None => principal.authorize_scoped(self.name()?, Right::Read).map_err(|error| refusal(&error))?,
             // A Read is never birth-gated, so the binding's extensions do not enter this owner feed's admission.
             Some(capability) => self.reader_permit(capability, owner_pool, now)?.into_reader_scope(),
@@ -86,7 +87,7 @@ impl OwnerAuthority {
 
     /// Checks one owner feed page under the reader's current authority, as [`Self::admit_reader`] admits it.
     fn release_reader(&self, renewed: Renewed<'_>, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<()> {
-        let Some(capability) = renewed.capability() else {
+        let Some(capability) = renewed.role_session() else {
             let read = renewed.principal().configured_read(self.name()?).map_err(|error| refusal(&error))?;
             crate::protocol::change_feed::require_every_row(read.reader_scope())?;
             return Ok(());
@@ -99,7 +100,7 @@ impl OwnerAuthority {
     fn reader_permit(&self, capability: &DatabaseSession, owner_pool: &str, now: WallTime) -> Reply<Authorized<DatabaseTarget>> {
         let home = rtdb_domain::names::PoolName::try_from(self.binding.pool.clone())
             .map_err(|_| Reason::Forbidden(Empty {}))?;
-        if !capability.leaf().pool_ceiling.admits(&home) {
+        if !capability.pool_ceiling().admits(&home) {
             return Err(Reason::Forbidden(Empty {}));
         }
         let birth_key = rtdb_log::feed_key::at_birth(&self.binding.feed_key, self.binding.database.uuid());
@@ -347,14 +348,14 @@ impl ChangeFeedPort for OwnerFeedPort {
     async fn admit_authority(&self, credential: &proto::InterestAuthority) -> Reply<Admission<Self::Authority>> {
         let principal = owner_interest_principal(credential, &self.opener, self.wall.now()).await?;
         let scope = self.check_interest(&principal).await?;
-        let lapses_at = principal.capability().map(|capability| capability.expires_at());
+        let lapses_at = principal.role_session().map(|capability| capability.expires_at());
         Ok(Admission { authority: principal, scope, lapses_at })
     }
 
     fn same_authority(&self, previous: &Self::Authority, next: &Self::Authority) -> bool {
         same_owner_authority(
             previous.user_id() == next.user_id(),
-            previous.receipt_namespace() == next.receipt_namespace(),
+            previous.receipt_owner() == next.receipt_owner(),
         )
     }
 
@@ -432,11 +433,12 @@ mod tests {
     use rtdb_auth::{AuthConfig, Authenticator, TokenSubject, Coverage};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_crypto::{ConnectionProof, signed::Signed};
-    use rtdb_trust::{
-        capability::{DatabaseToken, LabelCoverage, DatabaseClaims, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet, RootVersions},
-        trust_roots::TrustRootFreshness,
-    };
-    use rtdb_domain::names::{CellName, PoolName, RootId};
+    use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
+    use rtdb_trust::acl::LabelCoverage;
+    use rtdb_crypto::evidence::PoolSigner;
+    use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot};
+    use rtdb_auth::policy_cache::PolicyCache;
+    use rtdb_domain::names::{CellName, PoolName};
 
     use super::*;
 
@@ -451,13 +453,12 @@ mod tests {
         }
     }
 
-    fn chain_for(coverage: Coverage, key: [u8; 32], expires_at: Timestamp) -> DatabaseToken {
+    fn bearer_for(coverage: Coverage, key: [u8; 32], expires_at: Timestamp) -> DatabaseToken {
         let operator = PoolSigner::new(1, &[19; 32]);
         let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let root = RootRef::Operator(RootId::try_from("assignment".to_owned()).unwrap());
         let leaf = DatabaseClaims {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell.clone(), root: root.clone(), root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(expires_at.0.saturating_sub(120_000_000)), subject_key: key,
+            pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
+            cell: cell.clone(), issued_at: rtdb_value::timestamp::Timestamp(expires_at.0.saturating_sub(120_000_000)), subject_key: key,
             coverage, rights: RightSet::only(Right::Read).with(Right::ReadProtected), expires_at, access: None,
         };
         DatabaseToken::from_signed(Signed::sign(&leaf, &operator).unwrap()).unwrap()
@@ -467,41 +468,20 @@ mod tests {
         Coverage::Database { id: *database.as_bytes(), birth_key: rtdb_log::feed_key::at_birth(&[], database), labels: LabelCoverage::All }
     }
 
-    fn roots(pool: PoolName, signer: &PoolSigner) -> Arc<TrustRootFreshness> {
+    fn roots(pool: PoolName, signer: &PoolSigner) -> Arc<PolicyCache> {
         let operator = PoolSigner::new(1, &[19; 32]);
         let cell = CellName::try_from("cell".to_owned()).unwrap();
-        let roots = RootSet::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(operator.slot().key().clone())).unwrap();
+        let roots = CellPolicySnapshot::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(operator.slot().key().clone())).unwrap();
         let monotonic = rtdb_effects::system::monotonic();
         let started = rtdb_effects::HeldSince::now(&monotonic);
-        let freshness = Arc::new(TrustRootFreshness::new(monotonic));
-        freshness.install(PoolRoots::new(cell, pool, roots, Some(signer.slot())), started);
+        let freshness = Arc::new(PolicyCache::new(monotonic));
+        freshness.install(PoolPolicy::new(cell, pool, roots, Some(signer.slot())), started);
         freshness
     }
 
     async fn authenticator() -> Arc<Authenticator> {
         Authenticator::open(AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None)
             .await.unwrap()
-    }
-
-    struct ChainRoots(Arc<TrustRootFreshness>);
-
-    impl std::fmt::Debug for ChainRoots {
-        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            formatter.debug_struct("ChainRoots").finish_non_exhaustive()
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl TrustRootLookup for ChainRoots {
-        async fn roots_for(&self, _: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
-            Ok(Arc::clone(&self.0))
-        }
-
-        fn require_policy(&self, _: &str, digest: &[u8; 32]) -> Result<()> {
-            self.0.observed()?.require_policy(digest)
-        }
-
-
     }
 
     #[tokio::test]
@@ -545,7 +525,7 @@ mod tests {
         let auth = authenticator().await;
         let roots = roots(pool("owner"), &PoolSigner::new(1, &[5; 32]));
         let now = WallTime::from_micros(1);
-        let admit = |coverage| auth.admit_test_token(&chain_for(coverage, KEY, Timestamp(20)).encode_cbor(),
+        let admit = |coverage| auth.admit_test_token(&bearer_for(coverage, KEY, Timestamp(20)).encode_cbor(),
             ConnectionProof::Keyed(KEY), TokenSubject::KeyOnly, &roots, now).unwrap();
         authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "owner", now).unwrap();
         assert!(authority.admit_reader(&admit(coverage(authority.binding.database.uuid())), "third", now).is_err());
@@ -561,7 +541,7 @@ mod tests {
         let roots = roots(pool("owner"), &PoolSigner::new(1, &[5; 32]));
         let now = WallTime::from_micros(1);
         let elsewhere = auth.admit_test_token(
-            &chain_for(coverage(uuid::Uuid::from_u128(77)), KEY, Timestamp(20)).encode_cbor(),
+            &bearer_for(coverage(uuid::Uuid::from_u128(77)), KEY, Timestamp(20)).encode_cbor(),
             ConnectionProof::Keyed(KEY), TokenSubject::KeyOnly, &roots, now,
         ).unwrap();
         let refused = authority.admit_reader(&elsewhere, "owner", now).err().unwrap();
@@ -580,14 +560,10 @@ mod tests {
         let owner_roots = roots(pool("owner"), &PoolSigner::new(1, &[6; 32]));
         let proof = ConnectionProof::Keyed(KEY);
         let now = WallTime::from_micros(1);
-        let raw = chain_for(coverage(authority.binding.database.uuid()), KEY, Timestamp(20)).encode_cbor();
+        let raw = bearer_for(coverage(authority.binding.database.uuid()), KEY, Timestamp(20)).encode_cbor();
         let at_home = auth.admit_test_token(&raw, proof, TokenSubject::KeyOnly, &home_roots, now).unwrap();
         let at_owner = auth.admit_test_token(&raw, proof, TokenSubject::KeyOnly, &owner_roots, now).unwrap();
-        assert_eq!(at_home.receipt_namespace(), at_owner.receipt_namespace());
-        let local = home_signer.issue(&CellName::try_from("cell".to_owned()).unwrap(), &pool("home"),
-            authority.database().0, rtdb_log::feed_key::at_birth(&[], authority.binding.database.uuid()), KEY, Timestamp(1)).unwrap().encode_cbor();
-        assert!(auth.admit_test_token(&local, proof, TokenSubject::KeyOnly, &home_roots, now).is_ok());
-        assert!(auth.admit_test_token(&local, proof, TokenSubject::KeyOnly, &owner_roots, now).is_err());
+        assert_eq!(at_home.receipt_owner(), at_owner.receipt_owner());
     }
 
 }

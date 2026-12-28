@@ -12,7 +12,7 @@ use rtdb_log::physical::Cause;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, Reason, refusal::GoneCause};
 use crate::protocol::{Outcome as Reply, Verb, gone, seal_evidence::seal_evidence, status::RefusalVerbExt as _};
 use rtdb_adapter_api::evidence::recovery_certificate::{Observation, seal_regional_head};
-use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
+use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, PolicyLookup};
 use rtdb_cell::head_access::{AdmittedDatabase, Binding, HeadAccess, SealedChangesReader, Served};
 use rtdb_cell_registers::records::Pool;
 use rtdb_history::continuation::Continuation;
@@ -26,7 +26,7 @@ use crate::protocol::lifecycle::refusal;
 use crate::protocol::release::UnaryAnswer;
 use crate::protocol::renewed::Renewed;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
-use rtdb_trust::{authorization::DirectoryRead, trust_roots::DatabaseSession};
+use rtdb_trust::{authorization::DirectoryRead, session::DatabaseSession};
 
 use reach_step::{CellHeld, CellRead, cell_reach, in_pool, stands_without_epoch};
 use route_step::{
@@ -130,7 +130,7 @@ impl NodeHeads {
     ) -> Reply<proto::HeadEvidence> {
         let db = uuid::Uuid::from_bytes(query.database.0);
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
-        if let Some(capability) = principal.capability() {
+        if let Some(capability) = principal.role_session() {
             let watch = self.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             let pool = watch.serving_pool();
             let binding = self.capable_binding(watch, principal, capability, db).await?;
@@ -234,8 +234,8 @@ impl NodeHeads {
     async fn end_or_unknown(
         &self, principal: &Principal, capability: &DatabaseSession, db: uuid::Uuid, now: bijection_effects::WallTime,
     ) -> Reason {
-        let named_key = match &capability.leaf().coverage {
-            rtdb_trust::capability::Coverage::Database { id, birth_key, .. } if id == db.as_bytes() => match reads(capability, db, birth_key, now) {
+        let named_key = match capability.coverage() {
+            rtdb_trust::acl::Coverage::Database { id, birth_key, .. } if id == db.as_bytes() => match reads(capability, db, birth_key, now) {
                 Ok(admitted) => admitted.then_some(birth_key.as_slice()),
                 Err(error) => return refusal(&error),
             },
@@ -259,7 +259,7 @@ impl NodeHeads {
             Err(error) => error,
         };
         let now = watch.wall.now();
-        let cap = principal.capability();
+        let cap = principal.role_session();
         let same_cell = cap.is_some_and(|c| c.cell().as_str() == self.access.cell());
         match cap {
             Some(capability) if confirmed_or_end_checks_capability(true, elsewhere, same_cell) => match capability.check(now) {
@@ -274,7 +274,7 @@ impl NodeHeads {
     fn reaches_cell(&self, read: CellRead, capability: Option<&DatabaseSession>, right: bool) -> Reply<()> {
         let held = capability.map(|capability| CellHeld {
             cell: capability.cell().as_str() == self.access.cell(),
-            cell_wide: matches!(capability.leaf().pool_ceiling, rtdb_trust::capability::PoolCeiling::CellWide),
+            cell_wide: matches!(capability.pool_ceiling(), rtdb_trust::acl::PoolCeiling::CellWide),
             right,
             every_label: matches!(capability.label_coverage(), LabelCoverage::All),
         });
@@ -369,7 +369,7 @@ impl BoundHeads {
     async fn renewed(&self) -> Reply<Renewed<'_>> { self.heads.renewed(&self.principal).await }
 
     async fn directory_release(&self, db: uuid::Uuid, pool: &str) -> Reply<()> {
-        if self.principal.is_capability() {
+        if self.principal.has_role_session() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             if !in_pool(watch.serving_pool(), pool) { return Err(Reason::Unavailable(Empty {})); }
             return watch.release_sealed_page(&self.heads, &self.principal, db, Duration::ZERO).await.map_err(|error| refusal(&error));
@@ -454,7 +454,7 @@ impl BoundHeads {
     /// configured principal with Read on its name.
     pub async fn database_route(&self, database: DatabaseId) -> Reply<proto::DatabaseRoute> {
         let db = uuid::Uuid::from_bytes(database.0);
-        let route = if let Some(capability) = self.principal.capability() {
+        let route = if let Some(capability) = self.principal.role_session() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
             let now = watch.wall.now();
@@ -547,7 +547,7 @@ impl BoundHeads {
     /// The database and its pool, for a principal that may read its metadata.
     async fn readable_address(&self, database: DatabaseId) -> Reply<(AdmittedDatabase, String)> {
         let db = uuid::Uuid::from_bytes(database.0);
-        Ok(if let Some(capability) = self.principal.capability() {
+        Ok(if let Some(capability) = self.principal.role_session() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
             let now = watch.wall.now();
@@ -603,13 +603,13 @@ fn covers_key(
 }
 
 fn in_ceiling(capability: &DatabaseSession, pool: &str) -> bool {
-    rtdb_domain::names::PoolName::try_from(pool.to_owned()).is_ok_and(|pool| capability.leaf().pool_ceiling.admits(&pool))
+    rtdb_domain::names::PoolName::try_from(pool.to_owned()).is_ok_and(|pool| capability.pool_ceiling().admits(&pool))
 }
 
 /// `reason` as `principal` may hear it. A pool that the ceiling of its capability does not cover is not named.
 fn within_ceiling(principal: &Principal, reason: Reason) -> Reason {
     let Reason::Moved(moved) = &reason else { return reason };
-    match pool_told(principal.capability().map(|capability| in_ceiling(capability, &moved.pool))) {
+    match pool_told(principal.role_session().map(|capability| in_ceiling(capability, &moved.pool))) {
         PoolTold::Named => reason,
         PoolTold::OutsideCeiling => outside_ceiling(),
     }
@@ -653,22 +653,22 @@ fn seen<T>(confirmed: &Result<T>) -> Confirmed {
 /// A node admits every chain of its cell under its own pool's roots: the cell's grant roots are the same in every
 /// pool, and a pool signer's chain admits only in the pool that signer serves.
 #[async_trait::async_trait]
-impl TrustRootLookup for NodeHeads {
-    async fn roots_for(
-        &self, cell: &str, versions: rtdb_trust::capability::RootVersions,
-    ) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
+impl PolicyLookup for NodeHeads {
+    async fn policy_for(
+        &self, cell: &str, versions: rtdb_trust::policy::PolicyVersions,
+    ) -> Result<Arc<rtdb_auth::policy_cache::PolicyCache>> {
         if !trust_root_lookup_admitted(cell == self.access.cell(), self.pool_watch.is_some()) {
-            return Err(rtdb_trust::trust_roots::unavailable());
+            return Err(rtdb_trust::policy::unavailable());
         }
-        let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
+        let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::policy::unavailable)?;
         watch.roots.for_version(versions).await
     }
 
     fn require_policy(&self, cell: &str, digest: &[u8; 32]) -> Result<()> {
         if !trust_root_lookup_admitted(cell == self.access.cell(), self.pool_watch.is_some()) {
-            return Err(rtdb_trust::trust_roots::unavailable());
+            return Err(rtdb_trust::policy::unavailable());
         }
-        let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
+        let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::policy::unavailable)?;
         watch.roots.observed()?.require_policy(digest)
     }
 
@@ -698,7 +698,7 @@ impl NodeHeads {
     /// The control process published the cell's grant root set `version`.
     pub fn roots_rotated(&self, version: u64) {
         if let Some(watch) = self.pool_watch.as_ref() {
-            watch.roots.roots_rotated(rtdb_trust::capability::RootVersions { cell: version, signer: 0 });
+            watch.roots.roots_rotated(rtdb_trust::policy::PolicyVersions { cell: version, signer: 0 });
         }
     }
 }

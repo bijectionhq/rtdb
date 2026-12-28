@@ -33,7 +33,7 @@ impl BoundHeads {
     pub(crate) async fn database_end(&self, asked: DecodedDatabaseEnd) -> Reply<Option<SignedEnd>> {
         let DecodedDatabaseEnd { database, birth_key, challenge } = asked;
         let access = &self.heads.access;
-        let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
+        let capability = self.principal.role_session().ok_or(Reason::Unauthorized(Default::default()))?;
         self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let incidents = self.heads.incidents.as_ref().ok_or(Reason::Unavailable(Empty {}))?;

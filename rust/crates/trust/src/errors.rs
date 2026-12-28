@@ -10,8 +10,6 @@ pub const GRANT_ROOT_CHANGE: Code = Code::new(
     "rtdb.cell/grant-root-change",
     Kind::Forbidden(ForbiddenKind::PermissionDenied),
 );
-pub const ROOT_ROTATION_STALE: Code = public::GRANT_ROOT_ROTATION_STALE.named("rtdb.trust/root-rotation-stale");
-pub const ROOT_ROTATION_SIGNATURES: Code = public::GRANT_ROOT_ROTATION_NOT_AUTHORIZED.named("rtdb.trust/root-rotation-signatures");
 pub const SIGNATURE: Code = Code::new(
     "rtdb.identity/signature",
     Kind::Forbidden(ForbiddenKind::PermissionDenied),

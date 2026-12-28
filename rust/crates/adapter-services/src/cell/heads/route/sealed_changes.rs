@@ -25,7 +25,7 @@ impl BoundHeads {
         if !stands_without_epoch(self.writer_epoch) {
             return Err(Reason::Forbidden(Empty {}));
         }
-        if let Some(capability) = self.principal.capability() {
+        if let Some(capability) = self.principal.role_session() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             let confirmed = watch.confirm_database(&self.heads, &self.principal, id, capability.label_coverage()).await;
             let (admitted, _) = self.heads.confirmed_or_end(watch, &self.principal, id, confirmed).await?;
@@ -52,7 +52,7 @@ impl BoundHeads {
     /// checks hold: a capability's Read permit at the current root observation, or a configured account's current
     /// grant on the database's published name.
     pub(super) async fn sealed_read_release(&self, id: uuid::Uuid) -> Reply<()> {
-        if self.principal.capability().is_some() {
+        if self.principal.role_session().is_some() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             return watch.release_sealed_page(&self.heads, &self.principal, id, Duration::ZERO).await.map_err(|error| refusal(&error));
         }

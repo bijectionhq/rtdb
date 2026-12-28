@@ -23,10 +23,11 @@ use rtdb_pool_feed::{
 use bijection_effects::{Monotonic, WallClock};
 use rtdb_log::{feed_key::FeedInterval, scoped_head::HeadProjection};
 use rtdb_frame_evidence::{frame_header::FrameCoordinates, writer_evidence::VerifiedSeal};
+use rtdb_trust::acl::{AccessTarget, LabelCoverage};
+use rtdb_trust::session::DatabaseSession;
+use rtdb_auth::policy_cache::PolicyCache;
 use rtdb_trust::{
-    capability::{AccessTarget, LabelCoverage},
-    rights::Right,
-    trust_roots::{DatabaseSession, TrustRootFreshness},
+    rights::Right
 };
 use rtdb_value::key_range::KeyRange;
 
@@ -170,7 +171,7 @@ pub struct PoolWatch {
     pub(super) pool: String,
     pub(super) monotonic: Arc<dyn Monotonic>,
     pub(super) wall: Arc<dyn WallClock>,
-    pub(super) roots: Arc<TrustRootFreshness>,
+    pub(super) roots: Arc<PolicyCache>,
 }
 
 impl PoolWatch {
@@ -178,7 +179,7 @@ impl PoolWatch {
         pool: String,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
-        roots: Arc<TrustRootFreshness>,
+        roots: Arc<PolicyCache>,
     ) -> Self {
         Self { pool, monotonic, wall, roots }
     }
@@ -188,7 +189,7 @@ impl PoolWatch {
     pub(super) fn release_directory(
         &self, node: &NodeHeads, renewed: Renewed<'_>, page: DirectoryRead<'_>,
     ) -> Reply<()> {
-        let capability = renewed.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
+        let capability = renewed.role_session().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
         let (sampled, now) = (self.monotonic.now(), self.wall.now());
         capability.authorize_directory_page(node.access.cell(), page, now)
             .and_then(|permit| permit.check_page(sampled, now))
@@ -233,7 +234,7 @@ impl PoolWatch {
         pool: &str,
         target: AccessTarget<'_>,
     ) -> Reply<DatabaseSession> {
-        let capability = principal.capability();
+        let capability = principal.role_session();
         let reads = capability.map(|capability| Ok(capability.rights_on(target, self.wall.now())?.contains(Right::Read)));
         self.require_reach(node, pool, capability, reads)?;
         capability.cloned().ok_or(Reason::Forbidden(Empty {}))
@@ -270,7 +271,7 @@ impl PoolWatch {
         if !request.follow.is_empty() { return Err(Reason::InvalidRequest(Default::default())); }
         let cursors = database_cursors(request.databases);
         let ranges = key_ranges(&request.feed.intervals)?;
-        if !principal.is_capability() { return Err(Reason::Forbidden(Empty {})); }
+        if !principal.has_role_session() { return Err(Reason::Forbidden(Empty {})); }
         let read = self.poll_interval(node, principal, request.feed, None, &cursors).await?;
         self.release_feed(node, node.renewed(principal).await?, &ranges)?;
         Ok(Cleared::unerasable(read.page, NoErasable::Directory))
@@ -1101,7 +1102,7 @@ mod audience_tests {
         fixture.born(foreign, &empty_root()).await.unwrap();
 
         let (node, watch) = (&fixture.heads, fixture.heads.pool_watch.as_ref().unwrap());
-        let capability = reader.capability().unwrap();
+        let capability = reader.role_session().unwrap();
         let verifier = node.access.feed_verifier("pool").await.unwrap().unwrap();
         let applied = async |database: uuid::Uuid, cursors: &DatabaseCursors| {
             let change = node.access.read_feed_head("pool", database).await.unwrap().unwrap();

@@ -12,8 +12,13 @@ use rtdb_cell_registers::{
     grant_roots::GrantRoots, name::DatabaseName, records::{Db, NamedRecord, Pool}, standing::ReceiptKey,
 };
 use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, PrincipalIdentity, DatabaseAudience}};
+use rtdb_auth::token::DatabaseToken;
+use rtdb_trust::acl::PoolCeiling;
+use rtdb_trust::policy::PolicyRead;
+use rtdb_trust::session::DatabaseSession;
+use rtdb_auth::policy_cache::{CredentialClock, PolicyCache};
 use rtdb_trust::{
-    access::AccessVerb, actor, capability::{DatabaseToken, PoolCeiling, RootRegisterRead}, trust_roots::{DatabaseSession, CredentialClock, TrustRootFreshness},
+    access::AccessVerb, actor
 };
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, Serializer};
@@ -74,7 +79,7 @@ impl TokenVerifier<'_> {
         let chain = DatabaseToken::decode_cbor(&signed_token.0).map_err(|_| not_admitted())?;
         let observed_at = rtdb_effects::HeldSince::now(self.monotonic);
         let roots = self.grant_roots.for_pool(self.pool.clone()).current().await?;
-        let current = Arc::new(TrustRootFreshness::with_proof_clock(Arc::clone(self.proof_clock)));
+        let current = Arc::new(PolicyCache::with_proof_clock(Arc::clone(self.proof_clock)));
         current.install(roots, observed_at);
         current.admit(&chain, subject_key, self.wall.now())
     }
@@ -101,7 +106,7 @@ impl LifecycleDesk {
     ) -> Result<PoolCeiling> {
         let realm = CellName::try_from(self.cell().as_str().to_owned())?;
         let capability = judge.admit(&proof.signed_token, proof.subject_key).await?;
-        let assigned = capability.tenant_member_key().ok_or_else(not_admitted)?;
+        let assigned = capability.subject_key();
         let member = proof.actor.member_in(&realm);
         let (verb, database, name) = match order {
             PlacedOrder::Create { database, feed_key, name } => (

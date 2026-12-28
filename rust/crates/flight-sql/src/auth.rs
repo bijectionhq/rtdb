@@ -134,7 +134,7 @@ mod tests {
         let caller = authentication(authenticator).authenticate(ListenerAuth::Tls, &credentials, None).await.unwrap();
         assert_eq!(caller.principal.user_id(), Some("client"));
         assert!(caller.principal.configured_account().is_some());
-        assert!(caller.principal.capability().is_none());
+        assert!(caller.principal.role_session().is_none());
     }
 
     #[tokio::test]
@@ -150,7 +150,7 @@ mod tests {
             let auth = Authenticator::open(config, memory.clone(), rtdb_effects::system::monotonic(), None).await.unwrap();
             let caller = authentication(auth).authenticate(ListenerAuth::Tls, &credentials, Some("127.0.0.1")).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("rtdb"));
-            assert!(caller.principal.capability().is_none());
+            assert!(caller.principal.role_session().is_none());
             assert!(caller.principal.configured_account().is_some());
         }
     }

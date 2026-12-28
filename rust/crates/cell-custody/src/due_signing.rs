@@ -1,6 +1,6 @@
 //! The signer custody adapter over the pool's wrapped key generations.
 
-use rtdb_trust::capability::{PoolSigner, SignerCustody};
+use rtdb_crypto::evidence::{PoolSigner, SignerCustody};
 use rtdb_keys::pool_keys::PoolKeys;
 use rtdb_value::error::{Anomaly, Result};
 

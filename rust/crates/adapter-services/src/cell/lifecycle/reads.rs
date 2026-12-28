@@ -4,7 +4,7 @@ use rtdb_cell::lifecycle::desk::DeskReads;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_registers::records::{DatabaseBinding, Db, NamedRecord};
 use rtdb_domain::tenant::PrincipalIdentity;
-use rtdb_trust::trust_roots::DatabaseSession;
+use rtdb_trust::session::DatabaseSession;
 
 use super::reach_step::{Born, Wants, reaches};
 use crate::protocol::proto::{Reason, refusal::GoneCause};

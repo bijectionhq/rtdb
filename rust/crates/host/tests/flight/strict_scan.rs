@@ -6,15 +6,18 @@ use rtdb_format::log_record::scope::{PlaceRange};
 use rtdb_adapter_api::evidence::certificate::ClientState;
 use rtdb_frame_evidence::certificate::{ReadKind, Verdict};
 use rtdb_net::Network;
+use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
+use rtdb_trust::acl::Coverage;
+use rtdb_crypto::evidence::PoolSigner;
+use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot};
+use rtdb_auth::policy_cache::PolicyCache;
 use rtdb_trust::{
-    capability::{DatabaseToken, Coverage, DatabaseClaims, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet},
-    rights::{Right, RightSet},
-    trust_roots::TrustRootFreshness,
+    rights::{Right, RightSet}
 };
 use rtdb_typed_model::{model::{TableDef, TableName}, query::Answer, submit::{Mutation, PutRow, Submit}};
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_value::timestamp::Timestamp;
-use rtdb_domain::{cell::CellRange, names::{CellName, PoolName, RootId}};
+use rtdb_domain::{cell::CellRange, names::{CellName, PoolName}};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use super::*;
@@ -28,7 +31,7 @@ pub(super) struct ScanFixture {
     writer_time: Arc<AtomicI64>,
     grant_expiry: Timestamp,
     definition: TableDef,
-    signer: rtdb_trust::capability::PoolSignerSlot,
+    signer: rtdb_crypto::evidence::PoolSignerSlot,
 }
 
 impl ScanFixture {
@@ -66,12 +69,11 @@ impl ScanFixture {
 
         let signer = PoolSigner::new(1, &[19; 32]);
         let slot = signer.slot();
-        let root_id = RootId::try_from("assignment".to_owned()).unwrap();
-        let root_set = RootSet::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(slot.key().clone())).unwrap();
+        let root_set = CellPolicySnapshot::genesis().with_issuer(&rtdb_trust::access::AssignmentRoot::new(slot.key().clone())).unwrap();
         let monotonic = rtdb_effects::system::monotonic();
-        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        let roots = Arc::new(PolicyCache::new(Arc::clone(&monotonic)));
         let pool = PoolName::try_from("pool".to_owned()).unwrap();
-        roots.install(PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), pool, root_set, Some(slot.clone())).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
+        roots.install(PoolPolicy::new(CellName::try_from("cell".to_owned()).unwrap(), pool, root_set, Some(slot.clone())).in_stream(rtdb_trust::policy::PolicyStream::new([9; 32], [9; 16]).unwrap()), rtdb_effects::HeldSince::now(&monotonic));
         let running = Running::start_with_grpc(
             None, FlightTransport::default(), FlightPorts::default(),
             Grpc {
@@ -81,11 +83,10 @@ impl ScanFixture {
             &[],
         ).await;
         let cell_name = CellName::try_from("cell".to_owned()).unwrap();
-        let root = RootRef::Operator(root_id);
         let grant_expiry = Timestamp(running.node.now().0 + 60_000_000);
         let leaf = DatabaseClaims {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
-            cell: cell_name.clone(), root: root.clone(), root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(grant_expiry.0.saturating_sub(120_000_000)), subject_key,
+            pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
+            cell: cell_name.clone(), issued_at: rtdb_value::timestamp::Timestamp(grant_expiry.0.saturating_sub(120_000_000)), subject_key,
             coverage: Coverage::Cell, rights, expires_at: grant_expiry, access: None,
         };
         let chain = DatabaseToken::from_signed(Signed::sign(&leaf, &signer).unwrap()).unwrap().encode_base64url();

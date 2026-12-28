@@ -4,27 +4,53 @@ use bijection_effects::Monotonic;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-use super::{CredentialClock, READ_TIMEOUT, ROOT_SET_REFRESH, TrustRootFreshness};
-use crate::capability::{RootRegisterRead, SignerCustody};
-use crate::root_watch::{Backstop, RefreshEvent, backstop};
+use super::{CredentialClock, READ_TIMEOUT, POLICY_REFRESH, PolicyCache};
+use rtdb_crypto::evidence::SignerCustody;
+use rtdb_trust::policy::PolicyRead;
+
+pub(crate) enum RefreshEvent {
+    Cancelled,
+    ReadFailed,
+    ReadTimeout,
+    Requested,
+    SignerOpened,
+    SignerFailed,
+    SignerTimeout,
+}
+
+pub(crate) enum Backstop<D> {
+    FromStart(D),
+    FromNow(D),
+    Immediate,
+}
+
+/// A failed register read needs a retry. Once roots are installed, custody cannot delay a new request.
+pub(crate) fn backstop<D>(event: RefreshEvent, period: D, retry: D) -> Backstop<D> {
+    match event {
+        RefreshEvent::Requested => Backstop::Immediate,
+        RefreshEvent::ReadFailed | RefreshEvent::ReadTimeout => Backstop::FromNow(retry),
+        RefreshEvent::Cancelled | RefreshEvent::SignerOpened | RefreshEvent::SignerFailed | RefreshEvent::SignerTimeout =>
+            Backstop::FromStart(period),
+    }
+}
 
 pub struct SignerWatch<R, C> {
-    cached: Arc<TrustRootFreshness>,
+    cached: Arc<PolicyCache>,
     read: R,
     custody: C,
 }
 
-impl<R: RootRegisterRead, C: SignerCustody> SignerWatch<R, C> {
+impl<R: PolicyRead, C: SignerCustody> SignerWatch<R, C> {
     pub fn new(monotonic: Arc<dyn Monotonic>, read: R, custody: C) -> Self {
         Self::with_proof_clock(Arc::new(CredentialClock::new(monotonic)), read, custody)
     }
 
     pub fn with_proof_clock(clock: Arc<CredentialClock>, read: R, custody: C) -> Self {
-        let cached = Arc::new(TrustRootFreshness::with_proof_clock(clock));
+        let cached = Arc::new(PolicyCache::with_proof_clock(clock));
         Self { cached, read, custody }
     }
 
-    pub fn freshness(&self) -> Arc<TrustRootFreshness> {
+    pub fn freshness(&self) -> Arc<PolicyCache> {
         Arc::clone(&self.cached)
     }
 
@@ -38,7 +64,7 @@ impl<R: RootRegisterRead, C: SignerCustody> SignerWatch<R, C> {
     }
 
     pub async fn follow(self, cancellation: CancellationToken) {
-        let step = ROOT_SET_REFRESH / 2;
+        let step = POLICY_REFRESH / 2;
         let mut next_backstop = self.cached.monotonic.now();
         loop {
             tokio::select! {
@@ -113,21 +139,18 @@ impl<R: RootRegisterRead, C: SignerCustody> SignerWatch<R, C> {
 mod tests {
     use std::{future::pending, sync::{Mutex, atomic::{AtomicUsize, Ordering}}, time::Duration};
 
-    use bijection_effects::WallTime;
-
     use rtdb_effects::{deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
-    use rtdb_value::{timestamp::Timestamp};
     use rtdb_domain::{names::{CellName, PoolName}};
     use tokio::sync::Semaphore;
 
     use super::*;
-    use crate::capability::{AccessTarget, LabelCoverage, PoolRoots, PoolSigner, RootSet, RootVersions};
-    use crate::rights::Right;
+    use rtdb_crypto::evidence::PoolSigner;
+    use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot, PolicyVersions};
 
-    struct Register(PoolRoots);
+    struct Register(PoolPolicy);
 
-    impl RootRegisterRead for Register {
-        async fn current(&self) -> Result<PoolRoots> { Ok(self.0.clone()) }
+    impl PolicyRead for Register {
+        async fn current(&self) -> Result<PoolPolicy> { Ok(self.0.clone()) }
     }
 
     struct Custody {
@@ -148,13 +171,13 @@ mod tests {
 
     struct DelayedRegister {
         clock: Arc<dyn Monotonic>,
-        current: Mutex<PoolRoots>,
+        current: Mutex<PoolPolicy>,
         reads: AtomicUsize,
         delay: Duration,
     }
 
-    impl RootRegisterRead for Arc<DelayedRegister> {
-        async fn current(&self) -> Result<PoolRoots> {
+    impl PolicyRead for Arc<DelayedRegister> {
+        async fn current(&self) -> Result<PoolPolicy> {
             self.reads.fetch_add(1, Ordering::SeqCst);
             self.clock.sleep(self.delay).await;
             Ok(self.current.lock().unwrap().clone())
@@ -178,11 +201,11 @@ mod tests {
         }
     }
 
-    fn roots(version: u64) -> PoolRoots {
-        PoolRoots::new(
+    fn roots(version: u64) -> PoolPolicy {
+        PoolPolicy::new(
             CellName::try_from("cell".to_owned()).unwrap(),
             PoolName::try_from("pool".to_owned()).unwrap(),
-            RootSet::genesis(),
+            CellPolicySnapshot::genesis(),
             Some(PoolSigner::new(version, &[1; 32]).slot()),
         )
     }
@@ -201,7 +224,7 @@ mod tests {
         let started = clock.now();
         let task = tokio::spawn(follower.follow(cancellation.clone()));
 
-        let first = RootVersions { cell: 0, signer: 1 };
+        let first = PolicyVersions { cell: 0, signer: 1 };
         monitor.for_version(first).await.unwrap();
         assert_eq!(monitor.versions(), first);
         assert_eq!(registers.reads.load(Ordering::SeqCst), 1);
@@ -212,7 +235,7 @@ mod tests {
         assert!(monitor.observed().is_ok());
 
         *registers.current.lock().unwrap() = roots(2);
-        let second = RootVersions { cell: 0, signer: 2 };
+        let second = PolicyVersions { cell: 0, signer: 2 };
         monitor.for_version(second).await.unwrap();
         assert_eq!(monitor.versions(), second);
         assert_eq!(registers.reads.load(Ordering::SeqCst), 2);
@@ -233,8 +256,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         let task = tokio::spawn(follower.follow(cancellation.clone()));
 
-        assert!(monitor.for_version(RootVersions { cell: 0, signer: 1 }).await.is_err());
-        assert_eq!(monitor.versions(), RootVersions::default());
+        assert!(monitor.for_version(PolicyVersions { cell: 0, signer: 1 }).await.is_err());
+        assert_eq!(monitor.versions(), PolicyVersions::default());
         assert!(monitor.observed().is_err());
         assert_eq!(registers.reads.load(Ordering::SeqCst), 1);
 
@@ -251,20 +274,15 @@ mod tests {
             let allow_open = Arc::new(Semaphore::new(0));
             let cell = CellName::try_from("cell".to_owned()).unwrap();
             let pool = PoolName::try_from("pool".to_owned()).unwrap();
-            let current = PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot()));
-            let (database, birth_key, subject_key, now) = ([2; 16], vec![0], [3; 32], WallTime::from_micros(1));
-            let chain = signer.issue(&cell, &pool, database, birth_key.clone(), subject_key, Timestamp(now.as_micros())).unwrap();
+            let current = PoolPolicy::new(cell.clone(), pool.clone(), CellPolicySnapshot::genesis(), Some(signer.slot()));
             let custody = Custody { allow_open: Arc::clone(&allow_open), signer: Mutex::new(Some(signer)) };
             let follower = SignerWatch::new(Arc::clone(&monotonic), Register(current), custody);
             let monitor = follower.freshness();
             let cancellation = CancellationToken::new();
             let task = tokio::spawn(follower.follow(cancellation.clone()));
 
-            monitor.for_version(RootVersions { cell: 0, signer: 1 }).await.unwrap();
-            let admitted = monitor.admit(&chain, subject_key, now).unwrap();
-            let target = AccessTarget::Database { id: database, birth_key: &birth_key, labels: &LabelCoverage::All };
-            assert!(admitted.rights_on(target, now).unwrap().contains(Right::Read));
-            assert!(monitor.issue_database_token(&cell, &pool, database, birth_key.clone(), subject_key, now).is_err());
+            monitor.for_version(PolicyVersions { cell: 0, signer: 1 }).await.unwrap();
+            assert!(monitor.signer().is_none());
             allow_open.add_permits(1);
             let deadline = monotonic.now().saturating_add(READ_TIMEOUT);
             tokio::select! {
@@ -276,11 +294,7 @@ mod tests {
                 } => {}
                 _ = monotonic.sleep_until(deadline) => panic!("timed out waiting for signer"),
             }
-            assert_eq!(monitor.issue_database_token(&cell, &pool, database, birth_key.clone(), subject_key, now).unwrap().encode_cbor(), chain.encode_cbor());
-            let other_cell = CellName::try_from("elsewhere".to_owned()).unwrap();
-            let other_pool = PoolName::try_from("elsewhere".to_owned()).unwrap();
-            assert!(monitor.issue_database_token(&other_cell, &pool, database, birth_key.clone(), subject_key, now).is_err());
-            assert!(monitor.issue_database_token(&cell, &other_pool, database, birth_key, subject_key, now).is_err());
+            assert_eq!(monitor.signer().unwrap().version(), 1);
 
             cancellation.cancel();
             task.await.unwrap();

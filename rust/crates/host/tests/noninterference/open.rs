@@ -120,17 +120,16 @@ async fn database_read_permit_checks_full_capability_target() {
     use rtdb_crypto::signed::Signed;
     use bijection_effects::WallTime;
     use rtdb_session::{admission::ExactReplicaTarget, connection::{Caller, CallerOwner}};
-    use rtdb_trust::{
-        capability::{
-            DatabaseToken, Coverage, LabelCoverage, DatabaseClaims, PoolRoots, PoolSigner, RootCeiling, RootRef, RootSet,
-        },
-        trust_roots::TrustRootFreshness,
-    };
+    use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
+    use rtdb_trust::acl::{Coverage, LabelCoverage};
+    use rtdb_crypto::evidence::PoolSigner;
+    use rtdb_trust::policy::{PoolPolicy, CellPolicySnapshot};
+    use rtdb_auth::policy_cache::PolicyCache;
     use rtdb_value::{
         timestamp::Timestamp,
     };
     use rtdb_domain::{
-        names::{CellName, PoolName, RootId},
+        names::{CellName, PoolName},
         tenant::{PrincipalIdentity, DatabaseAudience},
     };
     use tokio_util::sync::CancellationToken;
@@ -140,7 +139,6 @@ async fn database_read_permit_checks_full_capability_target() {
     let database = node.catalog().database(MAIN).unwrap();
     let (pool, birth) = database.serving().placed().capability_scope().unwrap();
     let issuer = PoolSigner::new(1, &[7; 32]);
-    let root = RootId::try_from("assignment".to_owned()).unwrap();
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let right = RightSet::only(Right::Read);
     let subject_key = [9; 32];
@@ -155,23 +153,21 @@ async fn database_read_permit_checks_full_capability_target() {
         cell: cell.clone(), pool: PoolName::try_from(pool.to_owned()).unwrap(), access: reader(subject_key),
         installation: uuid::Uuid::from_u128(22), instance: uuid::Uuid::from_u128(23),
     };
-    let roots = RootSet::genesis()
+    let roots = CellPolicySnapshot::genesis()
         .with_issuer(&rtdb_trust::access::AssignmentRoot::new(issuer.slot().key().clone()))
         .unwrap();
     let cancel = CancellationToken::new();
     for (verifying_pool, birth_key, expected) in
         [(pool, birth.to_vec(), true), (pool, vec![7; birth.len()], false), ("other-pool", birth.to_vec(), false)]
     {
-        let current = Arc::new(TrustRootFreshness::new(node.monotonic().clone()));
+        let current = Arc::new(PolicyCache::new(node.monotonic().clone()));
         current.install(
-            PoolRoots::new(cell.clone(), PoolName::try_from(verifying_pool.to_owned()).unwrap(), roots.clone(), None).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap()),
+            PoolPolicy::new(cell.clone(), PoolName::try_from(verifying_pool.to_owned()).unwrap(), roots.clone(), None).in_stream(rtdb_trust::policy::PolicyStream::new([9; 32], [9; 16]).unwrap()),
             rtdb_effects::HeldSince::now(&node.monotonic()),
         );
         let leaf = DatabaseClaims {
-            pool_ceiling: rtdb_trust::capability::PoolCeiling::CellWide,
+            pool_ceiling: rtdb_trust::acl::PoolCeiling::CellWide,
             cell: cell.clone(),
-            root: RootRef::Operator(root.clone()),
-            root_version: 1,
             issued_at: rtdb_value::timestamp::Timestamp(node.now().0),
             subject_key,
             coverage: Coverage::Database { id: database.database_id(), birth_key, labels: LabelCoverage::All },

@@ -20,7 +20,7 @@ pub(super) open spec fn permitted(nonempty: bool, covered: bool) -> bool {
 
 }
 
-/// A capability carries no configured grant, even when it identifies an account.
+/// A role carries no configured grant, even when it identifies an account.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> table_role(tables),
 ))]

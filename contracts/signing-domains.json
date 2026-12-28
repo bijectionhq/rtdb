@@ -44,7 +44,7 @@
       "note": "SigningDomain::RetainedFloor, in a COSE Sig_structure."
     },
     {
-      "context": "rtdb.db/bearer/v1",
+      "context": "rtdb.db/bearer/v2",
       "note": "SigningDomain::DatabaseBearer, in a COSE Sig_structure."
     },
     {

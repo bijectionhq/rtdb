@@ -6,7 +6,7 @@ use rtdb_adapter_api::{
     v1::tables::{RaisedFloor, RetainedFloor},
     evidence::floors,
 };
-use rtdb_trust::capability::PoolSigner;
+use rtdb_crypto::evidence::PoolSigner;
 use serde_json::Value;
 
 fn decode(value: &Value) -> Vec<u8> {

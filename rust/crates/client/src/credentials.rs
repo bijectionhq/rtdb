@@ -7,7 +7,7 @@ use tonic::{Request, metadata::AsciiMetadataValue};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod token_step;
 
-const MAX_TOKEN_TEXT: usize = rtdb_trust::capability::MAX_TOKEN_BYTES * 4 / 3 + 2;
+const MAX_TOKEN_TEXT: usize = rtdb_trust::acl::MAX_TOKEN_BYTES * 4 / 3 + 2;
 
 #[derive(Clone)]
 pub struct BearerToken(AsciiMetadataValue);

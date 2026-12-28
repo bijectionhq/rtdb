@@ -396,12 +396,14 @@ mod tests {
         NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority,
     };
     use rtdb_crypto::signed::Signed;
-    use rtdb_domain::names::{PoolName, RootId};
+    use rtdb_domain::names::{PoolName};
     use rtdb_history::lineage::BirthStatement;
+    use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
+    use rtdb_trust::acl::{Coverage, NonemptyPools};
+    use rtdb_crypto::evidence::PoolSigner;
     use rtdb_trust::{
-        access::{ASSIGNMENT_ROOT, Access, AssignmentRoot},
-        capability::{DatabaseToken, Coverage, DatabaseClaims, NonemptyPools, PoolSigner, RootRef},
-        rights::{Right, RightSet},
+        access::{Access, AssignmentRoot},
+        rights::{Right, RightSet}
     };
     use rtdb_value::timestamp::Timestamp;
 
@@ -1291,8 +1293,7 @@ mod tests {
     fn proof(harness: &TestControlHarness, signer: &PoolSigner, pool_ceiling: PoolCeiling) -> CallerProof {
         let cell = CellName::try_from(harness.cell.as_str().to_owned()).unwrap();
         let leaf = DatabaseClaims {
-            pool_ceiling, cell: cell.clone(), root: RootRef::Operator(RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
-            root_version: 1, issued_at: rtdb_value::timestamp::Timestamp(harness.effects.wall().now().as_micros()), subject_key: HOLDER, rights: RightSet::only(Right::Read),
+            pool_ceiling, cell: cell.clone(), issued_at: rtdb_value::timestamp::Timestamp(harness.effects.wall().now().as_micros()), subject_key: HOLDER, rights: RightSet::only(Right::Read),
             access: Some(Access::RECOVER), coverage: Coverage::Cell,
             expires_at: Timestamp(harness.effects.wall().now().as_micros() + 60_000_000),
         };

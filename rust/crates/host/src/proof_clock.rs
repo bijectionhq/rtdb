@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bijection_effects::Monotonic;
 use rtdb_log::wall_gap::WallGap;
-use rtdb_trust::trust_roots::{CredentialClock, WitnessedFloor};
+use rtdb_auth::policy_cache::{CredentialClock, WitnessedFloor};
 use rtdb_value::timestamp::Timestamp;
 
 /// The last keeper round of any log of this process.

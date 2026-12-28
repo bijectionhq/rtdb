@@ -9,7 +9,7 @@
 -- Symmetric primitives consume caller-provided keys and nonces.
 -- Their callers own entropy selection and draw failures.
 -- Process signing key generation reports rtdb.crypto/key-entropy if a draw fails or four draws yield no valid key.
--- Trust validates credentials and owns signing custody.
+-- Auth validates direct credentials and Trust applies principal, database and table roles.
 -- Contains no consumer-specific issuer topology and no Store-writer fence grant.
 -- The writer consumes internal terminal principal records independently of the public operator interface.
 -- The revocation is independent of credential expiry and issuer changes.
@@ -30,7 +30,8 @@ enum Right {
     handoff_writer
     read_footprint
     read_protected
-    span
+    erase
+    export
     retire_pool
 }
 
@@ -43,7 +44,8 @@ value PoolSigner {
 value DatabaseCredential {
     cell: String
     subject: String
-    issuer_version: Integer
+    coverage: String
+    access: Set<Access>?
     issued_at_micros: Integer
     expires_at_micros: Integer
     rights: Set<Right>
@@ -65,7 +67,7 @@ entity Principal {
     -- Only a verified server connection in the requested data pool yields that proof.
     -- A placed Read may use a certified follower of the same pool, while ingress and writer relays require a member.
     -- A relay checks the carried keeper witness and the peer certificate at receipt.
-    -- A capability page requires fresh roots and an unexpired token when checked.
+    -- A bearer page requires fresh policy and an unexpired token when checked.
     -- Configured principals recheck their grant against the named database.
     authority: String
     account: AccountIdentity?
@@ -80,15 +82,22 @@ entity Principal {
 rule VerifyDatabaseBearer {
     -- A TLS request carries one base64url COSE Sign1 object of at most 2048 decoded bytes.
     -- The configured cell issuer signs database roles directly.
-    -- A pool ticket names its own pool and one database birth and lives at most thirty seconds.
-    -- The receipt namespace uses only the signed subject after verification.
+    -- The issuer is fixed at cell creation.
+    -- A token cannot select a verification key, delegate a role or grant pool retirement.
+    -- The pool signer authenticates evidence only.
+    -- A database role can restrict its read and write labels at one exact birth.
+    -- A restricted role cannot authorize a whole-database operation.
+    -- The cell and verified subject determine the receipt owner.
     when: DatabaseBearerPresented(principal, token, listener, now)
     requires: listener.tls and listener.signature_valid and listener.target_allowed
-    requires: token.cell == listener.cell and token.issuer_version == listener.issuer_version
+    requires: token.cell == listener.cell and listener.cell_issuer_verified and listener.policy_fresh
+    requires: listener.subject_valid and listener.pool_allowed and not token.rights.contains(retire_pool)
     requires: token.issued_at_micros <= now and now < token.expires_at_micros
     requires: token.expires_at_micros - token.issued_at_micros <= 300000000
 
     ensures:
+        principal.authority = "bearer"
+        principal.admitting_pool = listener.pool
         principal.credential = token
         principal.admitted = true
 }
@@ -123,9 +132,9 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A refresh requested by admission and a scheduled backstop use the same register read.
 -- A notification can raise the minimum acceptable versions and stale the old observation.
 -- The observation lasts at most thirty seconds from the beginning of the read.
--- Reads that fail or time out leave the monitor stale until a successful observation reaches the required versions.
+-- Failed reads cannot extend a policy lease or clear a notification.
 -- A follower publishes verification material before opening a matching signer in custody.
--- The register read and signer opening share a one-second deadline.
+-- The register read and signer opening share a five-second deadline.
 -- Signing requires a signer opened from custody whose public slot still agrees with a fresh observation.
 
 -- RTDB's AWS clients for Logkeeper storage and segment keys authenticate each exact granted origin with pinned anchors.
@@ -274,7 +283,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Tenant membership intersects the configured name grant or the capability's exact coverage, rights and validity.
 -- Ordinary session and Data capability admission checks use the resolved attachment's database id, immutable birth key and logical pool.
 -- A capability verified for one logical pool needs current verification at another logical pool before doing database work there.
--- Exact database authorization requires the requested pool to equal the verifying pool and to belong to the signed leaf ceiling.
+-- Exact database authorization requires the requested pool to equal the verifying pool and to belong to the role’s permitted pools.
 -- Route metadata checks the signed pool of the binding or departure, and a cell-wide route journal requires a cell-wide pool ceiling.
 -- A member read authenticates the peer and binds the request digest and original subject.
 -- The member's audience admits an account by the opaque key that it derives from each account it names.
@@ -310,7 +319,7 @@ rule OidcConfersOnlyConfiguredAccess {
     -- An expired password or device credential without a refresh token fails without making a token request.
     -- A device response without a polling interval or with a zero interval uses five seconds.
     -- A slow_down response adds five seconds to the interval for that retry and every later poll.
-    -- A principal's authority is exactly Configured or Capability; a claim such as `rtdb_workload_grant` confers nothing.
+    -- A principal authenticates with a configured account or a direct bearer, and a claim such as `rtdb_workload_grant` confers nothing.
     -- A bearer transports one signed database token of at most 2048 decoded bytes.
     when: OidcLoginAdmitted(login, principal)
     requires: principal.authority == "configured" and principal.account == login.issuer_and_sub
@@ -320,8 +329,8 @@ rule OidcConfersOnlyConfiguredAccess {
 }
 
 enum Access {
-    -- The access bits of an assigned chain: read 1, write 2, shape 4, recover 8, erase 16, export 32, suspend 64, read_suspension 128, resume 256, restore 512, drop 1024, split 4096. Bits 2048 and 8192 name no act and are refused.
-    -- Each bit from suspend on admits its own act on one database, only in a leaf over exactly that database. No other bit implies it, and it implies none.
+    -- The access bits of an assigned role: read 1, write 2, shape 4, recover 8, erase 16, export 32, suspend 64, read_suspension 128, resume 256, restore 512, drop 1024, split 4096. Bits 2048 and 8192 name no act and are refused.
+    -- Each bit from suspend on admits its own act on one database, only in a role over exactly that database. No other bit implies it, and it implies none.
     read
     write
     shape
@@ -336,107 +345,16 @@ enum Access {
     split
 }
 
-value CapabilityLink {
-    root_id: String
-    root_version: Integer
-    coverage: String
-    subject_key: String?
-    delegate_key: String?
-    expires_at: Integer
-    rights: Set<Right>
-    access: Set<Access>?
-    signer_keys: Set<String>
-    -- Signed as eight CBOR elements, with access appended as a ninth element only when present.
-    -- A link names its cell and no pool: a chain under a cell root is the same authority in every pool of the cell.
-    -- signer_keys are the keys whose COSE_Sign1 signatures the link carries, one per signature.
-}
-
--- Preparing a signed link fixes its canonical payload, domain and algorithm and yields the COSE Sig_structure.
--- Attaching an external signature wraps that same payload and protected header in a COSE_Sign1 envelope.
--- A P-256 DER signature is converted to the COSE fixed-width representation before attachment.
--- Each signature under a threshold root can be prepared and attached independently over the same payload.
--- An attached signature must pass the same admission checks as a signature produced synchronously.
-
--- A leafless prefix carries the cell, operator root, positive root version and one to seven signed delegations as a canonical four-element CBOR array of at most 16 KiB.
--- Prefix verification checks the installed root, the root rule, every subsequent delegate signature, parent digest, attenuation and expiry, and yields the final delegation.
--- Extending a prefix preserves its prior delegations and is subject to the same bounds and verification rules.
--- A prefix carries no authority to make a request until a leaf is attached and the complete five-element chain verifies against the connection's proved key.
-
-value RootRule {
-    kind: String
-    k: Integer
-    keys: Set<String>
-    -- kind is "single" (one key, k = 1) or "threshold" (k of the keys).
-}
-
-rule RootRuleIsValidAtConstruction {
-    -- A single rule names one key; a threshold rule names 2 to 32 distinct keys, held in ascending SubjectPublicKeyInfo order, and 1 <= k <= n.
-    -- One key is the single rule, so no threshold rule names exactly one; a pool signer's rule is always single.
-    when: RootRuleBuilt(rule)
-    requires: (rule.kind == "single" and rule.keys.count == 1 and rule.k == 1)
-        or (rule.kind == "threshold" and rule.keys.count >= 2 and rule.keys.count <= 32 and rule.k >= 1 and rule.k <= rule.keys.count)
-
-    ensures:
-        rule.valid = true
-}
-
-rule ThresholdRootNeedsKDistinctSigners {
-    -- A root's rule signs a chain's first link and every rotation of that root.
-    -- Under a single rule the link carries exactly one signature, by the rule's key, encoded as the bare COSE_Sign1 bytes.
-    -- Under a threshold rule it carries between k and n signatures, each by a distinct key of the rule, all over byte-identical content, encoded as an array of two or more COSE_Sign1 byte strings in strictly ascending byte order.
-    -- A second signature by a key that already signed is refused, even when its bytes differ, as ECDSA signatures do.
-    -- Every later link carries exactly one signature, by its parent's delegate.
-    when: RootSignedLinkVerified(rule, link)
-    requires: link.signer_keys.count >= rule.k
-        and link.signer_keys.count <= rule.keys.count
-        and rule.keys.contains_all(link.signer_keys)
-        and link.signature_count == link.signer_keys.count
-
-    ensures:
-        link.admitted = true
-}
-
-rule ParentDigestIsTheCanonicalContent {
-    -- A link's parent_digest is SHA-256 of the parent's signing domain, one zero byte and the parent's deterministic CBOR content.
-    -- It covers what the signers signed and none of their signatures, so a parent has one digest however many signatures it carries.
-    when: ChainVerified(chain, link, parent)
-    requires: link.parent_digest == sha256(parent.domain, 0, parent.content)
-
-    ensures:
-        link.admitted = true
-}
-
-rule AssignmentRootCoversTheCell {
-    -- The cell's `assignment` root holds the Cell assignment key (P-256 or Ed25519), and its maximum scope is the cell.
-    when: RootRegistered(root)
-    requires: root.id == "assignment" and root.ceiling.coverage == "cell"
-
-    ensures:
-        root.registered = true
-}
-
-rule AssignedChainCarriesAccess {
-    -- Every link of a chain under the `assignment` root carries access, and no link's access is wider than its parent's.
-    -- A link of a chain under any other root carries no access, and a chain that does is refused.
-    when: ChainVerified(chain, link, parent)
-    requires: (chain.root_id == "assignment") == (link.access != null)
-        and (parent == null or parent.access == null or parent.access.contains_all(link.access))
-
-    ensures:
-        link.admitted = true
-}
-
 rule AccessAdmitsItsVerbs {
-    -- An assigned leaf's access narrows its rights per verb.
+    -- An assigned role's access narrows its rights per verb.
     -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval and forks, and Recover admits lifecycle Create and Fork.
-    -- Suspend, Resume, Restore, Drop, RaiseFloor and the split of a range are acts on one database. Each needs an access bit of its own in a leaf that covers exactly that database, compared by its id and birth key and never by a name.
-    -- So a leaf for a Resume admits no Drop, and neither Read, Write, Shape, Recover nor coverage of the whole cell admits any act.
-    -- A leaf whose only right is retire_pool admits no lifecycle verb, whatever its access and coverage. It retires pools and orders nothing of a database.
+    -- Suspend, Resume, Restore, Drop, RaiseFloor and the split of a range are acts on one database. Each needs an access bit of its own in a role that covers exactly that database, compared by its id and birth key and never by a name.
+    -- So a role for a Resume admits no Drop, and neither Read, Write, Shape, Recover nor coverage of the whole cell admits any act.
     -- No subject is admitted to the terminal seal that names a single successor. It carries no decision about legal holds, and a Drop ends the database with one.
     -- The bits of the acts replace every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
-    -- Hosted database lifecycle verbs need a current assignment leaf. One covering the cell admits Create and Fork and no act.
-    -- One covering a single database admits each act on it with the bit of that act, and Fork, DiscardFork and Attach of its children with Recover. Recover also admits its own Create, where the leaf names the id and the birth key that the database will have. The subject chooses neither.
-    -- A name that it binds, in a Create, in an Attach or for the fork that a Restore keeps, is the id of that database, a dot and a rest that is not empty. Only a leaf covering the cell binds other names.
+    -- Hosted database lifecycle verbs need a current assignment role. One covering the cell admits Create and Fork and no act.
+    -- One covering a single database admits each act on it with the bit of that act, and Fork, DiscardFork and Attach of its children with Recover. Recover also admits its own Create, where the role names the id and the birth key that the database will have. The subject chooses neither.
+    -- A name that it binds, in a Create, in an Attach or for the fork that a Restore keeps, is the id of that database, a dot and a rest that is not empty. Only a role covering the cell binds other names.
     -- Read, Shape and Export without Recover over one database admit the Copy of it: preparation, discard and fresh Attach. It needs the bit of no act, so it neither stops nor ends the source.
     -- Coverage names no tenant, so every verb on an existing database also needs the subject in its audience; a foreign database, one outside the grant and an unknown one refuse alike.
     -- A repeat of the subject's own admitted order is answered from its receipt once disposal has deleted the birth record. Without a receipt the answer is KeyExpired once the pool's watermark has passed the key, and else Forbidden, which then means that the order did nothing under this key in this pool.
@@ -445,57 +363,45 @@ rule AccessAdmitsItsVerbs {
     -- A subject may drop a database under the suspension of somebody else. A legal hold is the means to stop a deletion, and a freeze is not.
     -- Fork access also admits Attach and DiscardFork under that subject's original retry namespace.
     -- A split whose children were forked from an ancestor also needs the subject in the audience of that ancestor.
-    when: AssignedCallRequested(leaf, verb)
-    requires: (verb == "read" and leaf.access.contains(read))
-        or (verb == "feed" and (leaf.access.contains(read) or leaf.access.contains(shape)))
-        or (verb == "write" and leaf.access.contains(write))
-        or (leaf.coverage == "cell" and leaf.rights != {retire_pool} and (
+    when: AssignedCallRequested(role, verb)
+    requires: (verb == "read" and role.access.contains(read))
+        or (verb == "feed" and (role.access.contains(read) or role.access.contains(shape)))
+        or (verb == "write" and role.access.contains(write))
+        or (role.coverage == "cell" and (
             ((verb == "fork" or verb == "attach" or verb == "discard_fork")
-                and (leaf.access.contains(shape) or leaf.access.contains(recover)))
-            or (verb == "create" and leaf.access.contains(recover))
+                and (role.access.contains(shape) or role.access.contains(recover)))
+            or (verb == "create" and role.access.contains(recover))
         ))
-        or (leaf.coverage == "database" and leaf.rights != {retire_pool} and (
-            ((verb == "fork" or verb == "attach" or verb == "discard_fork") and leaf.access.contains(recover))
-            or (verb == "suspend" and leaf.access.contains(suspend))
-            or (verb == "read_suspension" and leaf.access.contains(read_suspension))
-            or (verb == "resume" and leaf.access.contains(resume))
-            or (verb == "restore" and leaf.access.contains(restore))
-            or (verb == "drop" and leaf.access.contains(drop))
-            or (verb == "split" and leaf.access.contains(split))
+        or (role.coverage == "database" and (
+            ((verb == "fork" or verb == "attach" or verb == "discard_fork") and role.access.contains(recover))
+            or (verb == "suspend" and role.access.contains(suspend))
+            or (verb == "read_suspension" and role.access.contains(read_suspension))
+            or (verb == "resume" and role.access.contains(resume))
+            or (verb == "restore" and role.access.contains(restore))
+            or (verb == "drop" and role.access.contains(drop))
+            or (verb == "split" and role.access.contains(split))
         ))
     ensures:
-        leaf.admitted = true
+        role.admitted = true
 }
 
-rule RetirePoolCapabilityRequiresItsOwnRight {
-    -- The hosted pool listener and control both check the TLS-key-bound client's grant.
-    -- An assignment leaf requires Recover and the express retire-pool right. That right alone admits no Create and no Fork.
-    when: PoolRetirementCapabilityChecked(leaf, client_key, now)
-    requires: leaf.coverage == "cell" and leaf.subject_key == client_key and now < leaf.expires_at
-        and leaf.rights.contains(retire_pool)
-        and (leaf.access == null or leaf.access.contains(recover))
-
-    ensures:
-        leaf.admitted = true
-}
-
-rule FootprintOnlyLeafReadsOnlyFootprints {
+rule FootprintRoleReadsOnlyFloors {
     -- A database outside the audience, one that the grant does not cover whole and one that does not exist get the same refusal, which says that the caller needs a place in the audience.
     -- A page answers one entry for each named database in request order, so a refused database is told and no partial sum passes for the whole.
     -- The shared serving route requires target-bound ReadFootprint with whole-database coverage before opening any of these projections or returning a redirect.
     -- An interval covering the immutable database birth key covers that whole target; partial labels do not cover a whole footprint.
-    -- After each observation a footprint Permit requires ReadFootprint on the exact birth in the admitting pool under the current roots and covers all labels.
-    -- Checking that Permit requires current root freshness and an unexpired chain.
+    -- After each observation a footprint Permit requires ReadFootprint on the exact birth in the admitting pool under the current policy and covers all labels.
+    -- Checking that Permit requires fresh policy and an unexpired bearer.
     -- Where configured grants support ReadFootprint, the configured principal must still hold the whole grant on the bound name at release.
     -- A configured account has ReadFootprint only through a Control grant whose access reads, so ordinary Read receives Unauthorized with NotApplied and no operational evidence.
     -- Failure to read a binding from storage yields Unavailable without evidence about the target.
-    -- Access Read keeps only the leaf's own rights, so such a leaf is refused row reads, writes, handoff, feeds and every lifecycle verb.
-    when: AssignedCallRequested(leaf, verb)
-    requires: leaf.coverage == "cell" and leaf.rights == {read_footprint} and leaf.access == {read}
+    -- Access Read keeps only the role's own rights, so such a role is refused row reads, writes, handoff, feeds and every lifecycle verb.
+    when: AssignedCallRequested(role, verb)
+    requires: role.coverage == "cell" and role.rights == {read_footprint} and role.access == {read}
         and (verb == "retained_floor" or verb == "restorable_floors")
 
     ensures:
-        leaf.admitted = true
+        role.admitted = true
 }
 
 -- Row reads require Read.
@@ -518,7 +424,7 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- Its reader must also hold ReadProtected in the admitted leaf or the configured database grant.
 -- Every delegation narrows rights, so a descendant cannot recover ReadProtected after an ancestor omits it.
 -- Label coverage further narrows which protected rows the reader may see.
--- An account authenticated beside a chain contributes no configured authority to that chain.
+-- The bearer role receives no additional rights from the account that presented it.
 -- Query results filter a version outside this visibility.
 -- Native exact-replica admission checks Read on the resolved database birth, independent of the local writer catalog.
 -- It binds the installation and replica instance and confirms the same enrollment and live authority before handing off an answer frame.
@@ -837,10 +743,10 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 
 -- A configured name admitted by plaintext Trust can exercise its configured read grant on an open attachment.
 -- The same name cannot use the restricted tenant selector without proof of that account.
--- A verified capability proof keeps its monotonic expiration while authenticated root observations advance.
+-- A verified bearer keeps its monotonic expiration while policy revisions advance.
 -- Each attached database requires a current grant when a page reads several databases.
 -- A process projects the last trusted wall sample along its monotonic clock, counting any host suspend, before verification, so re-admitting the same proof after a wall rollback cannot extend its lifetime.
--- Independently sampled root sets within a Control process share the same capability proof clock for source publication and pool retirement.
+-- Independent policy observations within Control share the same credential clock.
 -- A sealed database capability carries the effective read and write projection of the raw covered labels.
 -- Typed Submit consumes that projection for its exact database birth and the rights of its possible effects.
 -- A write also requires Read exactly when its resolution reads stored rows that its caller did not supply, because its answer then tells the caller about those rows.

@@ -239,7 +239,7 @@ impl Service {
     /// A place for one more session, transaction or prepared statement of `principal`, held until the handle is dropped.
     /// The memory budget alone would let one caller that never closes its handles take the node's whole memory.
     pub(crate) fn lease_place(&self, principal: &rtdb_auth::Principal) -> Result<LeasePlace, Status> {
-        let share = self.0.lease_shares.take(principal.receipt_namespace().into_bytes())
+        let share = self.0.lease_shares.take(principal.receipt_owner().into_bytes())
             .ok_or_else(|| Status::resource_exhausted("The caller's share of the Flight sessions, transactions and prepared statements is in use"))?;
         let permit = Arc::clone(&self.0.leases).try_acquire_owned()
             .map_err(|_| Status::resource_exhausted("The Flight session, transaction and prepared statement limit is reached"))?;
@@ -287,7 +287,7 @@ impl Service {
             keyring: self.0.auth.keyring.keyring(),
             session: &call.session.id,
             owner: call.session.caller.owner,
-            principal_namespace: call.session.caller.principal.receipt_namespace().into_bytes(),
+            principal_namespace: call.session.caller.principal.receipt_owner().into_bytes(),
         }
     }
     fn fence_session(&self, session: &FlightClientSession) {

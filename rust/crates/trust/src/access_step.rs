@@ -1,9 +1,9 @@
-//! Which access bit of an assigned chain admits which verb.
+//! Which access bit of an assigned role admits which verb.
 //!
-//! An act stops, wakes, rewinds, ends or splits one database, or reads its suspension. Each act has a bit of its own, and only a chain over exactly one database orders one. So a grant signed for a
-//! Resume permits no Drop, and coverage of the whole cell permits no act on anybody's database. A chain whose only right is to
+//! An act stops, wakes, rewinds, ends or splits one database, or reads its suspension. Each act has a bit of its own, and only a role over exactly one database orders one. So a grant signed for a
+//! Resume permits no Drop, and coverage of the whole cell permits no act on anybody's database. A role whose only right is to
 //! retire pools orders nothing of any database, whatever its access. The Verus area `lifecycle_access` proves all three.
-//! A name that a chain over one database binds begins with the id of that database, so two chains over different databases
+//! A name that a role over one database binds begins with the id of that database, so two chains over different databases
 //! never want one name.
 
 #![allow(unexpected_cfgs)]
@@ -44,7 +44,7 @@ pub(crate) const RETIRE_POOL: u16 = 0x40;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const DOT: u8 = 0x2e;
 
-/// One verb an assigned chain is checked for.
+/// One verb an assigned role is checked for.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -75,7 +75,7 @@ pub enum AccessVerb {
     RaiseFloor,
 }
 
-/// What the coverage of an assigned chain's leaf reaches.
+/// What the coverage of an assigned role's role reaches.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -91,7 +91,7 @@ pub enum Reach {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The bits of which a chain needs one.
+/// The bits of which a role needs one.
 pub open spec fn needed(verb: AccessVerb) -> (u16, u16) {
     match verb {
         AccessVerb::Read => (1, 1),
@@ -123,15 +123,15 @@ pub open spec fn held(rights: u16, bits: u16, verb: AccessVerb) -> bool {
     orders(rights) && admitted(bits, verb)
 }
 
-/// The verbs that touch one database that exists, and need a chain over exactly that one.
+/// The verbs that touch one database that exists, and need a role over exactly that one.
 pub open spec fn act(verb: AccessVerb) -> bool {
     verb is Suspend || verb is ReadSuspension || verb is Resume || verb is Restore || verb is Drop
         || verb is Split || verb is RaiseFloor
 }
 
-/// A chain over the cell creates and forks. One over a single database orders the acts on it, each with its own bit, and
+/// A role over the cell creates and forks. One over a single database orders the acts on it, each with its own bit, and
 /// with Recover creates it and forks it. A Create names the id and the birth key that the database will have. Shape alone
-/// forks it only with the Export right, which is another check. A chain that only retires pools gets none of them.
+/// forks it only with the Export right, which is another check. A role that only retires pools gets none of them.
 pub open spec fn lifecycle_admitted(reach: Reach, rights: u16, bits: u16, verb: AccessVerb) -> bool {
     orders(rights) && match reach {
         Reach::Cell => !act(verb) && admitted(bits, verb),
@@ -168,7 +168,7 @@ pub const fn admits(bits: u16, verb: AccessVerb) -> bool {
     }
 }
 
-/// Whether `verb` touches one database that exists, so that only a chain over exactly that one admits it.
+/// Whether `verb` touches one database that exists, so that only a role over exactly that one admits it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == act(verb)))]
 pub const fn is_act(verb: AccessVerb) -> bool {
     match verb {
@@ -178,21 +178,21 @@ pub const fn is_act(verb: AccessVerb) -> bool {
     }
 }
 
-/// Whether a chain with these signed `rights` orders anything of a database. One that was signed to retire pools and for
+/// Whether a role with these signed `rights` orders anything of a database. One that was signed to retire pools and for
 /// nothing else does not, although the retirement also asks for the access Recover, which creates and forks.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == orders(rights)))]
 pub const fn orders_databases(rights: u16) -> bool {
     rights & !RETIRE_POOL != 0
 }
 
-/// Whether a chain with these signed `rights` and access `bits` holds the access of the lifecycle `verb`, over whatever it
+/// Whether a role with these signed `rights` and access `bits` holds the access of the lifecycle `verb`, over whatever it
 /// covers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == held(rights, bits, verb)))]
 pub const fn lifecycle_holds(rights: u16, bits: u16, verb: AccessVerb) -> bool {
     orders_databases(rights) && admits(bits, verb)
 }
 
-/// Whether a chain of this `reach` with these signed `rights` and access `bits` admits the lifecycle `verb`.
+/// Whether a role of this `reach` with these signed `rights` and access `bits` admits the lifecycle `verb`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lifecycle_admitted(reach, rights, bits, verb)))]
 pub const fn lifecycle_admits(reach: Reach, rights: u16, bits: u16, verb: AccessVerb) -> bool {
     if !orders_databases(rights) { return false; }

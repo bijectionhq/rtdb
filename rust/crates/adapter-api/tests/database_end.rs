@@ -4,7 +4,7 @@ use rtdb_adapter_api::evidence::{
     observation::Asked,
 };
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
-use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
+use rtdb_crypto::evidence::{PoolSigner, PoolSignerSlot};
 use {rtdb_domain::end_order::{DropOrdered, EndOrder}, rtdb_value::timestamp::Timestamp};
 use serde_json::Value;
 use uuid::Uuid;

@@ -1,4 +1,4 @@
-//! Native authentication and capability admission: who a caller proves to be. `rtdb-trust` decides what that caller may do.
+//! Native authentication and bearer admission determine who a caller proves to be. `rtdb-trust` decides what that caller may do.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
@@ -13,6 +13,8 @@ mod login_step;
 mod oidc;
 mod password;
 pub mod bearer;
+pub mod policy_cache;
+pub mod token;
 pub mod errors;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_issuer;
@@ -24,10 +26,9 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_crypto::ConnectionProof;
 use bijection_effects::{Monotonic, WallTime};
-use rtdb_trust::{
-    capability::{DatabaseToken, RootVersions},
-    trust_roots::TrustRootFreshness,
-};
+use crate::token::DatabaseToken;
+use rtdb_trust::policy::PolicyVersions;
+use crate::policy_cache::PolicyCache;
 use rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
@@ -41,18 +42,23 @@ pub use oidc::{DeviceAuthorization, OidcConfig, OidcTransport};
 pub use password::{PasswordCost, PasswordHash};
 pub use rtdb_domain::tenant::AccountIncarnation;
 pub use rtdb_trust::principal::{
-    AccessPolicy, AccountIdentity, CellPolicy, TokenSubject, ConfiguredFootprint, ConfiguredRead, Holdings, Identity, Method, OidcSub, PolicyGrant,
-    Principal, ProvedAccount, ROOT_USERNAME, TrustRootLookup, UserName,
+    AccessPolicy, AccountIdentity, CellPolicy, TokenSubject, ConfiguredFootprint, ConfiguredRead, Identity, Method, OidcSub, PolicyGrant,
+    Principal, ProvedAccount, ROOT_USERNAME, UserName,
 };
 use rtdb_trust::principal::{AccountProof, ConfiguredAuthority, CredentialRefresh, Entry, authentication_required, policy_step};
 pub use rtdb_trust::{
     access::AccessVerb,
     authorization::{Authorized, DatabaseTarget},
-    capability::{AccessTarget, Coverage, LabelCoverage},
-    receipt_namespace::ReceiptNamespace,
+    acl::{AccessTarget, Coverage, LabelCoverage},
     rights::{Right, RightSet, WritePath, WriteUse},
-    trust_roots::DatabaseSession,
+    session::DatabaseSession,
 };
+
+#[async_trait::async_trait]
+pub trait PolicyLookup: std::fmt::Debug + Send + Sync {
+    async fn policy_for(&self, cell: &str, versions: PolicyVersions) -> Result<Arc<PolicyCache>>;
+    fn require_policy(&self, cell: &str, digest: &[u8; 32]) -> Result<()>;
+}
 
 pub const MAX_REQUEST_HEADER_LIST_BYTES: u32 = 16 * 1024;
 /// A credential as text: zeroed on drop, printed as `[REDACTED]`, and never serialized.
@@ -369,10 +375,10 @@ impl Authenticator {
         entropy: &dyn bijection_effects::Entropy,
         oidc: Option<OidcTransport>,
         realm: rtdb_domain::names::CellName,
-        roots: Arc<dyn TrustRootLookup>,
+        roots: Arc<dyn PolicyLookup>,
     ) -> Result<Arc<Self>> {
         let digest = config.policy_digest(&realm)?;
-        Self::open_with(config, memory, monotonic, entropy, oidc, Some(Arc::new(CellPolicy::new(realm, digest, roots)))).await
+        Self::open_with(config, memory, monotonic, entropy, oidc, Some(Arc::new(CellPolicy::new(move || roots.require_policy(realm.as_str(), &digest))))).await
     }
 
     async fn open_with(
@@ -599,13 +605,13 @@ impl Authenticator {
         raw: &[u8],
         proof: ConnectionProof,
         bearer: TokenSubject,
-        roots: &Arc<TrustRootFreshness>,
+        roots: &Arc<PolicyCache>,
         now: WallTime,
     ) -> Result<Arc<Principal>> {
-        let proved_key = proof.key().ok_or_else(invalid_capability)?;
-        let chain = DatabaseToken::decode_cbor(raw)?;
-        let admitted = roots.admit(&chain, proved_key, now)?;
-        self.build_capability_principal(bearer, admitted)
+        let proved_key = proof.key().ok_or_else(invalid_bearer)?;
+        let token = DatabaseToken::decode_cbor(raw)?;
+        let admitted = roots.admit(&token, proved_key, now)?;
+        self.build_role_principal(bearer, admitted)
     }
 
 
@@ -620,9 +626,9 @@ impl Authenticator {
         })
     }
 
-    pub async fn admit_bearer(&self, token: &[u8], roots: &dyn TrustRootLookup, now: WallTime) -> Result<Arc<Principal>> {
-        let token = DatabaseToken::decode_base64url(token).map_err(|_| invalid_capability())?;
-        let keys = roots.roots_for(token.cell().as_str(), RootVersions::default()).await?;
+    pub async fn admit_bearer(&self, token: &[u8], roots: &dyn PolicyLookup, now: WallTime) -> Result<Arc<Principal>> {
+        let token = DatabaseToken::decode_base64url(token).map_err(|_| invalid_bearer())?;
+        let keys = roots.policy_for(token.cell().as_str(), PolicyVersions::default()).await?;
         let verified = keys.admit(&token, token.subject(), now)?;
         Principal::keyed(verified, &self.memory)
     }
@@ -643,13 +649,13 @@ impl Authenticator {
         Ok(ProvedAccount { entry: Some(entry), ..account })
     }
 
-    fn build_capability_principal(
+    fn build_role_principal(
         &self,
         bearer: TokenSubject,
         capability: DatabaseSession,
     ) -> Result<Arc<Principal>> {
         match bearer {
-            TokenSubject::Account(account) => Principal::account_capability(account, capability, &self.memory),
+            TokenSubject::Account(account) => Principal::account_role(account, capability, &self.memory),
             TokenSubject::KeyOnly => Principal::keyed(capability, &self.memory),
         }
     }
@@ -772,8 +778,8 @@ fn local_incarnation_id(realm: &rtdb_domain::names::CellName, user: &str, incarn
     hash.finalize().into()
 }
 
-fn invalid_capability() -> Anomaly {
-    Anomaly::from_code(crate::errors::CAPABILITY, "The capability cannot be admitted")
+fn invalid_bearer() -> Anomaly {
+    Anomaly::from_code(crate::errors::CAPABILITY, "The database bearer cannot be admitted")
 }
 
 fn password_failed(user: &str) -> Anomaly {
@@ -789,15 +795,9 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_trust::principal::ROW_VISIBILITY;
     use rtdb_domain::scope::{ScopeFilter, ScopeGrant};
-    use bijection_effects::Monotonic;
-    use rtdb_trust::{
-        admin::{Held, RootRegisterWrite, SignerRegisterWrite, Successor, TrustRootAdmin},
-        capability::{DUE_TICKET_MICROS, DatabaseClaims, PoolRoots, PoolSigner, PoolSignerSlot, RootCeiling, RootSet, SignerCustody},
-    };
-    use rtdb_domain::names::{CellName, PoolName, RootId};
+    use rtdb_domain::names::CellName;
 
     use super::*;
 
@@ -859,8 +859,8 @@ mod tests {
     struct RecordedPolicy(Mutex<[u8; 32]>);
 
     #[async_trait]
-    impl TrustRootLookup for RecordedPolicy {
-        async fn roots_for(&self, _: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
+    impl PolicyLookup for RecordedPolicy {
+        async fn policy_for(&self, _: &str, _: PolicyVersions) -> Result<Arc<PolicyCache>> {
             unreachable!("configured access reads no capability roots")
         }
 
@@ -930,67 +930,6 @@ mod tests {
         alice.authorize_scoped("orders", Right::Write).unwrap();
     }
 
-    struct TestMonotonic;
-    impl Monotonic for TestMonotonic {
-        fn now(&self) -> bijection_effects::Tick {
-            bijection_effects::Tick::from_std((tokio::time::Instant::now()).into_std())
-        }
-        fn sleep_until(&self, deadline: bijection_effects::Tick) -> bijection_effects::Pause<'_> {
-            Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
-        }
-        fn yield_now(&self) -> bijection_effects::Pause<'_> {
-            Box::pin(tokio::task::yield_now())
-        }
-        fn cooperate(&self) -> bijection_effects::Pause<'_> {
-            Box::pin(tokio::task::consume_budget())
-        }
-        fn through_suspend(&self) -> Option<std::time::Duration> {
-            static BOOT: std::sync::OnceLock<bijection_effects::Tick> = std::sync::OnceLock::new();
-            Some(self.now().saturating_duration_since(*BOOT.get_or_init(|| self.now())))
-        }
-    }
-
-    #[derive(Clone, Default)]
-    struct MemRegister(Arc<Mutex<(RootSet, Option<PoolSignerSlot>)>>);
-    impl MemRegister {
-        fn observed(&self) -> PoolRoots {
-            let (roots, signer) = self.0.lock().unwrap().clone();
-            PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), roots, signer).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap())
-        }
-    }
-    impl RootRegisterWrite for MemRegister {
-        type Tag = ();
-        async fn current(&self) -> Result<Held<RootSet, ()>> {
-            Ok(Held::new(self.0.lock().unwrap().0.clone(), ()))
-        }
-        async fn publish(&self, successor: Successor<RootSet, ()>) -> Result<()> {
-            let (next, ()) = successor.into_parts();
-            self.0.lock().unwrap().0 = next;
-            Ok(())
-        }
-    }
-    impl SignerRegisterWrite for MemRegister {
-        type Tag = ();
-        async fn current(&self) -> Result<Held<Option<PoolSignerSlot>, ()>> {
-            Ok(Held::new(self.0.lock().unwrap().1.clone(), ()))
-        }
-        async fn publish(&self, successor: Successor<Option<PoolSignerSlot>, ()>) -> Result<()> {
-            let (next, ()) = successor.into_parts();
-            self.0.lock().unwrap().1 = next;
-            Ok(())
-        }
-    }
-
-    struct SeedCustody(u8);
-    impl SignerCustody for SeedCustody {
-        async fn stage(&self, version: u64) -> Result<PoolSigner> {
-            Ok(PoolSigner::new(version, &[self.0; 32]))
-        }
-        async fn open(&self, version: u64) -> Result<PoolSigner> {
-            Ok(PoolSigner::new(version, &[self.0; 32]))
-        }
-    }
-
     #[tokio::test]
     async fn table_reader_requires_every_table_and_never_grants_database_writes() {
         use rtdb_domain::typed_tables::TableName;
@@ -1030,8 +969,8 @@ mod tests {
         let first = verified_incarnation("alice", 1, "one", grants()).await;
         let rotated = verified_incarnation("alice", 1, "two", grants()).await;
         let reassigned = verified_incarnation("alice", 2, "one", grants()).await;
-        assert_eq!(first.receipt_namespace(), rotated.receipt_namespace(), "a password change keeps the key space");
-        assert_ne!(first.receipt_namespace(), reassigned.receipt_namespace(), "a reassigned name is another key space");
+        assert_eq!(first.receipt_owner(), rotated.receipt_owner(), "a password change keeps the key space");
+        assert_ne!(first.receipt_owner(), reassigned.receipt_owner(), "a reassigned name is another key space");
     }
 
     /// N-L2 (I1, I2): the tenant member and the stable actor, which key audiences, permits and birth
@@ -1072,15 +1011,15 @@ mod tests {
         let none = verified_user("alice", BTreeMap::new()).await;
         assert_ne!(wide.labels_on("orders"), narrowed.labels_on("orders"));
         for other in [&narrowed, &relabelled, &none] {
-            assert_eq!(wide.receipt_namespace(), other.receipt_namespace(), "a grant change keeps the key space");
+            assert_eq!(wide.receipt_owner(), other.receipt_owner(), "a grant change keeps the key space");
         }
         let bob = verified_user("bob", BTreeMap::from([("orders".to_owned(), PolicyGrant::rights(RightSet::ALL))])).await;
-        assert_ne!(wide.receipt_namespace(), bob.receipt_namespace(), "another account is another key space");
+        assert_ne!(wide.receipt_owner(), bob.receipt_owner(), "another account is another key space");
         let named = Authenticator::open(AuthConfig::SingleRootUser { password: Secret::new("correct") },
             MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
         let unproved = named.configured_named(UserName::new(ROOT_USERNAME).unwrap()).unwrap();
         let proved = named.verify_password(ROOT_USERNAME, "correct").await.unwrap();
-        assert_eq!(unproved.receipt_namespace(), proved.receipt_namespace(), "a named account owns its account's key space");
+        assert_eq!(unproved.receipt_owner(), proved.receipt_owner(), "a named account owns its account's key space");
     }
 
     #[tokio::test]

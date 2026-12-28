@@ -279,7 +279,7 @@ pub struct PublishedPoolSigner {
 }
 
 impl PublishedPoolSigner {
-    pub fn new(cell: &str, pool: &str, slot: &rtdb_trust::capability::PoolSignerSlot) -> Self {
+    pub fn new(cell: &str, pool: &str, slot: &rtdb_crypto::evidence::PoolSignerSlot) -> Self {
         use base64::Engine as _;
         Self {
             cell: cell.to_owned(),
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn pool_signer_answers_the_published_entry() {
-        let slot = rtdb_trust::capability::PoolSigner::new(3, &[7; 32]).slot();
+        let slot = rtdb_crypto::evidence::PoolSigner::new(3, &[7; 32]).slot();
         let signer = PublishedPoolSigner::new("cell", "local", &slot);
         let wire = serde_json::to_value(Reply::PoolSigner { name: "x".into(), pool_signer: signer.clone() }).unwrap();
         assert_eq!(wire["outcome"], "pool_signer");

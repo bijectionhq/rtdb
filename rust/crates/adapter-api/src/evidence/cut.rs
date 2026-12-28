@@ -21,7 +21,7 @@ pub mod judge;
 pub mod ancestry;
 
 use rtdb_frame_evidence::certificate::{CertifiedSegment, Invalid};
-use rtdb_trust::capability::PoolSignerSlot;
+use rtdb_crypto::evidence::PoolSignerSlot;
 use rtdb_value::error::Result;
 
 use super::answer::{self, Origin};
@@ -154,7 +154,7 @@ fn present<T>(field: &Option<T>) -> Result<&T> {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_trust::capability::PoolSigner;
+    use rtdb_crypto::evidence::PoolSigner;
 
     use super::*;
 
