@@ -6530,7 +6530,6 @@ dependencies = [
  "futures",
  "logkeeper-contract",
  "logkeeper-law",
- "logkeeper-primitives",
  "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",

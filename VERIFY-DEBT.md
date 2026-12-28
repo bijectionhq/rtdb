@@ -12593,6 +12593,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `dev/check-static.sh` and `python3 verification/verify_queue.py --emit-commands`.
     Include deferred build, type, lint, protocol code generation, admission proofs, shell census, mutation controls and end-to-end wire checks.
 
+- [ ] refactor(served): distinguish the journal replay cursor from a claimed database position (Wave 37 Lane 4, unverified)
+  - [ ] Build and typecheck rtdb-served and its rtdb-log consumer with locked dependencies, then run the targeted served journal tests, including replay across page boundaries, gaps and expiry.
+  - [ ] Run the crate graph, lint and code generation checks, refresh the census, and recheck Verus replay, equality and incident laws, their mutation controls and the related Lean, TLA+ and shell checks.
+
 - [ ] dev(crate-graph): enforce the Band 2 Logkeeper boundary (Wave 37 Lane 5, unverified)
   - [ ] Run the crate-graph unit suite, both metadata and manifest checks, and the static gates after the adapter and consumer cutovers.
     Check normal, dev, renamed, optional and build dependencies, including the shared libraries from the same Git repository.

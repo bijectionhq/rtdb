@@ -1,7 +1,7 @@
 //! One fenced served-log prefix. Rejected input consumes the private
 //! accumulator. Only the exact cursor can release its ledger.
 
-use super::{Lsn, ServedLedger, ServedRecord, fault::Unfolded};
+use super::{ServedLedger, ServedRecord, fault::Unfolded};
 #[cfg(verus_keep_ghost)]
 use crate::served::ledger::codec::decoded;
 #[cfg(verus_keep_ghost)]
@@ -11,21 +11,28 @@ use vstd::prelude::*;
 
 mod replay_step;
 
+/// One-based position in the node's journal. A row can describe a claim from
+/// any database, whose version is independent of this cursor.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct LogCursor(pub(super) u64);
+
 pub(super) enum Rejected {
     Gap,
     Malformed,
 }
 
 pub(super) struct Replay {
-    next: Lsn,
-    base: Lsn,
+    next: LogCursor,
+    base: LogCursor,
     ledger: ServedLedger,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 /// What the first `n` rows say.
-pub(super) open spec fn events(page: Seq<(Lsn, &[u8])>, n: int) -> Seq<ServedRecord> {
+pub(super) open spec fn events(page: Seq<(LogCursor, &[u8])>, n: int) -> Seq<ServedRecord> {
     Seq::new(n as nat, |i: int| decoded(page[i].1@)->Some_0)
 }
 
@@ -49,7 +56,7 @@ impl Replay {
     }
 
     /// The first `n` rows are the next records of the log.
-    pub(super) open spec fn continues(&self, page: Seq<(Lsn, &[u8])>, n: int) -> bool {
+    pub(super) open spec fn continues(&self, page: Seq<(LogCursor, &[u8])>, n: int) -> bool {
         forall|i: int| 0 <= i < n ==> (#[trigger] page[i]).0.0 == self.cursor() + i && decoded(page[i].1@) is Some
     }
 
@@ -86,7 +93,7 @@ impl Replay {
                 && decoded(page@[i].1@) is None,
         },
     ))]
-    pub(super) fn fold_rows(self, page: &[(Lsn, &[u8])]) -> Result<Self, Unfolded> {
+    pub(super) fn fold_rows(self, page: &[(LogCursor, &[u8])]) -> Result<Self, Unfolded> {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
         #[cfg(verus_keep_ghost)]
@@ -169,17 +176,17 @@ impl Replay {
             None => base.0 == 0,
         }
     ))]
-    pub(super) fn start(base: Lsn) -> Option<Self> {
+    pub(super) fn start(base: LogCursor) -> Option<Self> {
         if !replay_step::is_rooted(base.0) {
             return None;
         }
-        Some(Self { next: Lsn(1), base, ledger: ServedLedger::replay(&[]) })
+        Some(Self { next: LogCursor(1), base, ledger: ServedLedger::replay(&[]) })
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == if self.cursor() < self.limit() { Some(Lsn(self.cursor())) } else { None },
+        ensures out == if self.cursor() < self.limit() { Some(LogCursor(self.cursor())) } else { None },
     ))]
-    pub(super) fn needed(&self) -> Option<Lsn> {
+    pub(super) fn needed(&self) -> Option<LogCursor> {
         if replay_step::wants(self.next.0, self.base.0) { Some(self.next) } else { None }
     }
 
@@ -204,7 +211,7 @@ impl Replay {
             }
         },
     ))]
-    pub(super) fn accept(self, at: Lsn, bytes: &[u8]) -> Result<Self, Rejected> {
+    pub(super) fn accept(self, at: LogCursor, bytes: &[u8]) -> Result<Self, Rejected> {
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
         if replay_step::is_whole(self.next.0, self.base.0) {
@@ -218,7 +225,7 @@ impl Replay {
         };
         let Self { next: _, base, mut ledger } = self;
         ledger.apply(&event);
-        Ok(Self { next: Lsn(at.0 + 1), base, ledger })
+        Ok(Self { next: LogCursor(at.0 + 1), base, ledger })
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

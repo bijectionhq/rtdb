@@ -45,7 +45,7 @@ mod replay;
 mod laws;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rule;
-use replay::Replay;
+use replay::{LogCursor, Replay};
 pub(super) use rule::is_expired;
 use rule::{Held, Room, asks_nothing, ended, is_own, is_raced, reported, room, seat_after, takes_seat, takes_writer};
 
@@ -137,7 +137,7 @@ impl ServedLog {
             return Err(ServedLogError::Read(Cause::Corrupted));
         }
         let base = writer.segment().genesis.base;
-        let ledger = replay(reads, &log, base).await?;
+        let ledger = replay(reads, &log, LogCursor(base.0)).await?;
         Ok((Self { log, verifier, seat: Some(Seat { writer, next: base }) }, ledger))
     }
 
@@ -206,10 +206,10 @@ fn commitment(bytes: &[u8]) -> [u8; 32] {
 
 /// Keep the journal on disk. A failed or cancelled walk drops its private
 /// fold, including any incidents raised before the missing record.
-async fn replay(reads: &dyn HeadReads, log: &LogRef, base: Lsn) -> Result<ServedLedger, ServedLogError> {
+async fn replay(reads: &dyn HeadReads, log: &LogRef, base: LogCursor) -> Result<ServedLedger, ServedLogError> {
     let mut prefix = Replay::start(base).ok_or(ServedLogError::Read(Cause::Corrupted))?;
     while let Some(from) = prefix.needed() {
-        match reads.feed(log, from, journal_step::rows_taken(REPLAY_PAGE, prefix.remaining())).await.map_err(ServedLogError::Read)? {
+        match reads.feed(log, Lsn(from.0), journal_step::rows_taken(REPLAY_PAGE, prefix.remaining())).await.map_err(ServedLogError::Read)? {
             Feed::History { through } => return Err(ServedLogError::Parked { through }),
             Feed::Records { records, .. } => prefix = fold_page(prefix, records)?,
         }
@@ -224,9 +224,9 @@ fn fold_page(prefix: Replay, page: Vec<(Lsn, Record)>) -> Result<Replay, ServedL
         if commitment(&stored.bytes) != stored.plain_commit {
             return Err(ServedLogError::Read(Cause::Corrupted));
         }
-        rows.push((*at, stored.bytes.as_ref()));
+        rows.push((LogCursor(at.0), stored.bytes.as_ref()));
     }
-    prefix.fold_rows(&rows).map_err(|why| reported(why, ServedLogError::Read, |at| ServedLogError::Undecodable { at }))
+    prefix.fold_rows(&rows).map_err(|why| reported(why, ServedLogError::Read, |at| ServedLogError::Undecodable { at: Lsn(at.0) }))
 }
 
 #[cfg(test)]
@@ -236,7 +236,7 @@ mod tests {
 
     use crate::served::{ClaimDomain, tests::{Memory, named}};
 
-    use super::{Arc, Bytes, HeadReads, Heads, LogRef, Lsn, Record, Cause, Replay, ServedLedger, ServedLog, ServedLogError, ServedRecord, WriteFailure, commitment, fold_page, record};
+    use super::{Arc, Bytes, HeadReads, Heads, LogRef, LogCursor, Lsn, Record, Cause, Replay, ServedLedger, ServedLog, ServedLogError, ServedRecord, WriteFailure, commitment, fold_page, record};
 
     const QUIET: std::time::Duration = std::time::Duration::from_millis(50);
 
@@ -316,6 +316,15 @@ mod tests {
     }
 
     #[test]
+    fn replay_counts_journal_rows_independently_of_the_claimed_position() {
+        let row = ServedRecord::Claim { db: LogId(7), segment: SegmentId(9), base: Lsn(81), position: Lsn(93) }.encode();
+        let start = || Replay::start(LogCursor(2)).unwrap();
+        assert!(start().fold_rows(&[(LogCursor(93), &row)]).is_err());
+        let ledger = start().fold_rows(&[(LogCursor(1), &row)]).unwrap().finish().unwrap();
+        assert_eq!(ledger.open(LogId(7)).next().unwrap().claim().unwrap().position, Lsn(93));
+    }
+
+    #[test]
     fn page_cuts_preserve_independent_incident_order() {
         let claim = |db| ServedRecord::Claim { db, segment: SegmentId(5), base: Lsn(1), position: Lsn(8) };
         let loss = |db| ServedRecord::Revoked { db, segment: SegmentId(5), frontier: Lsn(5) };
@@ -323,7 +332,7 @@ mod tests {
             let rows = [claim(LogId(1)), claim(LogId(2)), loss(first), loss(second), loss(first)];
             let full = ServedLedger::replay(&rows);
             for cut in 1..rows.len() {
-                let mut prefix = Replay::start(Lsn(6)).unwrap();
+                let mut prefix = Replay::start(LogCursor(6)).unwrap();
                 for part in [&rows[..cut], &rows[cut..]] {
                     let from = prefix.needed().unwrap();
                     let page = part.iter().enumerate().map(|(i, r)| (Lsn(from.0 + i as u64), record(r))).collect();
@@ -343,12 +352,12 @@ mod tests {
         let claim = ServedRecord::Claim { db: LogId(1), segment: SegmentId(5), base: Lsn(1), position: Lsn(8) };
         let loss = ServedRecord::Revoked { db: LogId(1), segment: SegmentId(5), frontier: Lsn(5) };
         for wrong in [1, 3] {
-            let private = Replay::start(Lsn(3)).unwrap();
+            let private = Replay::start(LogCursor(3)).unwrap();
             let page = vec![(Lsn(1), record(&claim)), (Lsn(wrong), record(&loss))];
             assert!(matches!(fold_page(private, page), Err(ServedLogError::Read(Cause::Corrupted))));
         }
-        assert!(Replay::start(Lsn(0)).is_none());
-        let start = || Replay::start(Lsn(2)).unwrap();
+        assert!(Replay::start(LogCursor(0)).is_none());
+        let start = || Replay::start(LogCursor(2)).unwrap();
         assert!(start().finish().is_none());
         assert!(matches!(fold_page(start(), vec![]), Err(ServedLogError::Read(Cause::Busy))));
         let mut wrong = record(&claim);

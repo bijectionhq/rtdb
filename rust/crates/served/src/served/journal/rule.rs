@@ -1,12 +1,10 @@
 //! What becomes of the seat of a served log after an append. A seat that is
 //! kept by mistake would append at a position whose records nobody replayed.
 
-use {logkeeper_contract::Lsn, logkeeper_proto::{Cause, VerifiedAppendError, WriteFailure}};
+use logkeeper_proto::{Cause, VerifiedAppendError, WriteFailure};
+use super::replay::LogCursor;
 #[cfg(verus_keep_ghost)]
 use logkeeper_proto::{Unknown, UnknownCause};
-use logkeeper_primitives::same;
-#[cfg(verus_keep_ghost)]
-use logkeeper_primitives::ties;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::cmp::PartialEqSpec};
 
@@ -37,7 +35,7 @@ pub(super) struct Held<'a, D, P, H> {
         call_requires(same_head, (held.value, held.hot)),
     ensures
         exists|same_h: bool| #[trigger] call_ensures(same_head, (held.value, held.hot), same_h)
-            && out == (ties(*held.log, *log) && ties(*held.owner, *owner) && same_h && held.consistent),
+            && out == ((*held.log).eq_spec(log) && (*held.owner).eq_spec(owner) && same_h && held.consistent),
 ))]
 pub(super) fn is_own<D: PartialEq, P: PartialEq, H, F: FnOnce(&H, &H) -> bool>(
     held: Held<'_, D, P, H>, log: &D, owner: &P, same_head: F,
@@ -45,7 +43,7 @@ pub(super) fn is_own<D: PartialEq, P: PartialEq, H, F: FnOnce(&H, &H) -> bool>(
     let same_h = same_head(held.value, held.hot);
     #[cfg(verus_keep_ghost)]
     proof! { assert(call_ensures(same_head, (held.value, held.hot), same_h)); }
-    rule_step::owns(held.consistent, same(held.log, log), same(held.owner, owner), same_h)
+    rule_step::owns(held.consistent, *held.log == *log, *held.owner == *owner, same_h)
 }
 
 /// Whether the log takes a writer that a seal gave: it is the log's own, and
@@ -112,14 +110,14 @@ pub(super) fn ended<T>(sent: Result<T, VerifiedAppendError>) -> (Ended, Result<(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall|refusal: Cause| #[trigger] call_requires(read, (refusal,)),
-        forall|at: Lsn| #[trigger] call_requires(undecodable, (at,)),
+        forall|at: LogCursor| #[trigger] call_requires(undecodable, (at,)),
     ensures match why {
         Unfolded::Empty => call_ensures(read, (Cause::Busy,), out),
         Unfolded::Gap => call_ensures(read, (Cause::Corrupted,), out),
         Unfolded::Malformed(at) => call_ensures(undecodable, (at,), out),
     },
 ))]
-pub(super) fn reported<E, R: FnOnce(Cause) -> E, U: FnOnce(Lsn) -> E>(why: Unfolded, read: R, undecodable: U) -> E {
+pub(super) fn reported<E, R: FnOnce(Cause) -> E, U: FnOnce(LogCursor) -> E>(why: Unfolded, read: R, undecodable: U) -> E {
     match why {
         Unfolded::Empty => read(Cause::Busy),
         Unfolded::Gap => read(Cause::Corrupted),

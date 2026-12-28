@@ -1,6 +1,6 @@
 //! What the served ledger holds after any journal, and the bytes of that journal. The ledger updates its actual map and
 //! feed. The completion of the journal remains external.
-use super::replay::Replay;
+use super::replay::{LogCursor, Replay};
 use logkeeper_contract::{LogId, Lsn, SegmentId};
 use crate::served::ledger::codec::{decoded, encoded, id_bytes, id_value};
 use crate::served::ledger::rows::{
@@ -308,7 +308,7 @@ fn journal_bijection(event: ServedRecord, raw: &[u8])
     (back, canonical)
 }
 
-type RawJournal = Seq<(Lsn, Vec<u8>)>;
+type RawJournal = Seq<(LogCursor, Vec<u8>)>;
 
 /// Ignore everything after the fenced prefix. The successful walk must
 /// supply every position below the base, once, in order, and decodable.
@@ -380,9 +380,9 @@ spec fn recovered(input: RawJournal, base: u64, records: Seq<ServedRecord>, ledg
 }
 
 /// A page boundary changes no state. Flatten only the supplied rows, with
-/// arbitrary LSNs and contents. In particular there is no assumption of
+/// arbitrary cursors and contents. In particular there is no assumption of
 /// successful decoding, a gap-free feed, or a proposed recovered image.
-fn replay_bytes(input: &[(Lsn, Vec<u8>)], base: Lsn) -> (out: Option<ServedLedger>)
+fn replay_bytes(input: &[(LogCursor, Vec<u8>)], base: LogCursor) -> (out: Option<ServedLedger>)
     ensures
         out is Some <==> complete(input@, base.0),
         match out {
