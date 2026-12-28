@@ -66143,6 +66143,9 @@
         "rtdb_lang::functions::spatial::spatial_step::batch_fits": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::compacted_batch": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::batch_charge": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::bound_ordinate": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::arc_spans": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::seam_endpoint": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::bounded_arc": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::vertex_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::keep_samples": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -66595,6 +66598,34 @@
           "find": "total.saturating_sub(charged)",
           "replace": "total",
           "defect": "Charges the entire new buffer again instead of its growth."
+        },
+        "spatial_reverse_west": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::bound_ordinate",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Bound::West => b[0],",
+          "replace": "Bound::West => b[2],",
+          "defect": "Answers ST_XMin with the eastern endpoint."
+        },
+        "spatial_swap_latitude_extrema": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::bound_ordinate",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Bound::North => b[3],",
+          "replace": "Bound::North => b[1],",
+          "defect": "Answers ST_YMax with the southern endpoint."
+        },
+        "spatial_discard_crossing_tail": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::arc_spans",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if crosses { ((west, positive), Some((negative, east))) }",
+          "replace": "if crosses { ((west, positive), None) }",
+          "defect": "Drops the portion of a crossing arc east of the negative seam."
+        },
+        "spatial_collapse_full_turn": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::seam_endpoint",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if full_turn || !at_seam { endpoint }",
+          "replace": "if !at_seam { endpoint }",
+          "defect": "Restores the observed seam spelling even when a full turn needs distinct endpoints."
         },
         "spatial_pole_edge": {
           "function": "rtdb_lang::functions::spatial::spatial_step::bounded_arc",

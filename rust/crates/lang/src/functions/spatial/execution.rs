@@ -329,11 +329,9 @@ fn extend_arcs(
                 // ordinate from the edge before splitting it at the seam.
                 let west = longitude(lo);
                 let east = longitude(if lo == a[0] { b[0] } else { a[0] });
-                if east < west {
-                    spans.extend([(west, 180.0), (-180.0, east)]);
-                } else {
-                    spans.push((west, east));
-                }
+                let (first, second) = spatial_step::arc_spans(east < west, west, east, -180.0, 180.0);
+                spans.push(first);
+                spans.extend(second);
             }
         }
     }
@@ -482,7 +480,7 @@ impl ExtentState {
         work.release(bytes);
         // Keep a lone +180 sample as written. When both spellings occur
         // prefer -180, except for the two distinct ends of a full turn.
-        let original = |x| if x == -180.0 && east != 180.0 { self.seam } else { x };
+        let original = |x| spatial_step::seam_endpoint(x == -180.0, east == 180.0, x, self.seam);
         Some([original(west), self.south, original(east), self.north])
     }
 }
@@ -806,10 +804,10 @@ pub(super) fn eval_ordinate(args: &[Value], ctx: &EvalContext<'_>, axis: spatial
     })
 }
 
-pub(super) fn eval_bound(args: &[Value], ctx: &EvalContext<'_>, index: usize) -> Result<Value> {
+pub(super) fn eval_bound(args: &[Value], ctx: &EvalContext<'_>, bound: spatial_step::Bound) -> Result<Value> {
     eval_st_unary(args, ctx, |g, work| {
         let bounds = envelope_bounds(g, work)?;
-        Ok(bounds.and_then(|b| b.get(index).copied()).map_or(Value::Null, Value::F64))
+        Ok(spatial_step::bound_ordinate(bound, bounds).map_or(Value::Null, Value::F64))
     })
 }
 

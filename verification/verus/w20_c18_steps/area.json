@@ -45,6 +45,9 @@
     "proof::spatial_step::batch_fits": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::compacted_batch": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::batch_charge": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::bound_ordinate": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::arc_spans": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::seam_endpoint": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::bounded_arc": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::vertex_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::keep_samples": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -409,6 +412,74 @@
         {
           "file": "rust/crates/lang/src/functions/spatial_step.rs",
           "function": "batch_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_reverse_west": {
+      "defect": "Answers ST_XMin with the eastern endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Bound::West => b[0],",
+          "replace": "Bound::West => b[2],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "bound_ordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_swap_latitude_extrema": {
+      "defect": "Answers ST_YMax with the southern endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Bound::North => b[3],",
+          "replace": "Bound::North => b[1],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "bound_ordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_discard_crossing_tail": {
+      "defect": "Drops the portion of a crossing arc east of the negative seam.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if crosses { ((west, positive), Some((negative, east))) }",
+          "replace": "if crosses { ((west, positive), None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "arc_spans",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_collapse_full_turn": {
+      "defect": "Restores the observed seam spelling even when a full turn needs distinct endpoints.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if full_turn || !at_seam { endpoint }",
+          "replace": "if !at_seam { endpoint }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "seam_endpoint",
           "category": "postcondition not satisfied"
         }
       ]

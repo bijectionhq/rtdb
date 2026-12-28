@@ -10,6 +10,65 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Axis { X, Y }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Bound { West, South, East, North }
+
+/// ST_XMin and ST_XMax give the directed endpoints even when west is numerically larger.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> bounds is None,
+    bounds matches Some(b) ==> out == Some(match bound {
+        Bound::West => b@[0],
+        Bound::South => b@[1],
+        Bound::East => b@[2],
+        Bound::North => b@[3],
+    }),
+))]
+pub(super) fn bound_ordinate<T: Copy>(bound: Bound, bounds: Option<[T; 4]>) -> Option<T> {
+    let b = bounds?;
+    Some(match bound {
+        Bound::West => b[0],
+        Bound::South => b[1],
+        Bound::East => b[2],
+        Bound::North => b[3],
+    })
+}
+
+/// A crossing edge occupies two closed spans, one on each side of the seam.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 is Some <==> crosses,
+    crosses ==> out == ((west, positive), Some((negative, east))),
+    !crosses ==> out == ((west, east), None),
+))]
+pub(super) fn arc_spans<T>(
+    crosses: bool, west: T, east: T, negative: T, positive: T,
+) -> ((T, T), Option<(T, T)>) {
+    if crosses { ((west, positive), Some((negative, east))) } else { ((west, east), None) }
+}
+
+/// Restore the observed spelling of a seam endpoint except on a complete turn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if at_seam && !full_turn { observed } else { endpoint },
+))]
+pub(super) fn seam_endpoint<T>(at_seam: bool, full_turn: bool, endpoint: T, observed: T) -> T {
+    if full_turn || !at_seam { endpoint } else { observed }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn directed_bounds_and_split_edges_preserve_both_sides_of_the_seam() {
+    let bounds = Some([170, -10, -170, 20]);
+    assert_eq!(bound_ordinate(Bound::West, bounds), Some(170));
+    assert_eq!(bound_ordinate(Bound::East, bounds), Some(-170));
+    assert_eq!(bound_ordinate(Bound::South, bounds), Some(-10));
+    assert_eq!(bound_ordinate(Bound::North, bounds), Some(20));
+    assert_eq!(bound_ordinate::<i32>(Bound::West, None), None);
+    assert_eq!(arc_spans(true, 170, -170, -180, 180), ((170, 180), Some((-180, -170))));
+    assert_eq!(arc_spans(false, -10, 10, -180, 180), ((-10, 10), None));
+    assert_eq!(seam_endpoint(true, false, -180, 180), 180);
+    assert_eq!(seam_endpoint(true, true, -180, 180), -180);
+    assert_eq!(seam_endpoint(false, false, 170, 180), 170);
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match point {
         None => None,
