@@ -68,9 +68,9 @@ fn a_recovery_that_does_not_hold_ends_nothing(held: Failing, recovered: u64, at:
 }
 
 /// A record that is damaged, malformed or not supported does not pass by itself.
-fn damage_does_not_pass(kind: &Kind)
+fn damage_does_not_pass(kind: &Kind, detail: Option<crate::public::Detail>)
 {
-    let waits = passes(kind, false);
+    let waits = passes(kind, detail, false);
     assert(*kind is Fault || *kind is Incorrect || *kind is Unsupported || *kind is Forbidden ==> !waits);
 }
 
