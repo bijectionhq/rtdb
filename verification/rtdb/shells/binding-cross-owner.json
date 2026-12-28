@@ -25,15 +25,6 @@
       "require": {
         "The Home marker remains part of the ordered erasure check": "if self.closing.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let marked = self.stored\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version.cells.is_some\\(\\)\\);[\\s\\S]*?is_closed\\(in_family, marked\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-engine/src/judge.rs"
-      ],
-      "require": {
-        "UB8 a conflict names the exact reference at its carrier-local index": "(?s)for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{.*?BindingRefusal::Conflict \\{ current \\} => Refusal::BindingConflict \\{\\s*mutation,\\s*current,\\s*binding_ref_index,\\s*binding_ref: binding\\.clone\\(\\),",
-        "UB8 a closure names the exact reference at its carrier-local index": "(?s)for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{.*?let closed = \\|\\| Refusal::BindingClosed \\{\\s*mutation,\\s*binding_ref_index,\\s*binding_ref: binding\\.clone\\(\\),\\s*\\};.*?BindingRefusal::Closed => closed\\(\\),"
-      }
     }
   ]
 }

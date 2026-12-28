@@ -19,26 +19,12 @@
     },
     {
       "paths": [
-        "rust/crates/typed-model/src/erase/binding.rs", "rust/crates/typed-engine/src/erase/binding.rs"
-      ],
-      "require": {
-        "AD1 the bound-unit parser recognizes the dated tag": "const V2: [^\\n]*b\"RTDBIND2\";[\\s\\S]*?read_image\\(bytes\\)\\.ok\\(\\)\\?;\\s*\\(form == Self::V2\\)\\.then_some\\(Self",
-        "AD1 the proposal horizon is computed from commit time and both policy extrema": "i128::from\\(commit\\.0\\) - w_floor\\.as_micros\\(\\) as i128 \\+ MINT_SKEW\\.as_micros\\(\\) as i128 \\+ skew_ceil\\.as_micros\\(\\) as i128[\\s\\S]*?verdict::is_after\\(self\\.horizon_micros, unit\\.mint_micros\\(\\)\\)",
-        "AD1 mint admission reads the keeper lower bound independently of the horizon": "pub\\s*fn\\s*admits_create\\(self,\\s*unit:\\s*BoundUnit\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.witnessed_lower\\.is_some_and\\(\\|lower\\|\\s*verdict::minted_by\\(unit\\.mint_micros\\(\\),\\s*lower\\.0,\\s*MINT_SKEW_MICROS\\)\\)",
-        "AD1 binary and human-readable bindings require a mint": "(?s)#\\[serde\\(deny_unknown_fields\\)\\]\\s*struct UnitFields \\{\\s*cell: u64,\\s*mint_ms: \\[u8; 6\\],\\s*random10: \\[u8; 10\\],\\s*\\}.*?if deserializer\\.is_human_readable\\(\\) \\{\\s*let UnitFields \\{ cell, mint_ms, random10 \\} = <UnitFields as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Ok\\(Self \\{ cell, mint_ms, random10 \\}\\)\\s*\\} else \\{\\s*let bytes = <\\[u8; 32\\] as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Self::from_bytes\\(&bytes\\)"
-      },
-      "forbid": {
-        "AD1 no undated binding encoder or decoder": "(?s)\\A(?:(?!#\\[cfg\\(test\\)\\]).)*(?:RTDBIND1|enum UnitEncoding|rest\\.strip_prefix\\(Self::V1\\))"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
-        "AD1 ordered binding disclosure requires every selected write label": "fn materialize[^\\n]*[\\s\\S]*?if ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\s*\\.any\\(\\|binding\\| !judged\\.writes_label\\(Some\\(&binding\\.place\\)\\)\\)\\s*\\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}\\s*let mut overlay = Overlay::new\\(judged\\);[\\s\\S]*?bind_carrier\\(&overlay,",
-        "AD1 every ordered creation runs the mint admission check": "let\\s*write\\s*=\\s*(?:\\w+::)*point_write\\(binding\\.intent,\\s*decision,\\s*attached,\\s*binding_time\\.admits_create\\(unit\\)\\)\\.ok_or_else\\(invalid\\)\\?;",
-        "AD1 a stale proposal refuses before the carrier reads binding state": "(?s)if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding"
+        "an ordered put reports the first closed unit and propagates an unread ledger": "open_units\\(&units,\\s+\\|unit\\|\\s+closing\\.contains\\(\\*unit\\),\\s+\\|unit\\|\\s+view\\.is_erased\\(unit\\)\\)\\.map_err\\(\\|barred\\|\\s+match\\s+barred\\s+\\{\\s+Barred::Closed\\(unit\\)\\s+=>\\s+Refusal::Erased\\s+\\{\\s+mutation,\\s+unit:\\s+unit\\.to_vec\\(\\)\\s+\\},\\s+//\\s+A\\s+refusal\\s+is\\s+part\\s+of\\s+the\\s+recorded\\s+answer,\\s+which\\s+has\\s+no\\s+place\\s+for\\s+the\\s+cause\\s+of\\s+a\\s+read\\s+that\\s+failed\\.\\s+Barred::Unread\\(_\\)\\s+=>\\s+Refusal::EvidenceUnavailable,",
+        "the batch collects every opaque erase key before it applies the initial writes": "(?s)fn\\s+closing_units\\(ops:\\s+&\\[Mutation\\]\\)\\s+->\\s+BTreeSet<Vec<u8>>\\s+\\{\\s+ops\\.iter\\(\\)\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+Mutation::Erase\\(erase\\)\\s+=>\\s+Some\\(erase\\.scope_keys\\.iter\\(\\)\\.cloned\\(\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\.flatten\\(\\)\\.collect\\(\\).*?let\\s+closing\\s+=\\s+closing_units\\(ops\\);\\s+let\\s+mut\\s+writes\\s+=\\s+initial_writes\\(&mut\\s+overlay,\\s+&closing,\\s+initial\\)\\?;",
+        "every emitted write is checked for closed units before entering the overlay": "for\\s+write\\s+in\\s+emitted\\s+\\{\\s+unerased\\(view,\\s+&closing,\\s+&write,\\s+mutation\\)\\?;\\s+append\\(&mut\\s+overlay,\\s+&mut\\s+writes,\\s+write\\)\\?;"
       }
     },
     {
@@ -97,15 +83,6 @@
       ],
       "require": {
         "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "(?s)let write = BirthWrite \\{\\s*store, child, root: &root, basis: &cold\\.basis, birth, version, witnessed, borrowed, object, bytes,\\s*\\};.*?Step::Admit => self\\.admit_birth\\(\\)\\.await\\?,.*?async fn admit_birth\\(&self\\) -> Result<\\(\\)> \\{\\s*let \\(store, child, version, witnessed, borrowed\\) = \\(self\\.store, self\\.child, self\\.version, self\\.witnessed, self\\.borrowed\\);\\s*let t_birth_hi = witnessed\\.map\\(\\|witness\\| witness\\.upper\\(\\)\\);[\\s\\S]*?rtdb_unit_store::lineage::record_loss\\(store, lost, child, version\\.0, t_birth_hi, born_on\\)\\.await\\s*\\}\\s*Birth::Fork\\s*\\{\\s*parent,\\s*fork\\s*\\}\\s*=>\\s*\\{\\s*rtdb_unit_store::lineage::record_child\\(store, parent, child, fork\\.manifest_birth\\(version\\), t_birth_hi, born_on\\)\\.await\\s*\\}\\s*\\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-model/src/erase/binding.rs", "rust/crates/typed-engine/src/erase/binding.rs"
-      ],
-      "require": {
-        "AD1 the birth route requires the witnessed date and all projected frontiers": "birth\\.t_birth_hi\\.is_some_and\\(\\|upper\\| unit\\.minted_after\\(upper\\)\\) && covers_frontiers\\(&birth\\.basis\\)",
-        "AD1 the fallback judges the recorded answer to this very binding by the proved rule": "probe::adopted\\(unit, born, birth\\.through, self\\.probes\\.get\\(binding\\), covers_frontiers\\)\\?"
       }
     },
     {
@@ -181,7 +158,7 @@
         "rust/crates/typed-model/src/client_write.rs", "rust/crates/typed-engine/src/client_write.rs"
       ],
       "require": {
-        "AD1 a plain Put refuses a reserved dated binding unit": "if BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\) \\{ return UnitName::Binding; \\}[\\s\\S]*?UnitUse::Erase \\} else \\{ UnitUse::Attach \\}"
+        "a client must be allowed to name every supplied unit including receipt dependencies": "(?s)fn\\s+unit_name\\(unit:\\s+&\\[u8\\]\\)\\s+->\\s+UnitName\\s+\\{\\s+if\\s+names_receipt_dependency\\(unit\\)\\s+\\{\\s+return\\s+UnitName::Receipt;\\s+\\}\\s+UnitName::Free\\s+\\}.*?table\\s+&&\\s+supplied_units\\(op\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.all\\(\\|unit\\|\\s+may_name\\(unit_name\\(unit\\)\\)\\)"
       }
     }
   ]

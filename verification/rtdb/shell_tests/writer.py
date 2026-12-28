@@ -1113,21 +1113,28 @@ class WriterShellTests(ShellCase):
             ("BoundUnit::from_bytes(&erase.proposed_unit);",),
         )
 
+    def test_ordered_writes_check_unit_authority_and_closure(self):
+        for law, original, mutant in (
+            ("an ordered put reports the first closed unit and propagates an unread ledger",
+             "closing.contains(*unit), |unit| view.is_erased(unit)", "false, |unit| view.is_erased(unit)"),
+            ("an ordered put reports the first closed unit and propagates an unread ledger",
+             "Barred::Unread(_) => Refusal::EvidenceUnavailable,", "Barred::Unread(_) => return Refusal::InvalidMutation { mutation },"),
+            ("the batch collects every opaque erase key before it applies the initial writes",
+             "Mutation::Erase(erase) => Some(erase.scope_keys.iter().cloned()),", "Mutation::Erase(_) => None,"),
+            ("the batch collects every opaque erase key before it applies the initial writes",
+             "let closing = closing_units(ops);", "let closing = BTreeSet::new();"),
+            ("every emitted write is checked for closed units before entering the overlay",
+             "unerased(view, &closing, &write, mutation)?;", ""),
+            ("a client must be allowed to name every supplied unit including receipt dependencies",
+             "if names_receipt_dependency(unit) { return UnitName::Receipt; }", ""),
+            ("a client must be allowed to name every supplied unit including receipt dependencies",
+             ".all(|unit| may_name(unit_name(unit)))", ".any(|unit| may_name(unit_name(unit)))"),
+        ):
+            self.check_rejected_replacements("unit-binding-retirement", law, original, (mutant,))
+
     def test_unit_binding_retirement_mutants(self):
         shell = "unit-binding-retirement"
-        self.check_forbidden_replacements(shell, "AD1 no undated binding encoder or decoder",
-            "        (form == Self::V2).then_some(Self {",
-            ('        if form == *b"RTDBIND1" { return Self::new_dated(cell, 0, [0; 10]); }\n'
-             "        (form == Self::V2).then_some(Self {",))
         for law, original, mutant in (
-            ("AD1 the bound-unit parser recognizes the dated tag",
-             'const V2: [u8; 8] = *b"RTDBIND2";', 'const V2: [u8; 8] = *b"RTDBIND3";'),
-            ("AD1 binary and human-readable bindings require a mint",
-             "#[serde(deny_unknown_fields)]\nstruct UnitFields", "struct UnitFields"),
-            ("AD1 the proposal horizon is computed from commit time and both policy extrema",
-             "verdict::is_after(self.horizon_micros, unit.mint_micros())", "true"),
-            ("AD1 mint admission reads the keeper lower bound independently of the horizon",
-             "self.witnessed_lower.is_some_and(|lower|", "self.horizon_micros.is_some_and(|lower|"),
             ("the embedded predecessor takes its mask, family, principal and clock from the admitted submission",
              'at, (family, &erased, &reflected))?;', 'at, (family, &BTreeSet::new(), &reflected))?;'),
             ("the embedded predecessor takes its mask, family, principal and clock from the admitted submission",
@@ -1150,12 +1157,6 @@ class WriterShellTests(ShellCase):
              "probe_results(reply.bindings, bindings.len())", "Some(reply.bindings)"),
             ("AD1 descendant Live requires the exact dated binding unit",
              "descendant_step::new_issuer(basis.insert(issuer, Version(through)))", "true"),
-            ("AD1 a stale proposal refuses before the carrier reads binding state",
-             "&& !binding_time.admits_proposal(unit)", "&& false"),
-            ("AD1 ordered binding disclosure requires every selected write label",
-             ".any(|binding| !judged.writes_label(Some(&binding.place)))", ".any(|_| false)"),
-            ("AD1 every ordered creation runs the mint admission check",
-             "attached, binding_time.admits_create(unit))", "attached, true)"),
             ("AD1 existing retirement heads activate the horizon when configuration is absent",
              "windows = Some(windows.map_or(frontier.windows, |current| current.join(frontier.windows)));",
              "windows = windows.map(|current| current.join(frontier.windows));"),
@@ -1168,15 +1169,6 @@ class WriterShellTests(ShellCase):
              "skew_ceil: self.skew_ceil.max(other.skew_ceil)", "skew_ceil: self.skew_ceil.min(other.skew_ceil)"),
             ("AD1 the lineage manifest stores the upper keeper witness for fork and loss births",
              "witnessed.map(|witness| witness.upper())", "witnessed.map(|witness| witness.lower())"),
-            ("AD1 the birth route requires the witnessed date and all projected frontiers",
-             "birth.t_birth_hi.is_some_and(|upper| unit.minted_after(upper))",
-             "birth.t_birth_hi.is_some()"),
-            ("AD1 the birth route requires the witnessed date and all projected frontiers",
-             "&& covers_frontiers(&birth.basis)", "&& true"),
-            ("AD1 the fallback judges the recorded answer to this very binding by the proved rule",
-             "born, birth.through, self.probes.get(binding)", "born, Version(0), self.probes.get(binding)"),
-            ("AD1 the fallback judges the recorded answer to this very binding by the proved rule",
-             "self.probes.get(binding), covers_frontiers)?", "self.probes.get(binding), |_| true)?"),
             ("AD2 a probe requires the correct member and a bounded delivery",
              "if !step::member_served(&database.database_id(), &member.0) { return Err(protected()); }", ""),
             ("AD2 a probe requires the correct member and a bounded delivery",

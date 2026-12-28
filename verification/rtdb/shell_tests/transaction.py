@@ -1702,11 +1702,10 @@ class TransactionShellTests(ShellCase):
 
     def test_lineage_attachment_mutants(self):
         for law, original, mutant in (
-            ("LW the exact descendant witness precedes ordered closure and attachment",
-             "(PointWrite::Attach, Some(descendant)) => emitted.push(", "(PointWrite::Nothing, Some(descendant)) => emitted.push("),
-            ("LW adoption removes the corresponding subject record only when it creates a binding",
-             "if ends_attachment { emitted.push(binding.end_attachment()); }",
-             ""),
+            ("an erase checks the open ancestor and scope key count before reading versions",
+             "judge_w50_step::erase_allowed(view.has_open_ancestor(), erase.scope_keys.len())", "judge_w50_step::erase_allowed(false, erase.scope_keys.len())"),
+            ("erase identity binds the submitted ordinal to the assigned position",
+             "erasure_id(self.identity.position, self.ordinal)", "erasure_id(self.identity.position, 0)"),
             ("LW replay requires the exact recorded anchor-owner verdict",
              "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
             ("embedded unit evidence follows the requested postings and excludes masked versions",
@@ -1969,15 +1968,6 @@ class TransactionShellTests(ShellCase):
             ("UB8 a missing Home binding reads the exact reference and carrier at the same predecessor",
              "predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?",
              "predecessor.read_unit_binding(&binding, &request.key, &binding_locator, assigned.ok_or_else(invalid_record)?)?"),
-            ("UB8 a conflict names the exact reference at its carrier-local index",
-             "binding_ref_index,\n                binding_ref: binding.clone(),",
-             "binding_ref_index: 0,\n                binding_ref: binding.clone(),"),
-            ("UB8 a conflict names the exact reference at its carrier-local index",
-             "current,\n                binding_ref_index,\n                binding_ref: binding.clone(),",
-             "current,\n                binding_ref_index,\n                binding_ref: bindings[0].clone(),"),
-            ("UB8 a closure names the exact reference at its carrier-local index",
-             "binding_ref_index,\n            binding_ref: binding.clone(),",
-             "binding_ref_index: 0,\n            binding_ref: bindings[0].clone(),"),
         ):
             self.check_rejected_replacements("binding-cross-owner", law, original, (mutant,))
 

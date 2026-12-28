@@ -249,14 +249,6 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/submit.rs"
-      ],
-      "require": {
-        "a condition's adds carry no unit binding for Stage to miss": "\\&\\&\\s+adds\\.iter\\(\\)\\.all\\(\\|add\\|\\s+add\\.overflow\\s+==\\s+Overflow::Refuse\\s+\\&\\&\\s+add\\.bindings\\.is_empty\\(\\)\\)\\)\\.then_some\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {

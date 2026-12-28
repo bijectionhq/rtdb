@@ -35449,8 +35449,8 @@ rust/crates/typed-engine/src/judge.rs	sweep_expired	shell	Projects deadlines for
 rust/crates/typed-engine/src/judge.rs	sweep_expired_group	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	take_ends	shell	Passes erased versions and replacement deadlines to RowEnds::taken and records each returned deadline once per row.
 rust/crates/typed-engine/src/judge.rs	unchanged_guard	shell	Checks the basis and evidence window before asking guard_reads::reads for the history to inspect.
-rust/crates/typed-engine/src/judge.rs	unclosed	shell	thin judge shell over verified decision_step and judge submodules
-rust/crates/typed-engine/src/judge.rs	unerased	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed-engine/src/judge.rs	unclosed	shell	Supplies batch closures and predecessor erasures to open_units and translates an unread ledger to EvidenceUnavailable.
+rust/crates/typed-engine/src/judge.rs	unerased	shell	Checks the units of every emitted put through unclosed before overlay insertion.
 rust/crates/typed-engine/src/judge.rs	unique_schema_ops	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge.rs	unjudged	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-engine/src/judge/bounds.rs	abandoned	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step

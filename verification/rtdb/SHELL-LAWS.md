@@ -57,7 +57,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`automatic-expiry`](shells/automatic-expiry.json) | 10 | 1 | - | `writer` |
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |
 | [`aws-sdk-https`](shells/aws-sdk-https.json) | 0 | 2 | `cargo_aws_https` | `**/Cargo.toml` |
-| [`binding-cross-owner`](shells/binding-cross-owner.json) | 6 | 0 | - | `adapter-api`, `tx`, `typed-engine` |
+| [`binding-cross-owner`](shells/binding-cross-owner.json) | 4 | 0 | - | `adapter-api`, `tx` |
 | [`birth-audience`](shells/birth-audience.json) | 21 | 0 | - | `cell-registers`, `cell`, `domain`, `dr-recovery`, `history` |
 | [`birth-compose`](shells/birth-compose.json) | 1 | 0 | - | `fold-persisted` |
 | [`birth-root-coordinates`](shells/birth-root-coordinates.json) | 26 | 1 | - | `cell`, `fold-persisted`, `tx`, `writer` |
@@ -395,7 +395,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`sql-pinned-capture`](shells/sql-pinned-capture.json) | 32 | 1 | - | `cell`, `engine`, `fold-persisted`, `plan`, `query-scan`, `query`, `sql-indexes` |
 | [`sql-preparation-handoff`](shells/sql-preparation-handoff.json) | 6 | 0 | - | `pgwire`, `session` |
 | [`stage-leases`](shells/stage-leases.json) | 21 | 1 | - | `fold-persisted`, `tx`, `typed-engine`, `writer-index`, `writer` |
-| [`staged-publication`](shells/staged-publication.json) | 137 | 4 | - | `adapter-api`, `adapter-services`, `database`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx`, `typed-engine`, `writer-index`, `writer` |
+| [`staged-publication`](shells/staged-publication.json) | 136 | 4 | - | `adapter-api`, `adapter-services`, `database`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx`, `writer`, `writer-index` |
 | [`staged-remote`](shells/staged-remote.json) | 1 | 0 | - | `writer-index` |
 | [`staging-disposal`](shells/staging-disposal.json) | 43 | 0 | - | `blob`, `cell`, `erasure`, `fork-staging`, `log`, `reclaim-ledger`, `s3`, `typed-memory`, `unit-store`, `writer` |
 | [`standing`](shells/standing.json) | 29 | 1 | - | `cell-registers`, `cell`, `log`, `tx`, `writer` |
@@ -430,7 +430,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`typed-place-hint`](shells/typed-place-hint.json) | 9 | 0 | - | `adapter-services`, `rust/proto`, `tx` |
 | [`typed-place`](shells/typed-place.json) | 14 | 2 | - | `adapter-api`, `cell-membership`, `cell-registers`, `cell`, `database`, `fold-persisted`, `restore-plan`, `tx`, `typed-engine`, `typed-model`, `writer` |
 | [`typed-register-namespace`](shells/typed-register-namespace.json) | 8 | 0 | - | `blob`, `iam`, `register-schema`, `s3` |
-| [`unit-binding-retirement`](shells/unit-binding-retirement.json) | 33 | 2 | - | `adapter-api`, `adapter-services`, `erase-ledger`, `fold-persisted`, `tx`, `typed-engine`, `typed-memory`, `typed-model`, `writer` |
+| [`unit-binding-retirement`](shells/unit-binding-retirement.json) | 27 | 1 | - | `adapter-api`, `adapter-services`, `erase-ledger`, `fold-persisted`, `tx`, `typed-engine`, `typed-memory`, `typed-model`, `writer` |
 | [`unit-lineage-attach`](shells/unit-lineage-attach.json) | 5 | 0 | - | `tx`, `typed-engine`, `typed-memory` |
 | [`unknown-fields`](shells/unknown-fields.json) | 1 | 5 | - | `geometry`, `storage-encoding`, every crate |
 | [`value-fields`](shells/value-fields.json) | 27 | 0 | - | `storage-encoding` |
@@ -954,7 +954,7 @@ The existing readiness checks at configuration decode, domain assembly and datab
 
 | Law | Disposition | Binding |
 | --- | --- | --- |
-| LW admission and atomic replacement | New | `unit-lineage-attach` binds the common descendant witness, closure, create-only subject record, Adopt cleanup, and the anchor owner's replay verdict. |
+| LW erase admission and identity | Opaque scope keys | `unit-lineage-attach` checks the open ancestor and key count before selecting versions and binds the erasure to its assigned position and submitted ordinal. |
 | LW scan after an attachment becomes a binding | Strengthened | Family pages read both relations at one retained member cut and merge them with the same exclusive keyset under the current mask. |
 | AD1 and AD2 | Moved | The existing mint, frontier and exact-point checks carry a route witness, and both backends use the common probe result and complete-batch checks. |
 | PO-1 | Updated | The shared TxBatch descriptor advances for lineage attachment on both single-owner and placed databases. |
@@ -2134,7 +2134,7 @@ No shared descriptor source changed in S3E.
 
 | Binding | Disposition | Check |
 | --- | --- | --- |
-| `unit-binding-retirement` · ordered binding disclosure requires every selected write label | STRENGTHENED | The shared judge checks every binding label in the selected effect before entering carrier judgment. The existing proposal horizon and point admission remain bound. The source control bypasses the selected write grants. |
+| `unit-binding-retirement` · ordered writes | Opaque scope keys | The judge collects all closures before applying the batch and checks each put against those closures and the predecessor ledger. |
 | `erased-units` · binding write authority is checked before observing the point | STRENGTHENED | The selected arm's label check precedes the call that can observe a binding point. The source control skips the label check while keeping the point read. |
 
 ## Erase B E4 · family erase seal

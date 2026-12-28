@@ -5,8 +5,8 @@
         "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
-        "LW the exact descendant witness precedes ordered closure and attachment": "\\.witness\\(binding,\\s*binding\\.intent\\.unit\\(\\),\\s*descendant\\)[\\s\\S]*?let\\s*witness\\s*=\\s*adoption_witness\\(overlay\\.view\\.view,\\s*binding,\\s*mutation,\\s*binding_ref_index\\)\\?;[\\s\\S]*?let\\s*evidence\\s*=\\s*overlay\\.view\\.view\\.unit_binding\\(binding,\\s*\\&carrier_key\\)\\?;[\\s\\S]*?if\\s*closing\\.contains\\(\\&bytes\\)\\s*\\{\\s*return\\s*Err\\(closed\\(\\)\\);\\s*\\}[\\s\\S]*?\\(PointWrite::Attach,\\s*Some\\(descendant\\)\\)\\s*=>\\s*emitted\\.push\\(binding\\.put_attachment\\(descendant,\\s*issued_at\\(\\)\\?\\)\\),",
-        "LW adoption removes the corresponding subject record only when it creates a binding": "\\(PointWrite::Bind\\s*\\{\\s*ends_attachment\\s*\\},\\s*_\\)\\s*=>\\s*\\{[\\s\\S]*?emitted\\.push\\(binding\\.put_live\\(unit,\\s*issued_at\\)\\);\\s*if\\s*ends_attachment\\s*\\{\\s*emitted\\.push\\(binding\\.end_attachment\\(\\)\\);\\s*\\}"
+        "an erase checks the open ancestor and scope key count before reading versions": "if\\s+!judge_w50_step::erase_allowed\\(view\\.has_open_ancestor\\(\\),\\s+erase\\.scope_keys\\.len\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation\\s+\\{\\s+mutation:\\s+self\\.ordinal\\s+as\\s+usize\\s+\\}\\);",
+        "erase identity binds the submitted ordinal to the assigned position": "erasures\\.push\\(erasure_id\\(self\\.identity\\.position,\\s+self\\.ordinal\\)\\);"
       }
     },
     {
