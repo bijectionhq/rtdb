@@ -5162,7 +5162,7 @@ rust/crates/cell-registers/src/timing.rs	safe_lower	shell	wraps the widened lowe
 rust/crates/cell-registers/src/timing.rs	try_from	shell	ClockBounds::new and timing_step::fault decide, and each fault has its text
 rust/crates/cell-registers/src/timing.rs	wall_millis	shell	timing_step::since_epoch decides
 rust/crates/cell-registers/src/timing.rs	within	shell	adds a length to the present of the clock
-rust/crates/cell/src/admin.rs	effect	shell	names each request as one that observes, one that decides or the extension; admin_step::mutates judges it
+rust/crates/cell/src/admin.rs	effect	shell	Maps each admin request to Observes or Decides for admin_step::mutates.
 rust/crates/cell/src/admin.rs	from	shell	projects the founder, revision and declared bound of the authority into the reply
 rust/crates/cell/src/admin.rs	mutates	shell	gives the effect of the request to admin_step::mutates
 rust/crates/cell/src/admin.rs	new	shell	encodes the key and copies the version of the pool-signer slot
@@ -5785,7 +5785,7 @@ rust/crates/cell/src/handoff.rs	matches_origin	shell	compares log identity and o
 rust/crates/cell/src/handoff.rs	new	shell	binds the handoff endpoints and configuration
 rust/crates/cell/src/handoff.rs	pre_warm	shell	installs the staged reader and shuts down its predecessor
 rust/crates/cell/src/handoff.rs	take_staged_for	shell	removes the seat only for a matching origin
-rust/crates/cell/src/head_access.rs	admitted	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
+rust/crates/cell/src/head_access.rs	admitted	shell	Wraps the admitted database id and copies the binding name, pool and feed key into the returned binding.
 rust/crates/cell/src/head_access.rs	admitted_birth_feed_key	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	advance_idle_owner_time	shell	idle_request gates a held seat or authenticated hot Home request and idle_advance compares a remote mark to the checked archive
 rust/crates/cell/src/head_access.rs	archive_round	shell	reads one keeper round of the log
@@ -6465,7 +6465,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	refuse_move	shell	reads the head an
 rust/crates/cell/src/lifecycle/pool_heads.rs	refuse_on	shell	checks the route and carries out what move_refusal says, under route-journal
 rust/crates/cell/src/lifecycle/pool_heads.rs	rely_for_drop	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	require_held_selection	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
-rust/crates/cell/src/lifecycle/pool_heads.rs	restore_obstacle	shell	Materializes the under_restore verdict with its original receipt, evidence or refusal and checks a lost stamp with the keepers.
+rust/crates/cell/src/lifecycle/pool_heads.rs	restore_obstacle	shell	Maps the under_restore verdict to completion, an obstacle with the hidden retry key, or a refusal carrying the evidence error.
 rust/crates/cell/src/lifecycle/pool_heads.rs	resume_control	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	resume_predecessor	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	retire_abandoned_unborn	shell	Reads the head before retirement and delegates an uncertain write to reconcile_unborn_retirement.
@@ -6593,7 +6593,6 @@ rust/crates/cell/src/lifecycle/region_recovery/installer.rs	bind	shell	creates t
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	birth_act	shell	dispatches each act on the replacement
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	certified	shell	compares the certified key with that of the signer
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	claim_key	shell	formats the replacement key for the claims register
-rust/crates/cell/src/lifecycle/region_recovery/installer.rs	control_key	shell	borrows the current signing key
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	free	shell	compares the recorded claim tag and reports conflict to the release plan
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	give_back	shell	reads a matching claim and writes the reservation selected for return
 rust/crates/cell/src/lifecycle/region_recovery/installer.rs	given	shell	extracts the reservation from a returned matching claim
