@@ -5,7 +5,7 @@ use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_trust::principal::Principal;
 
 use crate::{
-    connection::AttachedSession,
+    attached_session::AttachedSession,
     node_runtime::{Database, Node},
     txn::ClientKey,
 };
@@ -21,9 +21,9 @@ pub(crate) struct CommitKey {
 /// A session's placed database on its node: the principal it admits, the placement its reopens continue, and the reads,
 /// writes and clocks its statements take.
 pub struct SessionPlacement {
-    pub(super) node: Node,
-    pub(super) identity: Arc<Principal>,
-    pub(super) database: String,
-    pub(super) placement: AttachedSession<Database, AttachmentGeneration>,
-    pub(super) memory: Arc<MemoryBudget>,
+    pub(crate) node: Node,
+    pub(crate) identity: Arc<Principal>,
+    pub(crate) database: String,
+    pub(crate) placement: AttachedSession<Database, AttachmentGeneration>,
+    pub(crate) memory: Arc<MemoryBudget>,
 }

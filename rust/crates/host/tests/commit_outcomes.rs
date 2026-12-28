@@ -87,7 +87,7 @@ ends! {
     StatusLookupFailed: [("writer/src/speculation.rs", a_status_lookup_that_did_not_end_never_says_that_nothing_applied)],
     ControlSilent: [("host/tests/session.rs", while_control_is_silent_a_keyed_commit_gets_only_the_receipt_of_its_own_request)],
     SessionGivesUp: [
-        ("session/src/connection/write_retry.rs", a_reply_that_may_have_applied_is_never_told_as_a_refusal),
+        ("session/src/session_write/write_retry.rs", a_reply_that_may_have_applied_is_never_told_as_a_refusal),
         ("session/src/txn.rs", an_undecided_end_keeps_its_reason_and_reports_the_outcome_unknown_only_after_a_lost_send),
     ],
     CallStopped: [

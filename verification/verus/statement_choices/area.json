@@ -5,7 +5,7 @@
     "rust/crates/session/src/statement.rs",
     "rust/crates/session/src/statement_read.rs",
     "rust/crates/session/src/connection/control.rs",
-    "rust/crates/session/src/connection/control_kind.rs"
+    "rust/crates/session/src/session_control.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -21,7 +21,7 @@
     "proof::show_step::tells_progress": "rust/crates/session/src/connection/control/show_step.rs",
     "proof::show_step::needs_progress_authority": "rust/crates/session/src/connection/control/show_step.rs",
     "proof::show_step::progress_shown": "rust/crates/session/src/connection/control/show_step.rs",
-    "proof::columns_step::columns_of": "rust/crates/session/src/connection/control_kind/columns_step.rs",
+    "proof::columns_step::columns_of": "rust/crates/session/src/session_control/columns_step.rs",
     "proof::prepared_result::PreparedResult::is_dml": "rust/crates/session/src/statement/prepared_result.rs",
     "proof::prepared_result::PreparedResult::schema": "rust/crates/session/src/statement/prepared_result.rs",
     "proof::prepared_result::PreparedResult::projects_parameters": "rust/crates/session/src/statement/prepared_result.rs",
@@ -330,14 +330,14 @@
       "defect": "A SHOW of a setting that the session may lack is described as never null.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/control_kind/columns_step.rs",
+          "file": "rust/crates/session/src/session_control/columns_step.rs",
           "find": "ShownName::Setting => Columns::MaybeText,",
           "replace": "ShownName::Setting => Columns::Text,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/control_kind/columns_step.rs",
+          "file": "rust/crates/session/src/session_control/columns_step.rs",
           "function": "columns_of",
           "category": "postcondition not satisfied"
         }

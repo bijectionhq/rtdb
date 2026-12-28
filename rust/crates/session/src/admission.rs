@@ -17,9 +17,9 @@ use rtdb_domain::scope::{ScopeFilter};
 use rtdb_domain::{names::{CellName, PoolName}};
 use crate::{
     AdmittedQuery, NativeWrite, TransactionWriter,
-    connection::Caller,
+    caller::Caller,
     node_runtime::{Database, Node},
-    statement_read::MaterializedDelivery,
+    delivery::MaterializedDelivery,
 };
 
 pub struct Admitted<'a> {

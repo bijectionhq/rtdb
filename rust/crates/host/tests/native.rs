@@ -12,7 +12,7 @@ use rtdb_history::attachment::placement::AttachmentGeneration;
 use rtdb_session::serving::Attachment;
 use rtdb_session::session::Session;
 use rtdb_session::PreparedSql;
-use rtdb_session::session::QueryBasis;
+use rtdb_session::query_basis::QueryBasis;
 use rtdb_session::connection::{ControlExecutionOptions, ControlResult};
 use rtdb_session::session::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -268,7 +268,7 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
         ("SHOW \"TimeZone\"", Value::Utf8(session.state().effective_timezone().into())),
     ] {
         let statement = parse(sql);
-        let schema = rtdb_session::connection::control_schema(&statement).unwrap().unwrap();
+        let schema = rtdb_session::session_control::control_schema(&statement).unwrap().unwrap();
         assert_eq!(schema.fields()[0].data_type, LogicalType::Scalar(ScalarType::Utf8).maybe());
         let ControlResult::Rows(show) = session.execute_control(&statement, &[], &token).await.unwrap() else { panic!("{sql}"); };
         assert_eq!(show.schema(), &schema);

@@ -8,7 +8,8 @@ use rtdb_tx_contract::receipt::Receipt;
 use {rtdb_value::{error::{Anomaly, Key, Result}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio_util::sync::CancellationToken;
 
-use crate::{connection::Writer, delivery::MaterializedDelivery};
+use crate::delivery::MaterializedDelivery;
+use super::writer::Writer;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;

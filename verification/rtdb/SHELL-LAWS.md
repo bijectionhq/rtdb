@@ -1534,8 +1534,8 @@ No shared descriptor source changed in S3E.
 
 ### C1 MOVED aligned transaction captures
 
-- `funded-clock-range` · the attachment seals its recorded reads at the original linearizable cut · `rust/crates/session/src/connection/placed_write.rs`
-- `funded-clock-range` · the claim is sealed from the recorded evidence · `rust/crates/session/src/connection/placed_write.rs`
+- `funded-clock-range` · the attachment seals its recorded reads at the original linearizable cut · `rust/crates/session/src/session_write/placed_write.rs`
+- `funded-clock-range` · the claim is sealed from the recorded evidence · `rust/crates/session/src/session_write/placed_write.rs`
 - `funded-clock-range` · the resolver uses the supplied read and the attachment resources · `rust/crates/session/src/node_runtime/database.rs`
 - `funded-clock-range` · materialization looks an entity and its locality up in the same base capture · `rust/crates/resolve/src/resolver/writer_batch.rs`
 
@@ -1635,7 +1635,7 @@ No shared descriptor source changed in S3E.
 - `fold-subfolds` · fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2) moves to fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
 - `funded-clock-range` · a session write resolves at a linearizable read with every table resident, across shards every part at one version moves to a session write resolves at a linearizable read with every table resident · `rust/crates/session/src/serving/multi.rs`
 - `funded-clock-range` · materialization looks an entity up in the base and every other part holding its table, keeping the first found moves to materialization looks an entity and its locality up in the same base capture · `rust/crates/resolve/src/resolver/writer_batch.rs`
-- `funded-clock-range` · the anchor chooses only the request's place and the claim is sealed from the evidence alone moves to the attachment seals its recorded reads at the original linearizable cut · `rust/crates/session/src/connection/placed_write.rs`
+- `funded-clock-range` · the anchor chooses only the request's place and the claim is sealed from the evidence alone moves to the attachment seals its recorded reads at the original linearizable cut · `rust/crates/session/src/session_write/placed_write.rs`
 - `held-copy-subject-erase` · no subject erase masks, purges or refuses a held copy: a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3) moves to an ordinary write checks every unit it lands, including the units of a held row · `rust/crates/tx/src/transact/candidate.rs`
 - `hold-close-due` · Standing-fence wait outcomes are gone with the placed visit.
   A hold-close visit reparks a transient seat and retries only an unreachable Home.

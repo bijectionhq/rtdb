@@ -20,6 +20,7 @@ use crate::{ReadCpuAllowance, StatementAdmission};
 
 mod config;
 mod database;
+mod interactive_conflicts;
 mod metrics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_step;
@@ -27,6 +28,7 @@ pub mod registry;
 
 pub use config::NodeOptions;
 pub use database::{Database, WriteResolverContext};
+pub use interactive_conflicts::InteractiveConflicts;
 use database::{DatabaseFactory, HostedServingAttachment};
 use node_step::{Entry, FragmentPlace, Opening};
 use rtdb_trust::principal::Principal;
@@ -427,7 +429,7 @@ impl Node {
     }
 
     /// Starts a reopen of the placed database `name`.
-    /// A bound and currently admitted session waits for the replacement for up to [`crate::connection::REOPEN_WAIT`].
+    /// A bound and currently admitted session waits for the replacement for up to [`crate::attached_session::REOPEN_WAIT`].
     pub fn reopen(&self, name: &str) -> Reopen<Database> { self.catalog().reopen(name) }
 
     /// Stops serving a database this node holds: its attachment leaves the catalog and is cancelled.

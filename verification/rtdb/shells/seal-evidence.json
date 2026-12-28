@@ -240,7 +240,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/connection/write_retry.rs"
+        "rust/crates/session/src/session_write/write_retry.rs"
       ],
       "require": {
         "a SQL result names the version and the time of its receipt": "fn tx_key\\(receipt: &Receipt\\) -> AfterApply<TransactionKey> \\{\\s*rtdb_storage_encoding::position::TransactionKey::from_version\\(receipt\\.basis\\.version\\(\\), receipt\\.system_time\\)\\s*\\.ok_or_else\\("

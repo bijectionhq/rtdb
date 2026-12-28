@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_database::attached::LocalAttachment;
 use rtdb_history::attachment::placement::AttachmentGeneration;
 
-use super::NodeOptions;
+use super::{InteractiveConflicts, NodeOptions};
 use crate::serving::Attachment;
 use rtdb_database::serving::{HostedDatabase, ServingAttachment};
 use bijection_effects::WallClock;
@@ -41,13 +41,13 @@ pub struct Database {
     query_cpu: Arc<rtdb_query::QueryCpu>,
     fragment_origin: rtdb_query_scan::FragmentOrigin,
     side_indexes: Arc<rtdb_query::SideIndexes>,
-    interactive_conflicts: Arc<crate::connection::InteractiveConflicts>,
+    interactive_conflicts: Arc<InteractiveConflicts>,
     cancellation: CancellationToken,
 }
 
 impl Database {
     /// Its node's count of transactions refused after their client read inside them.
-    pub(crate) fn interactive_conflicts(&self) -> &crate::connection::InteractiveConflicts { &self.interactive_conflicts }
+    pub(crate) fn interactive_conflicts(&self) -> &InteractiveConflicts { &self.interactive_conflicts }
 
     /// Validates side-index declaration options through the registered plug-in [`IndexSpec`] codec.
     pub fn validate_index_spec(
@@ -113,7 +113,7 @@ impl ServingAttachment for Database {
     fn placed(&self) -> &HostedDatabase { self.serving.placed().as_ref() }
 }
 
-/// SQL resolution of a session's write on this database (`crate::connection::placed_write`).
+/// SQL resolution of a session's write on this database (`crate::session_write`).
 impl Database {
     /// A batch resolving against the admitted read.
     pub(crate) fn open_batch(&self, read: DatabaseRead, now: Timestamp, options: SubmitOptions, visibility: rtdb_domain::scope::DecisionScope) -> Result<Box<dyn ResolutionBatch>> {
@@ -153,7 +153,7 @@ pub(crate) struct DatabaseFactory {
     pub side_indexes: Arc<rtdb_query::SideIndexes>,
     pub external_tables: Arc<rtdb_query::ExternalTables>,
     /// This node's count of transactions refused after their client read inside them, shared by its attachments.
-    pub interactive_conflicts: Arc<crate::connection::InteractiveConflicts>,
+    pub interactive_conflicts: Arc<InteractiveConflicts>,
 }
 
 impl DatabaseFactory {

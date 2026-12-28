@@ -6,7 +6,7 @@
 use vstd::prelude::*;
 
 use super::{HeldReadFloor, ReadOptions, RetainedBasis, Scope, WriteBuffer, WriteOptions};
-use crate::{connection::OpenWrite, session::TransactionStatus, txn::{ClientKey, basis::{FailedBy, Stands}}};
+use crate::{session::TransactionStatus, session_write::OpenWrite, txn::{ClientKey, basis::{FailedBy, Stands}}};
 use std::sync::Arc;
 
 /// How a read transaction reads: its access not yet declared (its first statement fixes it: a read pins it, a write

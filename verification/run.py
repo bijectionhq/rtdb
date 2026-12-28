@@ -1117,7 +1117,7 @@ def main():
         "rust/crates/tx/src/transact/decide.rs",
         "rust/crates/writer/src/pipeline.rs",
         "rust/crates/writer/src/pipeline/tests.rs",
-        "rust/crates/session/src/connection/placed_write.rs",
+        "rust/crates/session/src/session_write/placed_write.rs",
         "rust/crates/unit-store/src/publication.rs",
         "rust/crates/fold-persisted/src/index/sql.rs",
         "rust/crates/format/src/lib.rs",

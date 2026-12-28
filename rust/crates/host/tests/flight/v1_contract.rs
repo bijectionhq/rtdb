@@ -2387,7 +2387,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
         ServiceAdmission,
-        connection::{Caller, CallerOwner},
+        caller::{Caller, CallerOwner},
     };
 
     struct OidcClock {

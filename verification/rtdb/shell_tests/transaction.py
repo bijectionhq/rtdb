@@ -3977,8 +3977,8 @@ class TransactionShellTests(ShellCase):
 
     def test_sql_writes_use_the_principal_decision_projection(self):
         for dispatch in (
-            "crate::connection::submit_placed_write(&database, operations, options, open, visibility,",
-            "crate::connection::open_placed_write(&database, options, visibility,",
+            "crate::session_write::submit_placed_write(&database, operations, options, open, visibility,",
+            "crate::session_write::open_placed_write(&database, options, visibility,",
         ):
             self.check_rejected_replacements(
                 "decisions-refuse", "SQL write admission uses the same decision visibility for open and submit",

@@ -1418,23 +1418,23 @@
     },
     "rust/crates/session/src/connection/attached_connection.rs::look_key_up": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/session/src/connection/write_retry.rs::a_taken_key_s_original_is_read_at_the_place_its_attempt_was_anchored"
+      "test": "rust/crates/session/src/session_write/write_retry.rs::a_taken_key_s_original_is_read_at_the_place_its_attempt_was_anchored"
     },
     "rust/crates/session/src/connection/attached_connection.rs::wait_for_admitted_reopen": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/session/src/connection/attached_connection/placement_step.rs::only_a_bound_request_hears_that_its_placement_is_gone"
     },
-    "rust/crates/session/src/connection/attached_session.rs::while_placed": {
+    "rust/crates/session/src/attached_session.rs::while_placed": {
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/session/src/connection/attached_connection/placement_step.rs::only_a_bound_request_hears_that_its_placement_is_gone"
     },
-    "rust/crates/session/src/connection/placed_write.rs::recorded_commit": {
+    "rust/crates/session/src/session_write/placed_write.rs::recorded_commit": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/session/src/connection/placed_write.rs::empty_effect_dml_on_fenced_writer_confirms_linearizability_and_refuses_stale_noop"
+      "test": "rust/crates/session/src/session_write/placed_write.rs::empty_effect_dml_on_fenced_writer_confirms_linearizability_and_refuses_stale_noop"
     },
-    "rust/crates/session/src/connection/placed_write.rs::submit_placed_write": {
+    "rust/crates/session/src/session_write/placed_write.rs::submit_placed_write": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/session/src/connection/placed_write.rs::occ_retry_resolves_at_linearizable_read_without_repeating_optimistic_path"
+      "test": "rust/crates/session/src/session_write/placed_write.rs::occ_retry_resolves_at_linearizable_read_without_repeating_optimistic_path"
     },
     "rust/crates/session/src/scan_dispatch.rs::start": {
       "model": "DatabaseAndSessionConcurrency",

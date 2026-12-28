@@ -91,7 +91,7 @@ async fn sql_grant_and_revoke_do_not_report_cosmetic_success() {
 #[tokio::test]
 async fn held_statement_reads_follow_their_admitted_database() {
     use rtdb_history::attachment::read_selector::ReadSelector;
-    use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
+    use rtdb_session::{ServiceAdmission, caller::{Caller, CallerOwner}};
 
     let world = World::start(Difference::OtherDatabase, false).await;
     let node = &world.running.node;
@@ -118,7 +118,7 @@ async fn database_read_permit_checks_full_capability_target() {
     use rtdb_auth::Principal;
     use rtdb_crypto::signed::Signed;
     use bijection_effects::WallTime;
-    use rtdb_session::{admission::ExactReplicaTarget, connection::{Caller, CallerOwner}};
+    use rtdb_session::{admission::ExactReplicaTarget, caller::{Caller, CallerOwner}};
     use rtdb_auth::token::{DatabaseToken, DatabaseClaims};
     use rtdb_trust::acl::{Coverage};
     use rtdb_crypto::evidence::PoolSigner;

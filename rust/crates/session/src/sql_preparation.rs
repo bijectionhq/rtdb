@@ -11,7 +11,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::{AdmittedSqlControl, PreparedSql, connection::SessionControl, statement_batch::{BatchControl, StatementToPrepare}};
+use crate::{AdmittedSqlControl, PreparedSql, session_control::SessionControl, statement_batch::{BatchControl, StatementToPrepare}};
 
 /// The SQL and binding settings that an idle session hands off for a SQL PREPARE.
 #[derive(Debug, Eq, Serialize, Deserialize)]

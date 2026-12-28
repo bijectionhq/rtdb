@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/value/src/error.rs",
     "rust/crates/session/src/txn.rs",
-    "rust/crates/session/src/connection/write_retry.rs",
+    "rust/crates/session/src/session_write/write_retry.rs",
     "rust/crates/grpc/src/status.rs"
   ],
   "flags": [

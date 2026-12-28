@@ -26,7 +26,7 @@ use rtdb_trust::principal::{ROW_VISIBILITY, require_unrestricted_read};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_grpc::admission;
 use rtdb_grpc::origin::DELEGATION_HEADER;
-use rtdb_session::connection::{Caller, CallerOwner};
+use rtdb_session::caller::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::key_births::{require_home, settle_origin};
 use rtdb_database::transaction::native_receipt;

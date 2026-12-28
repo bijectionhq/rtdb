@@ -4,7 +4,10 @@ use rtdb_storage_encoding::instant_text::Instant;
 use rtdb_storage_encoding::position::{TimeBasis, TransactionKey};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use super::state::applied::uncovered;
+use applied::uncovered;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod applied;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryBasis<C> {

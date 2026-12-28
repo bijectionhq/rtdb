@@ -7,7 +7,7 @@ use bijection_effects::Entropy;
 use rtdb_auth::Principal;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::{keyed_message::{Keyed as _, Running as _}, symmetric::HmacSha256};
-use rtdb_session::{connection::Caller, session::Session};
+use rtdb_session::{caller::Caller, session::Session};
 use rtdb_session::node_runtime::{Database, Node, registry::Leased};
 use rtdb_session::portable::SessionStateKeyring;
 use rtdb_value::error::Anomaly;

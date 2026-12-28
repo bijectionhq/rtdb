@@ -14,7 +14,7 @@ use row_codec::{DataRow, decode_transit_argument, write_cell};
 
 use rtdb_pg_codec::{CellEncoder, Format, SessionEnvironment};
 use rtdb_storage_encoding::pg_type::PgType;
-use rtdb_session::{connection::{ControlKind, SessionControl}};
+use rtdb_session::session_control::{ControlKind, SessionControl};
 use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_session::StatementOptions;

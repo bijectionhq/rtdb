@@ -114187,7 +114187,7 @@
         "rtdb_session::connection::attached_connection::placement_step::absent": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
         "rtdb_session::connection::attached_connection::placement_step::reopen_target": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
         "rtdb_session::connection::attached_connection::placement_step::takes": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
-        "rtdb_session::connection::attached_session::attached_session_step::shared": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
+        "rtdb_session::attached_session::attached_session_step::shared": "rust/crates/session/src/attached_session/attached_session_step.rs",
         "rtdb_session::connection::control::control_step::commit_control_action": "rust/crates/session/src/connection/control/control_step.rs",
         "rtdb_session::connection::control::control_step::control_asks_kind": "rust/crates/session/src/connection/control/control_step.rs",
         "rtdb_session::connection::control::control_step::control_stopped_write_maybe_held": "rust/crates/session/src/connection/control/control_step.rs",
@@ -114217,26 +114217,26 @@
         "rtdb_session::connection::control::show_step::needs_progress_authority": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::connection::control::show_step::progress_shown": "rust/crates/session/src/connection/control/show_step.rs",
         "rtdb_session::connection::control::show_step::tells_progress": "rust/crates/session/src/connection/control/show_step.rs",
-        "rtdb_session::connection::control_kind::columns_step::columns_of": "rust/crates/session/src/connection/control_kind/columns_step.rs",
-        "rtdb_session::connection::placed_write::found_step::first_mode": "rust/crates/session/src/connection/placed_write/found_step.rs",
-        "rtdb_session::connection::placed_write::found_step::found": "rust/crates/session/src/connection/placed_write/found_step.rs",
-        "rtdb_session::connection::placed_write::found_step::resolution_basis": "rust/crates/session/src/connection/placed_write/found_step.rs",
-        "rtdb_session::connection::placed_write::found_step::staged_failure": "rust/crates/session/src/connection/placed_write/found_step.rs",
-        "rtdb_session::connection::placed_write::found_step::take_mode": "rust/crates/session/src/connection/placed_write/found_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::aborted": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::comparison": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::definite_miss": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::erase_held": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::lookup_status": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::original": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::prior_key": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::public_reason": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::retry_status": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::reveals_hold": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_step::send_cause": "rust/crates/session/src/connection/write_retry_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_w41_step::after_receipt": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_w41_step::in_doubt_unasked": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
-        "rtdb_session::connection::write_retry::write_retry_w41_step::probe": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+        "rtdb_session::session_control::columns_step::columns_of": "rust/crates/session/src/session_control/columns_step.rs",
+        "rtdb_session::session_write::placed_write::found_step::first_mode": "rust/crates/session/src/session_write/placed_write/found_step.rs",
+        "rtdb_session::session_write::placed_write::found_step::found": "rust/crates/session/src/session_write/placed_write/found_step.rs",
+        "rtdb_session::session_write::placed_write::found_step::resolution_basis": "rust/crates/session/src/session_write/placed_write/found_step.rs",
+        "rtdb_session::session_write::placed_write::found_step::staged_failure": "rust/crates/session/src/session_write/placed_write/found_step.rs",
+        "rtdb_session::session_write::placed_write::found_step::take_mode": "rust/crates/session/src/session_write/placed_write/found_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::aborted": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::comparison": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::definite_miss": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::erase_held": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::lookup_status": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::original": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::prior_key": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::public_reason": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::retry_status": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::reveals_hold": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_step::send_cause": "rust/crates/session/src/session_write/write_retry_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_w41_step::after_receipt": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_w41_step::in_doubt_unasked": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
+        "rtdb_session::session_write::write_retry::write_retry_w41_step::probe": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
         "rtdb_session::inputs::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
         "rtdb_session::inputs::input_step::bound_page": "rust/crates/session/src/inputs/input_step.rs",
         "rtdb_session::inputs::input_step::flight_page": "rust/crates/session/src/inputs/input_step.rs",
@@ -114310,8 +114310,8 @@
         "rtdb_session::session::option_update::OptionUpdate::apply": "rust/crates/session/src/session/option_update.rs",
         "rtdb_session::session::option_update::OptionUpdate::is_unchanged": "rust/crates/session/src/session/option_update.rs",
         "rtdb_session::session::session_w35_step::selects_snapshot": "rust/crates/session/src/session/session_w35_step.rs",
-        "rtdb_session::session::state::applied::head_covers": "rust/crates/session/src/session/state/applied.rs",
-        "rtdb_session::session::state::applied::uncovered": "rust/crates/session/src/session/state/applied.rs",
+        "rtdb_session::query_basis::applied::head_covers": "rust/crates/session/src/query_basis/applied.rs",
+        "rtdb_session::query_basis::applied::uncovered": "rust/crates/session/src/query_basis/applied.rs",
         "rtdb_session::session::state::end_step::last_decision": "rust/crates/session/src/session/state/end_step.rs",
         "rtdb_session::session::state::end_step::stand_after": "rust/crates/session/src/session/state/end_step.rs",
         "rtdb_session::session::state::session_state_step::attach_recorded_tx_id": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -114433,22 +114433,22 @@
         "rtdb_session::statement_batch::statement_batch_step::take_extended": "rust/crates/session/src/statement_batch_step.rs",
         "rtdb_session::statement_read::arrow_step::arrow_binds": "rust/crates/session/src/statement_read/arrow_step.rs",
         "rtdb_session::statement_read::arrow_step::arrow_opens": "rust/crates/session/src/statement_read/arrow_step.rs",
-        "rtdb_session::statement_read::statement_read_step::arrow_batch_has_columns": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::arrow_collections_admitted": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::arrow_column_bindable": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::autocommit_idle": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::binds_arrow_field_plain": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::byte_run_column_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::column_check": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::copy_query_admitted": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::exact_cut_route": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::plain_collection_leaf_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::plain_float_list_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::plain_scalar_runs_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::require_guard": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::returning_error_action": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::tracked_byte_arg_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-        "rtdb_session::statement_read::statement_read_step::tracked_scalar_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
+        "rtdb_session::statement_read_step::arrow_batch_has_columns": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::arrow_collections_admitted": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::arrow_column_bindable": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::autocommit_idle": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::binds_arrow_field_plain": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::byte_run_column_ok": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::column_check": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::copy_query_admitted": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::exact_cut_route": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::plain_collection_leaf_ok": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::plain_float_list_ok": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::plain_scalar_runs_ok": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::require_guard": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::returning_error_action": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::tracked_byte_arg_ok": "rust/crates/session/src/statement_read_step.rs",
+        "rtdb_session::statement_read_step::tracked_scalar_ok": "rust/crates/session/src/statement_read_step.rs",
         "rtdb_session::statement_settings::statement_settings_w35_step::clock_pin": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
         "rtdb_session::statement_settings::statement_settings_w35_step::is_stated": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
         "rtdb_session::statement_settings::statement_settings_w35_step::token_request": "rust/crates/session/src/statement_settings/statement_settings_w35_step.rs",
@@ -114503,8 +114503,8 @@
           "replace": "-> bool { true }"
         },
         "a_database_cancellation_is_retried": {
-          "function": "rtdb_session::connection::placed_write::found_step::staged_failure",
-          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "rtdb_session::session_write::placed_write::found_step::staged_failure",
+          "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
           "find": "stopped: detached || request_cancelled || cancelled",
           "replace": "stopped: detached || cancelled"
         },
@@ -114521,14 +114521,14 @@
           "replace": "Err(error) => { *shown = false; Err(error) },"
         },
         "a_local_cancellation_is_retried": {
-          "function": "rtdb_session::connection::placed_write::found_step::staged_failure",
-          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "rtdb_session::session_write::placed_write::found_step::staged_failure",
+          "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
           "find": "stopped: detached || request_cancelled || cancelled",
           "replace": "stopped: detached || request_cancelled"
         },
         "a_lost_attachment_is_retried": {
-          "function": "rtdb_session::connection::placed_write::found_step::staged_failure",
-          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "rtdb_session::session_write::placed_write::found_step::staged_failure",
+          "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
           "find": "stopped: detached || request_cancelled || cancelled",
           "replace": "stopped: request_cancelled || cancelled"
         },
@@ -114557,8 +114557,8 @@
           "replace": "*shown = false;"
         },
         "a_settled_resolution_is_discarded": {
-          "function": "rtdb_session::connection::placed_write::found_step::resolution_basis",
-          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "rtdb_session::session_write::placed_write::found_step::resolution_basis",
+          "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
           "find": "judged_at(settled, found(came))",
           "replace": "judged_at(false, found(came))"
         },
@@ -114569,8 +114569,8 @@
           "replace": "-> bool { confirmed && shown }"
         },
         "a_stop_is_taken_for_a_failure": {
-          "function": "rtdb_session::connection::placed_write::found_step::found",
-          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "rtdb_session::session_write::placed_write::found_step::found",
+          "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
           "find": "if stopped { Found::Stopped } else { Found::Failed }",
           "replace": "Found::Failed"
         },
@@ -114593,8 +114593,8 @@
           "replace": "{ users }"
         },
         "an_empty_resolution_counts_as_writes": {
-          "function": "rtdb_session::connection::placed_write::found_step::found",
-          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "rtdb_session::session_write::placed_write::found_step::found",
+          "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
           "find": "if empty { Found::Nothing } else { Found::Writes }",
           "replace": "Found::Writes"
         },
@@ -114797,8 +114797,8 @@
           "replace": "} else if !txn_open {\n        FixedPinTarget::UpdateReadingPin"
         },
         "foreign_receipt_counts_as_occupied": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::retry_status",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::retry_status",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "Ok(Some(false)) => RetryStatus::WrongKey",
           "replace": "Ok(Some(false)) => RetryStatus::Occupied"
         },
@@ -114863,8 +114863,8 @@
           "replace": "watched.held = held; watched.work = None;"
         },
         "repeat_probe_marks_prior_use_uncertain": {
-          "function": "rtdb_session::connection::write_retry::write_retry_w41_step::probe",
-          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_w41_step::probe",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "find": "else if resumable { Probe::Repeat }",
           "replace": "else if resumable { Probe::First }"
         },
@@ -115049,20 +115049,20 @@
           "replace": "Loss::Erased { .. } => true,"
         },
         "session_reopens_staged_locally": {
-          "function": "rtdb_session::connection::placed_write::found_step::first_mode",
-          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "rtdb_session::session_write::placed_write::found_step::first_mode",
+          "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
           "find": "Start::Staged => WriteReadMode::Linearizable,",
           "replace": "Start::Staged => WriteReadMode::Optimistic,"
         },
         "session_repeats_a_draw": {
-          "function": "rtdb_session::connection::placed_write::found_step::first_mode",
-          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "rtdb_session::session_write::placed_write::found_step::first_mode",
+          "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
           "find": "if opens_confirmed(false, draws)",
           "replace": "if opens_confirmed(false, !draws)"
         },
         "session_retries_locally": {
-          "function": "rtdb_session::connection::placed_write::found_step::take_mode",
-          "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+          "function": "rtdb_session::session_write::placed_write::found_step::take_mode",
+          "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
           "find": "*next = WriteReadMode::Linearizable;",
           "replace": "*next = WriteReadMode::Optimistic;"
         },
@@ -115493,98 +115493,98 @@
           "replace": "    has_floor\n}"
         },
         "w12_sr_arrow_column_admits_union": {
-          "function": "rtdb_session::statement_read::statement_read_step::arrow_column_bindable",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::arrow_column_bindable",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "        ArrowFieldKind::UnsupportedUnionOrRun => false,",
           "replace": "        ArrowFieldKind::UnsupportedUnionOrRun => true,"
         },
         "w12_sr_autocommit_ignores_idle": {
-          "function": "rtdb_session::statement_read::statement_read_step::autocommit_idle",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::autocommit_idle",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    auto_commit && is_idle\n}",
           "replace": "    auto_commit\n}"
         },
         "w12_sr_batch_columns_admits_zero": {
-          "function": "rtdb_session::statement_read::statement_read_step::arrow_batch_has_columns",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::arrow_batch_has_columns",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    num_columns != 0\n}",
           "replace": "    let _ = num_columns;\n    true\n}"
         },
         "w12_sr_byte_run_ignores_null": {
-          "function": "rtdb_session::statement_read::statement_read_step::byte_run_column_ok",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::byte_run_column_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    is_run_end_encoded && field_meta_empty && child_meta_empty && child_is_bytes && row0_non_null\n}",
           "replace": "    is_run_end_encoded && field_meta_empty && child_meta_empty && child_is_bytes\n}"
         },
         "w12_sr_collection_leaf_allows_unsigned": {
-          "function": "rtdb_session::statement_read::statement_read_step::plain_collection_leaf_ok",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::plain_collection_leaf_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    metadata_empty && !is_unsigned && tracked_ok\n}",
           "replace": "    metadata_empty && tracked_ok\n}"
         },
         "w12_sr_collections_ignores_track": {
-          "function": "rtdb_session::statement_read::statement_read_step::arrow_collections_admitted",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::arrow_collections_admitted",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    track || notices_empty || !observes_execution\n}",
           "replace": "    notices_empty || !observes_execution\n}"
         },
         "w12_sr_copy_query_admits_dml": {
-          "function": "rtdb_session::statement_read::statement_read_step::copy_query_admitted",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::copy_query_admitted",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    if is_dml {\n        CopyQueryVerdict::DmlNotAllowed",
           "replace": "    if is_dml {\n        CopyQueryVerdict::Admitted"
         },
         "w12_sr_exact_cut_admits_foreign": {
-          "function": "rtdb_session::statement_read::statement_read_step::exact_cut_route",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::exact_cut_route",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    } else if !same_database {\n        ExactCutRoute::ForeignDatabase",
           "replace": "    } else if !same_database {\n        ExactCutRoute::PinnedExact"
         },
         "w12_sr_float_list_ignores_name": {
-          "function": "rtdb_session::statement_read::statement_read_step::plain_float_list_ok",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::plain_float_list_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    field_meta_empty && child_meta_empty && child_is_data_name && child_is_float\n}",
           "replace": "    field_meta_empty && child_meta_empty && child_is_float\n}"
         },
         "w12_sr_plain_field_ignores_meta": {
-          "function": "rtdb_session::statement_read::statement_read_step::binds_arrow_field_plain",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::binds_arrow_field_plain",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    metadata_empty && is_plain_primitive && valid_row0\n}",
           "replace": "    is_plain_primitive && valid_row0\n}"
         },
         "w12_sr_missing_guard_is_accepted": {
-          "function": "rtdb_session::statement_read::statement_read_step::require_guard",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::require_guard",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "Some(reason) => Err(reason),",
           "replace": "Some(_) => Ok(()),"
         },
         "w12_sr_returning_action_swapped": {
-          "function": "rtdb_session::statement_read::statement_read_step::returning_error_action",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::returning_error_action",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    if autocommit {\n        ReturningErrorAction::Abandon",
           "replace": "    if autocommit {\n        ReturningErrorAction::FailTransaction"
         },
         "w12_sr_scalar_runs_ignores_plain": {
-          "function": "rtdb_session::statement_read::statement_read_step::plain_scalar_runs_ok",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::plain_scalar_runs_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    all_compatible && has_run && has_plain\n}",
           "replace": "    all_compatible && has_run\n}"
         },
         "w12_sr_tracked_byte_ignores_ext": {
-          "function": "rtdb_session::statement_read::statement_read_step::tracked_byte_arg_ok",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::tracked_byte_arg_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    is_utf8_or_binary && !has_extension_key && valid_row0\n}",
           "replace": "    is_utf8_or_binary && valid_row0\n}"
         },
         "w12_sr_tracked_scalar_admits_unsupported": {
-          "function": "rtdb_session::statement_read::statement_read_step::tracked_scalar_ok",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::tracked_scalar_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "        TrackedScalarKind::Unsupported => false,",
           "replace": "        TrackedScalarKind::Unsupported => true,"
         },
         "w12_sr_zero_width_float_list_skips_validation": {
-          "function": "rtdb_session::statement_read::statement_read_step::column_check",
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "function": "rtdb_session::statement_read_step::column_check",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "ArrowFieldKind::FixedSizeList => !(plain_float && width_positive),",
           "replace": "ArrowFieldKind::FixedSizeList => !plain_float,"
         },
@@ -115797,62 +115797,62 @@
           "replace": "true,"
         },
         "w19_c10_write_retry_aborted": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::aborted",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::aborted",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    Some(error)\n",
           "replace": "    None\n"
         },
         "w19_c10_write_retry_comparison": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::comparison",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::comparison",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    if definite_miss(status) { compared } else { unknown }\n",
           "replace": "    compared\n"
         },
         "w19_c10_write_retry_definite_miss": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::definite_miss",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::definite_miss",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    match status { Some(hit) => !hit, None => false }\n",
           "replace": "    match status { Some(hit) => !hit, None => true }\n"
         },
         "w19_c10_write_retry_erase_held": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::erase_held",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::erase_held",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    behind || staging\n",
           "replace": "    behind && staging\n"
         },
         "w19_c10_write_retry_lookup_status": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::lookup_status",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::lookup_status",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    match reply {\n        Ok(Some(_)) => Some(true),\n        Ok(None) => Some(false),\n        Err(_) => None,\n    }\n",
           "replace": "    match reply {\n        Ok(Some(_)) => Some(true),\n        Ok(None) => Some(false),\n        Err(_) => Some(false),\n    }\n"
         },
         "w19_c10_write_retry_original": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::original",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::original",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    if same_key { Some(receipt) } else { None }\n",
           "replace": "    Some(receipt)\n"
         },
         "w19_c10_write_retry_prior_key": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::prior_key",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::prior_key",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    if resumable { None } else { Some(absent) }\n",
           "replace": "    Some(absent)\n"
         },
         "w19_c10_write_retry_public_reason": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::public_reason",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::public_reason",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    match fate {\n        Disclosure::Refusal => refusal,\n        Disclosure::Unknown => unknown,\n        Disclosure::Deadline => deadline,\n    }\n",
           "replace": "    match fate {\n        Disclosure::Refusal => refusal,\n        Disclosure::Unknown => deadline,\n        Disclosure::Deadline => deadline,\n    }\n"
         },
         "w19_c10_write_retry_reveals_hold": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::reveals_hold",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::reveals_hold",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    hold || fenced\n",
           "replace": "    hold\n"
         },
         "w19_c10_write_retry_send_cause": {
-          "function": "rtdb_session::connection::write_retry::write_retry_step::send_cause",
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::send_cause",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    if taken { conflict } else if held { erase } else { other }\n",
           "replace": "    if taken { conflict } else { other }\n"
         },
@@ -116277,8 +116277,8 @@
           "replace": "        (false, None) => Some(None),\n"
         },
         "w36_c05_attached_shared": {
-          "function": "rtdb_session::connection::attached_session::attached_session_step::shared",
-          "file": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
+          "function": "rtdb_session::attached_session::attached_session_step::shared",
+          "file": "rust/crates/session/src/attached_session/attached_session_step.rs",
           "find": "pub(super) fn shared<T>(continuing: Option<T>, held: T) -> T {\n    match continuing {\n        Some(next) => next,",
           "replace": "pub(super) fn shared<T>(continuing: Option<T>, held: T) -> T {\n    match continuing {\n        Some(_) => held,",
           "defect": "A session keeps an attachment that its placement left."
@@ -116291,15 +116291,15 @@
           "defect": "Takes a name that comes twice."
         },
         "w41-c04-write-retry-after-receipt": {
-          "function": "rtdb_session::connection::write_retry::write_retry_w41_step::after_receipt",
-          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_w41_step::after_receipt",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "find": "(true, false) => AfterReceipt::Refuses,",
           "replace": "(true, false) => AfterReceipt::ResolvesAgain,",
           "defect": "Resolves a write again after its client read what it rests on."
         },
         "w41-c04-write-retry-in-doubt-unasked": {
-          "function": "rtdb_session::connection::write_retry::write_retry_w41_step::in_doubt_unasked",
-          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "function": "rtdb_session::session_write::write_retry::write_retry_w41_step::in_doubt_unasked",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "find": "pub(super) fn in_doubt_unasked(resumable: bool, asked: bool) -> bool {\n    resumable && !asked\n",
           "replace": "pub(super) fn in_doubt_unasked(resumable: bool, asked: bool) -> bool {\n    resumable\n",
           "defect": "Doubts a key again after its status was read."
@@ -116311,22 +116311,22 @@
           "replace": "Watched { held: detached, work: None, stopped: true }"
         },
         "any_head_covers_the_request": {
-          "function": "rtdb_session::session::state::applied::head_covers",
-          "file": "rust/crates/session/src/session/state/applied.rs",
+          "function": "rtdb_session::query_basis::applied::head_covers",
+          "file": "rust/crates/session/src/query_basis/applied.rs",
           "find": "Some(head) => requested.at_or_before(head.system_time),",
           "replace": "Some(_) => true,",
           "defect": "Says that a head covers an instant after it."
         },
         "a_setting_is_promised_a_value": {
-          "function": "rtdb_session::connection::control_kind::columns_step::columns_of",
-          "file": "rust/crates/session/src/connection/control_kind/columns_step.rs",
+          "function": "rtdb_session::session_control::columns_step::columns_of",
+          "file": "rust/crates/session/src/session_control/columns_step.rs",
           "find": "ShownName::Setting => Columns::MaybeText,",
           "replace": "ShownName::Setting => Columns::Text,",
           "defect": "Describes a setting that a session may lack as never null."
         },
         "an_uncovered_time_is_not_told": {
-          "function": "rtdb_session::session::state::applied::uncovered",
-          "file": "rust/crates/session/src/session/state/applied.rs",
+          "function": "rtdb_session::query_basis::applied::uncovered",
+          "file": "rust/crates/session/src/query_basis/applied.rs",
           "find": "{ None } else { Some(at) }",
           "replace": "{ None } else { None }",
           "defect": "Answers a read of a time that is not applied."

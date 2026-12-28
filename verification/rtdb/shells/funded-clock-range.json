@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/connection/placed_write.rs"
+        "rust/crates/session/src/session_write/placed_write.rs"
       ],
       "require": {
         "the attachment seals its recorded reads at the original linearizable cut": "(?s)let read = driver\\.query\\(\\).write_read\\(cancellation\\)\\.await\\?;\\s*let inflight = InflightBasis::of\\(&read\\);\\s*let batch = database\\.open_batch\\(read, now, options, visibility\\.clone\\(\\)\\)\\?;.*?let \\(catalog_effects, row_effects, evidence\\) = database\\.finish_batch\\(batch\\)\\.await\\?\\.into_parts\\(\\);.*?authority\\.seal_claim\\(&evidence\\)",
@@ -90,7 +90,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/connection/write_retry.rs"
+        "rust/crates/session/src/session_write/write_retry.rs"
       ],
       "require": {
         "each session attempt guards its resolved operations with its claim": "let\\s*resolved\\s*=\\s*match\\s*std::mem::replace\\(first,\\s*FirstAttempt::None\\)\\s*\\{\\s*FirstAttempt::Read\\(resolved\\)\\s*\\|\\s*FirstAttempt::Unread\\(resolved\\)\\s*=>\\s*resolved,\\s*FirstAttempt::None\\s*=>\\s*match\\s*fresh\\.resolve\\(\\)\\.await\\s*\\{\\s*Ok\\(resolved\\)\\s*=>\\s*resolved,\\s*Err\\(error\\)\\s*=>\\s*return\\s*Err\\(failed_unsent\\([^;]*?\\.await\\.into_anomaly\\(\\)\\),\\s*\\},\\s*\\};\\s*let\\s*anchor\\s*=\\s*resolved\\.ops\\.anchor\\(\\);\\s*let\\s*request\\s*=\\s*resolved\\.ops\\.guarded\\(key\\.clone\\(\\),\\s*resolved\\.claim,\\s*fingerprint,\\s*memory\\)\\?\\s*\\.with_receipt_namespace\\(\\*namespace\\)\\s*\\.with_visibility\\(resolved\\.visibility\\);[\\s\\S]*?let\\s*outcome\\s*=\\s*submit\\(writer,\\s*submitting,\\s*key,\\s*request,\\s*clocks,\\s*cancellation\\)\\.await;[\\s\\S]*?Ok\\(\\(anchor, outcome\\?\\)\\)"

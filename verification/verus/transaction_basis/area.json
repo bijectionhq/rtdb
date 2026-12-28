@@ -3,9 +3,9 @@
   "caller_sources": [
     "rust/crates/session/src/txn/basis.rs",
     "rust/crates/session/src/session/state.rs",
-    "rust/crates/session/src/connection/placed_write.rs",
-    "rust/crates/session/src/connection/open_write.rs",
-    "rust/crates/session/src/connection/write_retry.rs",
+    "rust/crates/session/src/session_write/placed_write.rs",
+    "rust/crates/session/src/session_write/open_write.rs",
+    "rust/crates/session/src/session_write/write_retry.rs",
     "rust/crates/session/src/portable.rs",
     "rust/crates/session/src/connection/control.rs",
     "rust/crates/session/src/key_births.rs",

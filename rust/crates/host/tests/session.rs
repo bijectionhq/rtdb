@@ -114,7 +114,7 @@ async fn catalog_admission_discloses_only_readable_database_names() {
 #[tokio::test]
 async fn a_native_put_of_an_absent_row_needs_read_and_a_plain_put_only_write() {
     use rtdb_auth::{PolicyGrant, Right, RightSet};
-    use rtdb_session::{NativeWrite, ServiceAdmission, connection::{Caller, CallerOwner}};
+    use rtdb_session::{NativeWrite, ServiceAdmission, caller::{Caller, CallerOwner}};
     use rtdb_tx_contract::transaction_api::{NativeOutcome, request::{Branch, ClientWrite, Row, RowWrite, Window}};
     use rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields};
     use tokio_util::sync::CancellationToken;

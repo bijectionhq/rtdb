@@ -23,22 +23,22 @@
     "silent"
   ],
   "required_functions": {
-    "proof::statement_read_step::require_guard": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::copy_query_admitted": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::autocommit_idle": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::returning_error_action": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::exact_cut_route": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::arrow_batch_has_columns": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::binds_arrow_field_plain": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::arrow_collections_admitted": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::column_check": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::arrow_column_bindable": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::tracked_byte_arg_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::plain_scalar_runs_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::byte_run_column_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::plain_float_list_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::plain_collection_leaf_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
-    "proof::statement_read_step::tracked_scalar_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
+    "proof::statement_read_step::require_guard": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::copy_query_admitted": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::autocommit_idle": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::returning_error_action": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::exact_cut_route": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::arrow_batch_has_columns": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::binds_arrow_field_plain": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::arrow_collections_admitted": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::column_check": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::arrow_column_bindable": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::tracked_byte_arg_ok": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::plain_scalar_runs_ok": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::byte_run_column_ok": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::plain_float_list_ok": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::plain_collection_leaf_ok": "rust/crates/session/src/statement_read_step.rs",
+    "proof::statement_read_step::tracked_scalar_ok": "rust/crates/session/src/statement_read_step.rs",
     "proof::attached_connection_step::may_write_admitted": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::attached_connection_step::restored_token_rejected": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
     "proof::attached_connection_step::caller_issues_snapshot_token": "rust/crates/session/src/connection/attached_connection/attached_connection_step.rs",
@@ -181,14 +181,14 @@
       "defect": "A statement can proceed to its own delivery check without a guard.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "Some(reason) => Err(reason),",
           "replace": "Some(_) => Ok(()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "require_guard",
           "category": "postcondition not satisfied"
         }
@@ -198,14 +198,14 @@
       "defect": "The fixed-size float fast path skips collection validation even when the width is zero.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "ArrowFieldKind::FixedSizeList => !(plain_float && width_positive),",
           "replace": "ArrowFieldKind::FixedSizeList => !plain_float,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "column_check",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "Admits DML queries in COPY TO.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    if is_dml {\n        CopyQueryVerdict::DmlNotAllowed",
           "replace": "    if is_dml {\n        CopyQueryVerdict::Admitted"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "copy_query_admitted",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "Treats non-idle transactions as autocommit.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    auto_commit && is_idle\n}",
           "replace": "    auto_commit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "autocommit_idle",
           "category": "postcondition not satisfied"
         }
@@ -249,14 +249,14 @@
       "defect": "Fails transaction instead of abandoning on autocommit error.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    if autocommit {\n        ReturningErrorAction::Abandon",
           "replace": "    if autocommit {\n        ReturningErrorAction::FailTransaction"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "returning_error_action",
           "category": "postcondition not satisfied"
         }
@@ -266,14 +266,14 @@
       "defect": "Admits foreign-database exact cut as PinnedExact.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    } else if !same_database {\n        ExactCutRoute::ForeignDatabase",
           "replace": "    } else if !same_database {\n        ExactCutRoute::PinnedExact"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "exact_cut_route",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "Treats empty column count as having columns.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    num_columns != 0\n}",
           "replace": "    let _ = num_columns;\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "arrow_batch_has_columns",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "Ignores field metadata when checking direct Arrow binding.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    metadata_empty && is_plain_primitive && valid_row0\n}",
           "replace": "    is_plain_primitive && valid_row0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "binds_arrow_field_plain",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "Refuses collections when tracked with notices and observer.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    track || notices_empty || !observes_execution\n}",
           "replace": "    notices_empty || !observes_execution\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "arrow_collections_admitted",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Admits union/run-end columns on direct Arrow path.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "        ArrowFieldKind::UnsupportedUnionOrRun => false,",
           "replace": "        ArrowFieldKind::UnsupportedUnionOrRun => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "arrow_column_bindable",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "Admits extension-tagged byte arguments as plain tracked bytes.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    is_utf8_or_binary && !has_extension_key && valid_row0\n}",
           "replace": "    is_utf8_or_binary && valid_row0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "tracked_byte_arg_ok",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "Admits run-only batches as mixed plain-scalar runs.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    all_compatible && has_run && has_plain\n}",
           "replace": "    all_compatible && has_run\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "plain_scalar_runs_ok",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Admits null row-0 values in byte-run columns.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    is_run_end_encoded && field_meta_empty && child_meta_empty && child_is_bytes && row0_non_null\n}",
           "replace": "    is_run_end_encoded && field_meta_empty && child_meta_empty && child_is_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "byte_run_column_ok",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "Admits non-$data$ child names as plain float lists.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    field_meta_empty && child_meta_empty && child_is_data_name && child_is_float\n}",
           "replace": "    field_meta_empty && child_meta_empty && child_is_float\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "plain_float_list_ok",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "Allows unsigned integers as plain collection leaves.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    metadata_empty && !is_unsigned && tracked_ok\n}",
           "replace": "    metadata_empty && tracked_ok\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "plain_collection_leaf_ok",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "Admits unsupported scalar kinds in tracked_scalar_ok.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "        TrackedScalarKind::Unsupported => false,",
           "replace": "        TrackedScalarKind::Unsupported => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+          "file": "rust/crates/session/src/statement_read_step.rs",
           "function": "tracked_scalar_ok",
           "category": "postcondition not satisfied"
         }

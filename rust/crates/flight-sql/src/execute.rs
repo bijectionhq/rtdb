@@ -5,7 +5,7 @@ use arrow_schema::Schema;
 use bytes::Bytes;
 use futures::TryStreamExt as _;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, session_control::{ControlKind, SessionControl}, PreparedSql};
 use rtdb_session::{HeldWatch, ResultCursor, StatementAdmission, StatementRead, StatementTime};
 use rtdb_session::UploadedSqlArguments;
 use rtdb_session::restart::{Snapshot, judged_loss, on_newest_root};
@@ -217,7 +217,7 @@ fn validate_read_cut(exact_cut: Option<LogCut>, expected: Option<DatabaseId>) ->
     Ok(())
 }
 
-type CapturedRead = (PreparedSql, rtdb_session::session::QueryBasis<rtdb_session::QueryCapture<rtdb_session::node_runtime::Database>>, StatementRead);
+type CapturedRead = (PreparedSql, rtdb_session::query_basis::QueryBasis<rtdb_session::QueryCapture<rtdb_session::node_runtime::Database>>, StatementRead);
 type Endpoints = (wire::OwnedSchema, Vec<flight::FlightEndpoint>);
 
 impl Service {
@@ -1270,7 +1270,7 @@ mod tests {
     use super::*;
     use super::step::slice_count;
     use crate::ticket::Binding;
-    use rtdb_session::connection::CallerOwner;
+    use rtdb_session::caller::CallerOwner;
     use rtdb_session::portable::{SessionStateKey, SessionStateKeyring};
     use uuid::Uuid;
 

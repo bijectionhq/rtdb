@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_session::connection::CallerOwner;
+use rtdb_session::caller::CallerOwner;
 use rtdb_session::node_runtime::{Database, registry::Leased};
 use rtdb_session::{session::Session, settings::ToldSettings};
 use rtdb_session::{HeldWatch, PreparedSql};

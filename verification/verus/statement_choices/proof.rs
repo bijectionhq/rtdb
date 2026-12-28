@@ -20,7 +20,7 @@ mod rebind_step;
 mod arrow_step;
 #[path = "../../../rust/crates/session/src/connection/control/show_step.rs"]
 mod show_step;
-#[path = "../../../rust/crates/session/src/connection/control_kind/columns_step.rs"]
+#[path = "../../../rust/crates/session/src/session_control/columns_step.rs"]
 mod columns_step;
 
 mod laws;

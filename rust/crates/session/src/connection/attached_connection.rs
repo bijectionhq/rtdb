@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_trust::principal::Principal;
 use rtdb_trust::{rights::{Right, RightSet}};
 use crate::admission::{DatabaseAdmission, authorize_database_request, authorize_principal, catalog_not_admitted, open_session_rights, session_rights};
-use crate::{LogQueryCapture, connection::{OpenWrite, AttachedSession, SubmitClocks, WriteReadMode}, session::{QueryBasis, Session}, QueryCapture};
+use crate::{LogQueryCapture, attached_session::{AttachedSession, REOPEN_WAIT}, query_basis::QueryBasis, session::Session, session_write::{OpenWrite, SubmitClocks, WriteReadMode}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 use crate::key_births::{KeyOrigin, settle_origin};
 use placement_step::takes;
@@ -31,7 +31,7 @@ mod attached_connection_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement_step;
 
-use super::placement::{CommitKey, SessionPlacement};
+use crate::placement::{CommitKey, SessionPlacement};
 use crate::node_runtime::{Database, Node};
 
 enum QueryCaller<'a> {
@@ -87,7 +87,7 @@ impl Node {
             self.authorize_attachment(&previous, needed, principal)?;
             Arc::clone(previous.attachment_generation())
         };
-        let deadline = self.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT);
+        let deadline = self.monotonic().now().saturating_add(REOPEN_WAIT);
         if !self.catalog().reopen_settled(database, &placement, self.monotonic().as_ref(), deadline).await {
             return Err(lost_placement(database));
         }
@@ -335,7 +335,7 @@ impl Node {
     }
 
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
-    /// ([`crate::connection::submit_placed_write`]), under the transaction's client `key` or, without one, a key minted
+    /// ([`crate::session_write::submit_placed_write`]), under the transaction's client `key` or, without one, a key minted
     /// for this call, resubmitting within `min(statement_timeout, the key's horizon)` (Pass N §3.1).
     #[allow(clippy::too_many_arguments)]
     async fn submit(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> std::result::Result<SubmittedTx, WriteEnd> {
@@ -361,7 +361,7 @@ impl Node {
         let submitting = Submitting::new(key, now, commit.statement_timeout, sampled);
         let ordered = monotonic.now();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
-        let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, namespace, submitting, clocks, || self.now(), cancellation).await?;
+        let result = crate::session_write::submit_placed_write(&database, operations, options, open, visibility, namespace, submitting, clocks, || self.now(), cancellation).await?;
         tracing::debug!(target: "rtdb::session::commit",
             admission_us = ordered.saturating_duration_since(started).as_micros() as u64,
             submit_us = monotonic.now().saturating_duration_since(ordered).as_micros() as u64);
@@ -387,9 +387,9 @@ impl Node {
             KeyOrigin::Unanswered => DatabaseId(database.database_id()),
         };
         let namespace = principal.receipt_owner().into_bytes();
-        let recorded = crate::connection::recorded_commit(&database, commit.0, commit.1, &ledger_key, namespace, cancellation);
+        let recorded = crate::session_write::recorded_commit(&database, commit.0, commit.1, &ledger_key, namespace, cancellation);
         let Some(receipt) = settle_origin(origin, births.as_ref(), principal, &ledger_key, recorded).await? else { return Ok(None) };
-        let result = crate::connection::receipt_result(receipt, self.memory())?;
+        let result = crate::session_write::receipt_result(receipt, self.memory())?;
         Ok(Some(SubmittedTx { database: decided_at, result }))
     }
 
@@ -414,7 +414,7 @@ impl Node {
             (attached_connection_step::LookupReceiptSource::Elsewhere, Some(receipt)) => Some(receipt),
             _ => rtdb_tx_contract::receipt_status::optional_receipt(own().await).map_err(|error| key.unasked(error))?,
         };
-        Ok(receipt.map(|receipt| crate::connection::receipt_result(receipt, self.memory())).transpose()?)
+        Ok(receipt.map(|receipt| crate::session_write::receipt_result(receipt, self.memory())).transpose()?)
     }
 
     fn row_use(&self, operations: &[TxOp]) -> Result<RowUse> {
@@ -447,7 +447,7 @@ impl Node {
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
-        crate::connection::open_placed_write(&database, options, visibility, self.now(), mode, self.monotonic(), cancellation).await
+        crate::session_write::open_placed_write(&database, options, visibility, self.now(), mode, self.monotonic(), cancellation).await
     }
 
     fn writable_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
@@ -580,7 +580,7 @@ impl SessionPlacement {
 /// The reads a session's statements take.
 impl SessionPlacement {
     pub(crate) async fn reopen_settled(&self, database: &str) {
-        let deadline = self.node.monotonic().now().saturating_add(crate::connection::REOPEN_WAIT);
+        let deadline = self.node.monotonic().now().saturating_add(REOPEN_WAIT);
         self.wait_for_admitted_reopen(database, deadline).await;
     }
 

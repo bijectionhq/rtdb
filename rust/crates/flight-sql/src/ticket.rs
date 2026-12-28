@@ -11,7 +11,7 @@ use std::{mem::size_of, sync::Arc};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 pub use rtdb_session::IidRange;
-use rtdb_session::{PartitionSliceSpec, connection::CallerOwner, session::QueryBasis};
+use rtdb_session::{PartitionSliceSpec, caller::CallerOwner, query_basis::QueryBasis};
 use rtdb_session::portable::{PortableBinding, Sealed, SessionStateKeyring};
 use rtdb_storage_encoding::{coord::Cut as LogCut, position::TimeBasis};
 use {rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind}, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::instant_text::Instant};

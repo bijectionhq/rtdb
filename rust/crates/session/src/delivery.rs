@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_query::{DeliveryGuard, QueryContext};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::statement_read::statement_read_step;
+use crate::statement_read_step;
 
 /// An opened read used to inspect its catalog or enforce delivery.
 #[derive(Clone)]

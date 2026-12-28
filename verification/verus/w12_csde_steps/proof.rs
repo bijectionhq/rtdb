@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/session/src/statement_read/statement_read_step.rs"]
+#[path = "../../../rust/crates/session/src/statement_read_step.rs"]
 mod statement_read_step;
 #[path = "../../../rust/crates/session/src/connection/attached_connection/attached_connection_step.rs"]
 mod attached_connection_step;

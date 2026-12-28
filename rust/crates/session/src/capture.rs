@@ -7,9 +7,8 @@ pub use kind::QueryCapture;
 use std::{pin::pin, sync::{Arc, Weak}};
 
 use futures::{StreamExt, future::select, stream::FuturesUnordered};
-use rtdb_adapter_feeds::read_files::DatabaseFiles;
 use rtdb_database::held_read::HeldRead;
-use rtdb_query::{DatabaseSnapshot, HeldJudgement};
+use rtdb_query::HeldJudgement;
 use rtdb_domain::claim::reads::ClaimReads;
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_adapter_feeds::read_capture::{DatabaseCapture, ReadCut};
@@ -40,11 +39,6 @@ pub struct AdmittedQuery {
     pub cut: ReadCut,
     /// The explicit reader scope placed from auth admission; unrestricted reads carry `ScopeFilter::Database`.
     pub reader_scope: ScopeFilter,
-}
-
-/// The engine's database over an admitted read, whose statements each open the tables they scan.
-pub async fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Result<DatabaseSnapshot> {
-    DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(storage.engine_files()), rtdb_query::open_source)?.with_definitions().await
 }
 
 /// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far, as the

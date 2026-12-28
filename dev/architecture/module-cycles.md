@@ -32,7 +32,11 @@ The former `cache`/`cache_budget`/`decoded_page` and `birth_records`/`lineage` c
 
 The former `shared_plans`/`shared_plan_entries` cycle has been eliminated (`2 → 1`, zero SCCs at both top-level and peer level) by moving `SharedPlanKey` into `shared_plan_key`.
 Extracting `StatementRead` and `MaterializedDelivery` into `delivery` severed `restart -> statement_read` and `serving::multi -> statement_read` (`23 → 14`).
-Extracting `SessionControl`/`ControlKind`/`control_schema` into leaf `connection::control_kind`, moving `StatementSyntax::prepare` into `statement_read`, extracting `StatementAdmission`/`ReadCpuAllowance` into leaf `statement_admission`, extracting `SessionPlacement`/`CommitKey` into `connection::placement`, moving `Node::session` into `connection::attached_connection`, extracting `QueryBasis`/`unindexed_tx` into leaf `session::query_basis`, and extracting `PlacedWrite`/`Staged` into leaf `connection::staged_write` eliminates all remaining peer SCCs (`14 → 3 → 0`; `17`-module top-level SCC).
+Extracting `SessionControl`/`ControlKind`/`control_schema` into a leaf of its own, moving `StatementSyntax::prepare` into `statement_read`, extracting `StatementAdmission`/`ReadCpuAllowance` into leaf `statement_admission`, extracting `SessionPlacement`/`CommitKey` into `placement`, moving `Node::session` into `connection::attached_connection`, extracting `QueryBasis`/`unindexed_tx` into leaf `query_basis`, and extracting `PlacedWrite`/`Staged` into leaf `staged_write` eliminates all remaining peer SCCs (`14 → 3 → 0`).
+The top-level cycle has been eliminated too (`17 → 1`, zero SCCs), because what lay in `connection` for the modules below it now stands on its own.
+`caller`, `attached_session`, `session_control`, `placement` and `query_basis` lie below `session`, and `session_write` holds the staged, placed and retried writes that both `session` and `connection` use.
+The `Writer` port lives in `serving`, which implements it, and `InteractiveConflicts` in `node_runtime`, which owns the count.
+`statement_read_step` lies below `delivery`, and `engine_snapshot` below `node_runtime`.
 
 ### `rtdb-cell`
 

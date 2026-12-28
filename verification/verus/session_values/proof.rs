@@ -114,7 +114,7 @@ mod option_update;
 mod commit_result;
 #[path = "../../../rust/crates/session/src/session/state/phase.rs"]
 mod phase;
-#[path = "../../../rust/crates/session/src/session/state/applied.rs"]
+#[path = "../../../rust/crates/session/src/query_basis/applied.rs"]
 mod applied;
 #[path = "../../../rust/crates/session/src/snapshot_token/named.rs"]
 mod named;

@@ -2,7 +2,7 @@
   "summary": "Pure decisions for bound parameters, shared attachments and projected floors.",
   "caller_sources": [
     "rust/crates/pg-codec/src/lib.rs",
-    "rust/crates/session/src/connection/attached_session.rs",
+    "rust/crates/session/src/attached_session.rs",
     "rust/crates/writer-retention/src/retention.rs"
   ],
   "flags": [
@@ -18,7 +18,7 @@
     "proof::argument_step::fixed_of": "rust/crates/pg-codec/src/argument_step.rs",
     "proof::argument_step::cell_of": "rust/crates/pg-codec/src/argument_step.rs",
     "proof::argument_step::overdrawn": "rust/crates/pg-codec/src/argument_step.rs",
-    "proof::attached_session_step::shared": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
+    "proof::attached_session_step::shared": "rust/crates/session/src/attached_session/attached_session_step.rs",
     "proof::retention_w36_step::held_from": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
     "proof::retention_w36_step::floor_time": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
     "proof::laws::a_fixed_value_keeps_its_type": "verification/verus/w36_c05_steps/laws.rs",
@@ -117,14 +117,14 @@
       "defect": "A session keeps an attachment that its placement left.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
+          "file": "rust/crates/session/src/attached_session/attached_session_step.rs",
           "find": "pub(super) fn shared<T>(continuing: Option<T>, held: T) -> T {\n    match continuing {\n        Some(next) => next,",
           "replace": "pub(super) fn shared<T>(continuing: Option<T>, held: T) -> T {\n    match continuing {\n        Some(_) => held,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/attached_session/attached_session_step.rs",
+          "file": "rust/crates/session/src/attached_session/attached_session_step.rs",
           "function": "shared",
           "category": "postcondition not satisfied"
         }

@@ -25,17 +25,9 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::node_runtime::InteractiveConflicts;
+use crate::serving::Writer;
 use crate::txn::{Submitting, undecided::{Cause, Next, after_undecided}};
-
-/// Transactions submitted to the attachment's database, and their receipts.
-#[async_trait]
-pub trait Writer: Send + Sync {
-    async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<Receipt>;
-
-    /// The receipt under `key` in receipt `namespace` its request anchored at `anchor`, which lives at that place
-    /// (SHARD-v1 §7): across shards the writer reads it at the shard owning the place.
-    async fn tx_status_at(&self, key: &RetryIdentity, namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<Receipt>;
-}
 
 /// Resolution rounds under one key, including any supplied first resolution.
 const MAX_UNREAD_RE_RESOLUTIONS: u32 = 16;
@@ -347,27 +339,6 @@ fn serialization_failure() -> Anomaly {
         crate::errors::SERIALIZATION_FAILURE,
         "The database kept changing between the write's read and its decision",
     )
-}
-
-/// Passive: the transactions refused at commit after their client read inside them, on one node.
-/// The node owns it (`DatabaseFactory`) and every attachment it opens shares it, so two nodes in one process, a
-/// simulation's or a test's, never count each other's refusals (lane 14, wave-4 census S1).
-#[derive(Debug, Default)]
-pub struct InteractiveConflicts(std::sync::atomic::AtomicU64);
-
-impl InteractiveConflicts {
-    /// The refusals counted so far.
-    pub fn count(&self) -> u64 { self.0.load(std::sync::atomic::Ordering::Relaxed) }
-
-    /// The database changed after a transaction read it: only its client can tell whether what it read still holds.
-    /// Counts the refusal.
-    fn refuse(&self) -> Anomaly {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Anomaly::from_code(
-            crate::errors::SERIALIZATION_FAILURE,
-            "The database changed after the transaction read it",
-        )
-    }
 }
 
 #[cfg(test)]

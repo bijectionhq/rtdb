@@ -7,11 +7,9 @@ mod commit_result;
 mod option_update;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod session_w35_step;
-mod query_basis;
 mod state;
 pub use commit_result::CommitResult;
 pub use option_update::OptionUpdate;
-pub use query_basis::QueryBasis;
 pub use state::{FailedBy, FailedTxn, ReadTxn, SessionState, TxnState, WriteTxn};
 
 use std::sync::Arc;
@@ -21,11 +19,11 @@ use rtdb_storage_encoding::position::TransactionKey;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 use tokio_util::sync::CancellationToken;
 
-use crate::{QueryCapture, node_runtime::Database, statement_settings::token_step::{Asks, Stands, at_admission}};
+use crate::{QueryCapture, node_runtime::Database, query_basis::QueryBasis, statement_settings::token_step::{Asks, Stands, at_admission}};
 use rtdb_storage_encoding::instant_text::Instant;
 use rtdb_tx_contract::transaction_api::submission::UserMetadata;
 use rtdb_value::timestamp::Timestamp;
-use crate::connection::SessionPlacement;
+use crate::placement::SessionPlacement;
 
 /// One client session, owned by one frontend task (a pgwire connection, a Flight lease entry, a native call or an ffi
 /// handle): its settings and transaction ([`SessionState`]) and the placement of its database that serves them.

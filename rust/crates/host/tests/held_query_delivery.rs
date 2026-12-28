@@ -62,7 +62,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
 #[tokio::test]
 async fn request_admission_expires_when_its_attachment_reopens() {
     use rtdb_auth::{AuthConfig, Authenticator, Right};
-    use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
+    use rtdb_session::{ServiceAdmission, caller::{Caller, CallerOwner}};
     use tokio_util::sync::CancellationToken;
 
     let services = rtdb_engine::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(Placed));
@@ -99,7 +99,7 @@ async fn a_change_page_stops_at_the_deadline_of_an_erase_that_followed_its_read(
 
     use rtdb_auth::{AccountIncarnation, AuthConfig, Authenticator, LocalAccount, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
     use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, Changes};
-    use rtdb_session::{ServiceAdmission, connection::{Caller, CallerOwner}};
+    use rtdb_session::{ServiceAdmission, caller::{Caller, CallerOwner}};
     use rtdb_tx::transact::{CatalogEffect, Cell, Effects, GuardedWrite, Row, RowEffect, Window};
     use {rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}};
     use tokio_util::sync::CancellationToken;

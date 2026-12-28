@@ -16,10 +16,16 @@ pub use analytical::{
     StatelessAnalyticalPort, AnalyticalReadPermit,
 };
 
+pub mod attached_session;
+pub mod caller;
 pub mod connection;
 pub mod host;
 pub mod key_births;
+pub mod placement;
+pub mod query_basis;
 pub mod session;
+pub mod session_control;
+pub mod session_write;
 pub mod serving;
 pub mod node_runtime;
 
@@ -48,6 +54,8 @@ mod statement;
 mod statement_admission;
 pub mod statement_batch;
 mod statement_read;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod statement_read_step;
 mod statement_time;
 pub use delivery::{MaterializedDelivery, StatementRead};
 pub use statement_admission::{ReadCpuAllowance, StatementAdmission};
@@ -61,8 +69,11 @@ pub use statement::{AdmittedSqlControl, PreparedSql, StatementOptions, prepare_q
 mod capture_context;
 pub use capture_context::open_captured_context;
 
+mod engine_snapshot;
+pub use engine_snapshot::admitted_snapshot;
+
 mod capture;
-pub use capture::{AdmittedQuery, HeldWatch, LogQueryCapture, QueryCapture, TransactionCapture, admitted_snapshot, judge_in_rounds};
+pub use capture::{AdmittedQuery, HeldWatch, LogQueryCapture, QueryCapture, TransactionCapture, judge_in_rounds};
 
 pub mod metadata;
 pub mod portable;

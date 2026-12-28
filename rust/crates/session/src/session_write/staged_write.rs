@@ -8,7 +8,7 @@ use rtdb_tx_contract::{returned_rows::ReturnedRows, values::TxOp};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::node_runtime::Database;
-use crate::session::QueryBasis;
+use crate::query_basis::QueryBasis;
 use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead};
 
 /// A session's write staged on its placed database, resolving as its statements run.

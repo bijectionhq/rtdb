@@ -7,8 +7,8 @@ use rtdb_columnar::{DeclaredBatch, DeclaredSchema};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{
     AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions, StatementRead,
-    StatementTime, connection::{ControlExecutionOptions, ControlKind, ControlResult},
-    restart::{Snapshot, judged_loss, on_newest_root}, session::Session,
+    StatementTime, connection::{ControlExecutionOptions, ControlResult},
+    restart::{Snapshot, judged_loss, on_newest_root}, session::Session, session_control::ControlKind,
 };
 use {rtdb_value::{ending::WriteState, error::{Anomaly, Result}}, rtdb_storage_encoding::{logical::LogicalType, id::TableRef}};
 use tokio_util::sync::CancellationToken;

@@ -13485,3 +13485,13 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `cargo test --locked -p rtdb-log a_refusal_that_finds_nothing_never_says_that_there_is_no_database`, and `cargo check --locked -p rtdb-served -p rtdb-cell`.
   - [ ] Run the Verus area `log_refusal` with its controls, and `python3 -B verification/in_place.py rust/crates/log --verify`.
   - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 verification/rtdb/shell_gate.py` with `--selftest`.
+- **refactor(session), tidy(verification), docs, refactor(query-scan): the modules of the session crate and the Lean layers have no cycle, and no reference names a path that is gone (2026-12-28, by reading).** The caller, the placement, the attached session and the write protocol of `rtdb-session` left `connection` for the top of the crate. The code moved without a change of logic, and every path and name in the areas, shells, controls and censuses follows it.
+  The observations of the Lean contract moved to `RTDB.System`, and the bounds and the replay law of `RTDB.Log.Contract` to `RTDB.Core.Bounds` and `RTDB.Algebra.Replay`. Each declaration keeps its name and its statement.
+  `stalerefs.py` skips a record of `in_place_verified.json` whose crate has changed since, because its digest voids it. The references to `crates/log/` and `rtdb_log::` wait for the scoped log cutover.
+  Nothing was compiled, tested or proved. The rows of the two censuses and of the proof index were edited by hand.
+  - [ ] Run `cargo test --locked -p rtdb-session`, `cargo test --locked -p rtdb-flight-sql`, `cargo test --locked -p rtdb-native-api`, `cargo test --locked -p rtdb-pgwire`, `cargo test --locked -p rtdb-ffi-core` and `cargo test --locked -p rtdb-query-scan`.
+  - [ ] Run `cargo test --locked -p rtdb-host` for the targets `control`, `native`, `session`, `held_query_delivery`, `authz_noninterference`, `flight` and `commit_outcomes`.
+  - [ ] Run the Verus areas `found_writes`, `outcome`, `segment_boundary`, `session_values`, `statement_choices`, `transaction_basis`, `w12_csde_steps`, `w19_c10_steps`, `w36_c05_steps`, `w41_c04_steps` and `writer_access` with their controls, and the Link areas `transaction_basis` and `session_admission`.
+  - [ ] Run `python3 verification/in_place.py rust/crates/session --verify` and `python3 verification/in_place.py rust/crates/query-scan --verify`.
+  - [ ] Run `lake build` in `verification/rtdb`, and then `python3 verification/rtdb/audit_axioms.py`.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/census.py` and `python3 -B verification/rtdb/shell_gate.py --selftest`.

@@ -4,7 +4,7 @@
     "rust/crates/fold-persisted/src/partition.rs",
     "rust/crates/storage-encoding/src/tzdb.rs",
     "rust/crates/writer/src/pipeline/suspension.rs",
-    "rust/crates/session/src/connection/write_retry.rs",
+    "rust/crates/session/src/session_write/write_retry.rs",
     "rust/crates/tx/src/transact/adapter_resolve/lowering.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs"
   ],
@@ -52,17 +52,17 @@
     "proof::suspension_step::retained": "rust/crates/writer/src/pipeline/suspension_step.rs",
     "proof::suspension_step::can_read": "rust/crates/writer/src/pipeline/suspension_step.rs",
     "proof::suspension_step::frame_position": "rust/crates/writer/src/pipeline/suspension_step.rs",
-    "proof::write_retry_step::reveals_hold": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::erase_held": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::send_cause": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::original": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::aborted": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::prior_key": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::lookup_status": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::definite_miss": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::comparison": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::public_reason": "rust/crates/session/src/connection/write_retry_step.rs",
-    "proof::write_retry_step::retry_status": "rust/crates/session/src/connection/write_retry_step.rs",
+    "proof::write_retry_step::reveals_hold": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::erase_held": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::send_cause": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::original": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::aborted": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::prior_key": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::lookup_status": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::definite_miss": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::comparison": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::public_reason": "rust/crates/session/src/session_write/write_retry_step.rs",
+    "proof::write_retry_step::retry_status": "rust/crates/session/src/session_write/write_retry_step.rs",
     "proof::lowering_step::parent_key": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
     "proof::lowering_step::balanced": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
     "proof::lowering_step::legal_owner": "rust/crates/tx/src/transact/adapter_resolve/lowering_step.rs",
@@ -712,14 +712,14 @@
       "defect": "Exposes a fenced erase.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    hold || fenced\n",
           "replace": "    hold\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "reveals_hold",
           "category": "postcondition not satisfied"
         }
@@ -729,14 +729,14 @@
       "defect": "Requires both erase blockers.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    behind || staging\n",
           "replace": "    behind && staging\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "erase_held",
           "category": "postcondition not satisfied"
         }
@@ -746,14 +746,14 @@
       "defect": "Treats an erase hold as an ordinary retry.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    if taken { conflict } else if held { erase } else { other }\n",
           "replace": "    if taken { conflict } else { other }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "send_cause",
           "category": "postcondition not satisfied"
         }
@@ -763,14 +763,14 @@
       "defect": "Accepts another identity's receipt.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    if same_key { Some(receipt) } else { None }\n",
           "replace": "    Some(receipt)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "original",
           "category": "postcondition not satisfied"
         }
@@ -780,14 +780,14 @@
       "defect": "Drops the retained failure from an abort.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    Some(error)\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "aborted",
           "category": "postcondition not satisfied"
         }
@@ -797,14 +797,14 @@
       "defect": "Bypasses the status lookup for a client key.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    if resumable { None } else { Some(absent) }\n",
           "replace": "    Some(absent)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "prior_key",
           "category": "postcondition not satisfied"
         }
@@ -814,14 +814,14 @@
       "defect": "Treats an unavailable lookup as a miss.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    match reply {\n        Ok(Some(_)) => Some(true),\n        Ok(None) => Some(false),\n        Err(_) => None,\n    }\n",
           "replace": "    match reply {\n        Ok(Some(_)) => Some(true),\n        Ok(None) => Some(false),\n        Err(_) => Some(false),\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "lookup_status",
           "category": "postcondition not satisfied"
         }
@@ -831,14 +831,14 @@
       "defect": "Clears doubt on a failed lookup.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    match status { Some(hit) => !hit, None => false }\n",
           "replace": "    match status { Some(hit) => !hit, None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "definite_miss",
           "category": "postcondition not satisfied"
         }
@@ -848,14 +848,14 @@
       "defect": "Attests comparison on a hit.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    if definite_miss(status) { compared } else { unknown }\n",
           "replace": "    compared\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "comparison",
           "category": "postcondition not satisfied"
         }
@@ -865,14 +865,14 @@
       "defect": "Reports an uncertain send as a deadline.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "    match fate {\n        Disclosure::Refusal => refusal,\n        Disclosure::Unknown => unknown,\n        Disclosure::Deadline => deadline,\n    }\n",
           "replace": "    match fate {\n        Disclosure::Refusal => refusal,\n        Disclosure::Unknown => deadline,\n        Disclosure::Deadline => deadline,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "public_reason",
           "category": "postcondition not satisfied"
         }
@@ -1222,14 +1222,14 @@
       "defect": "Reports a matching receipt as a definite miss.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "find": "Ok(Some(true)) => RetryStatus::Occupied",
           "replace": "Ok(Some(true)) => RetryStatus::Missed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
           "function": "retry_status",
           "category": "postcondition not satisfied"
         }

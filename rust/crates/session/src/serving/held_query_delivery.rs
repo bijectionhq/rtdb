@@ -15,7 +15,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_database::serving::ServingAttachment;
-use crate::connection::REOPEN_WAIT;
+use crate::attached_session::REOPEN_WAIT;
 
 pub struct HeldQueryDelivery<A: ServingAttachment> {
     monotonic: Arc<dyn bijection_effects::Monotonic>,

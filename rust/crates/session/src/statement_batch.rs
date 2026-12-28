@@ -9,7 +9,7 @@ use rtdb_plan::ControlStatement;
 use rtdb_sql::{self as sql, ExecutableSyntax};
 use rtdb_value::error::Result;
 
-use crate::{connection::SessionControl, StatementOptions};
+use crate::{session_control::SessionControl, StatementOptions};
 
 /// A grammar-checked batch whose individual statements bind when reached.
 pub struct StatementBatch<'sql>(sql::StatementBatch<'sql>);

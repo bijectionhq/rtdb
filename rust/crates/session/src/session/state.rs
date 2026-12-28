@@ -22,13 +22,11 @@ use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBod
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_history::attachment::read_selector::ReadSelector;
 use rtdb_query::{HeldJudgement, QueryAdmission};
-use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode, may_draw}, session::{AccessSettings, AutonomousTxOptions, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
+use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, placement::{CommitKey, SessionPlacement}, query_basis::QueryBasis, session_write::{OpenWrite, WriteReadMode, may_draw}, session::{AccessSettings, AutonomousTxOptions, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 use crate::portable::floor_step::lets_go;
 use end_step::{Ended, Heard as Reply, last_decision, stand_after};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(super) mod applied;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_step;
 mod phase;
@@ -36,7 +34,6 @@ mod phase;
 mod session_state_step;
 
 use phase::ReadPin;
-use super::query_basis::QueryBasis;
 use session_state_step::{
     CharacteristicsTarget, CommitAction, CommitPhase, DatabaseChangeGate, FixedPinTarget,
     KeyLookupClass, PinClockSource, PinFetchAction, ReadBasisDispatch, ReturningGate,

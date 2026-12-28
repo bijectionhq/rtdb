@@ -5,7 +5,7 @@
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
     "rust/crates/writer/src/recovery.rs",
     "rust/crates/domain/src/table_versions.rs",
-    "rust/crates/session/src/connection/write_retry.rs"
+    "rust/crates/session/src/session_write/write_retry.rs"
   ],
   "flags": [
     "--edition",
@@ -20,9 +20,9 @@
     "proof::admission_w41_step::standing_plan": "rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs",
     "proof::table_versions_w41_step::version_in_effect": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
     "proof::table_versions_w41_step::observed_erasure": "rust/crates/domain/src/table_versions/table_versions_w41_step.rs",
-    "proof::write_retry_w41_step::in_doubt_unasked": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
-    "proof::write_retry_w41_step::after_receipt": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
-    "proof::write_retry_w41_step::probe": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+    "proof::write_retry_w41_step::in_doubt_unasked": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
+    "proof::write_retry_w41_step::after_receipt": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
+    "proof::write_retry_w41_step::probe": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
     "proof::laws::votes_reach_every_earlier_batch": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_receipt_without_a_plan_blocks_a_new_choice": "verification/verus/w41_c04_steps/laws.rs",
     "proof::laws::a_repeated_order_keeps_its_first_plan": "verification/verus/w41_c04_steps/laws.rs",
@@ -125,14 +125,14 @@
       "defect": "Doubts a key again after its status was read.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "find": "pub(super) fn in_doubt_unasked(resumable: bool, asked: bool) -> bool {\n    resumable && !asked\n",
           "replace": "pub(super) fn in_doubt_unasked(resumable: bool, asked: bool) -> bool {\n    resumable\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "function": "in_doubt_unasked",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "Resolves a write again after its client read what it rests on.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "find": "(true, false) => AfterReceipt::Refuses,",
           "replace": "(true, false) => AfterReceipt::ResolvesAgain,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "function": "after_receipt",
           "category": "postcondition not satisfied"
         }
@@ -159,14 +159,14 @@
       "defect": "Reverses the distinction between the first and later resolution rounds.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "find": "in_doubt_unasked(resumable, round != 0)",
           "replace": "in_doubt_unasked(resumable, round == 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+          "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
           "function": "probe",
           "category": "postcondition not satisfied"
         }

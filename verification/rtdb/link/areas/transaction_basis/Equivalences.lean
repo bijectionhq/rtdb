@@ -1,8 +1,8 @@
 import RTDB.Link.Generated
 import RTDB.Query.ExplicitSession
 
-/-! The contracts in `session/src/capture/capture_step.rs`, `session/src/txn/basis.rs`, `session/src/connection/placed_write/found_step.rs` and
-`session/src/key_births/settle_step.rs` plus `session/src/connection/write_retry/write_retry_w41_step.rs` describe read, write and retry decisions of `RTDB.Query.ExplicitSession`. -/
+/-! The contracts in `session/src/capture/capture_step.rs`, `session/src/txn/basis.rs`, `session/src/session_write/placed_write/found_step.rs` and
+`session/src/key_births/settle_step.rs` plus `session/src/session_write/write_retry/write_retry_w41_step.rs` describe read, write and retry decisions of `RTDB.Query.ExplicitSession`. -/
 
 namespace RTDB.Link.transaction_basis
 

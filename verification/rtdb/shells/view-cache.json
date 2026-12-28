@@ -53,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/connection/open_write.rs"
+        "rust/crates/session/src/session_write/open_write.rs"
       ],
       "require": {
         "the staged read marker begins clear and is set before capture": "(?s)fn new\\(staged: PlacedWrite\\) -> Self \\{ Self \\{ staged, read: false \\} \\}.*?settled\\(self\\.staged\\.is_confirmed\\(\\), self\\.read\\).*?pub fn read_basis\\([^{}]+\\{\\s*self\\.read = true;\\s*self\\.staged\\.capture\\(timezone, search_path, floor\\)",
@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/connection/placed_write.rs"
+        "rust/crates/session/src/session_write/placed_write.rs"
       ],
       "require": {
         "the staged read reports every stop and only a fresh judgment drops its resolution": "Err\\(error\\) => staged_failure\\(\\s*cancellation\\.is_cancelled\\(\\), error\\.code == crate::errors::TRANSACTION_ATTACHMENT,\\s*error\\.code == rtdb_database::errors::REQUEST_CANCELLED,\\s*\\),\\s*\\};\\s*match resolution_basis\\(settled, came\\) \\{\\s*JudgedAt::Kept => resolved,\\s*JudgedAt::Fresh => Ok\\(FirstAttempt::None\\),\\s*\\}",
@@ -73,7 +73,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/connection/staged_write.rs"
+        "rust/crates/session/src/session_write/staged_write.rs"
       ],
       "require": {
         "the attachment projects the session floor for the private capture": "await_floor: floor\\.and_then\\(\\|floor\\| floor\\.basis_for\\(&database\\.database_id\\(\\)\\)\\)",

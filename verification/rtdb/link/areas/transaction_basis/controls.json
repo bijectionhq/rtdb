@@ -22,14 +22,14 @@
   },
   {
     "name": "a_detached_attachment_can_reopen",
-    "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
     "find": "    cancelled || detached || request_cancelled\n}",
     "replace": "    cancelled || request_cancelled\n}",
     "theorem": "link_staged_stop"
   },
   {
     "name": "a_stopped_failure_gets_a_fresh_read",
-    "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
     "find": "Came::Failed { stopped: true } => Found::Stopped,",
     "replace": "Came::Failed { stopped: true } => Found::Failed,",
     "theorem": "link_resolution_of"
@@ -71,7 +71,7 @@
   },
   {
     "name": "a_draw_opens_locally",
-    "file": "rust/crates/session/src/connection/placed_write/found_step.rs",
+    "file": "rust/crates/session/src/session_write/placed_write/found_step.rs",
     "find": "Start::New { draws: false } => WriteReadMode::Optimistic,",
     "replace": "Start::New { draws: true } => WriteReadMode::Optimistic,",
     "theorem": "link_mode_of"
@@ -155,14 +155,14 @@
   },
   {
     "name": "a_repeat_probe_forgets_the_first_lookup",
-    "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+    "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
     "find": "else { Probe::Repeat }",
     "replace": "else { Probe::First }",
     "theorem": "link_status_probe"
   },
   {
     "name": "a_shown_conflict_is_retried",
-    "file": "rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs",
+    "file": "rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs",
     "find": "} else {\n        AfterReceipt::Refuses",
     "replace": "} else {\n        AfterReceipt::ResolvesAgain",
     "theorem": "link_follows"

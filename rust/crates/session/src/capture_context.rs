@@ -5,7 +5,7 @@ use rtdb_adapter_feeds::read_files::DatabaseFiles;
 use rtdb_query::{DatabaseSnapshot, QueryAdmission, QueryDeliveryGuard};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{LogQueryCapture, QueryCapture, capture::admitted_snapshot};
+use crate::{LogQueryCapture, QueryCapture, engine_snapshot::admitted_snapshot};
 
 /// Opens the read session from its capture or the attachment's freshly admitted read. A log capture's statements each
 /// open the stored tables they scan from its admitted read; a transaction's read its snapshot with its own writes.

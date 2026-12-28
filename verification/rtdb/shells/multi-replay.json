@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/connection/write_retry.rs"
+        "rust/crates/session/src/session_write/write_retry.rs"
       ],
       "require": {
         "only a definite comparison attests a taken key, and a stopped turn sends nothing": "let \\(fate, error\\) = match outcome \\{\\s*Fated::Decided\\(receipt\\) => return Ok\\(Some\\(receipt\\)\\),\\s*Fated::Refused\\(error\\) => \\(Fate::Refused, error\\),\\s*Fated::UnknownFate \\{ recourse, evidence \\} => \\(Fate::Unknown \\{ recourse \\}, evidence\\),\\s*Fated::Transient\\(error\\) => \\(Fate::Transient, error\\),\\s*\\};\\s*match after_undecided\\(fate, cause\\(&error\\)\\) \\{\\s*Next::TakenKey => return Ok\\(None\\),\\s*Next::Stop => return Err\\(error\\),",
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/connection/write_retry.rs"
+        "rust/crates/session/src/session_write/write_retry.rs"
       ],
       "require": {
         "resumable requests stop on an uncertain status before resolution": "(?s)for round in 0\\.\\.MAX_UNREAD_RE_RESOLUTIONS \\{\\s*attempts\\.admit_attempt\\(submitting, &key, anchor, round\\)\\.await\\?;\\s*let \\(at, outcome\\) = attempts\\.send_attempt\\(submitting, &key, &mut first, fresh\\)\\.await\\?;\\s*anchor = at;\\s*if let ControlFlow::Break\\(decided\\) = finish_attempt\\(outcome, anchor, read, conflicts\\)\\? \\{\\s*return Ok\\(\\(key, decided\\)\\);\\s*\\}\\s*\\}\\s*Err\\(serialization_failure\\(\\)\\).*?async fn admit_attempt[^{]+\\{\\s*let before = match probe\\(submitting\\.key\\(\\)\\.resumable\\(\\), round\\) \\{\\s*Probe::Skip => None,\\s*Probe::First => Some\\(submitting\\.unasked\\(\\)\\),\\s*Probe::Repeat => Some\\(submitting\\.standing\\(\\)\\),\\s*\\};\\s*submitting\\.admit\\(self\\.clocks\\.wall, self\\.clocks\\.monotonic, self\\.cancellation\\)\\?;\\s*if let Some\\(before\\) = before \\{\\s*match self\\.probe_status\\(key, anchor\\)\\.await \\{\\s*step::RetryStatus::WrongKey => return Err\\(wrong_receipt\\(\\)\\),\\s*step::RetryStatus::Occupied => \\{ submitting\\.unasked\\(\\); \\}\\s*step::RetryStatus::Missed => submitting\\.missed\\(before\\),\\s*step::RetryStatus::Unknown\\(error\\) => return Err\\(error\\.with_prior_use_unknown\\(\\)\\),\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*async fn probe_status.*?let status = self\\.writer\\.tx_status_at\\(key, \\*self\\.namespace, anchor, self\\.cancellation\\)\\.await;\\s*let observed = rtdb_tx_contract::receipt_status::optional_receipt\\(status\\)\\s*\\.map\\(\\|receipt\\| receipt\\.map\\(\\|receipt\\| receipt\\.key == \\*key\\)\\);\\s*step::retry_status\\(observed\\)\\s*\\}"

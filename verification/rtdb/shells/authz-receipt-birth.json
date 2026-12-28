@@ -19,7 +19,7 @@
         "rust/crates/value/src/error/write_end.rs",
         "rust/crates/session/src/key_births.rs",
         "rust/crates/session/src/scoped_writer.rs",
-        "rust/crates/session/src/connection/write_retry.rs"
+        "rust/crates/session/src/session_write/write_retry.rs"
       ],
       "forbid": {
         "only the functions that have a key looked up answer for it": "WriteEnd::answered\\b"

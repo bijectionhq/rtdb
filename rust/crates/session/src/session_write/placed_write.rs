@@ -13,7 +13,7 @@ use rtdb_tx_contract::values::TxOp;
 use {rtdb_value::{error::{Anomaly, Result, WriteEnd}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 use tokio_util::sync::CancellationToken;
 
-use crate::connection::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, SubmitClocks, complete_write, failed_unsent};
+use crate::session_write::{ClaimedWrite, FirstAttempt, OpenWrite, ResolveAttempt, SubmitClocks, complete_write, failed_unsent};
 use crate::txn::Submitting;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;

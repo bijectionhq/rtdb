@@ -6,7 +6,7 @@ mod admission_w41_step;
 mod cut_evidence_w41_step;
 #[path = "../../../rust/crates/domain/src/table_versions/table_versions_w41_step.rs"]
 mod table_versions_w41_step;
-#[path = "../../../rust/crates/session/src/connection/write_retry/write_retry_w41_step.rs"]
+#[path = "../../../rust/crates/session/src/session_write/write_retry/write_retry_w41_step.rs"]
 mod write_retry_w41_step;
 
 mod laws;

@@ -25,13 +25,11 @@ use rtdb_storage_encoding::coord::Cut;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{logical::LogicalType, id::TableRef, value::Value}};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
+use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, query_basis::QueryBasis, session::Session, statement_read_step, PreparedSql, SharedPlans, StatementOptions};
 use arrow_step::{ArrowBinds, ArrowOpens, arrow_binds, arrow_opens};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod statement_read_step;
 
 pub use crate::delivery::{MaterializedDelivery, StatementRead};
 use crate::statement_admission::StatementAdmission;

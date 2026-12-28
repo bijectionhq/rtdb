@@ -29,7 +29,7 @@
   },
   {
     "name": "a_statement_without_a_guard_checks_its_own_delivery",
-    "file": "rust/crates/session/src/statement_read/statement_read_step.rs",
+    "file": "rust/crates/session/src/statement_read_step.rs",
     "find": "    !unguarded\n}",
     "replace": "    unguarded\n}",
     "theorem": "link_checks_own_delivery"

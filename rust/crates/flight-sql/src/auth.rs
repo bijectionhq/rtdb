@@ -5,7 +5,7 @@ use rtdb_crypto::ConnectionProof;
 use tonic::{Request, Status};
 use uuid::Uuid;
 use rtdb_grpc::login::{self, Credentials};
-use rtdb_session::{connection::{Caller, CallerOwner}, portable::SessionStateKeyring};
+use rtdb_session::{caller::{Caller, CallerOwner}, portable::SessionStateKeyring};
 use rtdb_value::error::Anomaly;
 use crate::sessions::FlightSessionKeyring;
 
