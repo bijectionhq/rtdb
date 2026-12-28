@@ -608,6 +608,49 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("plaintext-egress", law, original, (mutant,))
 
+    def test_publication_requires_the_configured_home(self):
+        for law, original, mutant in (
+            ("a live directory cannot supply a publication capability",
+             'Source::Live { .. } => None,\n            #[cfg(feature = "key-home")]',
+             'Source::Live { .. } => Some(()),\n            #[cfg(feature = "key-home")]'),
+            ("a publication borrows exactly the configured keyrings",
+             "Source::Home(rings) => Some(rings),", "Source::Home(_) => None,"),
+            ("a lease checks publication capability before touching the cache",
+             "self.require_publication()?;", ""),
+            ("a ring checks publication capability before using an identity",
+             "self.keyrings.require_publication()?;", ""),
+            ("publication ownership compares the two underlying homes",
+             "std::ptr::eq(left.lineages.home(), right.lineages.home())",
+             "std::ptr::eq(left.lineages.home(), left.lineages.home())"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
+    def test_only_absence_allows_a_secondary_lookup(self):
+        for law, original, mutant in (
+            ("only a puncture becomes a tombstone on key home reads",
+             "other => leases::ReadFailure::Other(other),", "_ => leases::ReadFailure::Punctured,"),
+            ("a lease uses the same slot classification as the primary",
+             "home_slot(secrets.home().read(&path(self.lineage)).await)", "home_slot(Ok(None))"),
+            ("only a primary absence reaches the bounded secondary lookup",
+             "leases::Held::Destroyed => return Ok(Held::Retired),", "leases::Held::Destroyed => {}"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
+    def test_pool_and_session_key_addresses(self):
+        for law, original, mutant in (
+            ("the granted directory uses the purpose and the supplied cell and pool",
+             "pool_keys_step::pool_directory(self.name, cell, pool)", "pool_keys_step::pool_directory(self.name, pool, cell)"),
+            ("the generation path uses that directory and the entire decimal version",
+             "&version.to_string()", "&(version as u32).to_string()"),
+            ("session keys use the session purpose",
+             "PoolKeys::new(&SESSION_STATE,", "PoolKeys::new(&crate::pool_keys::POOL_SIGNER,"),
+            ("session stage widens the generation and forwards the same operation",
+             "self.keys.stage(u64::from(id))", "self.keys.open(u64::from(id))"),
+            ("session open widens the generation and forwards the same operation",
+             "self.keys.open(u64::from(id))", "self.keys.stage(u64::from(id))"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
     def test_a_key_is_taken_only_for_its_place(self):
         for law, original, mutant in (
             ("a stored token key is taken only as the generation of its name",
