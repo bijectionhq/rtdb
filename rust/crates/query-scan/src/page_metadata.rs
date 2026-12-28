@@ -34,7 +34,7 @@ use crate::{RowVisibility, page_skip::{Seen, SkipTest, all, any, holds_every_row
 
 #[cfg(test)]
 pub(crate) const TENANT: &str = "tenant";
-pub(crate) const COL_UNITS: &str = "_units";
+pub(crate) const COL_UNITS: &str = rtdb_storage_encoding::key_id::UNITS;
 
 /// How far, in seconds, a session zone can move a date or local timestamp from a zoned one: it becomes an instant at one
 /// of the zone's offsets, and each offset is at most eighteen hours.
