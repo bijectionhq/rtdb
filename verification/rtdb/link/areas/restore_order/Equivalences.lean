@@ -25,13 +25,12 @@ theorem link_same_reading (stored : Option (Option Int)) (selected : Option Int)
 
 def orderOf : OrderedRestore.Order → RestoreOrder
   | .nothing => .Nothing
-  | .stamp => .Stamp
   | .rewind cap => .Rewind cap
   | .unrooted => .Unrooted
 
-theorem link_order (cut head : Nat) (custody rooted : Bool) :
-    order cut head custody rooted = orderOf (OrderedRestore.order cut head custody rooted) := by
-  by_cases reaches : head ≤ cut <;> cases custody <;> cases rooted <;>
+theorem link_order (cut head : Nat) (rooted : Bool) :
+    order cut head rooted = orderOf (OrderedRestore.order cut head rooted) := by
+  by_cases reaches : head ≤ cut <;> cases rooted <;>
     simp [order, OrderedRestore.order, orderOf, reaches]
 
 theorem link_restore_target_spec (own : Bool) (cap head floor : Nat) (undone sameTime : Bool) :

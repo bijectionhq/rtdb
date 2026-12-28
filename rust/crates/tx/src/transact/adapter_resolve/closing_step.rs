@@ -1,4 +1,4 @@
-//! Publication lifetime and the start of the erase deadline.
+//! Publication lifetime at the grant time.
 
 #![allow(unexpected_cfgs)]
 
@@ -7,6 +7,17 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: erase_admission = RTDB.Writer.EraseAdmission.legLive
+pub open spec fn is_leg_live_spec(expiry: Option<i64>, grant: Option<i64>) -> bool {
+    match expiry {
+        None => true,
+        Some(limit) => match grant {
+            Some(tick) => tick < limit,
+            None => false,
+        },
+    }
+}
 
 } // verus!
 

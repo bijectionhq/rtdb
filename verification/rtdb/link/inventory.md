@@ -415,7 +415,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`epoch_step`](areas/epoch_step/Equivalences.lean) | `link_advances_catalog`, `link_advances_erasure`, `link_advances_table`, `link_raise`, `link_change_of`, `link_unnamed`, `link_stages`, `link_ledger_of`, `link_entry_of`, `link_erasing`, `link_passes_a_suspension` |
 | [`equal_columns`](areas/equal_columns/Equivalences.lean) | `link_relabel`, `link_implies` |
 | [`erase_acknowledgement`](areas/erase_acknowledgement/Equivalences.lean) | `link_in_reserve`, `link_before_reserve_spec`, `link_leaves_room` |
-| [`erase_admission`](areas/erase_admission/Equivalences.lean) | `link_agrees_spec`, `link_resolution_deadline_spec`, `link_is_leg_live_spec`, `link_runs_from_spec`, `link_names_member_spec`, `link_in_namespace_spec`, `link_replay_receipt_spec`, `link_unique_resolution`, `link_resolution_receipt`, `link_resolution_metadata`, `link_takes_models` |
+| [`erase_admission`](areas/erase_admission/Equivalences.lean) | `link_agrees_spec`, `link_resolution_deadline_spec`, `link_is_leg_live_spec`, `link_names_member_spec`, `link_in_namespace_spec`, `link_replay_receipt_spec`, `link_unique_resolution`, `link_resolution_receipt`, `link_resolution_metadata`, `link_takes_models` |
 | [`erase_mark`](areas/erase_mark/Equivalences.lean) | `link_reaches`, `link_passes`, `link_tells`, `link_honest`, `link_enters`, `link_numbers`, `link_own_told`, `link_silent_erase` |
 | [`erase_notice`](areas/erase_notice/Equivalences.lean) | `link_shows`, `link_may_hold`, `link_may_reach` |
 | [`erase_only`](areas/erase_only/Equivalences.lean) | `link_erasure` |
