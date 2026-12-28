@@ -4,7 +4,7 @@
       "paths": ["rust/crates/outbound/src/binding.rs"],
       "require": {
         "each export uses an exact origin without metadata": "let endpoint = InfrastructureEndpoint::new\\(&settings\\.url, settings\\.anchors\\)\\?;\\s*let scope = Infrastructure::new\\(Arc::clone\\(network\\), vec!\\[endpoint\\], None\\)\\?;",
-        "the posted URI and limits come from the binding": "\\*request\\.uri_mut\\(\\) = self\\.uri\\.clone\\(\\);[\\s\\S]*?self\\.client\\.stream\\(request, self\\.timeout, MAX_EXPORT_RESPONSE\\)"
+        "the posted URI and limits come from the binding": "\\*request\\.method_mut\\(\\) = http::Method::POST;\\s*\\*request\\.uri_mut\\(\\) = self\\.uri\\.clone\\(\\);\\s*request\\.headers_mut\\(\\)\\.insert\\(CONTENT_TYPE, http::HeaderValue::from_static\\(content_type\\)\\);\\s*self\\.client\\.send\\(request, self\\.timeout, MAX_EXPORT_RESPONSE\\)\\.await"
       }
     },
     {

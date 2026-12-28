@@ -954,6 +954,11 @@ class SystemShellTests(ShellCase):
 
     def test_otlp_binds_each_destination_once_and_reuses_the_port(self):
         for law, original, mutant in (
+            ("the posted URI and limits come from the binding",
+             "*request.uri_mut() = self.uri.clone();", "*request.uri_mut() = Uri::default();"),
+            ("the posted URI and limits come from the binding",
+             "self.client.send(request, self.timeout, MAX_EXPORT_RESPONSE)",
+             "self.client.send(request, self.timeout, NonZeroUsize::MAX)"),
             ("each metric destination binds its configured endpoint on the process network",
              "binding::bind(endpoint, network, memory)", "binding::bind(endpoint, &other, memory)"),
             ("server composition binds the configured trace endpoint before opening the exporter",
