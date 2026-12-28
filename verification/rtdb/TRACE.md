@@ -1725,7 +1725,7 @@ The table says what is registered. A run record says what passed.
 | [`spatial_declaration`](../verus/spatial_declaration/area.json) | 9 | 7 | `rust/crates/format-keys/src/spatial_index_spec/frame.rs` |
 | [`spatial_key`](../verus/spatial_key/area.json) | 40 | 26 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |
 | [`spill_frames`](../verus/spill_frames/area.json) | 4 | 3 | `rust/crates/query-operators/src/spill_frames.rs` |
-| [`sql_calls`](../verus/sql_calls/area.json) | 26 | 34 | `rust/crates/lang/src/call_id.rs`, `rust/crates/lang/src/scalar_id.rs`, `rust/crates/plan/src/relation/aggregate_op.rs`, `rust/crates/sql/src/expression/call_step.rs` |
+| [`sql_calls`](../verus/sql_calls/area.json) | 30 | 40 | `rust/crates/lang/src/aggregate/spatial.rs`, `rust/crates/lang/src/call_id.rs`, `rust/crates/lang/src/scalar_id.rs`, `rust/crates/plan/src/relation/aggregate_op.rs`, `rust/crates/sql/src/expression/call_step.rs` |
 | [`sql_ident`](../verus/sql_ident/area.json) | 36 | 35 | `rust/crates/sql-ident/src/lexicon.rs`, `rust/crates/sql-ident/src/qualified.rs`, `rust/crates/sql-ident/src/quoting.rs`, `rust/crates/sql-ident/src/unquoted.rs`, `rust/crates/sql-syntax/src/lexer/lexer_step.rs` |
 | [`sql_infix`](../verus/sql_infix/area.json) | 9 | 14 | `rust/crates/sql-syntax/src/infix.rs`, `rust/crates/sql-syntax/src/precedence.rs`, `rust/crates/sql/src/infix_step.rs` |
 | [`sql_key_order`](../verus/sql_key_order/area.json) | 11 | 8 | `rust/crates/format-keys/src/ordered_index_key/family.rs`, `rust/crates/scalar/src/float_bits.rs` |
