@@ -82,6 +82,10 @@ impl Standing {
 /// Whether two shown answers are equal.
 pub(super) type Equals<A> = spec_fn(A, A) -> bool;
 
+pub(super) open spec fn shown_equal<A, S: Fn(&A, &A) -> bool>(same: S) -> Equals<A> {
+    |a: A, b: A| same.ensures((&a, &b), true)
+}
+
 /// The group shows the same as before.
 pub(super) open spec fn unmoved<K, A>(step: Move<'_, K, A>, equal: Equals<A>) -> bool {
     match step.before {
@@ -231,14 +235,13 @@ pub(super) fn staged<'a, K, A, E, Stage: Fn(&K) -> Result<(Option<A>, bool), E>>
 /// The deltas that lead from what `shown` says of each updated group to its update. `same` says whether two shown answers
 /// are equal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(equal): Ghost<Equals<A>>
     requires
         forall|key: &K| #[trigger] call_requires(shown, (key,)),
         forall|a: &A, b: &A| #[trigger] same.requires((a, b)),
-        forall|a: &A, b: &A, said: bool| #[trigger] same.ensures((a, b), said) ==> said == equal(*a, *b),
+        forall|a: &A, b: &A, said: bool| #[trigger] same.ensures((a, b), said) ==> said == shown_equal(same)(*a, *b),
     ensures
         out matches Ok(deltas) ==> exists|moves: Seq<Move<'a, K, A>>|
-            #[trigger] leads(shown, updates@, moves) && deltas@ == told(moves, equal),
+            #[trigger] leads(shown, updates@, moves) && deltas@ == told(moves, shown_equal(same)),
 ))]
 pub(super) fn changes<'a, K, A, E, Now: Fn(&K) -> Result<Option<&'a A>, E>, S: Fn(&A, &A) -> bool>(
     updates: &'a [Update<'a, K, A>], shown: Now, same: S,
@@ -268,7 +271,7 @@ pub(super) fn changes<'a, K, A, E, Now: Fn(&K) -> Result<Option<&'a A>, E>, S: F
     }
     #[cfg(verus_keep_ghost)]
     proof! { assert(updates@.take(at as int) =~= updates@); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(equal)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(shown_equal(same))))]
     let told = deltas(&moves, same);
     Ok(told)
 }

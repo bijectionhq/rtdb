@@ -51,6 +51,14 @@ pub open spec fn legal(plan: Seq<usize>, prerequisites: Seq<u8>) -> bool {
 pub(crate) type Fits<T> = spec_fn(T) -> bool;
 pub(crate) type Equals<T> = spec_fn(T, T) -> bool;
 
+pub(super) open spec fn accepted<T, F: Fn(&T) -> bool>(fits: F) -> Fits<T> {
+    |item: T| fits.ensures((&item,), true)
+}
+
+pub(super) open spec fn equivalent<T, S: Fn(&T, &T) -> bool>(same: S) -> Equals<T> {
+    |a: T, b: T| same.ensures((&a, &b), true)
+}
+
 /// No two of `items` are the same.
 pub(crate) open spec fn distinct<T>(items: Seq<T>, same: Equals<T>) -> bool {
     forall|i: int, j: int| 0 <= i < j < items.len() ==> !same(#[trigger] items[i], #[trigger] items[j])
@@ -143,17 +151,21 @@ pub fn order_fault(plan: &[usize], prerequisites: &[u8]) -> Option<OrderFault> {
 /// Whether a list of rejected alternatives is one that a receipt may carry: at most `most`, each of which `fits`, and none
 /// of them twice.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(fit): Ghost<Fits<T>>, Ghost(equal): Ghost<Equals<T>>
     requires
         forall|item: &T| #[trigger] fits.requires((item,)),
-        forall|item: &T, said: bool| #[trigger] fits.ensures((item,), said) ==> said == fit(*item),
+        forall|item: &T, said: bool| #[trigger] fits.ensures((item,), said) ==> said == accepted(fits)(*item),
         forall|a: &T, b: &T| #[trigger] same.requires((a, b)),
-        forall|a: &T, b: &T, said: bool| #[trigger] same.ensures((a, b), said) ==> said == equal(*a, *b),
+        forall|a: &T, b: &T, said: bool| #[trigger] same.ensures((a, b), said) ==> said == equivalent(same)(*a, *b),
     ensures
-        out == (items@.len() <= most && (forall|i: int| 0 <= i < items@.len() ==> fit(#[trigger] items@[i]))
-            && distinct(items@, equal)),
+        out == (items@.len() <= most && (forall|i: int| 0 <= i < items@.len() ==> accepted(fits)(#[trigger] items@[i]))
+            && distinct(items@, equivalent(same))),
 ))]
 pub(super) fn may_list<T, F: Fn(&T) -> bool, S: Fn(&T, &T) -> bool>(items: &[T], most: usize, fits: F, same: S) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost fit = accepted(fits);
+        let ghost equal = equivalent(same);
+    }
     if items.len() > most {
         return false;
     }

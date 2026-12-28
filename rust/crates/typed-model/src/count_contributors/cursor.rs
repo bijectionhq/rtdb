@@ -140,6 +140,10 @@ pub(super) fn spend(remaining: u64, cost: u64) -> Option<u64> {
 verus! {
 pub type Measure<T, E> = spec_fn(T) -> Result<u64, E>;
 
+pub open spec fn charge_of<T, E, M: Fn(&T) -> Result<u64, E>>(measure: M) -> Measure<T, E> {
+    |item: T| choose|value: Result<u64, E>| #[trigger] measure.ensures((&item,), value)
+}
+
 /// Consume successive measured occurrences. The first failing measurement
 /// is observable only if the occurrence limit has not already stopped us.
 pub open spec fn measured<T, E>(
@@ -164,13 +168,12 @@ pub open spec fn measured<T, E>(
 /// Measure before allocating the projected page. Return the number of
 /// occurrences and their single charge, or refuse an oversized first row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(cost): Ghost<Measure<T, E>>
     requires
         forall|item: &T| #[trigger] measure.requires((item,)),
         forall|item: &T, value: Result<u64, E>| #[trigger] measure.ensures((item,), value)
-            ==> cost(*item) == value,
+            ==> charge_of(measure)(*item) == value,
     ensures
-        out == measured(rows@, cost, limit, limit, 0),
+        out == measured(rows@, charge_of(measure), limit, limit, 0),
         out matches Ok(Some((taken, bytes))) ==> (
             taken <= rows@.len() && taken <= PAGE_OCCURRENCES && bytes <= limit
             && (taken == 0 <==> rows@.len() == 0)
@@ -180,6 +183,8 @@ pub fn fill<T, E, M>(rows: &[T], limit: u64, measure: M) -> Result<Option<(usize
 where
     M: Fn(&T) -> Result<u64, E>,
 {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost cost = charge_of(measure); }
     let mut remaining = limit;
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -214,13 +219,12 @@ where
 /// sender checks its frames against their charge with it and the receiver
 /// checks the frames it was sent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(cost): Ghost<Measure<T, E>>
     requires
         forall|item: &T| #[trigger] measure.requires((item,)),
         forall|item: &T, value: Result<u64, E>| #[trigger] measure.ensures((item,), value)
-            ==> cost(*item) == value,
+            ==> charge_of(measure)(*item) == value,
     ensures
-        out == match measured(rows@, cost, limit, limit, 0) {
+        out == match measured(rows@, charge_of(measure), limit, limit, 0) {
             Ok(Some((taken, bytes))) => if taken == rows@.len() { Some(bytes) } else { None },
             _ => None,
         },
@@ -229,8 +233,6 @@ pub(super) fn whole<T, E, M>(rows: &[T], limit: u64, measure: M) -> Option<u64>
 where
     M: Fn(&T) -> Result<u64, E>,
 {
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(cost) }
     let filled = fill(rows, limit, measure);
     match filled {
         Ok(Some((taken, bytes))) => if taken == rows.len() { Some(bytes) } else { None },
@@ -247,6 +249,14 @@ pub enum End {
 #[cfg(verus_keep_ghost)]
 verus! {
 pub type Projection<T> = spec_fn(T) -> Coordinate;
+
+/// Only the bytes and valid start identify a coordinate, regardless of vector capacity.
+pub open spec fn coordinate_of<T, P: Fn(&T) -> (Vec<u8>, i64)>(position: P) -> Projection<T> {
+    |item: T| {
+        let value = choose|value: (Vec<u8>, i64)| #[trigger] position.ensures((&item,), value);
+        (value.0@, value.1)
+    }
+}
 
 pub open spec fn previous(prior: Option<(&[u8], i64)>) -> Option<Coordinate> {
     match prior {
@@ -275,20 +285,19 @@ pub open spec fn ordered<T>(
 /// Check the payload that will leave the process, including the boundary
 /// with the previous page. Only its last actual coordinate may be echoed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Projection<T>>
     requires
         forall|item: &T| #[trigger] position.requires((item,)),
         forall|item: &T, value: (Vec<u8>, i64)| #[trigger] position.ensures((item,), value)
-            ==> project(*item) == (value.0@, value.1),
+            ==> coordinate_of(position)(*item) == (value.0@, value.1),
     ensures
         !(out is Invalid) <==> (
-            ordered(previous(prior), page@, project, page@.len() as int)
+            ordered(previous(prior), page@, coordinate_of(position), page@.len() as int)
             && if more { 0 < page@.len() && delivered + page@.len() < count }
                 else { delivered + page@.len() == count }
         ),
         out is Complete ==> !more,
         out matches End::More(key, start, n) ==> (
-            more && page@.len() > 0 && (key@, start) == project(page@.last())
+            more && page@.len() > 0 && (key@, start) == coordinate_of(position)(page@.last())
             && n as int == delivered + page@.len() && delivered < n < count
         ),
 ))]
@@ -298,6 +307,8 @@ pub fn finish<T, P>(
 where
     P: Fn(&T) -> (Vec<u8>, i64),
 {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost project = coordinate_of(position); }
     let Some(end) = through(count, delivered, page.len() as u64, more) else { return End::Invalid };
     let mut last: Option<(Vec<u8>, i64)> = None;
     let mut i = 0usize;
@@ -380,12 +391,11 @@ pub closed spec fn admitted<T>(
 /// Check a projected page against the sender's boundary rules. The reader
 /// separately checks each row's eligibility and the original selection.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(project): Ghost<Projection<T>>
     requires
         forall|item: &T| #[trigger] position.requires((item,)),
         forall|item: &T, value: (Vec<u8>, i64)| #[trigger] position.ensures((item,), value)
-            ==> project(*item) == (value.0@, value.1),
-    ensures out == admitted(count, after, page@, next, project),
+            ==> coordinate_of(position)(*item) == (value.0@, value.1),
+    ensures out == admitted(count, after, page@, next, coordinate_of(position)),
 ))]
 pub fn admits_page<T, P>(
     count: u64, after: Option<&Position>, page: &[T], next: Option<&Position>, position: P,
@@ -399,8 +409,6 @@ where
         None => (None, None),
     };
     let Some(delivered) = initial(count, reported) else { return false };
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(project) }
     let end = finish(count, delivered, prior, page, next.is_some(), position);
     match (end, next) {
         (End::Complete, None) => true,
