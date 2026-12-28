@@ -453,7 +453,6 @@ pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(Writ
 }
 
 fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry> {
-    use rtdb_fold_persisted::history::custody_edep::{CustodyEdep, EdepHeadRestore};
     use rtdb_history::admission::SchemaAdmitted;
 
     if !entry.all_in(SectionFamily::qualifies_genesis) {
@@ -464,9 +463,6 @@ fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry
     }
     // Only a fork can owe the census of an inherited cut.
     if !forked && entry.section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME).is_some() {
-        return Err(invalid_genesis());
-    }
-    if EdepHeadRestore::read(entry)?.is_some() != entry.section(CustodyEdep::NAME).is_some() {
         return Err(invalid_genesis());
     }
     Ok(entry.clone())
@@ -765,7 +761,7 @@ fn router_taint(effect: &Effect, models: &std::collections::BTreeSet<&rtdb_value
 /// step), or an effect that does ([`effects_commit_beyond_erasure`]); its request is decoded only when an
 /// effect would otherwise commit, and one that does not decode derives nothing, so the record commits.
 fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
-    if tx.metadata().has_non_staging_edits() || tx.custody_edep().is_some() {
+    if tx.metadata().has_non_staging_edits() {
         return true;
     }
     if tx.staging_settlement().is_some()
@@ -983,7 +979,7 @@ mod tests {
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let empty = AdmittedSchemas::default();
         let admitted = empty.apply(empty.lazy_admissions_for(&inventory, |_| true)?.unwrap(), &inventory)?;
-        let admission = admitted.repeat_for_birth(&["rtdb.fold.CustodyEdep", "rtdb.fold.CustodyEdepHistory"])?;
+        let admission = admitted.repeat_for_birth(&[<rtdb_fold_persisted::history::GlobalGenerations as rtdb_storage_encoding::schema::Schema>::NAME])?;
         let mut sections = base.sections().to_vec();
         sections.push(Framed::encode(&admission)?);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::aligned(4), digest: [0; 32] };
@@ -1001,26 +997,6 @@ mod tests {
             panic!("a plain genesis carries no admission");
         };
         assert!(sections.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn stamped_head_genesis_keeps_its_birth_and_one_cover() -> Result<()> {
-        use rtdb_fold_persisted::history::custody_edep::{EdepHeadRestore};
-
-        let database = uuid::Uuid::from_u128(17);
-        let epoch = WriterEpoch(2);
-        let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
-            coordinates: FrameCoordinates::default(),
-            birth: Birth::Created { database: database.into(), writer_epoch: epoch, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])) }, digest: [0; 32],
-        };
-        let order = EdepHeadRestore { cut: Version(0), retry_digest: [7; 32] };
-        let cover = 0;
-        let body = decode_body(&order.entry(cover.clone())?.encode()?, &header, Lsn(1))?;
-        assert!(agrees_with_header(database, 1, epoch, &body, &header, rtdb_log::segment_log::commitment::OpeningPurpose::Read, |_| unreachable!())?);
-        let OpenedBody::Created(sections) = body else { panic!("expected the signed birth") };
-        assert_eq!(EdepHeadRestore::read(&sections)?, Some((order, cover)));
-        assert!(decode_body(&HistoryEntry::single(&order)?.encode()?, &header, Lsn(1)).is_err());
         Ok(())
     }
 

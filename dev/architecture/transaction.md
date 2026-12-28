@@ -165,9 +165,6 @@ Scoped sessions refuse `SET AWAIT_TOKEN` and the progress forms of `SHOW` before
 Their own transaction floor stays private and only unrestricted sessions can import or export a progress floor.
 The SQL metrics relations return database-labelled timers, gauges and counters only for the session's database.
 
-A client can bind an erasure dependency stamp to an ordered decision.
-The canonical request and retry fingerprint commit to the stamp.
-The owner transaction writes a `CustodyEdep` section alongside its row effects, and replay checks it against the request and the effects.
 The application batch has a field for dated unit mint evidence, for the gated retirement of `spec/erasure.allium`.
 No writer fills it and no decision reads it yet.
 Opening a batch that carries it checks it as follows.
@@ -990,7 +987,7 @@ The commit's footprint does not grow, so Bijection should read this row with `re
 `rtdb-tx-contract` holds what crosses to a caller: requests, valid time, premises, retry keys, write intents, receipts and refusals.
 `rtdb-tx` separates leaf transaction values, canonical request and refusal codecs, typed and SQL index settlement, and ordered decision and replay into an acyclic module graph aligned with `Resolve -> Log -> Apply`.
 
-- `record_effect`, `text_erase`, and `model` own independently constructible transaction values: row and catalog effects, admissions, window grants, guarded writes, and client-admission and custody-edep fingerprint bindings.
+- `record_effect`, `text_erase`, and `model` own independently constructible transaction values: row and catalog effects, admissions, window grants, guarded writes, and client-admission fingerprint bindings.
 - `family` owns canonical and recorded request, fence, typed-payload, and adapter-refusal encodings over `model` without importing `transact` or `adapter`.
 - `ledger`, `time_window`, and `typed` consume those leaf values and codecs without calling back into `transact` or `index_derive`.
 - `index_derive` derives SQL and text-epoch index updates using shared primitives from `typed::derive`, while `index_settlement` composes typed and SQL index derivation and erased-corpus republication over one ordered predecessor.

@@ -474,7 +474,7 @@ impl Seats {
     /// Pins the parent checkpoint and publishes the child root without copying row data.
     pub(super) async fn fork_root(
         &self, parent: Db, child: Db, cut_position: u64, window: Option<Duration>,
-        custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms,
+        terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<RootImage> {
         let observed = self.observe(parent).await?.ok_or_else(no_head)?;
         let log = self.log(parent);
@@ -488,7 +488,7 @@ impl Seats {
         let fixed_parent = fork_step::fork_parent_uses_fixed_head(moving, ended).then_some(&observed);
         let cold = self.ordinary_fork_image(parent, child, ForkFrom::Position(cut_position), window, fixed_parent, terms).await
             .inspect_err(|refused| self.report_refused_fork(parent, refused))?;
-        self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?).await
+        self.publish_birth_root(parent, child, cold).await
     }
 
     /// The signed birth `child`'s head carries, once it has one.

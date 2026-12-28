@@ -13707,7 +13707,6 @@ rust/crates/fold-core/src/erasure/dependency.rs	unresolved_digest	shell	reads th
 rust/crates/fold-core/src/erasure/dependency.rs	withheld	shell	passes the WITHHELD tag to reserved
 rust/crates/fold-core/src/erasure/dependency.rs	withheld_digest	shell	reads the cached WITHHELD unit digest
 rust/crates/fold-core/src/erasure/mask.rs	add	shell	thin erasure-mask shell over verified mask_step and erasure steps
-rust/crates/fold-core/src/erasure/mask.rs	admitted_custody_edeps	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	affected_rows	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	ancestor_read_through_entry	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	applied_ledger_mark	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -13728,7 +13727,6 @@ rust/crates/fold-core/src/erasure/mask.rs	closure_evidence	shell	hashes the reti
 rust/crates/fold-core/src/erasure/mask.rs	closure_revision	shell	hashes the read fingerprint and how far each ledger was retired, once
 rust/crates/fold-core/src/erasure/mask.rs	collect_rows_erased_above	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	contains	shell	thin erasure-mask shell over verified mask_step and erasure steps
-rust/crates/fold-core/src/erasure/mask.rs	custody_edep	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	dependents	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	due_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	earliest_missed	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -13748,7 +13746,6 @@ rust/crates/fold-core/src/erasure/mask.rs	first_resolution	shell	thin erasure-ma
 rust/crates/fold-core/src/erasure/mask.rs	for_family_resolution_reads	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	has_closed_units	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	has_inherited_unit_masks	shell	thin erasure-mask shell over verified mask_step and erasure steps
-rust/crates/fold-core/src/erasure/mask.rs	hash_custody_edeps	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	held	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	hides	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	hold_erase_at	shell	thin erasure-mask shell over verified mask_step and erasure steps
@@ -13784,7 +13781,6 @@ rust/crates/fold-core/src/erasure/mask.rs	read_fingerprint	shell	thin erasure-ma
 rust/crates/fold-core/src/erasure/mask.rs	read_own_through	shell	drops the stamp and records how far the own ledger was read
 rust/crates/fold-core/src/erasure/mask.rs	read_through	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	record_boundaries	shell	thin erasure-mask shell over verified mask_step and erasure steps
-rust/crates/fold-core/src/erasure/mask.rs	record_custody_edep	shell	drops the stamp and keeps the further dependency by join_step::note
 rust/crates/fold-core/src/erasure/mask.rs	record_part	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	resolution_parts	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	resolve	shell	drops the stamp and keeps the earlier resolution by join_step::note
@@ -14459,7 +14455,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	roots_prefix_key	shell	gives bac
 rust/crates/fold-persisted/src/durable_roots.rs	sealed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	select_image	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	select_listed	shell	Walks one publication range chosen by keep_searching and offers only admitted images to RootSearch.
-rust/crates/fold-persisted/src/durable_roots.rs	set_birth_custody_edep	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	store_object	shell	Writes the named bytes and checks the child's register again if admission or claims closed.
 rust/crates/fold-persisted/src/durable_roots.rs	stored	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	stored_bytes	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
@@ -14474,7 +14469,6 @@ rust/crates/fold-persisted/src/durable_roots.rs	unsound_catalog	shell	gives each
 rust/crates/fold-persisted/src/durable_roots.rs	valid_time	shell	gives back what `exact` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	version_line	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	window_micros	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
-rust/crates/fold-persisted/src/durable_roots.rs	with_birth_custody_edep	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	withdrawn	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	bytes	shell	writes the tag_of a basis and its checkpoint
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	read	shell	reads the checkpoint behind the tag that stated_by names
@@ -14637,7 +14631,6 @@ rust/crates/fold-persisted/src/head.rs	with_lineage_erasures	shell	makes the sam
 rust/crates/fold-persisted/src/head.rs	with_live_registry	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	with_meta	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	with_registry	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
-rust/crates/fold-persisted/src/head.rs	with_restored_custody_edep	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	with_snapshot	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head.rs	with_staged_allocations	shell	gives back what `catalog`, `with_allocations_of`, `snapshot`, `table_catalog` answer for its own arguments and fields
 rust/crates/fold-persisted/src/head.rs	with_statistics_of	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
@@ -14790,24 +14783,6 @@ rust/crates/fold-persisted/src/history/cold_archive.rs	try_decode	shell	Checks i
 rust/crates/fold-persisted/src/history/cold_archive.rs	with_table_archive	shell	Validates a root and applies the retention decision to the copied map.
 rust/crates/fold-persisted/src/history/compared.rs	differences	shell	walks the sections or holds of two heads and tells each by verified compared_step::told_as and window_moved
 rust/crates/fold-persisted/src/history/compared.rs	unlike	shell	names the entries that two maps do not share alike
-rust/crates/fold-persisted/src/history/custody_edep.rs	admitted	shell	names the two families; `including` adds the ones that lack
-rust/crates/fold-persisted/src/history/custody_edep.rs	encode	shell	3 functions of this name, each: puts each value in the field that names it; every field is written and none has a default
-rust/crates/fold-persisted/src/history/custody_edep.rs	entry	shell	encodes the two sections of a stamped restore side by side
-rust/crates/fold-persisted/src/history/custody_edep.rs	fold_custody_edep	shell	Forwards the stamped head version and dependency to join_edep_at
-rust/crates/fold-persisted/src/history/custody_edep.rs	join_at	shell	enters a stamp exactly when `enters` says so
-rust/crates/fold-persisted/src/history/custody_edep.rs	join_edep_at	shell	Admits both custody schemas before joining the stamp at the supplied owner version
-rust/crates/fold-persisted/src/history/custody_edep.rs	past_cut	shell	puts one fixed error code and its text together; its caller has already refused
-rust/crates/fold-persisted/src/history/custody_edep.rs	read	shell	hands on the section and requires the dependency beside it
-rust/crates/fold-persisted/src/history/custody_edep.rs	refusal	shell	gives each refusal of `enters` its text
-rust/crates/fold-persisted/src/history/custody_edep.rs	require_through	shell	gives back what `ends_by` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history/custody_edep.rs	rewind	shell	rewinds a line that `ends_by` refuses; a line that ends by the cap stays as it is
-rust/crates/fold-persisted/src/history/custody_edep.rs	through	shell	makes the same change on a copy: `rewind` with its own arguments
-rust/crates/fold-persisted/src/history/custody_edep.rs	trim_below	shell	trims a line that `trims` names; its contract says that the other lines keep every entry
-rust/crates/fold-persisted/src/history/custody_edep.rs	try_decode	shell	Decodes required fields and accepts only strict_increase observations in a nonempty history
-rust/crates/fold-persisted/src/history/custody_edep.rs	with_custody_edep	shell	makes the change of `fold_custody_edep` on a copy
-rust/crates/fold-persisted/src/history/custody_edep.rs	with_edep_at	shell	makes the change of `join_edep_at` on a copy, and none without a stamp
-rust/crates/fold-persisted/src/history/custody_edep.rs	with_edep_at_birth	shell	has one arm for each answer of `at_birth`
-rust/crates/fold-persisted/src/history/custody_edep.rs	with_stamped_restore_head	shell	Advances the cut, admits the restore schema and follows the restore_stamp disposition
 rust/crates/fold-persisted/src/history/decided_through.rs	encode	shell	maps the missing payload of an unknown version to the checkpoint refusal
 rust/crates/fold-persisted/src/history/decided_through.rs	fold_decided	shell	passes the cut version and optional SectionFamily answer classification to fold_family
 rust/crates/fold-persisted/src/history/decided_through.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
@@ -33435,7 +33410,6 @@ rust/crates/tx/src/family/request.rs	row_of	shell	assembles protobuf row and bra
 rust/crates/tx/src/family/request.rs	side_index	shell	writes each field of a side index into its own field
 rust/crates/tx/src/family/request.rs	side_index_of	shell	reads each field of a side index and refuses one that was left out
 rust/crates/tx/src/family/request.rs	split_anchor	shell	wraps or opens a request prefix with its typed field and payload
-rust/crates/tx/src/family/request.rs	split_custody_edep	shell	wraps or opens a request prefix with its typed field and payload
 rust/crates/tx/src/family/request.rs	split_fence_lineage	shell	wraps or opens a request prefix with its typed field and payload
 rust/crates/tx/src/family/request.rs	structure_kind	shell	names the wire kind of each declaration that carries a definition
 rust/crates/tx/src/family/request.rs	structure_of	shell	reads the kinds that structure_kind writes and hands on the others
@@ -33446,7 +33420,6 @@ rust/crates/tx/src/family/request/recorded.rs	answered_arm	shell	gives each kept
 rust/crates/tx/src/family/request/recorded.rs	arm	shell	puts each value in the field that names it
 rust/crates/tx/src/family/request/recorded.rs	body_of	shell	kept_arm::arm_of decides which operations are kept
 rust/crates/tx/src/family/request/recorded.rs	commitments	shell	takes the commitment of the kept arm from the arm
-rust/crates/tx/src/family/request/recorded.rs	custody_edep	shell	splits the prefix off
 rust/crates/tx/src/family/request/recorded.rs	decode	shell	recorded_step::custody_stands decides; the record must encode to its own bytes
 rust/crates/tx/src/family/request/recorded.rs	encode	shell	puts each value in the field that names it
 rust/crates/tx/src/family/request/recorded.rs	erased_only	shell	recorded_step::applied_alone and submit::erases_only decide
@@ -33715,7 +33688,6 @@ rust/crates/tx/src/log_entry.rs	tx_continuing_hints	shell	thin log-entry framing
 rust/crates/tx/src/model.rs	adapter_needs_reads	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	admits_fence_writes	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	assigned_at	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
-rust/crates/tx/src/model.rs	bind_custody_edep_fingerprint	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	branch_has_if_absent_put	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	claims	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
 rust/crates/tx/src/model.rs	decide_append	shell	Transaction model value/error/fingerprint wrapper delegating decision predicates to model_step, submission, effects, effect_use, granted, identity, and receipt
@@ -34722,53 +34694,11 @@ rust/crates/tx/src/transact/ended_labels.rs	redeclares_labels	shell	Compares eac
 rust/crates/tx/src/transact/ended_labels.rs	taking	shell	Gives each kind of effect its Taking.
 rust/crates/tx/src/transact/ended_labels.rs	tell_unread	shell	Names the unknown label where a column of labels was not decoded.
 rust/crates/tx/src/transact/ended_labels.rs	unknown_label	shell	Copies the reserved UNKNOWN_LABEL bytes of the fold into the batch.
-rust/crates/tx/src/transact/entry.rs	addressed_table	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	carries_application_events	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	check_custody_edep	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	check_custody_edep_binding	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	check_erasure_marker_effects	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	check_no_orphan_qualifiers	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	check_owed_effects	shell	Counts rows owed and passes the adapter frame and closure facts to entry_step::rows_owed_admitted.
-rust/crates/tx/src/transact/entry.rs	check_owner_sections	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	decision_commitment	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	decision_outcome	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	encode	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	encode_aux_sections	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	encode_primary_sections	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	encode_tx_entry	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	entry	shell	passes the transaction and the sections to encode_tx_entry; open callees: encode_tx_entry (this file)
 rust/crates/tx/src/transact/entry.rs	fold	shell	Applies the table, hold, generation, fence and time-series edits in order before folding owner sections.
 rust/crates/tx/src/transact/entry.rs	fold_owner_sections	shell	Applies globals, the counter admitted by home_counter and the custody stamp in order.
-rust/crates/tx/src/transact/entry.rs	from_carried	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	from_entry	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	has_erasure_staging_release	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	has_trust_authority	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	has_trust_batch	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	instant_edits	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	instant_units	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/entry.rs	is_empty	shell	Negates the stored-edit predicate supplied by has_stored_edits.
-rust/crates/tx/src/transact/entry.rs	is_trust_only_entry	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	message	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	message_fields	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	metadata	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	of_message	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	open_application_batch	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	open_trust_batch	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	owner_section	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	owner_section_of	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	read	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	read_with_trust_admission	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	routed	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	same_instant_series	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	sections	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	set_custody_edep	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	set_globals	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	set_instant_series	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	settle_erased_staging	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	settled_entry	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	submit_digest	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	trust_only_entry	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
-rust/crates/tx/src/transact/entry.rs	writes_edep	shell	thin transaction-entry wrapper delegating metadata, section-gate, and custody-edep decisions to entry_step
 rust/crates/tx/src/transact/fences.rs	admit_operation	shell	Applies fence_premise, enrollment_covered and floor_check before the lineage checks
 rust/crates/tx/src/transact/fences.rs	authority_refusal	shell	Maps each authority refusal to its prescribed code and message
 rust/crates/tx/src/transact/fences.rs	committed_fence_noop	shell	Requires committed_scope and returns only the unchanged states selected by confirmed_noop
@@ -37865,7 +37795,6 @@ rust/crates/typed-memory/src/memory/decided.rs	applied	shell	Projects the Applie
 rust/crates/typed-memory/src/memory/decided.rs	applied_writes	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	check_pin_fence	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	coherent	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
-rust/crates/typed-memory/src/memory/decided.rs	commit	shell	decides_interests and custody_edep_next decide; joins the interests, the erase and the receipt, and publishes last.
 rust/crates/typed-memory/src/memory/decided.rs	decode	shell	Checks the form, reads both parts to the end and hands the record to decided_coherent.
 rust/crates/typed-memory/src/memory/decided.rs	encode	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	erases	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step

@@ -2720,7 +2720,7 @@ mod erase_retirement {
             requested_at: None, after: None, erase_ordinals: Default::default(),
             position, t_e: ERASED, erase_by: ERASE_BY, erased: &[], versions: &[], places: &BTreeSet::new(), units, resolves: &[], rows_owed: false, part_of: None,
             scope: SCOPE.to_vec(), inflight: EraseInflight::recorded(EraseInflight::MIN).unwrap(),
-        }, BTreeSet::new(), None).await.unwrap();
+        }, BTreeSet::new()).await.unwrap();
         ledger.publish_and_mark(position, None, rtdb_erase_ledger::erase_ledger::Issued { requested_at: None, time: ERASED, ordinals: &BTreeSet::new(), units, resolves: &[], rows_owed: false, part_of: None, rows: rtdb_erase_ledger::erase_ledger::Rows::NONE }).await.unwrap();
     }
 

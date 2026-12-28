@@ -1133,9 +1133,6 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
     let reply = client.read_lookup(directory_request("reader", proto::RetainedFloorRequest { database_id: id.clone() }))
         .await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
-    let reply = client.read_lookup(directory_request("reader", proto::RestorableFloorsRequest { database_id: id }))
-        .await.unwrap().into_inner();
-    assert_eq!(reply.outcome, Some(proto::restorable_floors_reply::Outcome::Refusal(expected.clone())));
 
     // The right is judged before the id: only a caller that has it learns that an id is malformed.
     let malformed = Bytes::from_static(b"fifteen bytes..");
@@ -1143,7 +1140,6 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
         databases: vec![proto::TableStorageTotalsQuery { database_id: malformed.clone(), expected_head_version: Some(0) }],
     };
     let retained = || proto::RetainedFloorRequest { database_id: malformed.clone() };
-    let restorable = || proto::RestorableFloorsRequest { database_id: malformed.clone() };
     let reply = client.read_lookup(directory_request("reader", totals())).await.unwrap().into_inner();
     let Some(proto::table_storage_totals_reply::Outcome::Read(entries)) = reply.outcome else { panic!("{reply:?}") };
     assert_eq!(entries.databases, [proto::TableStorageTotalsEntry {
@@ -1151,12 +1147,9 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
     }]);
     let reply = client.read_lookup(directory_request("reader", retained())).await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
-    let reply = client.read_lookup(directory_request("reader", restorable())).await.unwrap().into_inner();
-    assert_eq!(reply.outcome, Some(proto::restorable_floors_reply::Outcome::Refusal(expected)));
     for refused in [
         client.read_lookup(directory_request("footprints", totals())).await.unwrap_err(),
         client.read_lookup(directory_request("footprints", retained())).await.unwrap_err(),
-        client.read_lookup(directory_request("footprints", restorable())).await.unwrap_err(),
     ] {
         assert_eq!(refused.code(), tonic::Code::InvalidArgument);
     }

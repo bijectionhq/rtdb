@@ -76,8 +76,6 @@ pub enum RestoreRefusal {
     OtherDatabase,
     /// The target lies past the head.
     PastHead,
-    /// The target is the head itself, and the order wants a stamp there, which ends no suspension.
-    AtHead,
     /// The history holds no such cut, not any more, or not at the time that the order names.
     NoCut,
     /// Anything else. It can pass, or its cause is not known.
@@ -304,7 +302,7 @@ fn undoes(by: Party<'_>, began_by: Party<'_>, relied_on: bool) -> bool {
 pub(super) fn refused_for_good(under_suspension: bool, refusal: RestoreRefusal) -> bool {
     match refusal {
         RestoreRefusal::Passing => false,
-        RestoreRefusal::OtherDatabase | RestoreRefusal::PastHead | RestoreRefusal::AtHead | RestoreRefusal::NoCut => {
+        RestoreRefusal::OtherDatabase | RestoreRefusal::PastHead | RestoreRefusal::NoCut => {
             under_suspension
         }
     }

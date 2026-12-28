@@ -141,7 +141,7 @@ pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) 
 
 /// Checks the database named by a Cell head observation.
 pub fn verify_head_observation(
-    head: &crate::admin::observation::v1::HeadEvidence, database: [u8; 16],
+    head: &crate::peer::observation::v1::HeadEvidence, database: [u8; 16],
 ) -> Result<()> {
     if head.database_id.as_ref() != database {
         return Err(Invalid::Malformed.anomaly());
@@ -154,7 +154,7 @@ pub fn verify_head_observation(
 /// The genesis brings its own key, so this does not show that a writer the cell certified signed anything:
 /// [`super::reply::ReplyVerifier::birth`] does.
 pub fn verify_fork_birth(
-    evidence: &crate::admin::observation::v1::ForkBirthEvidence, child: [u8; 16],
+    evidence: &crate::peer::observation::v1::ForkBirthEvidence, child: [u8; 16],
 ) -> Result<rtdb_history::lineage::ForkedBirth> {
     let sealed = required(&evidence.sealed)?;
     let opened = required(&evidence.frame)?;

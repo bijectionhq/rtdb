@@ -112,7 +112,6 @@
     "proof::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::decided_step::decided_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::decided_step::pin_fence_verdict": "rust/crates/typed-memory/src/memory/decided_step.rs",
-    "proof::decided_step::custody_edep_next": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::submissions_step::resolution_scope": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::submissions_step::spent_turn": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::source_step::take_read_turn": "rust/crates/typed-memory/src/memory/source_step.rs",
@@ -1799,23 +1798,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
           "function": "pin_fence_verdict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_decided_custody_edep_can_regress": {
-      "defect": "Takes min instead of max when updating custody_edep.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "find": "        (Some(a), Some(b)) => Some(if a >= b { a } else { b }),",
-          "replace": "        (Some(a), Some(b)) => Some(if a <= b { a } else { b }),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "function": "custody_edep_next",
           "category": "postcondition not satisfied"
         }
       ]

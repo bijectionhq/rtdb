@@ -113,14 +113,8 @@ Every section after this one records what became of an earlier law at the commit
 | [`drop-deadline`](shells/drop-deadline.json) | 54 | 8 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `deploy-config`, `deploy`, `erasure`, `file-rewrite`, `fold-persisted`, `gc`, `host`, `maintenance`, `restore-plan`, `tx`, `writer` |
 | [`due-report`](shells/due-report.json) | 53 | 1 | - | `cell`, `erasure`, `fold-persisted`, `history`, `writer` |
 | [`durable-writes`](shells/durable-writes.json) | 14 | 13 | - | `catalog`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer`, every crate |
-| [`edep-birth-stamp`](shells/edep-birth-stamp.json) | 3 | 0 | - | `fold-persisted`, `tx` |
-| [`edep-mask-hit`](shells/edep-mask-hit.json) | 1 | 0 | - | `adapter-services` |
-| [`edep-pinned-cover`](shells/edep-pinned-cover.json) | 2 | 0 | - | `fold-core`, `typed-engine`, `typed-model` |
-| [`edep-publish-scoped-cover`](shells/edep-publish-scoped-cover.json) | 2 | 0 | - | `erase-ledger`, `tx` |
-| [`edep-restore-head-stamp`](shells/edep-restore-head-stamp.json) | 6 | 0 | - | `tx`, `writer` |
-| [`edep-upper-bound`](shells/edep-upper-bound.json) | 1 | 0 | - | `fold-persisted` |
-| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 34 | 0 | - | `adapter-api`, `adapter-services`, `client-api`, `client`, `rust/proto` |
-| [`edep-xact-share`](shells/edep-xact-share.json) | 6 | 0 | - | `fold-persisted`, `tx` |
+| [`restore-order`](shells/restore-order.json) | 6 | 0 | - | `tx`, `writer` |
+| [`adapter-read-witness`](shells/adapter-read-witness.json) | 34 | 0 | - | `adapter-api`, `adapter-services`, `client-api`, `client`, `rust/proto` |
 | [`embedded-reservation`](shells/embedded-reservation.json) | 16 | 1 | `positional_form` | `domain`, `index`, `tx-contract`, `typed-engine`, `typed-memory`, `typed-model`, `value` |
 | [`embedded-wal`](shells/embedded-wal.json) | 43 | 0 | - | `typed-memory` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell`, `erasure`, `history`, `writer` |
@@ -268,7 +262,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`ordered-tuple-key`](shells/ordered-tuple-key.json) | 6 | 0 | - | `typed-engine`, `typed-model`, `value` |
 | [`owner-archive-passive`](shells/owner-archive-passive.json) | 12 | 0 | - | `adapter-feeds`, `adapter-services`, `cell-custody`, `cell`, `log`, `writer` |
 | [`owner-catalog-maintenance`](shells/owner-catalog-maintenance.json) | 7 | 1 | - | `maintenance`, `tx`, `writer` |
-| [`owner-edep`](shells/owner-edep.json) | 5 | 0 | - | `adapter-feeds`, `adapter-services`, `erase-ledger`, `fold-persisted`, `tx` |
 | [`owner-family-admission`](shells/owner-family-admission.json) | 7 | 4 | - | `adapter-feeds`, `database`, `fold-persisted`, `session`, `writer` |
 | [`owner-feed-routed`](shells/owner-feed-routed.json) | 12 | 0 | - | `adapter-services`, `rust/release` |
 | [`owner-idle-time-floor`](shells/owner-idle-time-floor.json) | 1 | 0 | - | `adapter-services` |
@@ -314,7 +307,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`r97-shard-anchor`](shells/r97-shard-anchor.json) | 5 | 0 | - | `fold-persisted`, `tx`, `value` |
 | [`ranked-window`](shells/ranked-window.json) | 6 | 0 | - | `typed-model` |
 | [`read-consistency`](shells/read-consistency.json) | 48 | 0 | - | `adapter-api`, `adapter-server`, `adapter-services`, `cell`, `database`, `history`, `index`, `tx`, `typed-engine`, `typed-model`, `writer` |
-| [`read-reply-edep`](shells/read-reply-edep.json) | 13 | 0 | - | `adapter-feeds`, `adapter-services`, `database`, `rust/proto`, `typed-memory` |
 | [`reader-refuses-below-cutover-floor`](shells/reader-refuses-below-cutover-floor.json) | 1 | 0 | - | `cell` |
 | [`receipt-extension`](shells/receipt-extension.json) | 13 | 1 | - | `tx-contract`, `tx` |
 | [`receipt-handoff`](shells/receipt-handoff.json) | 8 | 1 | - | `tx-contract`, `tx`, `typed-memory` |
@@ -328,7 +320,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`region-answer`](shells/region-answer.json) | 7 | 4 | - | `adapter-services`, `cell`, `database`, `host`, `writer`, every crate |
 | [`region-exposure`](shells/region-exposure.json) | 6 | 0 | - | `cell`, `writer` |
 | [`registered-retained-roots`](shells/registered-retained-roots.json) | 72 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `typed-memory`, `writer`, every crate |
-| [`registry-discovery-edep`](shells/registry-discovery-edep.json) | 4 | 0 | - | `adapter-services`, `typed-engine`, `typed-model` |
 | [`remote-port`](shells/remote-port.json) | 2 | 4 | - | `cell`, `writer` |
 | [`request-facts`](shells/request-facts.json) | 4 | 0 | - | `typed-engine`, `typed-model` |
 | [`reservation-order`](shells/reservation-order.json) | 84 | 2 | - | `adapter-services`, `cell-records`, `cell-registers`, `cell`, `database`, `fold-persisted`, `format`, `index-witness`, `tx-contract`, `tx`, `typed-model`, `writer` |
@@ -467,7 +458,6 @@ The place-census page, held range and occupancy reservation paths left typed-mem
 The retained put still posts occupancy, and the unchanged witness still authenticates its context before matching under the admitted erasures.
 The place-census rules keep both checks.
 After fc67ca8a07e, point reads no longer report copy-on-erase custody.
-The read-reply-edep rules check the retained state and mask, both refusal reports, and the independent custody_at maximum.
 
 ## Embedded family and erasure checks
 
@@ -622,13 +612,6 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | `only the checked constructor can issue retirement authority` | A `compile_fail` doctest that reads the private field of `EnabledRetirement`. |
 | `an answer release keeps its windows private and Trust alone bounds one` | Two `compile_fail` doctests on `AnswerRelease`: its field is private, and `bounded` cannot be called from another crate. |
 | `only the packet constructor can pair the signed witness with its ordered paths` | A `compile_fail` doctest that builds a `SealedFrames` literal. |
-
-| Prior law of `edep-upper-bound` and `owner-edep` | What enforces it now |
-| --- | --- |
-| `D5 records first presence and only strict increases` and `R103 only a strictly greater stamp raises the owner register` | The register holds a `ValueLine`, whose entries are private to `history/value_line.rs`. `join_at` matches all four answers of `ValueLine::rise`, whose Verus contract is `rise_of`, and `ValueLine::enter` refuses a version that the line already reaches. |
-| `D5 checkpoint validates both coordinate and dependency order` | The decoder has no other way to build a line than `rise` and `enter`. |
-| `D5 trim retains the predecessor at the floor` | The Verus contract of `ValueLine::trim_below`: what stays is `kept`, which answers each cut from the floor on as before (`kept_reads`). |
-| `R103 a read uses the retained prefix at its cut` | The Verus contract of `ValueLine::at`. |
 
 | Prior law of `fold-meta` | What enforces it now |
 | --- | --- |
@@ -1443,7 +1426,7 @@ No shared descriptor source changed in S3E.
 - `suspension` · the cold restore checks suspension against the head it will replace · `rust/crates/cell/src/lifecycle/acts/verbs.rs`
 - `terminal-successor` · Heads delivers the cut time from the same head observation · `rust/crates/cell/src/head_evidence.rs`
 - `terminal-successor` · pool adoption reads the logical birth version from the checked source fold · `rust/crates/cell/src/lifecycle/seats.rs`
-- `edep-wire-cutover` · D5 oneof preserves scalar presence · `rust/proto/rtdb.data.v1.proto`
+- `adapter-read-witness` · D5 oneof preserves scalar presence · `rust/proto/rtdb.data.v1.proto`
 - `typed-place-hint` · Home and cell zero are distinct in the Place response (R87 R91) · `rust/proto/rtdb.data.v1.proto`
 - `typed-place-hint` · the Place call checks the database binding before returning a hint (R87 R91) · `rust/crates/adapter-services/src/data/service.rs`
 - `typed-place-hint` · the place hint rechecks the caller around the catalog capture (R87 R91) · `rust/crates/adapter-services/src/data/adapter.rs`
@@ -1495,7 +1478,7 @@ No shared descriptor source changed in S3E.
 
 - `certified-read-index` · a certified replica read admits the live floor and family closure and must apply and select its exact cut · `rust/crates/database/src/serving.rs`
 - `cut-coordinate-ports` · receipt and restore project a version through the writer's stream map · `rust/crates/writer/src/pipeline/cut_evidence.rs`
-- `edep-wire-cutover` · D5 admits only matching cut and dependency openings · retired with dependency openings
+- `adapter-read-witness` · D5 admits only matching cut and dependency openings · retired with dependency openings
 - `erased-units` · local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12) moves to local member resolution uses ordered apply and marks the result (R56 K12) · `rust/crates/writer/src/pipeline/erasure.rs`
   The scoped derived-erase branch is GONE-WITH-MECHANISM.
   The local pending-erase loop, ordered apply, stage discard and ledger mark stay bound.
@@ -1886,7 +1869,7 @@ No shared descriptor source changed in S3E.
 
 | Shell and law | Classification | Live binding or retirement reason |
 | --- | --- | --- |
-| `restore-scales` · unchanged restore and optional kept fork use the recorded frontier | MOVED CONTROL | `cell/src/lifecycle/acts/verbs.rs` checks the same frontier alongside the custody EDep condition and passes that frontier through the fork port. Both version substitutions remain covered. |
+| `restore-scales` · unchanged restore and optional kept fork use the recorded frontier | MOVED CONTROL | `cell/src/lifecycle/acts/verbs.rs` checks the same frontier and passes that frontier through the fork port. Both version substitutions remain covered. |
 | `restore-scales` · R60 shard rewind cut, replay, serving branch and receipt | GONE WITH MECHANISM | S3E/P7 retired the in-place rewind of separately seated owners. Its four placed laws no longer have source. The Home restore controls remain. |
 | `adopted-replay` · placed `Adopted` fold, root composition, and selection of the mover's cells and effects | GONE WITH MECHANISM | S3E/P7 removed the placed handoff tail, root-of-roots merge and `retaining_places` fold path. The rooted frontier and typed row-cell controls still bind live code and were retained. |
 | `receipt-handoff` · retaining_places marks the receipt elsewhere | GONE WITH MECHANISM | The filter and its state are gone. The controls require receipt staging on both paths and exclude any restoration of the flag. |

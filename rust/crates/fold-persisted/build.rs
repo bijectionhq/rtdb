@@ -54,9 +54,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("STAGING_ROOT_EDIT", "staging.proto", "StagingRootEdit"),
         ("TEXT_SAMPLE_PUBLISHED", "text_sample.proto", "TextSamplePublished"),
         ("GLOBAL_GENERATIONS", "global_generations.proto", "GlobalGenerations"),
-        ("EDEP_HEAD_RESTORE", "edep_restore.proto", "EdepHeadRestore"),
-        ("CUSTODY_EDEP", "custody_edep.proto", "CustodyEdep"),
-        ("CUSTODY_EDEP_HISTORY", "custody_edep.proto", "CustodyEdepHistory"),
         ("SET_GLOBALS", "global_generations.proto", "SetGlobals"),
         ("OWNER_COUNTER_EDIT", "owner_counters.proto", "OwnerCounterEdit"),
         ("OWNER_COUNTER_SNAPSHOT", "owner_counters.proto", "OwnerCounterSnapshot"),
@@ -71,7 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("INSTANT_SERIES_MANIFEST", "instant_series.proto", "InstantSeriesManifest"),
         ("INSTANT_SERIES_DELTA", "instant_series.proto", "InstantSeriesDelta"),
     ];
-    let paths = ["retention.proto", "pin_rejection.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "global_generations.proto", "owner_counters.proto", "custody_edep.proto", "edep_restore.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "principal_revocations.proto", "table_versions.proto", "decided_through.proto", "index_rows.proto", "cold_archive.proto", "instant_series.proto"]
+    let paths = ["retention.proto", "pin_rejection.proto", "erasure.proto", "census.proto", "catalog.proto", "rows.proto", "registers.proto", "dedicated_turns.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "global_generations.proto", "owner_counters.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "principal_revocations.proto", "table_versions.proto", "decided_through.proto", "index_rows.proto", "cold_archive.proto", "instant_series.proto"]
         .map(|file| match file {
             "fence_floors.proto" | "fence_edits.proto" => contract.join(file),
             _ => PathBuf::from("proto").join(file),

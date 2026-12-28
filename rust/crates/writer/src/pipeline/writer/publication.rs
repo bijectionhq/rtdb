@@ -129,7 +129,6 @@ struct PublishCall<'a> {
     tail: Option<&'a rtdb_tx::publication::Part>,
     within: Option<rtdb_typed_model::submit::HistoryWindow>,
     require_turn_support: bool,
-    custody_edep: Option<u64>,
 }
 
 /// Passive: what goes into the decision of one Publish.
@@ -506,7 +505,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
         visibility: DecisionScope,
     ) -> Result<Receipt> {
-        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None).await
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None).await
     }
 
     /// Orders Publish under the caller's reservation turn and classifies retained results before fresh admission.
@@ -514,11 +513,11 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
         visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
-        require_turn_support: bool, custody_edep: Option<u64>,
+        require_turn_support: bool,
         looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
     ) -> Result<Receipt> {
         let call = &PublishCall {
-            admission, id, manifest, tail, within, require_turn_support, custody_edep,
+            admission, id, manifest, tail, within, require_turn_support,
         };
         let terms = PublishTerms { visibility, turn, looked_up };
         let first = lent(publish_run::begin::<_, Receipt, _, Anomaly>(terms), self);
@@ -543,16 +542,14 @@ impl WriterCore {
     async fn earlier_decision(&mut self, call: &PublishCall<'_>) -> Result<Option<Receipt>> {
         use rtdb_tx::publication::publish_intent;
 
-        let &PublishCall { admission, id, manifest, tail, within, custody_edep, .. } = call;
+        let &PublishCall { admission, id, manifest, tail, within, .. } = call;
         let current = self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;
         self.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
         if !publication_flow_step::earlier_decision_is_writer(matches!(self.role(), crate::pipeline::Role::Writer(_))) {
             return Err(no_writer().with_prior_use_unknown());
         }
         let key = id.receipt_key();
-        let intent = rtdb_tx::publication::retained_intent(
-            publish_intent(manifest, tail, within), custody_edep,
-        );
+        let intent = publish_intent(manifest, tail, within);
         let applied = self.applied_prefix()?;
         let (retry, _) = self.write_view().durable_lookup(BTreeSet::new(), |state, reads| {
             state.retry_publication(reads, &key, intent)
@@ -609,14 +606,13 @@ impl WriterCore {
         &self, directory: &rtdb_writer_index::publication::directory::Directory<'_>,
         current: &rtdb_tx::transact::HeadState, call: &PublishCall<'_>, terms: PublishTerms,
     ) -> Result<GuardedWrite> {
-        let &PublishCall { admission, id, manifest, tail, within, custody_edep, .. } = call;
+        let &PublishCall { admission, id, manifest, tail, within, .. } = call;
         let PublishTerms { visibility, turn, looked_up } = terms;
         let predecessor_position = self.require_prefix()?.stream.version(self.require_prefix()?.head)?.0;
         let holds = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
             self.buffers.object_store().ephemeral_custody(), self.options.database, self.options.lineage_keys.object_names().clone(),
         );
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?
-            .with_custody_edep(custody_edep)?
             .with_decision(crate::pipeline::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), admission.request)?)
             // Publish always binds the writer epoch, including a terminal-only publication.
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await

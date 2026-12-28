@@ -664,7 +664,7 @@ message TransactionRecord {
   // the labels of the rows it writes, so a label scope that could read such a row counts the batch. The empty label stands for
   // rows whose labels the writer no longer holds, and concerns every label scope.
   repeated bytes ended_labels = 16;
-  // What the record keeps of its request: a `RecordedRequest` after the prefixes that name its anchor, custody dependency
+  // What the record keeps of its request: a `RecordedRequest` after the prefixes that name its anchor
   // and admission tag, or an order of the database's own.
   optional bytes recorded_request = 17;
   reserved 18, 21;

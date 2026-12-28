@@ -213,18 +213,6 @@ pub(super) fn inherits_birth(parent: u128, lost: Option<u128>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!disposed && recorded && !published)))]
 pub(super) fn hands_on(disposed: bool, recorded: bool, published: bool) -> bool { !disposed && recorded && !published }
 
-/// Whether a successor's custody dependency is not below the one that it inherits. No reader of the successor would learn of
-/// a higher one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (inherited is Some ==> successor is Some && inherited->0 <= successor->0),
-))]
-pub(super) fn carries(inherited: Option<u64>, successor: Option<u64>) -> bool {
-    match inherited {
-        Some(owed) => match successor { Some(held) => owed <= held, None => false },
-        None => true,
-    }
-}
-
 /// The floor that a fork cut lies below: the higher one of its root's and the parent's. None admits the cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> root <= cut && parent <= cut,

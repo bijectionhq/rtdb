@@ -1,6 +1,6 @@
-//! Composition laws for the decisions of retained edits, restore chains, closure pages, refused requests and observed versions.
+//! Composition laws for the decisions of retained edits, closure pages, refused requests and observed versions.
 
-use crate::{answers_w40_step, cut_w40_step, evidenced_w40_step};
+use crate::{answers_w40_step, cut_w40_step};
 use vstd::prelude::*;
 
 verus! {
@@ -34,15 +34,6 @@ proof fn a_first_cut_stands_alone<T>(one: Option<T>, other: Option<T>)
 proof fn places_stand_in_a_longer_row(gone: Seq<usize>, length: int, longer: int)
     requires cut_w40_step::in_slots(gone, length), length <= longer,
     ensures cut_w40_step::in_slots(gone, longer),
-{
-}
-
-/// Two pages of a walk go back twice, so no walk comes to a marker again.
-proof fn a_walk_never_returns(from: u64, next: u64, last: u64, entries: (usize, usize), limit: usize, told: (evidenced_w40_step::Told, evidenced_w40_step::Told))
-    requires
-        evidenced_w40_step::after_page(from, entries.0, limit, told.0) == evidenced_w40_step::Walked::On(next),
-        evidenced_w40_step::after_page(next, entries.1, limit, told.1) == evidenced_w40_step::Walked::On(last),
-    ensures last < next < from,
 {
 }
 

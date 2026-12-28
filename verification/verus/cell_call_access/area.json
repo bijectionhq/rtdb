@@ -8,9 +8,6 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::call_step::open_to": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-    "proof::call_step::carriage": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-    "proof::call_step::to_capability": "rust/crates/adapter-services/src/cell/service/call_step.rs",
     "proof::verb_step::needed": "rust/crates/adapter-services/src/cell/lifecycle/verb_step.rs",
     "proof::laws::a_capability_without_read_gets_no_directory_access": "verification/verus/cell_call_access/laws.rs",
     "proof::laws::a_restore_chain_opens_with_read_alone": "verification/verus/cell_call_access/laws.rs",
@@ -22,57 +19,6 @@
     "proof::laws::each_act_is_ordered_with_its_own_bit": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
-    "a_capability_without_read_is_served": {
-      "defect": "Any capability is served what asks for Read.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "find": "if reads { ToCapability::Served } else { ToCapability::NeedsRead }",
-          "replace": "ToCapability::Served"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "function": "to_capability",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "watch_uses_ordinary_admission": {
-      "defect": "A watch session escapes watch admission.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "find": "        CellCall::WatchSession => Carriage::Watch,",
-          "replace": "        CellCall::WatchSession => Carriage::Ordinary,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "function": "carriage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lifecycle_observations_escape_their_grant": {
-      "defect": "A directory reader sees suspensions without lifecycle authority.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "find": "fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain\n | CellCall::ServingScope\n        | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,\n        CellCall::ReadSuspension => OpenTo::Lifecycle,",
-          "replace": "fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain\n | CellCall::ServingScope\n        | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,\n        CellCall::ReadSuspension => OpenTo::Readers,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "function": "open_to",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "wrong_grant_for_drop": {
       "defect": "Drop uses the access bit for Resume.",
       "mutate": [

@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package rtdb.admin.observation.v1;
+package rtdb.peer.observation.v1;
 
 import "v1/erasure_and_retention.proto";
 import "v1/evidence.proto";

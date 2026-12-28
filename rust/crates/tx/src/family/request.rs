@@ -92,7 +92,6 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 append: Default::default(),
                 span: None,
                 submit: typed::submit_of(adapter.submit)?,
-                custody_edep: None,
                 decision: None,
                 fences: super::fences::premises_of(adapter.fences)?,
                 fence_gate: None,
@@ -517,18 +516,6 @@ pub(crate) fn split_anchor(bytes: &[u8]) -> (Place, &[u8]) {
     }
 }
 
-const CUSTODY_EDEP_CANONICAL: &[u8] = b"\xffrtdb.custody-edep.v1\0";
-
-fn split_custody_edep(bytes: &[u8]) -> Result<(Option<u64>, &[u8])> {
-    let (version, payload) = request_step::read_stamp(bytes, CUSTODY_EDEP_CANONICAL, 8).map_err(|()| invalid_record())?;
-    let version = version.map(<[u8; 8]>::try_from).transpose().map_err(|_| invalid_record())?;
-    Ok((version.map(u64::from_be_bytes), payload))
-}
-
-fn bind_custody_edep(payload: Vec<u8>, dependency: Option<u64>) -> Vec<u8> {
-    request_step::custody_payload(CUSTODY_EDEP_CANONICAL, dependency.map(u64::to_be_bytes), payload)
-}
-
 fn bind_place(payload: Vec<u8>, anchor: Place) -> Vec<u8> {
     match anchor {
         Place::Home => payload,
@@ -599,7 +586,6 @@ impl GuardedWrite {
             Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage and an owner counter need their authenticated actor")),
             None => payload,
         };
-        let payload = bind_custody_edep(payload, self.adapter.as_ref().and_then(|submission| submission.custody_edep));
         Ok(CanonicalRequest(bind_place(payload, anchor)))
     }
 
@@ -620,7 +606,6 @@ impl GuardedWrite {
     /// at the writer's ordered prefix with the route's verified authority.
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
-        let (cover, payload) = split_custody_edep(payload)?;
         let (fence_lineage, payload) = split_fence_lineage(payload)?;
         let mut request = Self::decode_write_payload(payload)?;
         request.anchor = anchor;
@@ -633,9 +618,6 @@ impl GuardedWrite {
             }
         } else if fence_lineage.is_some() {
             return Err(invalid_record());
-        }
-        if cover.is_some() {
-            request = request.with_custody_edep(cover)?;
         }
         if !request_step::canonical_bytes(request.canonical_request()?.as_bytes(), bytes) {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "The logged transaction request is not canonical"));

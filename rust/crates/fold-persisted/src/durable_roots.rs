@@ -72,7 +72,7 @@ use fork_catalog::{CatalogFacts, CutFacts, Point, SharedFacts, Unsound};
 use object_frame::Unframed;
 use root_choice::{Found, OwnedRoot, RootSearch, Standing, newest_owned};
 use root_evidence::{
-    Beside, Borrows, Files, Listed, Read, beside, borrows, carries, forks_at, hands_on, inherits_birth, is_kept, listed, ordered,
+    Beside, Borrows, Files, Listed, Read, beside, borrows, forks_at, hands_on, inherits_birth, is_kept, listed, ordered,
     still_owned,
 };
 use root_identity::{
@@ -205,7 +205,6 @@ pub struct ForkRoot {
     pub terms: BirthTerms,
     pub shared: Option<CappedFork>,
     pub owed: Vec<AppliedClosure>,
-    pub custody_edep: Option<u64>,
     /// Monotone keeper-witnessed lower bound carried across the fork so expiry never reverses
     /// even when the fork adopts an older historical root or projects a filtered catalog.
     pub witnessed_floor: Option<Timestamp>,
@@ -332,7 +331,6 @@ pub struct ImportedRoot {
     pub binding: ImageBinding,
     pub root_publish: RootPublish,
     pub owed: Vec<AppliedClosure>,
-    pub custody_edep: Option<u64>,
     /// Monotone keeper-witnessed lower bound carried across the fork so expiry never reverses
     /// even when the fork adopts an older historical root or projects a filtered catalog.
     pub witnessed_floor: Option<Timestamp>,
@@ -419,7 +417,7 @@ impl ImportedRoot {
         };
         let root = Self {
             owner: Uuid::from_bytes(head.owner), terms: birth_terms(&head.terms)?, lost, binding, root_publish, owed,
-            custody_edep: None, witnessed_floor: None,
+            witnessed_floor: None,
         };
         root.check()?;
         Ok(root)
@@ -433,7 +431,6 @@ pub enum ColdRoot {
     /// A loss successor names the never-flushed predecessor and stays parked until its checked `End` names the successor.
     Empty {
         window: Duration, terms: BirthTerms, lost: Option<Uuid>, 
-        custody_edep: Option<u64>,
     },
     Root(RootRef),
     Fork(ForkRoot),
@@ -616,15 +613,7 @@ impl ColdImage {
 
     /// The birth root of a Create, whose repeat writes the same bytes again. A release that changes this must first finish or end every open Create.
     pub fn empty_birth(window: Duration, terms: BirthTerms) -> Result<Self> {
-        Self::of(&ColdRoot::Empty { window: birth_window(window)?, terms, lost: None, custody_edep: None }, RootBasis::Empty)
-    }
-
-    /// Includes the admitted client stamp in the authenticated birth image before it is registered.
-    pub fn with_birth_custody_edep(self, cover: Option<u64>) -> Result<Self> {
-        let Some(cover) = cover else { return Ok(self) };
-        let mut root = self.decode()?;
-        root.set_birth_custody_edep(cover)?;
-        Self::of(&root, self.basis)
+        Self::of(&ColdRoot::Empty { window: birth_window(window)?, terms, lost: None }, RootBasis::Empty)
     }
 
     /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where the log of the child begins.
@@ -872,19 +861,6 @@ impl ColdRoot {
         }
     }
 
-    fn set_birth_custody_edep(&mut self, cover: u64) -> Result<()> {
-        if !roots_step::birth_custody_allowed(self.kind_tag()) {
-            return Err(malformed("Only a birth root carries a custody dependency"));
-        }
-        match self {
-            Self::Empty { custody_edep, .. } => *custody_edep = Some(cover),
-            Self::Fork(fork) => fork.custody_edep = Some(cover),
-            Self::Imported(imported) => imported.custody_edep = Some(cover),
-            Self::Root(_) => return Err(malformed("Only a birth root carries a custody dependency")),
-        }
-        Ok(())
-    }
-
     pub fn encode(&self) -> Result<Bytes> {
         let mut bytes = self.encode_bare()?;
         // An imported root carries its own list in its body.
@@ -895,14 +871,13 @@ impl ColdRoot {
             owing.put_slice(&bytes);
             bytes = owing.into();
         }
-        let (custody_edep, floor) = match self {
-            Self::Empty { custody_edep, .. } => (*custody_edep, None),
-            Self::Fork(fork) => (fork.custody_edep, fork.witnessed_floor),
-            Self::Imported(imported) => (imported.custody_edep, imported.witnessed_floor),
-            Self::Root(_) => (None, None),
+        let floor = match self {
+            Self::Fork(fork) => fork.witnessed_floor,
+            Self::Imported(imported) => imported.witnessed_floor,
+            Self::Root(_) | Self::Empty { .. } => None,
         };
         let witnessed_floor = floor.map(|floor| floor.0.cast_unsigned());
-        Ok(root_layout::join(&Marks { custody_edep, witnessed_floor }, &bytes).into())
+        Ok(root_layout::join(&Marks { witnessed_floor }, &bytes).into())
     }
 
     fn encode_bare(&self) -> Result<Bytes> {
@@ -952,13 +927,11 @@ impl ColdRoot {
     fn decode_marked(bytes: &[u8]) -> Result<Self> {
         let (marks, bare) = root_layout::split(bytes).ok_or_else(|| malformed("a root's marks are truncated, repeated or out of order"))?;
         let (format_ok, tag) = bare.first().zip(bare.get(1)).map_or((false, u8::MAX), |(&f, &t)| (f == FORMAT, t));
-        match roots_step::mark_kind_valid(marks.custody_edep.is_some(), marks.witnessed_floor.is_some(), format_ok, tag) {
-            roots_step::MarkValidation::InvalidCustody => return Err(malformed("A custody mark requires one birth root")),
+        match roots_step::mark_kind_valid(marks.witnessed_floor.is_some(), format_ok, tag) {
             roots_step::MarkValidation::InvalidWitnessedFloor => return Err(malformed("A witnessed-floor mark requires a fork or imported birth root")),
             roots_step::MarkValidation::Valid => {}
         }
         let mut root = Self::decode_bare(bare)?;
-        if let Some(dependency) = marks.custody_edep { root.set_birth_custody_edep(dependency)?; }
         apply_witnessed_floor(&mut root, marks.witnessed_floor)?;
         Ok(root)
     }
@@ -981,7 +954,7 @@ impl ColdRoot {
                 let fork = ForkRoot {
                     parent: Uuid::from_bytes(head.parent), at: head.at, frontier: Version(head.frontier), root: head.root, cut,
                     depth: head.depth, window: decoded_window(head.window)?, birth_time: Timestamp(head.birth_time),
-                    terms: birth_terms(&head.terms)?, shared, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+                    terms: birth_terms(&head.terms)?, shared, owed: Vec::new(), witnessed_floor: None,
                 };
                 fork.check_catalog()?;
                 Ok(Self::Fork(fork))
@@ -1098,7 +1071,7 @@ fn decode_empty_bare(bytes: &[u8]) -> Result<ColdRoot> {
         stored::Predecessor::Lost { database } => Some(Uuid::from_bytes(database)),
     };
     if !bytes.is_empty() { return Err(malformed("an empty birth root ends with its lineage policy")); }
-    Ok(ColdRoot::Empty { window, terms, lost, custody_edep: None })
+    Ok(ColdRoot::Empty { window, terms, lost })
 }
 
 fn stored_terms(terms: BirthTerms) -> stored::Terms {
@@ -2042,8 +2015,8 @@ fn inherits(root: &ColdRoot) -> Inherits {
 /// successor of an empty database borrows no catalog and is compared with that birth too.
 /// None of these holds a root again once it let the root go, so a refusal here is final for this catalog.
 async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, basis: &RootBasis) -> Result<()> {
-    if let ColdRoot::Empty { lost: Some(lost), custody_edep, .. } = root {
-        return registered_empty_loss(store, *lost, *custody_edep).await;
+    if let ColdRoot::Empty { lost: Some(lost), .. } = root {
+        return registered_empty_loss(store, *lost).await;
     }
     if borrowed_catalog(child, root).is_none() { return Ok(()); }
     match root {
@@ -2065,7 +2038,6 @@ async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, b
 trait HandedOn: PartialEq + Sized {
     fn witnessed(&self) -> HeadWitness;
 
-    fn dependency(&self) -> Option<u64>;
 
     /// This root as the birth of the successor of `lost`, with the fields that `successor` states of its own birth.
     fn handed_on(self, lost: Uuid, successor: &Self) -> Self;
@@ -2074,11 +2046,10 @@ trait HandedOn: PartialEq + Sized {
 impl HandedOn for ForkRoot {
     fn witnessed(&self) -> HeadWitness { HeadWitness(self.witnessed_floor) }
 
-    fn dependency(&self) -> Option<u64> { self.custody_edep }
 
     fn handed_on(self, lost: Uuid, successor: &Self) -> Self {
         Self {
-            birth_time: successor.birth_time, custody_edep: successor.custody_edep,
+            birth_time: successor.birth_time,
             witnessed_floor: successor.witnessed_floor, ..self.after_loss(lost)
         }
     }
@@ -2087,20 +2058,17 @@ impl HandedOn for ForkRoot {
 impl HandedOn for ImportedRoot {
     fn witnessed(&self) -> HeadWitness { HeadWitness(self.witnessed_floor) }
 
-    fn dependency(&self) -> Option<u64> { self.custody_edep }
 
     fn handed_on(self, lost: Uuid, successor: &Self) -> Self {
         Self {
-            lost: Some(lost), custody_edep: successor.custody_edep, witnessed_floor: successor.witnessed_floor, ..self
+            lost: Some(lost), witnessed_floor: successor.witnessed_floor, ..self
         }
     }
 }
 
-/// Requires `successor` to be `inherited`, the birth root of `lost`, as a declared loss hands it on, with a witnessed floor
-/// and a custody dependency that are not below the inherited ones. The dependency of a birth stands in its root alone, so a
-/// reader of the successor would never learn of a lower one: it takes what the root says.
+/// Requires `successor` to be `inherited`, the birth root of `lost`, as a declared loss hands it on, without lowering its witnessed floor.
 fn require_handed_on<R: HandedOn>(inherited: R, lost: Uuid, successor: &R) -> Result<()> {
-    if successor.witnessed().covers(inherited.witnessed()) && carries(inherited.dependency(), successor.dependency())
+    if successor.witnessed().covers(inherited.witnessed())
         && inherited.handed_on(lost, successor) == *successor
     {
         return Ok(());
@@ -2108,10 +2076,9 @@ fn require_handed_on<R: HandedOn>(inherited: R, lost: Uuid, successor: &R) -> Re
     Err(retained::unregistered())
 }
 
-/// Requires `lost` to be born empty with a custody dependency that is not above `dependency`, the one of its successor.
-async fn registered_empty_loss(store: &UnitStore, lost: Uuid, dependency: Option<u64>) -> Result<()> {
+async fn registered_empty_loss(store: &UnitStore, lost: Uuid) -> Result<()> {
     match birth_object(store, lost).await?.map(|image| image.decode()).transpose()? {
-        Some(ColdRoot::Empty { custody_edep: inherited, .. }) if carries(inherited, dependency) => Ok(()),
+        Some(ColdRoot::Empty { .. }) => Ok(()),
         _ => Err(retained::unregistered()),
     }
 }
@@ -2184,22 +2151,20 @@ async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version
 /// A regional replacement's successor inherits its imported root, naming `lost` and reading `lost`'s imported catalog.
 /// Each is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
 pub async fn put_unflushed_loss_successor(
-    store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed, custody_edep: Option<u64>,
+    store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed,
 ) -> Result<ColdImage> {
     let birth = birth_object(store, lost).await?.ok_or_else(|| malformed("the lost database has no birth root"))?;
     let cold = match (birth.decode()?, &birth.basis) {
-        (ColdRoot::Empty { window, terms, custody_edep: inherited, .. }, RootBasis::Empty) =>
-            ColdImage::of(&ColdRoot::Empty { window, terms, lost: Some(lost), custody_edep: roots_step::unflushed_loss_custody(inherited, custody_edep) }, RootBasis::Empty)?,
+        (ColdRoot::Empty { window, terms, .. }, RootBasis::Empty) =>
+            ColdImage::of(&ColdRoot::Empty { window, terms, lost: Some(lost) }, RootBasis::Empty)?,
         (ColdRoot::Fork(mut fork), RootBasis::Fork { .. }) => {
             fork.birth_time = witnessed.upper();
-            fork.custody_edep = roots_step::unflushed_loss_custody(fork.custody_edep, custody_edep);
             fork.witnessed_floor = inherited_bound(fork.witnessed_floor, Some(witnessed.lower()));
             ColdImage::of(&ColdRoot::Fork(fork.after_loss(lost)), birth.basis.clone())?
         }
         (ColdRoot::Imported(imported), RootBasis::Empty) => {
-            let custody_edep = roots_step::unflushed_loss_custody(imported.custody_edep, custody_edep);
             let witnessed_floor = inherited_bound(imported.witnessed_floor, Some(witnessed.lower()));
-            ColdImage::of(&ColdRoot::Imported(ImportedRoot { lost: Some(lost), custody_edep, witnessed_floor, ..imported }), RootBasis::Empty)?
+            ColdImage::of(&ColdRoot::Imported(ImportedRoot { lost: Some(lost), witnessed_floor, ..imported }), RootBasis::Empty)?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
@@ -2250,7 +2215,7 @@ pub(crate) mod tests {
     use rtdb_reclaim_ledger::collection::WriterRoots;
 
     use super::*;
-    use super::root_layout::{STAMPED_BIRTH, WITNESSED_FLOOR};
+    use super::root_layout::{WITNESSED_FLOOR};
 
     fn terms() -> BirthTerms {
         BirthTerms { statement: BirthStatement::new([0x5a; 32]).unwrap(), audience: AudienceDigest::new([0x5c; 32]) }
@@ -2301,7 +2266,7 @@ pub(crate) mod tests {
             cut: ForkCut::Exact { position: 4, time: Timestamp(-5), cap: Some(Timestamp(6)), valid_time: None },
             depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(),
             shared: Some(CappedFork { owner: Uuid::from_u128(3), digest: [3; 32], time: Timestamp(-5) }),
-            owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+            owed: Vec::new(), witnessed_floor: None,
         };
         let head = [
             &[FORMAT, FORK][..], &word(crate::sections::FOLD_ENCODER), &2u128.to_be_bytes(), &word(7), &word(8), &[1; 32], &[0, 0, 0, 4],
@@ -2324,7 +2289,7 @@ pub(crate) mod tests {
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, frontier: Version(7), root: [1; 32], cut: ForkCut::Head,
             depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), shared: None,
-            owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+            owed: Vec::new(), witnessed_floor: None,
         };
         let empty = ColdImage::empty(DAY, terms()).unwrap().decode().unwrap();
         for root in [empty, ColdRoot::Fork(fork), ColdRoot::Imported(imported())] {
@@ -2342,7 +2307,7 @@ pub(crate) mod tests {
             parent: Uuid::from_u128(2), at: 7, frontier: Version(frontier), root: [1; 32],
             cut: ForkCut::Exact { position, time: Timestamp(5), cap: None, valid_time: None },
             depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), shared: None,
-            owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+            owed: Vec::new(), witnessed_floor: None,
         });
         for (frontier, position) in [(7, 7), (47, 8), (47, 47)] {
             let root = fork(frontier, position);
@@ -2360,7 +2325,7 @@ pub(crate) mod tests {
             let mut fork = ForkRoot {
                 parent: Uuid::from_u128(2), at: 7, frontier: Version(7), root: [1; 32],
                 cut: ForkCut::Exact { position: 4, time, cap: Some(asked), valid_time: Some(Timestamp(77)) },
-                depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+                depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), shared: None, owed: Vec::new(), witnessed_floor: None,
             };
             assert_eq!(fork.genesis_cap_time(), signed);
             fork.cut = fork.loss_cut(Uuid::from_u128(9));
@@ -2376,7 +2341,7 @@ pub(crate) mod tests {
         let lost = Uuid::from_u128(9);
         let mut fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, frontier: Version(7), root: [1; 32], cut: ForkCut::Head,
-            depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+            depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), shared: None, owed: Vec::new(), witnessed_floor: None,
         };
         for (cap, valid_time) in [(None, None), (Some(Timestamp(6)), None), (None, Some(Timestamp(0))), (Some(Timestamp(6)), Some(Timestamp(-1)))] {
             fork.cut = ForkCut::Exact { position: 4, time: Timestamp(5), cap, valid_time };
@@ -2393,25 +2358,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn scalar_birth_root_preserves_zero_and_refuses_the_retired_tag() {
-
-        let plain = ColdImage::empty(DAY, terms()).unwrap();
-        assert_eq!(plain.clone().with_birth_custody_edep(None).unwrap(), plain);
-        let stamp = 0;
-        let bytes = plain.root.clone();
-        let birth = plain.with_birth_custody_edep(Some(stamp)).unwrap();
-        assert_eq!(birth.root.as_ref(), [&[FORMAT, STAMPED_BIRTH], &0u64.to_be_bytes()[..], bytes.as_ref()].concat());
-        assert!(ColdRoot::decode(&[FORMAT, 3, 0, 0, 0, 0]).is_err());
-        let decoded = birth.decode().unwrap();
-        assert!(matches!(&decoded, ColdRoot::Empty { custody_edep: Some(cover), .. } if cover == &stamp));
-        assert_eq!(decoded.encode().unwrap(), birth.root);
-    }
-
-    #[test]
     fn cold_root_time_decodes_root_time_and_propagates_decode_errors() {
         let root = ColdRoot::Root(RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
         assert_eq!(cold_root_time(&root.encode().unwrap()).unwrap(), Some(17));
-        let empty = ColdRoot::Empty { window: DAY, terms: terms(), lost: None, custody_edep: None };
+        let empty = ColdRoot::Empty { window: DAY, terms: terms(), lost: None };
         assert_eq!(cold_root_time(&empty.encode().unwrap()).unwrap(), None);
         assert!(cold_root_time(&[0, 1, 2]).is_err());
     }
@@ -2446,7 +2396,7 @@ pub(crate) mod tests {
     #[test]
     fn a_root_from_before_named_catalogs_birth_digests_and_positions_from_zero_is_refused() {
         assert_eq!(FORMAT, 26);
-        for kind in [EMPTY, ROOT, FORK, STAMPED_BIRTH, IMPORTED, OWING, WITNESSED_FLOOR] {
+        for kind in [EMPTY, ROOT, FORK, IMPORTED, OWING, WITNESSED_FLOOR] {
             for old in [21, 22, 23, 24, 25] {
                 assert_eq!(ColdRoot::decode(&[old, kind]).unwrap_err().code, crate::errors::ROOT_FORMAT);
             }
@@ -2520,8 +2470,7 @@ pub(crate) mod tests {
         assert_eq!(ColdRoot::decode(&foreign_root).unwrap_err().code, crate::errors::FOLD_ENCODER);
 
         let empty = ColdImage::empty(DAY, terms()).unwrap();
-        let stamped = empty.clone().with_birth_custody_edep(Some(0)).unwrap();
-        for (birth, prefix) in [(empty, 2), (stamped, 12)] {
+        for (birth, prefix) in [(empty, 2)] {
             let mut bytes = birth.root.to_vec();
             assert_eq!(bytes[prefix..prefix + 8], FOLD_ENCODER.to_be_bytes());
             bytes[prefix..prefix + 8].copy_from_slice(&(FOLD_ENCODER + 1).to_be_bytes());
@@ -2739,7 +2688,7 @@ pub(crate) mod tests {
             let fork = ForkRoot {
                 parent, at: physical.0, frontier: version, root: [3; 32], cut: ForkCut::Head,
                 depth: 1, window, birth_time: Timestamp(120), terms: terms(), shared: None,
-                owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+                owed: Vec::new(), witnessed_floor: None,
             };
             let basis = RootBasis::Fork { parent: Box::new(checkpoint) };
             for named in [physical.0, version.0 - 1, version.0 + 1] {
@@ -2925,7 +2874,7 @@ pub(crate) mod tests {
             let fork = ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [4; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
-                shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+                shared: None, owed: Vec::new(), witnessed_floor: None,
             };
             let basis = RootBasis::Fork { parent };
             for cut in [ForkCut::Head, ForkCut::DeclaredLoss { lost: db, inherited: None }] {
@@ -2959,7 +2908,7 @@ pub(crate) mod tests {
             let mut fork = ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
-                shared: None, owed: later.owed, custody_edep: None, witnessed_floor: None,
+                shared: None, owed: later.owed, witnessed_floor: None,
             };
             let basis = RootBasis::Fork { parent: Box::new(request) };
             let wrong = ColdImage::of(&ColdRoot::Fork(fork.clone()), basis.clone()).unwrap();
@@ -3008,7 +2957,7 @@ pub(crate) mod tests {
             let borrowed = ColdRoot::Fork(ForkRoot {
                 parent: db, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(120), terms: terms(),
-                shared: None, owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+                shared: None, owed: Vec::new(), witnessed_floor: None,
             });
             let parent_basis = |cp: &Checkpoint| RootBasis::Fork { parent: Box::new(cp.clone()) };
             assert_eq!(require_birth_source(&store, child, &borrowed, &parent_basis(twin_cp)).await.unwrap_err().code,
@@ -3475,12 +3424,12 @@ pub(crate) mod tests {
             let base_fork = ForkRoot {
                 parent, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
                 window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(10), terms: terms(),
-                shared: None, owed: Vec::new(), custody_edep: None,
+                shared: None, owed: Vec::new(),
                 witnessed_floor: Some(Timestamp(10)),
             };
             let lost_fork_birth = ColdImage::of(&ColdRoot::Fork(base_fork.clone()), basis.clone()).unwrap();
             put_birth_root(store.as_ref(), lost_fork, &lost_fork_birth, None).await.unwrap();
-            let succ_cold = put_unflushed_loss_successor(store.as_ref(), lost_fork, fork_succ, witnessed, None).await.unwrap();
+            let succ_cold = put_unflushed_loss_successor(store.as_ref(), lost_fork, fork_succ, witnessed).await.unwrap();
             let ColdRoot::Fork(succ_fork) = succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(succ_fork.witnessed_floor, Some(witnessed.lower()));
 
@@ -3508,7 +3457,7 @@ pub(crate) mod tests {
                 witnessed_floor: Some(higher), ..base_fork
             }), basis).unwrap();
             put_birth_root(store.as_ref(), fork_high, &high_fork_birth, None).await.unwrap();
-            let high_succ_cold = put_unflushed_loss_successor(store.as_ref(), fork_high, fork_high_succ, witnessed, None).await.unwrap();
+            let high_succ_cold = put_unflushed_loss_successor(store.as_ref(), fork_high, fork_high_succ, witnessed).await.unwrap();
             let ColdRoot::Fork(high_succ_fork) = high_succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(high_succ_fork.witnessed_floor, Some(higher));
 
@@ -3516,7 +3465,7 @@ pub(crate) mod tests {
             let low_imp_birth = ColdImage::of(&ColdRoot::Imported(low_imported.clone()), RootBasis::Empty).unwrap();
             inherit(store.as_ref(), REPLACEMENT).await;
             put_birth_root(store.as_ref(), REPLACEMENT, &low_imp_birth, None).await.unwrap();
-            let imp_succ_cold = put_unflushed_loss_successor(store.as_ref(), REPLACEMENT, imp_succ, witnessed, None).await.unwrap();
+            let imp_succ_cold = put_unflushed_loss_successor(store.as_ref(), REPLACEMENT, imp_succ, witnessed).await.unwrap();
             let ColdRoot::Imported(succ_imp) = imp_succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(succ_imp.witnessed_floor, Some(witnessed.lower()));
 
@@ -3531,62 +3480,11 @@ pub(crate) mod tests {
             let high_imp = ImportedRoot { owner: imp_high, witnessed_floor: Some(higher), ..imported() };
             let high_imp_birth = ColdImage::of(&ColdRoot::Imported(high_imp), RootBasis::Empty).unwrap();
             put_birth_root(store.as_ref(), imp_high, &high_imp_birth, None).await.unwrap();
-            let high_imp_succ_cold = put_unflushed_loss_successor(store.as_ref(), imp_high, imp_high_succ, witnessed, None).await.unwrap();
+            let high_imp_succ_cold = put_unflushed_loss_successor(store.as_ref(), imp_high, imp_high_succ, witnessed).await.unwrap();
             let ColdRoot::Imported(high_succ_imp) = high_imp_succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(high_succ_imp.witnessed_floor, Some(higher));
         }
 
-        #[tokio::test]
-        async fn a_loss_successor_cannot_be_born_below_the_custody_dependency_of_the_lost_birth() {
-            use crate::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, ImportedRoot, RootBasis, publication, put_birth_root, put_unflushed_loss_successor};
-            use rtdb_reclaim_ledger::collection::CollectionRecords;
-            use rtdb_value::timestamp::Timestamp;
-
-            let [parent, lost_fork, lost_empty] = [30, 31, 32].map(Uuid::from_u128);
-            let (store, log, writer) = seven_records(parent).await;
-            let store = store.as_ref();
-            let witnessed = rtdb_log::KeeperTime::new(&log).witness().await.unwrap();
-            let root = root_at(7, 3);
-            let checkpoint = certified(writer.as_ref(), &root);
-            publication::put_unstaged_root(store, parent, 1, &root, checkpoint.clone()).await.unwrap();
-            CollectionRecords::new(store).wake_checkpoint(parent, AppendAuthority::fixture(1), (7, [3; 32]), &checkpoint).await.unwrap().unwrap();
-            let fork = ForkRoot {
-                parent, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
-                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(10), terms: terms(),
-                shared: None, owed: Vec::new(), custody_edep: Some(9), witnessed_floor: None,
-            };
-            let on_parent = RootBasis::Fork { parent: Box::new(checkpoint) };
-            let imported = ImportedRoot { custody_edep: Some(9), ..imported() };
-            let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap()
-                .with_birth_custody_edep(Some(9)).unwrap();
-            inherit(store, REPLACEMENT).await;
-            let births = [
-                (lost_fork, ColdImage::of(&ColdRoot::Fork(fork), on_parent).unwrap()),
-                (REPLACEMENT, ColdImage::of(&ColdRoot::Imported(imported), RootBasis::Empty).unwrap()),
-                (lost_empty, empty),
-            ];
-            let mut fresh = (40..).map(Uuid::from_u128);
-            for (lost, birth) in births {
-                put_birth_root(store, lost, &birth, None).await.unwrap();
-                let successor = put_unflushed_loss_successor(store, lost, fresh.next().unwrap(), witnessed, Some(4)).await.unwrap();
-                let stated = |dependency| {
-                    let mut root = successor.decode().unwrap();
-                    match &mut root {
-                        ColdRoot::Empty { custody_edep, .. } => *custody_edep = dependency,
-                        ColdRoot::Fork(fork) => fork.custody_edep = dependency,
-                        ColdRoot::Imported(imported) => imported.custody_edep = dependency,
-                        ColdRoot::Root(_) => unreachable!("a birth is no root"),
-                    }
-                    ColdImage::of(&root, successor.basis.clone()).unwrap()
-                };
-                assert_eq!(stated(Some(9)).root, successor.root, "the greater of the two dependencies is handed on");
-                for lower in [None, Some(8)] {
-                    let refused = put_birth_root(store, fresh.next().unwrap(), &stated(lower), Some(witnessed)).await;
-                    assert_eq!(refused.unwrap_err().code, crate::errors::BASIS_RETIRED, "{lower:?}");
-                }
-                put_birth_root(store, fresh.next().unwrap(), &stated(Some(10)), Some(witnessed)).await.unwrap();
-            }
-        }
     }
 
     const SOURCE: Uuid = Uuid::from_u128(0x51);
@@ -3607,7 +3505,7 @@ pub(crate) mod tests {
             source: SOURCE, lineage: FOUNDER, certificate_digest: [6; 32], base_digest: [7; 32], position: 12, cut,
         };
         let root_publish = RootPublish { frontier: Version(9), through: rtdb_storage_encoding::coord::Lsn(0), ..root_publish(0) };
-        ImportedRoot { owner: REPLACEMENT, terms: terms(), lost: None, binding, root_publish, owed: Vec::new(), custody_edep: None, witnessed_floor: None }
+        ImportedRoot { owner: REPLACEMENT, terms: terms(), lost: None, binding, root_publish, owed: Vec::new(), witnessed_floor: None }
     }
 
     fn owed(issuer: u128, position: u64, unit: u8) -> AppliedClosure {
@@ -3648,7 +3546,7 @@ pub(crate) mod tests {
         }).encode().unwrap();
         let empty = ColdImage::empty(DAY, terms()).unwrap().root;
         let mark = |tag: u8| [&[FORMAT, tag][..], &7u64.to_be_bytes()].concat();
-        for (tag, bare) in [(STAMPED_BIRTH, &root), (WITNESSED_FLOOR, &root), (STAMPED_BIRTH, &owing), (WITNESSED_FLOOR, &owing), (WITNESSED_FLOOR, &empty)] {
+        for (tag, bare) in [(WITNESSED_FLOOR, &root), (WITNESSED_FLOOR, &owing), (WITNESSED_FLOOR, &empty)] {
             assert_eq!(ColdRoot::decode(&[&mark(tag)[..], bare].concat()).unwrap_err().code, crate::errors::ROOT_MALFORMED);
         }
     }
@@ -3670,9 +3568,9 @@ pub(crate) mod tests {
         let root = RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, owed: debt.clone() };
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, frontier: Version(7), root: [1; 32], cut: ForkCut::Head, depth: 1, window: DAY,
-            birth_time: Timestamp(42), terms: terms(), shared: None, owed: debt.clone(), custody_edep: None, witnessed_floor: None,
+            birth_time: Timestamp(42), terms: terms(), shared: None, owed: debt.clone(), witnessed_floor: None,
         };
-        let stamped = ForkRoot { custody_edep: Some(4), witnessed_floor: Some(Timestamp(999)), ..fork.clone() };
+        let stamped = ForkRoot { witnessed_floor: Some(Timestamp(999)), ..fork.clone() };
         for owing in [ColdRoot::Root(root.clone()), ColdRoot::Fork(fork.clone()), ColdRoot::Fork(stamped)] {
             let encoded = owing.encode().unwrap();
             assert_eq!(ColdRoot::decode(&encoded).unwrap(), owing);
@@ -3710,9 +3608,7 @@ pub(crate) mod tests {
         let ColdRoot::Imported(imported) = root else { unreachable!() };
         assert_eq!(imported.catalog_root(), crate::catalog::roots::root(REPLACEMENT, &imported.root_publish));
         assert_eq!((imported.birth_version(), imported.predecessor()), (Version(9), SOURCE));
-        let stamped = image.with_birth_custody_edep(Some(4)).unwrap();
-        assert!(matches!(stamped.decode().unwrap(), ColdRoot::Imported(ImportedRoot { custody_edep: Some(4), .. })));
-        let floored = ColdRoot::Imported(ImportedRoot { witnessed_floor: Some(Timestamp(777)), custody_edep: Some(4), ..imported });
+        let floored = ColdRoot::Imported(ImportedRoot { witnessed_floor: Some(Timestamp(777)), ..imported });
         assert_eq!(ColdRoot::decode(&floored.encode().unwrap()).unwrap(), floored);
     }
 

@@ -26,7 +26,7 @@ proof fn a_flush_changes_no_answer(family: SectionFamily)
 
 // A restore, a history window and an inherited erase are never taken for RTDB's own work on files.
 proof fn a_commit_beyond_an_erase_and_an_inherited_erase_change_answers(family: SectionFamily)
-    requires commits(family) || family is LineageMask || family is EdepHeadRestore || family is TxBatch,
+    requires commits(family) || family is LineageMask || family is TxBatch,
     ensures !silent(family),
 {
 }
@@ -35,7 +35,7 @@ proof fn a_commit_beyond_an_erase_and_an_inherited_erase_change_answers(family: 
 // and all that a park or the upkeep of a root appends is.
 proof fn a_decision_is_never_passed_over(family: SectionFamily)
     ensures
-        typed_only(family) || family is Restored || family is EdepHeadRestore ==> !undecided(family),
+        typed_only(family) || family is Restored ==> !undecided(family),
         keeps(family) || controls(family) || owed(family) is Flush ==> undecided(family),
 {
 }

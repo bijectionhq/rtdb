@@ -579,63 +579,7 @@ fn applies_a_record(held: &Held<Image>, order: &RecordOrder, next: Image, s: Gho
     Some((head, Ghost(t)))
 }
 
-/// `TransactState::fold_stamped_restore`: the restore's record at `record` decides nothing, and the cut moves to it. The
-/// step is `Step.other` for each position through `record`, then `Step.install` of the bound (`applied_is_a_run`).
-fn restores_to_its_end(held: &Held<Image>, record: Version, next: Image, s: Ghost<State>, log: Ghost<Log>)
-    -> (out: Option<(Held<Image>, Ghost<State>)>)
-    requires
-        stands(s@, held.image(), log@),
-        undecided(log@, held.image().cut.basis.version.0 as nat, record.0 as nat),
-        forall|p: nat| held.image().cut.basis.version.0 < p ==> #[trigger] (s@.decided)(p) is None,
-    ensures
-        out is Some <==> held::moved_to(held.image().cut, record, next.cut),
-        out matches Some((head, t)) ==> ({
-            &&& head.image().cut == next.cut
-            &&& s@.next <= record.0
-            &&& t@ == applied(s@, record.0 as nat, None, head.image().witness.0)
-            &&& witness::covering(t@.floor, s@.floor)
-            &&& stands(t@, head.image(), log@)
-            &&& forall|p: nat| record.0 < p ==> #[trigger] (t@.decided)(p) is None
-        }),
-{
-    let cut = |image: &Image| -> (at: TimedCut) ensures at == image.cut { image.cut };
-    let keep = |next: Image, held: &Image| -> (out: Image)
-        ensures
-            out.cut == next.cut,
-            witness::covering(out.witness.0, held.witness.0),
-            witness::covering(out.witness.0, next.witness.0),
-    {
-        keeping(next, held)
-    };
-    assert(held::reads(cut, cut_of()));
-    let head = held.restored_to_its_end(record, next, cut, keep);
-    let Some(head) = head else { return None };
-    let ghost at = record.0 as nat;
-    let ghost before = held.image().cut.basis.version.0 as nat;
-    let ghost t = applied(s@, at, None, head.image().witness.0);
-    proof {
-        assert forall|p: nat| p <= at && #[trigger] (t.decided)(p) is Some implies
-            (t.present)(p) || ledger::reached(horizon((t.decided)(p)->0), t.floor) by {
-            assert(p != at);
-            assert((s@.decided)(p) is Some);
-            assert(p <= before);
-        }
-        assert forall|p: nat| 0 < p <= at implies #[trigger] (t.decided)(p) == (log@)(p) by {
-            if p <= before {
-                assert((s@.decided)(p) == (log@)(p));
-            } else {
-                assert((log@)(p) is None);
-                if p < at { assert((s@.decided)(p) is None); }
-            }
-        }
-        assert forall|p: nat| at < p implies #[trigger] (t.decided)(p) is None by {
-            assert((s@.decided)(p) is None);
-        }
-    }
-    Some((head, Ghost(t)))
-}
-
-/// Any other control record goes through `TransactState::replace_head`, which refuses a head whose cut moved.
+/// Every control record preserves the cut.
 fn a_control_record_keeps_the_cut(held: &Held<Image>, next: Image) -> (out: Option<Held<Image>>)
     requires next.cut.basis.version != held.image().cut.basis.version,
     ensures out is None,
@@ -671,8 +615,8 @@ pub open spec fn undecided(log: Log, from: nat, to: nat) -> bool {
     forall|p: nat| from < p <= to ==> #[trigger] log(p) is None
 }
 
-/// `Committed::fold_entry` and its final check, `Standing::shown` at the cut that `quiet::moved` gives. `moves_cut` holds of a record that decides and of a stamped restore to
-/// the head, which decides nothing. Versions that no record has decide nothing. The head's cut then has no
+/// A decision moves the cut. Control records leave it unchanged.
+/// Versions that no record has decide nothing. The head has no
 /// decision between itself and the newest record, which is what `applies_a_record` asks of the next one.
 fn folds_a_record(moves_cut: bool, at: u64, before: u64, after: u64, previous: Ghost<nat>, log: Ghost<Log>) -> (out: bool)
     requires
@@ -791,16 +735,6 @@ proof fn a_decision_does_not_go_back(times: Times, previous: TimedCut, cut: Time
         implies (times(p)->0).0 <= (times(q)->0).0 by {
         if q > before { assert(q == at); }
     }
-}
-
-/// Nor does the record of a stamped restore to the head, which decides nothing and keeps the system time.
-proof fn a_restore_to_its_end_does_not_go_back(times: Times, previous: TimedCut, record: Version, cut: TimedCut)
-    requires
-        dated(times, previous),
-        held::moved_to(previous, record, cut),
-        forall|p: nat| previous.basis.version.0 < p <= record.0 ==> (#[trigger] times(p)) is None,
-    ensures dated(times, cut),
-{
 }
 
 /// `Speculation::unpublished` asks this of every decision before it is sealed. `last` is the last decision in flight, or

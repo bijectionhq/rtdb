@@ -68,7 +68,6 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
             window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
             terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
             lost: None,
-            custody_edep: None,
         }.opened_birth().unwrap(),
     ).await.unwrap();
     let (mut replay, _) = Committed::read_head(&writer.db_log, writer.catalogs(), writer.options.adapter_receipt_retention, Some(birth))
@@ -5174,7 +5173,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     };
     let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
     let mut restorer = cell.reader(DATABASE).await;
-    let (_, recorded) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None, None).await.unwrap();
+    let (_, recorded) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None).await.unwrap();
     assert!(recorded.is_some());
 
     let durable = rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();

@@ -78,7 +78,6 @@
     "proof::replay_step::small_record": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::renews_staged_binding": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::fence_enrollment_valid": "rust/crates/tx/src/replay/replay_step.rs",
-    "proof::replay_step::custody_edep_admits": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::publication_already_folded": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::publication_conflicts_existing": "rust/crates/tx/src/replay/replay_step.rs",
     "proof::replay_step::names_newest_root_state": "rust/crates/tx/src/replay/replay_step.rs",
@@ -372,23 +371,6 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
           "function": "empty_birth_lineage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "mark_kind_valid_ignores_custody_check": {
-      "defect": "Invalid custody mark on own root is accepted as Valid.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "find": "if has_custody_edep && !custody_allowed {\n        MarkValidation::InvalidCustody",
-          "replace": "if has_custody_edep && !custody_allowed {\n        MarkValidation::Valid"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "function": "mark_kind_valid",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1222,23 +1204,6 @@
         {
           "file": "rust/crates/tx/src/replay/replay_step.rs",
           "function": "fence_enrollment_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "custody_edep_admits_drops_restore": {
-      "defect": "CustodyEdep on Restored frame fails to admit schema.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "find": "{\n    has_edep && (has_app_batch || has_restored || has_edep_restore)\n}",
-          "replace": "{\n    let _ = has_restored; has_edep && (has_app_batch || has_edep_restore)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/replay/replay_step.rs",
-          "function": "custody_edep_admits",
           "category": "postcondition not satisfied"
         }
       ]

@@ -633,7 +633,7 @@ impl LocalDatabase {
         };
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
-            predecessor: self.database().cut(), prepared: &prepared, principal, visibility, stamp: time, witness, cover: None, versions: None,
+            predecessor: self.database().cut(), prepared: &prepared, principal, visibility, stamp: time, witness, versions: None,
         };
         self.publish(input)
     }
@@ -1243,7 +1243,7 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: before, prepared: &fresh, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, versions: None,
+            stamp: Timestamp(10), witness: None, versions: None,
         };
         let applied = writer.submit(input, |decision| Ok(Projection {
             retention: crate::memory::RetentionPolicy::Keep,
@@ -1264,7 +1264,7 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: current, prepared: &replay, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(17), witness: None, cover: None, versions: None,
+            stamp: Timestamp(17), witness: None, versions: None,
         };
         let retry = writer.submit::<()>(input, |_| panic!("duplicate projection"))?
             .expect("no version premise");
@@ -1295,7 +1295,7 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &replay, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, versions: None,
+            stamp: Timestamp(10), witness: None, versions: None,
         };
         let rejected = writer.submit::<()>(input, |_| panic!("unadmitted turn"))?
             .expect("no version premise");
@@ -1305,13 +1305,13 @@ mod tests {
         let input = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, versions: None,
+            stamp: Timestamp(10), witness: None, versions: None,
         };
         let mut unrelated = MemoryDatabase::create([7; 16], KEY);
         let wrong_predecessor = LocalSubmission {
             authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
-            stamp: Timestamp(10), witness: None, cover: None, versions: None,
+            stamp: Timestamp(10), witness: None, versions: None,
         };
         let before = unrelated.cut();
         assert!(matches!(wrong_predecessor.order(&mut unrelated),

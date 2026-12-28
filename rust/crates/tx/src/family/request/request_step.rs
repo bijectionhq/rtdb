@@ -128,19 +128,6 @@ pub(crate) fn prepend_stamp(tag: &[u8], field: &[u8], payload: &[u8]) -> Vec<u8>
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires field is Some ==> tag@.len() + 8 + payload@.len() <= usize::MAX,
-    ensures
-        field is None ==> out == payload,
-        field matches Some(value) ==> out@ == (tag@ + value@) + payload@,
-))]
-pub(crate) fn custody_payload(tag: &[u8], field: Option<[u8; 8]>, payload: Vec<u8>) -> Vec<u8> {
-    match field {
-        Some(value) => prepend_stamp(tag, &value, &payload),
-        None => payload,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out as int == charge(encoded, admission),
 ))]

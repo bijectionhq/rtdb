@@ -1,7 +1,7 @@
 //! Pure verified decision steps for `durable_roots.rs`.
 //!
 //! Covers birth-class and mark validation, bare root tag classification, owing/filtered body checks,
-//! cut-basis and parked-publication validation, checkpoint/key selection, and loss-successor custody.
+//! cut-basis and parked-publication validation, checkpoint/key selection.
 //!
 //! `verification/verus/fold_tx_engine_steps` mounts this file.
 
@@ -48,38 +48,29 @@ pub fn empty_birth_lineage(has_lost: bool, is_immutable: bool) -> EmptyBirthKind
     }
 }
 
-/// Validation outcome for leading marks (`custody_edep`, `witnessed_floor`) against bare root header.
+/// Validation of a witnessed floor against the bare root header.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum MarkValidation {
     Valid,
-    InvalidCustody,
     InvalidWitnessedFloor,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is InvalidCustody <==> has_custody_edep && !(format_ok && (tag == TAG_EMPTY || tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING)),
         out is InvalidWitnessedFloor <==>
-            !(has_custody_edep && !(format_ok && (tag == TAG_EMPTY || tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING)))
-            && has_witnessed_floor && !(format_ok && (tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING)),
+            has_witnessed_floor && !(format_ok && (tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING)),
         out is Valid <==>
-            (!has_custody_edep || (format_ok && (tag == TAG_EMPTY || tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING)))
-            && (!has_witnessed_floor || (format_ok && (tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING))),
+            (!has_witnessed_floor || (format_ok && (tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING))),
 ))]
 pub fn mark_kind_valid(
-    has_custody_edep: bool,
     has_witnessed_floor: bool,
     format_ok: bool,
     tag: u8,
 ) -> MarkValidation {
-    let custody_allowed = format_ok
-        && (tag == TAG_EMPTY || tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING);
     let floor_allowed = format_ok && (tag == TAG_FORK || tag == TAG_IMPORTED || tag == TAG_OWING);
-    if has_custody_edep && !custody_allowed {
-        MarkValidation::InvalidCustody
-    } else if has_witnessed_floor && !floor_allowed {
+    if has_witnessed_floor && !floor_allowed {
         MarkValidation::InvalidWitnessedFloor
     } else {
         MarkValidation::Valid
@@ -391,39 +382,3 @@ pub fn inherited_fork_obligations_match(owed_match: bool, frontier_eq: bool) -> 
     }
 }
 
-/// Monotone maximum over optional custody dependencies when constructing an unflushed loss successor.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        match (inherited, requested) {
-            (Some(a), Some(b)) => out == Some(if a >= b { a } else { b }),
-            (Some(a), None) => out == Some(a),
-            (None, Some(b)) => out == Some(b),
-            (None, None) => out is None,
-        },
-))]
-pub fn unflushed_loss_custody(inherited: Option<u64>, requested: Option<u64>) -> Option<u64> {
-    match (inherited, requested) {
-        (Some(a), Some(b)) => {
-            if a >= b {
-                Some(a)
-            } else {
-                Some(b)
-            }
-        }
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
-    }
-}
-
-/// Whether an owned root may set a birth custody dependency (only birth roots may).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> !(root_kind is Own),
-))]
-pub fn birth_custody_allowed(root_kind: RootKindTag) -> bool {
-    match root_kind {
-        RootKindTag::Own => false,
-        RootKindTag::Empty | RootKindTag::Imported | RootKindTag::Fork => true,
-    }
-}

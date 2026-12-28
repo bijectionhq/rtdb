@@ -11,8 +11,6 @@ pub(super) enum LookupResult<T> {
     Indexed(T),
     ErasureStatus(T),
     RetainedFloor(T),
-    RestorableFloors(T),
-    RecoveryCertificate,
     RetainedFootprint,
     TableStorageTotals,
 }
@@ -21,7 +19,7 @@ pub(super) enum LookupResult<T> {
 verus! {
 
 pub(super) open spec fn marked<T>(result: LookupResult<T>) -> bool {
-    !(result is Indexed) && !(result is RecoveryCertificate)
+    !(result is Indexed)
 }
 
 pub(super) open spec fn identity<T>(result: LookupResult<T>) -> Option<T> {
@@ -29,8 +27,7 @@ pub(super) open spec fn identity<T>(result: LookupResult<T>) -> Option<T> {
         LookupResult::Indexed(id) => Some(id),
         LookupResult::ErasureStatus(id) => Some(id),
         LookupResult::RetainedFloor(id) => Some(id),
-        LookupResult::RestorableFloors(id) => Some(id),
-        LookupResult::RecoveryCertificate | LookupResult::RetainedFootprint
+        LookupResult::RetainedFootprint
         | LookupResult::TableStorageTotals => None,
     }
 }
@@ -42,8 +39,8 @@ pub(super) open spec fn identity<T>(result: LookupResult<T>) -> Option<T> {
 ))]
 pub(super) fn operational<T>(result: &LookupResult<T>) -> bool {
     match result {
-        LookupResult::Indexed(_) | LookupResult::RecoveryCertificate => false,
-        LookupResult::ErasureStatus(_) | LookupResult::RetainedFloor(_) | LookupResult::RestorableFloors(_)
+        LookupResult::Indexed(_) => false,
+        LookupResult::ErasureStatus(_) | LookupResult::RetainedFloor(_)
         | LookupResult::RetainedFootprint | LookupResult::TableStorageTotals => true,
     }
 }
@@ -56,8 +53,7 @@ pub(super) fn database_id<T>(result: LookupResult<T>) -> Option<T> {
         LookupResult::Indexed(database) => Some(database),
         LookupResult::ErasureStatus(id) => Some(id),
         LookupResult::RetainedFloor(id) => Some(id),
-        LookupResult::RestorableFloors(id) => Some(id),
-        LookupResult::RecoveryCertificate | LookupResult::RetainedFootprint
+        LookupResult::RetainedFootprint
         | LookupResult::TableStorageTotals => None,
     }
 }

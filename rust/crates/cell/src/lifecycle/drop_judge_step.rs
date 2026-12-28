@@ -128,8 +128,6 @@ pub(super) enum Hidden {
     Unread,
     /// It is proven unreadable.
     Unreadable,
-    /// The restore is a stamp, which its keepers finish. `lost`: the order brings evidence that they are gone.
-    Stamp { lost: bool },
     /// The restore can be finished from its receipt or its record.
     Settles,
 }
@@ -142,8 +140,6 @@ pub(super) enum UnderRestore {
     /// The receipt could not be read, and the order gives up what only a writer could tell.
     UnreadReceipt,
     UnreadableReceipt,
-    /// Only if the keepers of the stamp are shown to be gone.
-    LostStamp,
     /// The last try to finish it met damage, and the order gives up what only a writer could tell.
     DamagedBase,
     /// The receipt must be read first.
@@ -160,23 +156,22 @@ pub(super) enum UnderRestore {
 /// something is damaged or gone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     // Without the owner's statement only a proof ends the database.
-    !gives_up && (out is UnreadReceipt || out is UnreadableReceipt || out is LostStamp || out is DamagedBase)
-        ==> hidden is Unreadable && out is UnreadableReceipt || hidden == (Hidden::Stamp { lost: true }) && out is LostStamp,
+    !gives_up && (out is UnreadReceipt || out is UnreadableReceipt || out is DamagedBase)
+        ==> hidden is Unreadable && out is UnreadableReceipt,
     // With it, what was read as good still counts.
     out is DamagedBase ==> gives_up && damaged && ledgers_open,
     out is UnreadReceipt ==> gives_up && hidden is Unread,
     // Nothing is told of a restore while a reading is owed.
     out is AskReceipt <==> hidden is Unread && !gives_up,
-    out is Finishable ==> ledgers_open && !damaged && (hidden is Settles || hidden == (Hidden::Stamp { lost: false })),
+    out is Finishable ==> ledgers_open && !damaged && hidden is Settles,
     out is AskOwner ==> damaged && !gives_up,
-    out is AskLedgers <==> !ledgers_open && (hidden is Settles || hidden == (Hidden::Stamp { lost: false })),
+    out is AskLedgers <==> !ledgers_open && hidden is Settles,
 ))]
 pub(super) fn under_restore(hidden: Hidden, ledgers_open: bool, damaged: bool, gives_up: bool) -> UnderRestore {
     match hidden {
         Hidden::Unread => if gives_up { UnderRestore::UnreadReceipt } else { UnderRestore::AskReceipt },
         Hidden::Unreadable => UnderRestore::UnreadableReceipt,
-        Hidden::Stamp { lost: true } => UnderRestore::LostStamp,
-        Hidden::Stamp { lost: false } | Hidden::Settles => {
+        Hidden::Settles => {
             if !ledgers_open {
                 UnderRestore::AskLedgers
             } else if !damaged {

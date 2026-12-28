@@ -46,8 +46,7 @@ use vstd::prelude::*;
 /// Encoder 17 filed stored shapes by recipe v3 with boxes of cells that could end below the highest point of a short side. A
 /// shape that touched only that sliver was left out of the cell.
 /// Encoder 18 left out of the summary of a cold manifest each bound that was zero.
-/// Encoder 19 left out of a grouped expiry its generation, its time and its live erase where they were zero, and the version zero
-/// of a custody dependency.
+/// Encoder 19 left out of a grouped expiry its generation, its time and its live erase where they were zero.
 /// Encoder 20 left out each number, flag and empty value that was zero in the series, the versions of the tables, the owner
 /// counters, a text record, a decimal and a kept refusal, and the scope of a derived file.
 /// Encoder 21 stored a column of a page of puts by what the query declared for it, unless the page held only plain columns of

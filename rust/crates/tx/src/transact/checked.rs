@@ -137,7 +137,6 @@ impl<'a> Checked<'a> {
 /// The checks a record must pass at `position`, right after `before`. A follower holds no read set, so a check that
 /// needs prior rows or receipts is the leader's, made when it resolved.
 fn check(before: &HeadState, position: u64, tx: &ResolvedTransact, reports: Option<&crate::unexplained::Reports>) -> Result<Records> {
-    tx.check_custody_edep()?;
     tx.check_owner_sections()?;
     let receipt = &tx.receipt;
     let has_erase = tx.effects.iter().any(Effect::is_erase);

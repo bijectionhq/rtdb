@@ -18,7 +18,6 @@
     "proof::mask_step::row_boundary_retention": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::mask_step::history_projection_mode": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::mask_step::own_read_header": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
-    "proof::mask_step::custody_edep_section": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::mask_step::resolution_parts_join": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::mask_step::open_runs_replaces": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::mask_step::holds_erase_verdict": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
@@ -228,23 +227,6 @@
         {
           "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
           "function": "own_read_header",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "custody_edep_section_always_emits": {
-      "defect": "Emits custody-edep digest section even when count is zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
-          "find": "    custody_count > 0\n}",
-          "replace": "    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
-          "function": "custody_edep_section",
           "category": "postcondition not satisfied"
         }
       ]

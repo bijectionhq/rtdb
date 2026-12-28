@@ -1,23 +1,9 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
-use crate::{alp_step, bound_step, certificate_step, conform_step, query_step};
+use crate::{alp_step, bound_step, conform_step, query_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// At a tied family revision only the certified digest admits the inclusive first instant.
-/// No family can use the exclusive expiry as its witness.
-fn recovery_family_witness(
-    route: certificate_step::Route<'_>, checked: certificate_step::Family<'_>, certified: certificate_step::Family<'_>,
-    start: i64, expires: i64,
-)
-    requires start < expires, checked.revision == certified.revision,
-{
-    let first = certificate_step::attested_time((1, 1), route, route, checked, certified, (start, expires), start);
-    let after = certificate_step::attested_time((1, 1), route, route, checked, certified, (start, expires), expires);
-    assert(first == Some(start) <==> checked.digest@ == certified.digest@);
-    assert(after is None);
-}
 
 /// Charging more subjects cannot release a reservation, including when either product overflows.
 fn more_masks_are_charged_no_less(subjects: usize, more: usize, size: usize)
@@ -96,20 +82,5 @@ proof fn a_counter_ignores_the_order_of_its_parts(total: u64, one: u64, other: u
             == bound_step::at_most_all(bound_step::at_most_all(total + other) + one),
 {
 }
-
-/// A cut that a bucket covers was passed before the bucket expires.
-proof fn a_covered_cut_is_before_the_expiry(cut: i64, start: i64, at: i64, end: i64, expires: i64)
-    requires certificate_step::covers(cut, start, at, end, expires),
-    ensures cut < expires, start < expires,
-{
-}
-
-/// A bucket that covers a cut covers each earlier one.
-proof fn a_bucket_covers_each_earlier_cut(cut: i64, earlier: i64, start: i64, at: i64, end: i64, expires: i64)
-    requires certificate_step::covers(cut, start, at, end, expires), earlier <= cut,
-    ensures certificate_step::covers(earlier, start, at, end, expires),
-{
-}
-
 
 }

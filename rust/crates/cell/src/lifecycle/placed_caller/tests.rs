@@ -158,7 +158,7 @@ async fn the_receipt_of_a_placed_order_names_the_node_that_first_brought_it() {
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: true },
         name: DatabaseName::parse("orders").unwrap(), pool: fixture.pool.clone(), history_window: None, planned: DATABASE,
         statement: BirthStatement::new([0x5a; 32]).unwrap(),
-        custody_edep: None, audience: fixture.audience(),
+        audience: fixture.audience(),
         ceilings: Default::default(),
     }, NodeId::new(node));
     let first = placed("node-1").await.unwrap();

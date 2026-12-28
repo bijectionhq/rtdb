@@ -239,7 +239,7 @@ mod tests {
     async fn unassembled_service_in_router_returns_unimplemented_with_rtdb_error_bin() {
         let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
         router.register_flight(FlightProbe::default(), unadmitted(), None);
-        for path in ["/rtdb.admin.v1.Admin/Heads", "/arrow.flight.protocol.FlightServiceOther/Handshake"] {
+        for path in ["/rtdb.admin.v1.Admin/DatabaseStatus", "/arrow.flight.protocol.FlightServiceOther/Handshake"] {
             let request = http::Request::builder().uri(path).body(Body::empty()).unwrap();
             let response = router.call(request).await.unwrap();
             assert_eq!(response.headers()["grpc-status"], "12");

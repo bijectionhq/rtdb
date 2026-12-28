@@ -8,8 +8,7 @@
 //! nothing by itself. `rtdb_client::evidence::EvidenceVerifier` reads one under the trust anchors of a cell and gives the
 //! conclusion, which is a type whose name begins with `Verified`.
 use rtdb_frame_evidence::writer_evidence::CommitEvidence;
-use rtdb_storage_encoding::{coord::{DatabaseId, Version}, hash::Digest};
-use rtdb_value::timestamp::Timestamp;
+use rtdb_storage_encoding::{coord::Version, hash::Digest};
 
 /// What a read asks to have verified of its cut.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -125,37 +124,6 @@ envelopes! {
     CommitProof;
     /// The sealed erasure status, with the births that lead to the database that issued it.
     ErasureProof;
-    /// The sealed floors of a database, each a cut that a restore can still reach.
-    FloorStatement;
-    /// The signed birth of a database and its signed restores.
-    LineageEnvelope;
-}
-
-macro_rules! conclusions {
-    ($($(#[$doc:meta])* $name:ident of $facts:ident;)*) => {$(
-        $(#[$doc])*
-        #[derive(Clone, Debug, Eq, PartialEq)]
-        pub struct $name($facts);
-
-        impl $name {
-            /// For a verifier that has done the checks.
-            pub fn new(facts: $facts) -> Self { Self(facts) }
-
-            pub fn facts(&self) -> &$facts { &self.0 }
-
-            pub fn into_facts(self) -> $facts { self.0 }
-        }
-    )*};
-}
-
-conclusions! {
-    /// The signer of a pool stated these floors in one look at the head of the database.
-    VerifiedFloorInventory of FloorInventory;
-    /// Certified writers of the database signed its birth and each of these restores, and no restore between two of them is
-    /// missing.
-    ///
-    /// That the first one is the newest, and that a restore was committed, is the word of the server.
-    VerifiedLineage of Lineage;
 }
 
 /// A pool attestation at the erase commit time, with its opaque proof of origin.
@@ -171,77 +139,6 @@ pub struct ErasureCertificate {
 pub enum ErasureStatus {
     Pending,
     Destroyed,
-}
-
-/// What a restore of a database can still reach.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FloorInventory {
-    pub database: DatabaseId,
-    /// The oldest version that the database retains.
-    pub retained: Version,
-    /// The oldest version of the present history that a restore reaches. It lies below `retained` only while a descendant keeps it.
-    pub restorable: Version,
-    /// The histories that a restore undid, the newest first.
-    pub undone: Vec<UndoneFloor>,
-    /// The databases that were born from this one and keep a floor of it.
-    pub descendants: Vec<DatabaseId>,
-}
-
-/// A history that a restore undid, which can be restored from `floor` to `through`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct UndoneFloor {
-    pub floor: Version,
-    /// The last version of it that the restore kept.
-    pub through: Version,
-}
-
-/// Where a database comes from.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Lineage {
-    pub database: DatabaseId,
-    pub ancestry: Ancestry,
-    /// Whether the birth allows no fork, no restore and no succession for good.
-    pub immutable: bool,
-    /// The version of the record of the birth, and the digest of its header.
-    pub born_at: Version,
-    pub birth: Digest,
-    /// The newest first.
-    pub restores: Vec<PastRestore>,
-    /// The version below which the server shows no more restores. Absent where `restores` goes back to the birth.
-    pub restores_known_from: Option<Version>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Ancestry {
-    /// Born empty.
-    Created,
-    /// A branch of a database that goes on.
-    Forked { from: Inherited },
-    /// The successor of a database that was declared lost. `from` is absent where nothing of it survived.
-    Succeeds { lost: DatabaseId, from: Option<Inherited> },
-}
-
-/// The cut at which a database took over the history of another one.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Inherited {
-    pub database: DatabaseId,
-    pub version: Version,
-    /// Absent where no batch up to the version has a time.
-    pub time: Option<Timestamp>,
-    /// Whether a filter leaves rows of the source out.
-    pub filtered: bool,
-}
-
-/// A restore in place that a database went through.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PastRestore {
-    /// The version of the record of the restore.
-    pub at: Version,
-    /// The last version that it kept.
-    pub through: Version,
-    /// The time of the data at `through`, if it has one.
-    pub time: Option<Timestamp>,
-    pub restored_at: Timestamp,
 }
 
 /// Transferable evidence of a particular version. The verifying handle supplies the database and trust.

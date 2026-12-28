@@ -448,7 +448,6 @@ struct State {
     /// The log this cut descends from.
     ancestry: ancestry::Ancestry,
     instant_series: imbl::OrdMap<(TableName, Vec<u8>, Vec<u8>), Arc<rtdb_typed_model::read::series::IndexedTimeline>>,
-    custody_edep: Option<u64>,
     named_globals: imbl::OrdMap<Vec<u8>, Version>,
     time: Option<Timestamp>,
     incarnation: u64,
@@ -1404,16 +1403,6 @@ impl MemoryDatabase {
     /// The order time of this head: no entry of the retained history is later, those that a restore took back included.
     /// No later cut takes an earlier time, a restore marker included. `None` where no entry has a time.
     pub(crate) fn order_time(&self) -> Option<OrderTime> { self.state.time.map(OrderTime::of_head) }
-
-    /// Dependency for an exact retained cut, including masks admitted on
-    /// its lineage since that cut. A feed or projection that has no row
-    /// report uses this under the same publication as its answer. Normal
-    /// reads carry their own observations, including on partial failures.
-    pub fn custody_at(&self, position: u64) -> Result<Option<u64>> {
-        let state = self.retained(position)?;
-        let family = self.erasures.lock().expect("memory erase ledger");
-        Ok(state.custody_edep.max(family.mask_cover(DatabaseId(self.id))?))
-    }
 
     /// Projects the global register from the same retained state that answers row reads.
     pub fn global_generations_at(
@@ -2690,7 +2679,7 @@ impl std::io::Write for Sha256Writer {
     }
 }
 
-fn fingerprint(submit: &Submit, cover: Option<u64>) -> Result<Digest, Refusal> { decided::Identity::of(submit)?.fingerprint(cover) }
+fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> { decided::Identity::of(submit)?.fingerprint() }
 
 impl Event {
     fn row(&self) -> Option<&Row> {

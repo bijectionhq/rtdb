@@ -1,4 +1,4 @@
-//! Length frames, keeper identifiers and custody fields in the loss statement.
+//! Length frames, keeper identifiers and confirmation in the loss statement.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -9,18 +9,6 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn bit_byte(value: bool) -> u8 { if value { 1 } else { 0 } }
-
-pub open spec fn stored(edep: Option<u64>) -> u64 {
-    match edep { None => 0, Some(value) => value }
-}
-
-pub open spec fn bits(confirmed: bool, present: bool) -> [u8; 2] {
-    [bit_byte(confirmed), bit_byte(present)]
-}
-
-pub open spec fn suffix(confirmed: bool, edep: Option<u64>) -> ([u8; 2], u64) {
-    (bits(confirmed, edep is Some), stored(edep))
-}
 
 pub open spec fn words(id: u128) -> (u64, u64) { ((id >> 64) as u64, id as u64) }
 }
@@ -58,25 +46,4 @@ pub(crate) fn keeper_words(id: u128) -> (u64, u64) {
 ))]
 pub(crate) fn flag(value: bool) -> u8 {
     if value { 1 } else { 0 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == stored(edep),
-))]
-pub(crate) fn custody_word(edep: Option<u64>) -> u64 {
-    match edep { Some(value) => value, None => 0 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == bits(confirmed, present),
-))]
-pub(crate) fn flags(confirmed: bool, present: bool) -> [u8; 2] {
-    [flag(confirmed), flag(present)]
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == suffix(confirmed, edep),
-))]
-pub(crate) fn trailer(confirmed: bool, edep: Option<u64>) -> ([u8; 2], u64) {
-    (flags(confirmed, edep.is_some()), custody_word(edep))
 }

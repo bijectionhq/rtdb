@@ -13,8 +13,6 @@ pub enum KeyWord {
     Absent,
     /// The receipt of a restore that undoes commits. It is stored once its record is committed and its segment is closed.
     Rewind,
-    /// The receipt of a stamp, which undoes nothing.
-    Stamp,
     GivenUp,
 }
 
@@ -56,8 +54,6 @@ pub enum LeftOrder {
     /// It was given up, and the head goes back to its base.
     GivenUp,
     Rewind,
-    /// The stamp's head is parked, so its receipt says enough.
-    ParkedStamp,
     /// The record in the private segment.
     Record,
     /// Nothing says what was ordered. Refused.
@@ -136,15 +132,13 @@ pub fn decided(word: KeyWord) -> bool { matches!(word, KeyWord::Rewind | KeyWord
     ensures
         out is GivenUp <==> word is GivenUp,
         out is Rewind <==> word is Rewind,
-        out is ParkedStamp <==> word is Stamp && !segment,
         out is Unknown <==> word is Absent && !segment,
 ))]
 pub fn left(word: KeyWord, segment: bool) -> LeftOrder {
     match (word, segment) {
         (KeyWord::GivenUp, _) => LeftOrder::GivenUp,
         (KeyWord::Rewind, _) => LeftOrder::Rewind,
-        (KeyWord::Stamp, false) => LeftOrder::ParkedStamp,
-        (KeyWord::Stamp | KeyWord::Absent, true) => LeftOrder::Record,
+        (KeyWord::Absent, true) => LeftOrder::Record,
         (KeyWord::Absent, false) => LeftOrder::Unknown,
     }
 }

@@ -47,7 +47,6 @@ pub struct LocalSubmission<'a> {
     pub(crate) visibility: &'a DecisionScope,
     pub(crate) stamp: Timestamp,
     pub(crate) witness: Option<WitnessedLower>,
-    pub(crate) cover: Option<u64>,
     pub(crate) versions: Option<&'a VersionExpectation>,
 }
 
@@ -91,7 +90,7 @@ impl<'a> LocalSubmission<'a> {
         }
         let at = db.submission_time(self.stamp, self.witness);
         db.submit_ordered_recording(
-            self.prepared, self.principal, self.visibility, at, &Order::default(), self.cover, self.versions,
+            self.prepared, self.principal, self.visibility, at, &Order::default(), self.versions,
         )
     }
 }

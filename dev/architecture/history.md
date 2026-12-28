@@ -188,15 +188,8 @@ A caller can supply a separate time floor, which judges the selected version's r
 The floor clamp, backup pin admission and restorable floor projection resolve time-based holds through the same surviving version map as AsOf.
 A hold strictly inside a refused AsOf interval protects the cap carried by the refusal, so a version floor cannot advance past that cap while the hold lives.
 
-Each owner folds an optional custody-sequencer version independently of the RTDB history version.
-A transaction with a qualifying committed write, erase or closure carries `rtdb.fold.CustodyEdep` as a lazy owner section.
-`IndexHead::edep_at` reads the last observation or strict increase at or below the selected version.
-Joining observations takes the maximum of present values, with zero preserved as the first observation.
-A checkpoint writes `rtdb.fold.CustodyEdepHistory` when enrolled and authenticates schema admission before it installs the retained increases.
-A fork or restore caps the selected register at its data cut, and a raised floor keeps the value in force at that floor.
-A stamped head restore binds the scalar and retry digest to one non-rewinding Beacon.
-A family mask advances on its own authenticated line and contributes even to a read at an older data cut.
-D5 retires the R123 coverage floor, survivor prefixes, signature admission and cover history families.
+Restoring to the current head appends nothing and leaves its cut unchanged.
+A rewind writes one marker with the ordered cap.
 
 R84 stores tenure fences in the optional `rtdb.fold.FenceFloors` checkpoint section.
 In-place restore and replica restore retain the head's entries, seals and local enrollment bits and clear all confirmations.

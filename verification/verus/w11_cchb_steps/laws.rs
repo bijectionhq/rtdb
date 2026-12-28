@@ -218,7 +218,7 @@ fn standing_step_invariants_hold(ms: i64, service_retired: u64, comp_ver: u64, h
 /// split from sealed outcomes, wake post-clearance seats only at retired epochs,
 /// and route import-end watches deterministically.
 fn terminal_step_invariants_hold(epoch: u64, retired: u64) {
-    let decl_bad = terminal_step::declaration_matches_order(true, true, true, true, true, true, false);
+    let decl_bad = terminal_step::declaration_matches_order(true, true, true, true, false);
     let out_seal = terminal_step::terminal_outcome_kind(terminal_step::TerminalDecisionTag::Sealed);
     let out_split = terminal_step::terminal_outcome_kind(terminal_step::TerminalDecisionTag::Split);
     let out_over = terminal_step::terminal_outcome_kind(terminal_step::TerminalDecisionTag::DroppedOrLost);

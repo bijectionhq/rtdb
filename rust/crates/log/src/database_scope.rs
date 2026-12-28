@@ -1184,7 +1184,7 @@ impl DatabaseLog {
     /// The same claim must authorize the writer, park and final exposure.
     pub async fn expose_restore(
         &self, retry: [u8; 32], expected: &Versioned<Head>, evidence: RecordedCut,
-        rewind: Option<&crate::scoped_head::LastRestoreEvidence>,
+        rewind: &crate::scoped_head::LastRestoreEvidence,
     ) -> Result<()> {
         let (registers, turn) = self.restore_owner().map_err(crate::log_error)?;
         registers.expose_restore(turn, retry, expected, evidence, rewind).await
@@ -1417,7 +1417,7 @@ impl DatabaseLog {
     }
 
     pub async fn seal_parked(&self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
-        self.seal_park(version, next, cut, Selection::Kept, None).await
+        self.seal_park(version, next, cut, Selection::Kept).await
     }
 
     /// Parks at an exact predecessor and publishes the prepared standing in that same keeper CAS.
@@ -1425,7 +1425,7 @@ impl DatabaseLog {
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, standing: Bytes,
     ) -> WriteResult<Versioned<Head>> {
         self.scoped_heads().ok_or(Cause::InvalidBasis)?;
-        self.seal_park(version, next, cut, Selection::Standing(standing), None).await
+        self.seal_park(version, next, cut, Selection::Standing(standing)).await
     }
 
     /// Ends the source writer and selects the Move envelope in the same keeper CAS.
@@ -1433,7 +1433,7 @@ impl DatabaseLog {
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, id: Uuid, body: Bytes,
     ) -> WriteResult<Versioned<Head>> {
         self.scoped_heads().ok_or(Cause::InvalidBasis)?;
-        self.seal_park(version, next, cut, Selection::Move(Control::moving(id, &body)), None).await
+        self.seal_park(version, next, cut, Selection::Move(Control::moving(id, &body))).await
     }
 
     /// Parks a rewind. `standing` replaces the standing of the parked base, in the write
@@ -1453,21 +1453,11 @@ impl DatabaseLog {
                 Selection::Standing(standing)
             }
         };
-        self.seal_park(version, next, cut, control, None).await
-    }
-
-    /// A stamp can be the first frame in the database. Its birth
-    /// evidence must become recoverable with the parked image.
-    pub async fn seal_parked_with_birth(
-        &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, birth: &crate::sealed_frame::SealedBirth,
-    ) -> WriteResult<Versioned<Head>> {
-        self.restore_owner()?;
-        self.seal_park(version, next, cut, Selection::Kept, Some(birth)).await
+        self.seal_park(version, next, cut, control).await
     }
 
     async fn seal_park(
         &self, version: HeadVersion, next: ParkedRoot, cut: RecordedCut, selection: Selection<Bytes, Control>,
-        birth: Option<&crate::sealed_frame::SealedBirth>,
     ) -> WriteResult<Versioned<Head>> {
         let (last_masking, next) = (next.last_masking(), next.into_next());
         let decides = self.park_exact(&selection)?;
@@ -1476,7 +1466,7 @@ impl DatabaseLog {
             self.check_park_predecessor(&observed, version, decides).await?;
             let expected = observed.head.version;
             let envelope = self.prepare_park(
-                &observed, self.seal_envelope(expected, next.clone()), last_masking, &selection, cut, birth,
+                &observed, self.seal_envelope(expected, next.clone()), last_masking, &selection, cut,
             ).await?;
             let parked = self.heads().replace(Route::Park, envelope).await.map(Sealed::into_head);
             match parked {
@@ -1500,7 +1490,6 @@ impl DatabaseLog {
     async fn prepare_park(
         &self, observed: &HeadObservation, mut envelope: SealEnvelope, last_masking: Lsn,
         selection: &Selection<Bytes, Control>, cut: RecordedCut,
-        birth: Option<&crate::sealed_frame::SealedBirth>,
     ) -> WriteResult<SealEnvelope> {
         let mut annex = self.read_annex(&observed.head).await?;
         annex.last_masking = annex.last_masking.max(last_masking);
@@ -1512,7 +1501,7 @@ impl DatabaseLog {
             }
             envelope = envelope.with_annex(annex.encode()?);
             envelope.check()?;
-            registers.prepare_park_cut(&envelope, cut, birth.map(|proof| (&observed.head, proof))).await?;
+            registers.prepare_park_cut(&envelope, cut).await?;
         } else {
             envelope = envelope.with_annex(annex.encode()?);
         }

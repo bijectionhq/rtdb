@@ -5,7 +5,7 @@
 //! Named administration requires the host's grant.
 
 use rtdb_adapter_server::unary_route;
-use crate::{verbs, cell::service::Observations};
+use crate::verbs;
 use prost::Message;
 
 pub mod root_admin;
@@ -57,16 +57,11 @@ pub struct AdminRoutes {
 /// The passive tonic service of `rtdb.admin.v1.Admin`. The listener serves it only behind its admission
 /// ([`rtdb_grpc::admission::AdmissionLayer::admit`]).
 #[derive(Clone)]
-pub struct AdminService(Arc<AdminRoutes>, Observations);
+pub struct AdminService(Arc<AdminRoutes>);
 
 impl AdminService {
     pub fn new(routes: AdminRoutes) -> Self {
-        Self(Arc::new(routes), Observations::new(Default::default()))
-    }
-
-    pub fn with_observations(mut self, observations: Observations) -> Self {
-        self.1 = observations;
-        self
+        Self(Arc::new(routes))
     }
 
     /// The lifecycle route, once the host's grant admits `action` for the call's principal.
@@ -82,6 +77,15 @@ impl AdminService {
             principal.require_erasure(name).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         }
         Ok((lifecycle, actor))
+    }
+
+    async fn database_status(&self, request: Request<proto::DatabaseStatusRequest>) -> Result<Response<proto::DatabaseStatus>, Status> {
+        let admitted = Admitted::of(&request)?;
+        let database = crate::protocol::fields::reserved_uuid(&request.into_inner().database_id)?;
+        let (lifecycle, actor) = self.admit(&admitted, DatabaseAdminAction::Status { database })?;
+        admitted.cancellation().run_until_cancelled(lifecycle.database_status(database, &actor)).await
+            .ok_or_else(|| crate::protocol::status::cancelled_status(RefusalEffect::NotApplied))?
+            .map(Response::new).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))
     }
 
     async fn advance_retention_floor(
@@ -171,7 +175,6 @@ impl NamedService for AdminService {
 
 impl AdmittedRoutes for AdminService {
     fn route(path: &str) -> Option<Route> {
-        if let Some(route) = Observations::route(path) { return Some(route); }
         call_at(path).map(|call| match call {
             admin_step::Call::AdvanceRetentionFloor => Route::Writer,
             _ => Route::Ordinary,
@@ -196,6 +199,7 @@ impl AdmittedRoutes for AdminService {
 fn call_at(path: &str) -> Option<admin_step::Call> {
     admin_step::call_named(admin_step::Paths {
         floor: path == admin_paths::ADVANCE_RETENTION_FLOOR,
+        status: path == admin_paths::DATABASE_STATUS,
         create: path == admin_paths::CREATE_DATABASE,
         delete: path == admin_paths::DELETE_DATABASE,
         fork: path == admin_paths::FORK_DATABASE,
@@ -213,7 +217,6 @@ rtdb_adapter_server::http_service!(AdminService);
 
 impl AdminService {
     fn dispatch(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
-        if Observations::route(request.uri().path()).is_some() { return self.1.dispatch(request); }
         if let Err(status) = require_known_features(request.headers()) {
             return Box::pin(async move { Ok(status.into_http()) });
         }
@@ -226,6 +229,8 @@ impl AdminService {
         match call_at(request.uri().path()) {
             Some(admin_step::Call::AdvanceRetentionFloor) =>
                 unary_route!(service, request, advance_retention_floor, crate::protocol::proto::AdvanceRetentionFloorRequest, crate::protocol::proto::AdvanceRetentionFloorReply, checked_codec()),
+            Some(admin_step::Call::Status) =>
+                unary_route!(service, request, database_status, proto::DatabaseStatusRequest, proto::DatabaseStatus, checked_codec()),
             Some(admin_step::Call::Create) =>
                 unary_route!(service, request, create_database, proto::CreateDatabaseRequest, proto::NamedDatabase, checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)),
             Some(admin_step::Call::Delete) =>
@@ -250,7 +255,8 @@ impl AdminService {
 mod tests {
     use super::*;
 
-    const PATHS: [&str; 7] = [
+    const PATHS: [&str; 8] = [
+        admin_paths::DATABASE_STATUS,
         admin_paths::ADVANCE_RETENTION_FLOOR,
         admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
         admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,

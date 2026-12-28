@@ -51,7 +51,6 @@ signing_domains! {
         RetainedFloor = "rtdb.data.v1/retained-floor/v1",
         MemberRead = "rtdb.data.v1/member-read/v2",
         ReadSelection = "rtdb.data.v1/read-selection/v1",
-        RecoveryCertificateRead = "rtdb.data.v1/recovery-certificate-read/v2",
         RegionalHead = "rtdb.cell.v1/regional-head/v1",
         DatabaseEnd = "rtdb.cell.v1/database-end/v1",
     DatabaseBearer = "rtdb.db/bearer/v1",

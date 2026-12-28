@@ -56,12 +56,10 @@
     "proof::entry_step::home_counter": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::metadata_has_stored_edits": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::metadata_has_non_staging": "rust/crates/tx/src/transact/entry/entry_step.rs",
-    "proof::entry_step::custody_edep_applicable": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::instant_series_delta_non_empty": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::marker_put_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::family_erase_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::rows_owed_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
-    "proof::entry_step::custody_edep_valid": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::entry_section_gate": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::orphan_qualifier_without_batch": "rust/crates/tx/src/transact/entry/entry_step.rs",
     "proof::entry_step::trust_carrier": "rust/crates/tx/src/transact/entry/entry_step.rs",
@@ -97,7 +95,6 @@
     "proof::laws::seat_preload_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::ports_local_head_and_exposure_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::predecessor_through_and_unchanged_sound": "verification/verus/w10_wte_steps/laws.rs",
-    "proof::laws::entry_rows_owed_edep_and_orphan_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::progress_disposal_and_counter_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::due_runner_retention_and_index_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::pipeline_step::loss_image_owned": "rust/crates/writer/src/pipeline/pipeline_step.rs",
@@ -733,23 +730,6 @@
         }
       ]
     },
-    "w10_entry_step_metadata_has_stored_edits_ignores_custody_edep": {
-      "defect": "metadata_has_stored_edits ignores custody-edep edits.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "    has_non_staging || has_staging || has_custody_edep\n}",
-          "replace": "    has_non_staging || has_staging\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "function": "metadata_has_stored_edits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w10_entry_step_metadata_has_non_staging_ignores_counter": {
       "defect": "metadata_has_non_staging ignores counter edits.",
       "mutate": [
@@ -763,23 +743,6 @@
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
           "function": "metadata_has_non_staging",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_entry_step_custody_edep_applicable_ignores_instant_edits": {
-      "defect": "custody_edep_applicable ignores instant-series edits.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "pub fn custody_edep_applicable(writes_edep: bool, instant_edits_empty: bool) -> bool {\n    writes_edep || !instant_edits_empty\n}",
-          "replace": "pub fn custody_edep_applicable(writes_edep: bool, instant_edits_empty: bool) -> bool {\n    writes_edep\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "function": "custody_edep_applicable",
           "category": "postcondition not satisfied"
         }
       ]
@@ -848,23 +811,6 @@
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
           "function": "rows_owed_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_entry_step_custody_edep_valid_allows_refused_tx": {
-      "defect": "custody_edep_valid admits CustodyEdep on a refused transaction.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "        (writes_edep || !instant_edits_empty) && !is_refused && (has_adapter_frame || own_order)\n",
-          "replace": "        (writes_edep || !instant_edits_empty) && (has_adapter_frame || own_order)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "function": "custody_edep_valid",
           "category": "postcondition not satisfied"
         }
       ]

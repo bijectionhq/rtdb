@@ -98,11 +98,11 @@ pub struct Replay<'a> {
 impl Replay<'_> {
     /// A replay uses the same bound body, with its original physical ordinals.
     pub fn answer<R>(
-        self, expects_versions: bool, cover: Option<u64>,
+        self, expects_versions: bool,
         project: impl FnOnce(&PreparedSubmission<'_>, SubmitOrder) -> R,
     ) -> Option<R> {
         let prepared = self.request.prepare_local(expects_versions, true)?;
-        let answer = self.db.replay_ordered(prepared.request(), self.principal, cover);
+        let answer = self.db.replay_ordered(prepared.request(), self.principal );
         Some(project(&prepared, answer))
     }
 }
@@ -120,7 +120,6 @@ pub struct FamilyOrder<'a> {
 pub struct DecisionPolicy<'a> {
     pub visibility: &'a DecisionScope,
     pub versions: Option<&'a rtdb_domain::table_versions::VersionExpectation>,
-    pub cover: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -151,7 +150,7 @@ impl FamilyOrder<'_> {
         Ok(install(LocalSubmission {
             authority: self.authority,
             predecessor: self.predecessor, prepared: &prepared, principal: self.principal, visibility: policy.visibility,
-            stamp, witness: self.clock.witness(Some(stamp)), cover: policy.cover,
+            stamp, witness: self.clock.witness(Some(stamp)),
             versions: policy.versions,
         }))
     }
@@ -180,7 +179,7 @@ impl<'a> FamilyIssuer<'a> for MemoryDatabase {
     fn issue(&mut self, order: FamilyOrder<'_>, visibility: Self::Context) -> Self::Reply {
         if order.authority.require(self).is_err() { return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
         if let Some(lower) = order.clock().witness(None) { self.witness_time(lower.as_timestamp()); }
-        let policy = DecisionPolicy { visibility, versions: None, cover: None };
+        let policy = DecisionPolicy { visibility, versions: None };
         match order.prepare(policy, |submission| submitted(self, submission)) {
             Ok(answer) => Ok(answer),
             Err(OrderError::Stamp(error)) => Err(error),
@@ -229,7 +228,7 @@ impl FamilySet<Standalone> {
         self.transact(id, members, attempt, Ok::<_, std::convert::Infallible>(request), |admission| match admission {
             Admission::Expired => Ok(SubmitOrder::Refused(Refusal::KeyExpired)),
             Admission::Invalid(error) => match error {},
-            Admission::Retained(_, replay) => Ok(replay.answer(false, None, |prepared, answer| {
+            Admission::Retained(_, replay) => Ok(replay.answer(false, |prepared, answer| {
                 answer.submitted(prepared.ordinals())
             }).flatten().unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))),
             Admission::Fresh(fresh) => fresh.execute(visibility),

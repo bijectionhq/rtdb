@@ -69,7 +69,6 @@ pub fn submit_to_wire(
 
     Ok(proto::SubmitRequest {
         blinding: submit.blinding.map(|blinding| Bytes::copy_from_slice(blinding.expose())),
-        custody_edep: None,
         database: name.to_owned(),
         database_id: Bytes::copy_from_slice(&database.0),
         bound: Some(proto::submit_request::Bound::of(writer_epoch)),

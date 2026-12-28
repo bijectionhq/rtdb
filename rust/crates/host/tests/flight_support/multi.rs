@@ -276,10 +276,7 @@ impl Running {
             let admin = grpc.admin.or_else(|| (data.is_some() || observations.is_some()).then(Default::default)).map(|mut routes| {
                 routes.retention = data.clone();
                 let admin = rtdb_adapter_services::admin::AdminService::new(routes);
-                admission.admit(match observations {
-                    Some(calls) => admin.with_observations(calls),
-                    None => admin,
-                })
+                admission.admit(admin)
             });
             let data = data.map(|data| admission.admit(data));
             for service in [data, directory, admin].into_iter().flatten() {

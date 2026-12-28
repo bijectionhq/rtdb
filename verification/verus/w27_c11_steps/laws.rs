@@ -1,8 +1,7 @@
 //! Composition across the decisions made by each production caller.
 
-use crate::{hash::hash_step, journal_step, providers_step, slot_order_step, stamp_step, store_admission_step};
+use crate::{hash::hash_step, journal_step, providers_step, slot_order_step, store_admission_step};
 use providers_step::{Role, RoutingRole, StorageRole};
-use stamp_step::Rise;
 use std::cmp::Ordering;
 use vstd::prelude::*;
 
@@ -34,20 +33,6 @@ proof fn a_larger_clock_bound_never_shortens_the_hold(wall: i64, small: u64, lar
     requires small <= large,
     ensures store_admission_step::latest(wall, store_admission_step::lag(small))
         <= store_admission_step::latest(wall, store_admission_step::lag(large)),
-{
-}
-
-proof fn a_new_stamp_covers_its_retry(tip: Option<(u64, u64)>, at: u64, value: u64)
-    requires stamp_step::ordinary(tip, at, value) == Rise::Higher,
-    ensures stamp_step::ordinary(Some((at, value)), at, value) == Rise::Held,
-{
-}
-
-proof fn a_second_increase_needs_the_birth_path(at: u64, held: u64, raised: u64)
-    requires at > 0, held < raised,
-    ensures
-        stamp_step::ordinary(Some((at, held)), at, raised) == Rise::Twice,
-        stamp_step::ordinary(Some((at, raised)), at, held) == Rise::Held,
 {
 }
 

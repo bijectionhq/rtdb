@@ -16,8 +16,6 @@ mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod definitions;
-pub mod custody_edep;
-use custody_edep::{CustodyEdep, CustodyEdepHistory};
 mod edits;
 mod erasure;
 pub mod evidence;
@@ -167,7 +165,6 @@ pub struct IndexHead {
     /// The purge frontier of each closed unit this owner logged a K11 completion of (R60 RE5(a)); empty at N = 1.
     pub(crate) global_generations: GlobalGenerations,
     owner_counters: OwnerCounterSnapshot,
-    custody_edep: CustodyEdepHistory,
     pub(crate) revocations: PrincipalRevocationCheckpoint,
     pub(crate) fence_floors: FenceFloors,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
@@ -219,7 +216,6 @@ enum IndexFamily {
     TextSamplePublished(TextSamplePublished),
     SetGlobals(SetGlobals),
     OwnerCounterEdit(OwnerCounterEdit),
-    CustodyEdep(CustodyEdep),
     FenceEdits(FenceEdits),
     FencesEnrolled(FencesEnrolled),
     InstantSeriesDelta(InstantSeriesDelta),
@@ -283,9 +279,8 @@ impl IndexFamily {
         }
     }
 
-    fn decode_custody_series(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
+    fn decode_series(family: SectionFamily, section: &Section) -> Result<Option<Self>> {
         match family {
-            SectionFamily::CustodyEdep => Ok(Some(Self::CustodyEdep(section.decode()?))),
             SectionFamily::FenceEdits => Ok(Some(Self::FenceEdits(section.decode()?))),
             SectionFamily::FencesEnrolled => Ok(Some(Self::FencesEnrolled(section.decode()?))),
             SectionFamily::InstantSeriesDelta => Ok(Some(Self::InstantSeriesDelta(section.decode()?))),
@@ -299,7 +294,7 @@ impl IndexFamily {
         if let Some(record) = Self::decode_history_catalog(family, section)? { return Ok(Some(record)); }
         if let Some(record) = Self::decode_evidence_definitions(family, section)? { return Ok(Some(record)); }
         if let Some(record) = Self::decode_staging_state(family, section)? { return Ok(Some(record)); }
-        Self::decode_custody_series(family, section)
+        Self::decode_series(family, section)
     }
 }
 
@@ -370,7 +365,6 @@ impl IndexHead {
         PrincipalRevocationCheckpoint::NAME,
         GlobalGenerations::NAME,
         OwnerCounterSnapshot::NAME,
-        CustodyEdepHistory::NAME,
         TableVersionHistory::NAME,
         DecidedThrough::NAME,
         IndexRows::NAME,
@@ -409,7 +403,6 @@ impl IndexHead {
             catalog: CatalogHead::default(),
             global_generations: GlobalGenerations::default(),
             owner_counters: OwnerCounterSnapshot::default(),
-            custody_edep: CustodyEdepHistory::default(),
             fence_floors: FenceFloors::default(),
             revocations: PrincipalRevocationCheckpoint::default(),
             live: LiveRows::default(),
@@ -682,7 +675,6 @@ impl IndexHead {
                     position: record.position.0, time: Timestamp(record.time),
                 })?;
                 self.row_addresses.trim_below(record.position);
-                self.custody_edep.trim_below(record.position);
                 self.owner_counters.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
                 // The read floor can have settled the series above this position already.
@@ -772,7 +764,6 @@ impl IndexHead {
                 self.admitted = edit.admit(&self.admitted, inventory)?;
                 self.owner_counters.fold(&edit, self.cut.system_time, self.cut.basis.version())?;
             }
-            IndexFamily::CustodyEdep(stamp) => self.fold_custody_edep(&stamp, inventory)?,
             IndexFamily::FenceEdits(edits) => {
                 self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
             }
@@ -867,10 +858,7 @@ impl IndexHead {
     }
 
     fn push_optional_snapshots_b(&self, sections: &mut Vec<Section>) -> Result<()> {
-        let Self { custody_edep, revocations, fence_floors, .. } = self;
-        if !custody_edep.is_empty() {
-            sections.push(Framed::encode(custody_edep)?);
-        }
+        let Self { revocations, fence_floors, .. } = self;
         if !revocations.is_empty() {
             sections.push(Framed::encode(revocations)?);
         }
@@ -906,7 +894,7 @@ impl IndexHead {
         let Self {
             cut, witness, lineage, definitions, retention, admitted, erasure, grouped_expiry_carries: _, text_epochs,
             row_addresses: _, staging: _, catalog, global_generations: _, owner_counters: _,
-            custody_edep: _, revocations: _, fence_floors: _, live, limits: _, table_versions: _,
+            revocations: _, fence_floors: _, live, limits: _, table_versions: _,
             decided_through: _, index_rows: _, cold_index: _, instant_series: _,
         } = self;
         let witness = Framed::encode(witness)?;
@@ -966,7 +954,7 @@ impl IndexHead {
         snapshots: &Entry,
         cut: TimedCut,
         admitted: &AdmittedSchemas,
-    ) -> Result<(GroupedExpiryCarries, CustodyEdepHistory, OwnerCounterSnapshot, GlobalGenerations)> {
+    ) -> Result<(GroupedExpiryCarries, OwnerCounterSnapshot, GlobalGenerations)> {
         let grouped_expiry_carries = match snapshots.decode_section::<GroupedExpiryCarries>()? {
             Some(carries) => {
                 carries.validate(cut)?;
@@ -974,11 +962,6 @@ impl IndexHead {
             }
             None => GroupedExpiryCarries::default(),
         };
-        let custody_edep: CustodyEdepHistory = optional_snapshot(snapshots)?;
-        if !custody_edep.is_empty() {
-            require_admitted_family::<CustodyEdepHistory>(admitted)?;
-            require_admitted_family::<CustodyEdep>(admitted)?;
-        }
         let owner_counters: OwnerCounterSnapshot = optional_snapshot(snapshots)?;
         owner_counters.require_through(cut.basis.version())?;
         if !owner_counters.is_empty() {
@@ -986,7 +969,7 @@ impl IndexHead {
         }
         let global_generations: GlobalGenerations = optional_snapshot(snapshots)?;
         global_generations.require_through(cut.basis.version())?;
-        Ok((grouped_expiry_carries, custody_edep, owner_counters, global_generations))
+        Ok((grouped_expiry_carries, owner_counters, global_generations))
     }
 
     /// Validate the detached series subtree against the very same history
@@ -1008,7 +991,7 @@ impl IndexHead {
         let retention: Retention = snapshot(snapshots)?;
         // An absent section stands for a line that never signed. `validate_checkpoint_history` refuses it on one that did.
         let row_addresses: RowAddressHistory = optional_snapshot(snapshots)?;
-        let (grouped_expiry_carries, custody_edep, owner_counters, global_generations) =
+        let (grouped_expiry_carries, owner_counters, global_generations) =
             Self::restore_admitted_registers(snapshots, cut, &admitted)?;
         let lineage: Lineage = snapshot(snapshots)?;
         let definitions: Definitions = snapshot(snapshots)?;
@@ -1035,7 +1018,6 @@ impl IndexHead {
             catalog: snapshot(snapshots)?,
             global_generations,
             owner_counters,
-            custody_edep,
             fence_floors: optional_snapshot(snapshots)?,
             revocations: optional_snapshot(snapshots)?,
             live: snapshot(snapshots)?,
@@ -1056,12 +1038,6 @@ impl IndexHead {
         let inherited = self.inherited_version();
         let floor = self.retention.floor_version();
         self.row_addresses.validate(self.cut.basis, inherited, floor, placement, self.admits_row_addresses())?;
-        if !self.custody_edep.is_empty() {
-            let ceiling = history_step::checkpoint_edep_ceiling(
-                self.cut.basis.version().0, placement.0, owner_frontier.0, inherited.0,
-            );
-            self.custody_edep.require_through(Version(ceiling))?;
-        }
         Ok(())
     }
 
@@ -1185,9 +1161,6 @@ impl Head<HostRegisters> {
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
         let mut families = Vec::new();
-        if !self.index.custody_edep.is_empty() {
-            families.extend([CustodyEdep::NAME, CustodyEdepHistory::NAME]);
-        }
         if families.is_empty() {
             return Ok(None);
         }
@@ -1291,9 +1264,6 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         // Application replay must go through the transaction owner before taking a snapshot.
         if entry.any_in(SectionFamily::needs_transaction) {
             return Err(invalid("Transaction edits require typed replay and generation snapshots require restore"));
-        }
-        if !history_step::fold_edep_valid(entry.section(CustodyEdep::NAME).is_some(), entry.section(Restored::NAME).is_some()) {
-            return Err(invalid("An erasure dependency stamp requires one transaction or restore"));
         }
         let system_time = match system_time {
             Some(time) => time,

@@ -2,8 +2,8 @@ syntax = "proto3";
 
 package rtdb.peer.directory.v1;
 
-import "admin/heads.proto";
-import "admin/lifecycle.proto";
+import "peer/heads.proto";
+import "peer/lifecycle.proto";
 import "v1/evidence.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
@@ -177,9 +177,9 @@ message PoolWatchLifecycle {
   oneof detail {
     // The durable Restored receipt and its signed frame marker.
     bytes restored = 3;
-    rtdb.admin.observation.v1.SuspensionReceipt suspension = 4;
-    rtdb.admin.observation.v1.ResumptionReceipt resumption = 5;
-    rtdb.admin.observation.v1.ForkBirthEvidence forked = 8;
+    rtdb.peer.observation.v1.SuspensionReceipt suspension = 4;
+    rtdb.peer.observation.v1.ResumptionReceipt resumption = 5;
+    rtdb.peer.observation.v1.ForkBirthEvidence forked = 8;
   }
   reserved 6, 7;
   reserved "due", "roots_rotated";
@@ -194,8 +194,8 @@ message PoolWatchHead {
   rtdb.v1.tables.Cut cut = 3;
   optional bytes frame_digest = 4;
   oneof head {
-    rtdb.admin.observation.v1.AwakeHead awake = 5;
-    rtdb.admin.observation.v1.ParkedHead parked = 6;
+    rtdb.peer.observation.v1.AwakeHead awake = 5;
+    rtdb.peer.observation.v1.ParkedHead parked = 6;
     PoolWatchEnded ended = 7;
   }
   reserved 8 to 11;

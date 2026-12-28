@@ -1,14 +1,15 @@
 //! The orders and their answers as `rtdb.admin.v1` carries them.
 //!
 //! An answer about another database, or one without what the schema requires, settles nothing.
-use rtdb_domain::names::{CellName, PoolName};
+#[cfg(test)]
+use rtdb_domain::names::CellName;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_wire::disposal::v1 as disposal;
 
 use super::{
     CreateDatabase, DeleteDatabase, DropCoverage, DropStatement, ErasureProof, FailoverRegion, ForkDatabase, Restored,
-    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Standing, SuspendDatabase, Suspension, proto,
+    RestoreDatabase, ResumeDatabase, Resumed, Rewind, Standing, DatabaseStatus, SuspendDatabase, Suspension, proto,
 };
 use crate::answers::malformed;
 
@@ -16,6 +17,21 @@ use crate::answers::malformed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod messages_w40_step;
 use messages_w40_step as step;
+
+pub(super) fn status(database: DatabaseId, told: proto::DatabaseStatus) -> Result<DatabaseStatus, Anomaly> {
+    use proto::database_status::State;
+
+    if !step::is_same(&told.database_id, &database.0) { return Err(malformed()); }
+    match State::try_from(told.state).map_err(|_| malformed())? {
+        State::Serving => Ok(DatabaseStatus::Serving),
+        State::Suspending => Ok(DatabaseStatus::Suspending),
+        State::Suspended => Ok(DatabaseStatus::Suspended),
+        State::Resuming => Ok(DatabaseStatus::Resuming),
+        State::Quarantined => Ok(DatabaseStatus::Quarantined),
+        State::Ended => Ok(DatabaseStatus::Ended),
+        State::Unspecified => Err(malformed()),
+    }
+}
 
 pub(super) fn create(order: &CreateDatabase) -> proto::CreateDatabaseRequest {
     proto::CreateDatabaseRequest {
@@ -58,7 +74,7 @@ pub(super) fn delete(order: &DeleteDatabase) -> Result<proto::DeleteDatabaseRequ
         return Err(crate::answers::invalid("The suspension belongs to another database"));
     }
     Ok(proto::DeleteDatabaseRequest {
-        name: order.name.clone(), statement: Some(statement(&order.statement)), writer_epoch: order.suspension.scope.epoch,
+        name: order.name.clone(), statement: Some(statement(&order.statement)), suspension_token: order.suspension.token.clone(),
         owed_counters_abandoned: order.owed_counters_abandoned,
     })
 }
@@ -103,21 +119,9 @@ fn statement(stated: &DropStatement) -> disposal::DropStatement {
     }
 }
 
-/// Server-issued suspension scope, validated and echoed only by the admin codec.
-#[derive(Clone, Eq, PartialEq)]
-pub(super) struct Stopped {
-    epoch: u64,
-    pool: PoolName,
-    cell: CellName,
-}
-
 fn suspension(suspension: &Suspension) -> proto::Suspension {
-    let stopped = &suspension.scope;
     proto::Suspension {
-        scope: Some(proto::ServingScope {
-            r#ref: Some(proto::ScopeRef { database_id: suspension.database.0.to_vec(), writer_epoch: stopped.epoch }),
-            pool: stopped.pool.to_string(), cell: stopped.cell.to_string(),
-        }),
+        token: suspension.token.clone(),
         retry_key: suspension.key.as_bytes().to_vec(), fence: Some(cut(suspension.database, suspension.fence)),
     }
 }
@@ -128,24 +132,23 @@ fn cut(database: DatabaseId, at: Standing) -> proto::Cut {
 
 pub(super) fn named(database: DatabaseId, name: &str, told: proto::NamedDatabase) -> Result<DatabaseId, Anomaly> {
     if !step::is_pair(told.name.as_bytes(), name.as_bytes(), &told.database_id, &database.0) { return Err(malformed()); }
-    serving(database, told.scope)?;
     Ok(database)
 }
 
 pub(super) fn suspended(order: &SuspendDatabase, told: proto::Suspension) -> Result<Suspension, Anomaly> {
-    if !step::is_same(&told.retry_key, order.key.as_bytes()) { return Err(malformed()); }
+    if told.token.is_empty() || !step::is_same(&told.retry_key, order.key.as_bytes()) { return Err(malformed()); }
     Ok(Suspension {
-        database: order.database, scope: serving(order.database, told.scope)?, key: order.key.clone(), fence: standing(order.database, told.fence)?,
+        database: order.database, token: told.token, key: order.key.clone(), fence: standing(order.database, told.fence)?,
     })
 }
 
 pub(super) fn resumed(database: DatabaseId, told: proto::ResumedDatabase) -> Result<Resumed, Anomaly> {
-    serving(database, told.scope)?;
+    if !step::is_same(&told.database_id, &database.0) { return Err(malformed()); }
     Ok(Resumed { database_id: database, head: standing(database, told.head)? })
 }
 
 pub(super) fn restored(order: &RestoreDatabase, told: proto::RestoredDatabase) -> Result<Restored, Anomaly> {
-    serving(order.database, told.scope)?;
+    if !step::is_same(&told.database_id, &order.database.0) { return Err(malformed()); }
     Ok(Restored {
         database_id: order.database,
         rewind: told.rewind.map(|rewind| Rewind {
@@ -170,16 +173,6 @@ pub(super) fn failed_over(
     Ok(told)
 }
 
-fn serving(database: DatabaseId, told: Option<proto::ServingScope>) -> Result<Stopped, Anomaly> {
-    let told = told.ok_or_else(malformed)?;
-    let scope = told.r#ref.ok_or_else(malformed)?;
-    if scope.writer_epoch == 0 || !step::is_same(&scope.database_id, &database.0) { return Err(malformed()); }
-    Ok(Stopped {
-        epoch: scope.writer_epoch,
-        pool: PoolName::try_from(told.pool).map_err(|_| malformed())?, cell: CellName::try_from(told.cell).map_err(|_| malformed())?,
-    })
-}
-
 fn standing(database: DatabaseId, told: Option<proto::Cut>) -> Result<Standing, Anomaly> {
     let told = told.ok_or_else(malformed)?;
     if !step::is_same(&told.database_id, &database.0) { return Err(malformed()); }
@@ -195,16 +188,10 @@ mod tests {
 
     fn key() -> OrderKey { OrderKey::from_bytes(vec![3; 24]).unwrap() }
 
-    fn scope(database: DatabaseId) -> Option<proto::ServingScope> {
-        Some(proto::ServingScope {
-            r#ref: Some(proto::ScopeRef { database_id: database.0.to_vec(), writer_epoch: 4 }), pool: "pool-a".into(), cell: "cell-a".into(),
-        })
-    }
-
     fn order() -> SuspendDatabase { SuspendDatabase { key: key(), database: DB } }
 
     fn answer() -> proto::Suspension {
-        proto::Suspension { scope: scope(DB), retry_key: key().as_bytes().to_vec(), fence: Some(cut(DB, Standing { version: Version(0), time: None })) }
+        proto::Suspension { token: vec![42], retry_key: key().as_bytes().to_vec(), fence: Some(cut(DB, Standing { version: Version(0), time: None })) }
     }
 
     #[test]
@@ -223,7 +210,7 @@ mod tests {
             name: "app".into(), suspension: suspended(&order(), answer()).unwrap(), owed_counters_abandoned: false,
             statement: DropStatement { dropped: DB, listed: DB, hidden_restore: None, coverage: DropCoverage::TargetOnly },
         };
-        assert_eq!(delete(&order).unwrap().writer_epoch, 4);
+        assert_eq!(delete(&order).unwrap().suspension_token, vec![42]);
         order.statement.dropped = DatabaseId([6; 16]);
         assert!(delete(&order).is_err());
     }
@@ -232,27 +219,27 @@ mod tests {
     fn an_answer_about_another_database_or_order_settles_nothing() {
         let other = DatabaseId([8; 16]);
         for told in [
-            proto::Suspension { scope: scope(other), ..answer() }, proto::Suspension { scope: None, ..answer() },
+            proto::Suspension { fence: Some(cut(other, Standing { version: Version(0), time: None })), ..answer() },
+            proto::Suspension { token: vec![], ..answer() },
             proto::Suspension { retry_key: vec![4; 24], ..answer() }, proto::Suspension { fence: None, ..answer() },
             proto::Suspension { fence: Some(proto::Cut { position: None, ..cut(DB, Standing { version: Version(1), time: None }) }), ..answer() },
         ] {
             assert_eq!(suspended(&order(), told), Err(malformed()));
         }
-        let named_as = |name: &str, id: DatabaseId| proto::NamedDatabase { name: name.into(), basis: None, database_id: id.0.to_vec(), scope: scope(id) };
+        let named_as = |name: &str, id: DatabaseId| proto::NamedDatabase { name: name.into(), basis: None, database_id: id.0.to_vec() };
         assert_eq!(named(DB, "app", named_as("app", DB)).unwrap(), DB);
         assert_eq!(named(DB, "app", named_as("app", other)), Err(malformed()));
         assert_eq!(named(DB, "app", named_as("other", DB)), Err(malformed()));
     }
 
     #[test]
-    fn a_new_writer_does_not_change_the_database_or_the_order() {
-        let mut next = scope(DB).unwrap();
-        next.r#ref.as_mut().unwrap().writer_epoch = 19;
-        for scope in [scope(DB), Some(next)] {
-            let named_db = proto::NamedDatabase { name: "app".into(), database_id: DB.0.to_vec(), scope, ..Default::default() };
-            assert_eq!(named(DB, "app", named_db), Ok(DB));
+    fn status_requires_a_known_state_of_the_requested_database() {
+        let told = proto::DatabaseStatus { database_id: DB.0.to_vec(), state: proto::database_status::State::Suspended as i32 };
+        assert_eq!(status(DB, told.clone()), Ok(DatabaseStatus::Suspended));
+        assert_eq!(status(DatabaseId([8; 16]), told.clone()), Err(malformed()));
+        for state in [0, 100] {
+            assert_eq!(status(DB, proto::DatabaseStatus { state, ..told.clone() }), Err(malformed()));
         }
-        assert_eq!(suspend(&order()).database_id, DB.0);
     }
 
     #[test]

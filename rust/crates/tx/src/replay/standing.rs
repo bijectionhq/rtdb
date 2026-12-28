@@ -187,8 +187,7 @@ impl Standing {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Due {
-    /// The standing once this record is folded at version `at`. `moves_cut` holds of a decision and of a stamped restore
-    /// to the head.
+    /// Only a decision moves the cut.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.visit() == self.step(), out.opened_at() == self.before().opened_at(),

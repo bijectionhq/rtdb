@@ -77,26 +77,6 @@ fn parked_cut_digest(log: &LogRef, expected: HeadVersion, cut: &SealedCut, annex
     }
 }
 
-/// The private birth is a singleton in this very segment. Check its projection both when preparing and when consuming the
-/// cut. `inherited` is the mark of the annex that the park replaces, and `masking` that of the annex it installs.
-pub(super) fn check_park_birth(
-    current: &Head, inherited: Lsn, parked: &SealedCut, masking: Lsn, cut: RecordedCut, proof: &SealedBirth,
-) -> ReadResult<()> {
-    let genesis = match current {
-        Head::Open { genesis, .. } => Some(genesis),
-        _ => None,
-    };
-    let stamped = genesis.zip(proof.witness.seal.as_ref()).is_some_and(|(genesis, batch)| restore::birth_stamp(
-        parked.through.0, parked.chain, masking.0, cut.frame_digest,
-        genesis.base.0, inherited.0, proof.frame.opening.header.digest(), batch,
-    ));
-    match draft_step::birth_cut(genesis.is_some(), genesis == Some(&proof.witness.genesis), stamped) {
-        draft_step::BirthCut::Proven => Ok(()),
-        draft_step::BirthCut::NotHot => Err(Cause::InvalidBasis),
-        draft_step::BirthCut::Corrupted => Err(Cause::Corrupted),
-    }
-}
-
 /// The mark that `annex` states.
 pub(super) fn masked_through(annex: &[u8]) -> ReadResult<Lsn> {
     Ok(HeadAnnex::decode(annex).ok_or(Cause::Corrupted)?.last_masking)
@@ -213,7 +193,7 @@ impl ScopedHeadRegisters {
     }
 
     pub(crate) async fn prepare_park_cut(
-        &self, envelope: &SealEnvelope, cut: RecordedCut, birth: Option<(&Versioned<Head>, &SealedBirth)>,
+        &self, envelope: &SealEnvelope, cut: RecordedCut,
     ) -> ReadResult<()> {
         let (Next::Park { cut: parked }, SealAnnex::Set(annex)) = (envelope.next(), envelope.annex()) else {
             return Err(Cause::InvalidBasis);
@@ -228,17 +208,7 @@ impl ScopedHeadRegisters {
         };
         let ticket = ticket.as_ref().map(<[u8; restore::TURN]>::as_slice);
         let digest = parked_cut_digest(envelope.log_ref(), envelope.expected(), parked, annex, ticket);
-        let private = ticket.is_some();
-        let attachment = if let Some((current, proof)) = birth {
-            if !private || envelope.log_ref() != &proof.witness.genesis.log_ref {
-                return Err(Cause::InvalidBasis);
-            }
-            check_park_birth(&current.value, masked_through(&current.annex)?, parked, masked_through(annex)?, cut, proof)?;
-            proof.encode().map_err(|_| Cause::Corrupted)?
-        } else {
-            Vec::new()
-        };
-        let bytes = cut::prepare(parked.through.0, private, cut, &attachment).ok_or(Cause::InvalidBasis)?;
+        let bytes = cut::prepare(parked.through.0, cut).ok_or(Cause::InvalidBasis)?;
         self.prepare_seal_record(envelope.log_ref(), envelope.expected(), digest, &bytes).await.map_err(read_error)
     }
 
@@ -246,12 +216,11 @@ impl ScopedHeadRegisters {
     /// that won retires these records, so the caller compares the head again.
     pub(super) async fn open_park_cut(
         &self, log: &LogRef, expected: HeadVersion, parked: &SealedCut, annex: &Bytes, ticket: Option<&[u8]>,
-    ) -> Result<(RecordedCut, Vec<u8>), Unwritten> {
+    ) -> Result<RecordedCut, Unwritten> {
         let digest = parked_cut_digest(log, expected, parked, annex, ticket);
         let (records, _) = self.read_preparations(&preparations_key(log)).await?;
         let body = records.get(expected, digest).ok_or(Cause::Malformed)?;
-        let (cut, attachment) = cut::reopen(parked.through.0, ticket.is_some(), body).ok_or_else(malformed)?;
-        Ok((cut, attachment.to_vec()))
+        cut::reopen(parked.through.0, body).ok_or_else(malformed)
     }
 
     pub(super) async fn prepare_resume_seal(&self, envelope: &SealEnvelope, control: &Control) -> Result<(), RegisterError> {
@@ -333,21 +302,21 @@ mod tests {
         let envelope = SealEnvelope::new(&log, expected, Next::Park { cut: parked }).with_annex(annex.clone());
         let cut = RecordedCut::parked(Some(10), [9; 32]);
 
-        registers.prepare_park_cut(&envelope, cut, None).await.unwrap();
-        registers.prepare_park_cut(&envelope, cut, None).await.unwrap();
-        assert!(registers.prepare_park_cut(&envelope, RecordedCut::parked(None, [8; 32]), None).await.is_err());
+        registers.prepare_park_cut(&envelope, cut).await.unwrap();
+        registers.prepare_park_cut(&envelope, cut).await.unwrap();
+        assert!(registers.prepare_park_cut(&envelope, RecordedCut::parked(None, [8; 32])).await.is_err());
 
-        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, None).await, Ok((cut, Vec::new())));
+        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, None).await, Ok(cut));
         let unprepared = Err(Unwritten::from(Cause::Malformed));
         let database = log_address::database(&log).unwrap();
         let (_, _, claim) = registers.begin_restore(&database, HeadVersion(1), [2; 32], 1).await.unwrap();
         let ticket = claim.turn(&registers, &database).unwrap().mark().clone();
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&ticket)).await, unprepared);
         let staged = RecordedCut::parked(Some(11), [8; 32]);
-        registers.prepare_park_cut(&envelope, staged, None).await.unwrap();
-        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&ticket)).await, Ok((staged, Vec::new())));
+        registers.prepare_park_cut(&envelope, staged).await.unwrap();
+        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&ticket)).await, Ok(staged));
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, Some(&[9; restore::TURN])).await, unprepared);
-        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, None).await, Ok((cut, Vec::new())));
+        assert_eq!(registers.open_park_cut(&log, expected, &parked, &annex, None).await, Ok(cut));
         assert_eq!(registers.open_park_cut(&log, HeadVersion(8), &parked, &annex, None).await, unprepared);
         assert_eq!(registers.open_park_cut(&log, expected, &parked, &Bytes::new(), None).await, unprepared);
         parked.chain = [4; 32];

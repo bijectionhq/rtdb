@@ -229,7 +229,6 @@ impl HeadAuthority for FakeHeads {
                         },
                         sealed_restore: Vec::new(),
                     }),
-                    marker_home_lsn: None,
                 };
                 self.restores.lock().insert((db, retry_digest), receipt);
             }
@@ -391,7 +390,7 @@ impl HeadAuthority for FakeHeads {
     async fn roll(&self, _db: Db, _reopening: rtdb_cell::lifecycle::seats::Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _db: Db) {}
     async fn fence_for_move(&self, _db: Db, _: rtdb_cell::lifecycle::acts::MoveFenceTarget) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
-    async fn base_under_lost_restore(&self, _: Db, _: Option<&rtdb_cell::decide::LossEvidence>, _: bool, _: Option<&str>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
+    async fn base_under_lost_restore(&self, _: Db, _: bool, _: Option<&str>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
     async fn surviving_cut(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::SurvivingCut>> { Ok(None) }
     async fn basis_view(&self, db: Db) -> Result<Option<rtdb_cell::lifecycle::desk::HeadView>> { self.head_view(db).await }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(false) }
@@ -491,7 +490,6 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
             &at_head_key,
             4_000,
             LifecycleRequest::Restore {
-                custody_edep: None,
                 name: Some(DatabaseName::parse("orders").unwrap()),
                 pool: Pool::new("p1"),
                 db,
@@ -518,7 +516,6 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
             &rewind_key,
             4_010,
             LifecycleRequest::Restore {
-                custody_edep: None,
                 name: Some(DatabaseName::parse("orders").unwrap()),
                 pool: Pool::new("p1"),
                 db,
@@ -554,7 +551,6 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
     records.create_named(&Cell::new("c1"), suspended_db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     let susp_key = ReceiptKey { issued_at_millis: 4_020, principal: "alice".into(), key: "rest-susp".into() };
     let order = |basis| LifecycleRequest::Restore {
-        custody_edep: None,
         name: Some(DatabaseName::parse("orders").unwrap()),
         pool: Pool::new("p1"),
         db: suspended_db,
@@ -596,7 +592,6 @@ async fn a_restore_that_is_refused_for_good_is_without_effect_on_every_repeat() 
     heads.heads.lock().insert(db, (2, 5, 1, Standing::default().suspend_at(id, cut, None).unwrap()));
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let order = |position, named: &[u8]| LifecycleRequest::Restore {
-        custody_edep: None,
         name: Some(DatabaseName::parse("orders").unwrap()),
         pool: Pool::new("p1"),
         db,
@@ -653,7 +648,6 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let key = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "restore-before-suspend".into() };
     let request = LifecycleRequest::Restore {
-        custody_edep: None,
         name: Some(DatabaseName::parse("orders").unwrap()),
         pool: pool.clone(),
         db,

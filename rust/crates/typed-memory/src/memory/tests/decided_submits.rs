@@ -44,12 +44,11 @@ fn decide(db: &mut MemoryDatabase, request: &Submit) -> (SubmitOrder, Option<Dec
 fn decide_at(db: &mut MemoryDatabase, request: &Submit, time: i64) -> (SubmitOrder, Option<DecidedSubmit>) {
     let prepared = request.prepare_local(false, false).unwrap();
     db.submit_ordered_recording(&prepared, PRINCIPAL, &DecisionScope::unrestricted(), db.submission_time(Timestamp(time), None),
-        &reservation::Order { attempt: None }, Some(7), None).expect("no epoch was asked for")
+        &reservation::Order { attempt: None }, None).expect("no epoch was asked for")
 }
 
 fn record(db: &mut MemoryDatabase, request: &Submit) -> DecidedSubmit { decide(db, request).1.expect("a decision that takes a position") }
 
-/// The same request again, under the custody position it named first.
 fn again(db: &mut MemoryDatabase, request: &Submit) -> String {
     let (answer, recorded) = decide(db, request);
     assert!(recorded.is_none(), "an answered key decides nothing");
@@ -202,7 +201,6 @@ fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
             assert_eq!(decided.head().cut.through.0, time as u64, "{name}");
             let journaled = DecidedSubmit::decode(&decided.encode().unwrap()).unwrap();
             assert_eq!(journaled, decided, "{name}");
-            assert_eq!(journaled.custody_cover(), Some(7), "{name}");
             for engine in [&mut follower, &mut reopened] {
                 let installed = engine.install_decided(&journaled).unwrap();
                 assert_eq!(format!("{installed:?}"), format!("{answer:?}"), "{name}");
@@ -221,11 +219,10 @@ fn an_installed_record_leaves_the_state_and_the_answer_of_the_live_decision() {
 #[test]
 fn a_record_that_leaves_out_one_effect_does_not_leave_the_live_state() {
     type Omission = fn(&mut DecidedSubmit);
-    let omissions: [(&str, Submit, Omission); 5] = [
+    let omissions: [(&str, Submit, Omission); 4] = [
         ("the closed units", submission(vec![erase_unit(b"unit/of-no-row")]), |decided| decided.arm.closed.clear()),
         ("the units of a denied arm", denied_by_capacity(), |decided| decided.units.clear()),
         ("the folds a decision read", denied_by_capacity(), |decided| decided.folded = Folded::default()),
-        ("the custody position", submission(vec![seat(2, "bob", b"unit/new")]), |decided| decided.cover = None),
         ("the writes", submission(vec![seat(2, "bob", b"unit/new")]), |decided| decided.writes.clear()),
     ];
     let base = seated();
@@ -427,7 +424,7 @@ fn a_batch_with_a_guard_that_admission_refuses_since_still_installs_and_answers_
     let mistyped = guarded(2, Value::Int64(1));
     let mut record = decide_at(&mut db.fork_snapshot(), &guarded(2, Value::Utf8("absent".into())), 2).1.expect("an applied batch");
     record.request = crate::memory::decided::Identity::of(&mistyped).unwrap();
-    record.fingerprint = record.request.fingerprint(record.cover).unwrap();
+    record.fingerprint = record.request.fingerprint().unwrap();
     let rtdb_typed_model::submit::Recorded::Applied { batch_digest, .. } = &mut record.recorded else { panic!("an applied batch") };
     *batch_digest = record.fingerprint;
     db.install_decided(&DecidedSubmit::decode(&record.encode().unwrap()).unwrap()).unwrap();

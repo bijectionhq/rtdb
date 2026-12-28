@@ -199,7 +199,7 @@ An `Origin` names the network that carries it: `TcpNetwork` in a process, and `M
 A request names its database by its id, and the router of the cell finds the pool ([the boundary](bijection-boundary-endgame.md)).
 The handle sends only the database id and the highest observed route generation for routing.
 `DatabaseSession` owns the highest generation and bounded retries of an ordinary exact read for both clients.
-Session state, watch registration, head fences and restore walks stay inside the client.
+The client tracks session state and feed subscriptions.
 The client API owns the public retention results and pin choices.
 The hosted and embedded handles both implement `CommitProver`.
 A saved proof is data until the verifier checks its kind, database, version and writer.
@@ -210,12 +210,12 @@ A database that the cell does not have, and one in a pool that the client's cert
 
 ### Administration
 
-`AdminClient` gives the orders of `rtdb.admin.v1` for one account: create, fork, suspend, resume, restore and delete.
-The same Admin service handles scope, heads and lifecycle observations.
+The admin client creates, forks, suspends, resumes, restores and deletes databases.
+DatabaseStatus returns the lifecycle state without revealing placement or log history.
 For account discovery and creation the ingress chooses an authorized serving member.
 A create order carries the new name and id in its body.
 Every other order names its database by its id, as a read does, and the router of the cell finds the pool.
-The account is proved by the certificate of the connection or by a password. A capability authorizes assignment separately from account administration.
+The account is proved by the certificate of the connection or by a password.
 
 An operator calls `AdminClient::failover_region` on the surviving Control listener with the loss identifier, lost cell, source database and fresh replacement identity.
 The client reads the certified cut and submits its digest with that one pair of databases.
@@ -458,10 +458,8 @@ With the anchors, each of these calls verifies its answer before it returns:
 | --- | --- | --- |
 | A submission | `CommitReceipt` | |
 | A read that asks to verify | `VerifiedCut` | |
-| `HostedDatabase::erase_progress` | `ErasureCertificate` | `ErasureProof` |
-| `HostedDatabase::floor_inventory` | `VerifiedFloorInventory` | `FloorStatement` |
+| HostedDatabase::erase_progress | Verified erase response | ErasureProof |
 | `Database::retained_floor` and `raise_floor`, under a capability | Their plain answer | |
-| `HostedDatabase::lineage` | `VerifiedLineage` | `LineageEnvelope` |
 | `AdminClient::failover_region` | `RestoredDatabase` | `CommitProof` |
 
 What the caller keeps is an envelope: bytes that only RTDB reads, and that prove nothing by themselves.
@@ -473,11 +471,10 @@ No call names a frame, a segment, a seal or a certificate authority of RTDB or L
 - A read that asks to verify also asks for the frame at the cut and for the signature over a committed prefix.
   The frame is mandatory. A follower holds no signature for a cut that the caller named and leaves it out, and then `is_committed` is false. A signature that is there and does not hold fails the read.
 - An answer that does not hold under the key that the handle learned last is judged once more under the key of now, because the pool can have changed it.
-- A pool seals nothing for a caller without a capability. `erase_progress` and `floor_inventory` need one. `retained_floor` and `raise_floor` verify the seal of their answer only for a caller that has one, and are the word of the server for any other.
+- A pool seals nothing for a caller without a capability. `erase_progress` needs one. `retained_floor` and `raise_floor` verify the seal of their answer only for a caller that has one, and are the word of the server for any other.
 - A purge receipt names the erase and not its units. A purge without attested key custody does not verify.
 - `EvidenceVerifier::verify_failover` checks the inherited version against the saved order and cut.
   Its proof has a separate purpose from a timed read or a keeper quorum.
-- No restore is missing between two restores of a lineage. That the first one is the newest, that a restore was committed, and that the older ones are out of retention is the word of the server.
 - Feeds and Arrow scans are not verified. Their pages carry evidence that the client does not open.
 
 ## External copies

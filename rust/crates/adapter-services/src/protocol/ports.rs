@@ -74,11 +74,5 @@ pub struct WriterBinding {
     pub epoch: WriterEpoch,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum SuspensionRead {
-    Running(proto::ServingScope),
-    Suspended(proto::SuspensionReceipt),
-}
-
 pub type Subscription = BoxStream<'static, Outcome<proto::SubscriptionEvent>>;
 pub type PoolFeedSubscription = BoxStream<'static, Outcome<rtdb_database::delivery::cleared::Cleared<proto::PoolWatchPage>>>;

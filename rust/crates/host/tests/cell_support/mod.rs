@@ -1485,7 +1485,7 @@ impl Node {
     pub async fn drop_db(&self, db: Db, name: &str) -> Result<LifecycleOutcome> {
         let db_name = DatabaseName::parse(name)?;
         let record = DropRecord { admitted_at_micros: None, unreadable_by_micros: now_micros() + 60_000_000, counters: Default::default(), origin: Default::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound };
-        self.acts().drop_database(db, &db_name, record, DropScope::Ordinary, None).await
+        self.acts().drop_database(db, &db_name, record, DropScope::Ordinary).await
     }
 
     /// The last commit of `db`, as its recorded head says it.
@@ -1513,7 +1513,7 @@ impl Node {
             target: TerminalCut { position: target_position, time_micros: None },
             statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit } },
             sender: rtdb_cell_registers::standing::SuspensionParty::operator("operator"),
-            retry_digest: digest, custody_edep: None,
+            retry_digest: digest,
         }).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),
             other => Err(Anomaly::from_code(RESTORE, format!("restore answered {other:?}"))),

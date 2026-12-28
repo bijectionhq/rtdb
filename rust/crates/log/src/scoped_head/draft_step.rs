@@ -95,27 +95,3 @@ pub(super) fn swapped(put: Put, reads_doubt: bool) -> After {
         Put::Failed => After::Failed,
     }
 }
-
-pub(super) enum BirthCut {
-    Proven,
-    /// Only a hot head can be parked at its birth.
-    NotHot,
-    Corrupted,
-}
-
-/// Whether a parked cut is the birth of the segment that the head stands on. `same_segment` says that the proof is of this
-/// very segment, and `stamped` that its sealed first batch carries the cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Proven <==> hot && same_segment && stamped,
-        out is NotHot <==> !hot,
-))]
-pub(super) fn birth_cut(hot: bool, same_segment: bool, stamped: bool) -> BirthCut {
-    if !hot {
-        BirthCut::NotHot
-    } else if same_segment && stamped {
-        BirthCut::Proven
-    } else {
-        BirthCut::Corrupted
-    }
-}

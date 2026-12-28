@@ -14,11 +14,7 @@
   ],
   "required_functions": {
     "proof::data_service_w50_step::receipt_parts": "rust/crates/adapter-services/src/data/service_w50_step.rs",
-    "proof::cell_service_w50_step::dispatch_route": "rust/crates/adapter-services/src/cell/service_w50_step.rs",
     "proof::change_feed_w50_step::cause_time": "rust/crates/adapter-services/src/data/adapter/change_feed_w50_step.rs",
-    "proof::call_step::to_capability": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-    "proof::call_step::carriage": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-    "proof::call_step::open_to": "rust/crates/adapter-services/src/cell/service/call_step.rs",
     "proof::laws::dispatch_respects_admission": "verification/verus/w50_a05_steps/laws.rs",
     "proof::laws::publication_preserves_terminal": "verification/verus/w50_a05_steps/laws.rs",
     "proof::laws::only_genesis_omits_time": "verification/verus/w50_a05_steps/laws.rs"
@@ -41,23 +37,6 @@
         }
       ]
     },
-    "w50-a05-dispatch": {
-      "defect": "Routes a request for seals to the heads handler.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service_w50_step.rs",
-          "find": "CellCall::SealsAfter => Dispatch::Unary(Unary::SealsAfter),",
-          "replace": "CellCall::SealsAfter => Dispatch::Unary(Unary::Heads),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service_w50_step.rs",
-          "function": "dispatch_route",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w50-a05-cause-time": {
       "defect": "Suppresses the timestamp of the first commit.",
       "mutate": [
@@ -71,57 +50,6 @@
         {
           "file": "rust/crates/adapter-services/src/data/adapter/change_feed_w50_step.rs",
           "function": "cause_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w50-a05-cell-to-capability": {
-      "defect": "Any capability is served what asks for Read.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "find": "if reads { ToCapability::Served } else { ToCapability::NeedsRead }",
-          "replace": "ToCapability::Served"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "function": "to_capability",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w50-a05-cell-carriage": {
-      "defect": "A watch session escapes watch admission.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "find": "        CellCall::WatchSession => Carriage::Watch,",
-          "replace": "        CellCall::WatchSession => Carriage::Ordinary,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "function": "carriage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w50-a05-cell-open-to": {
-      "defect": "A directory reader sees suspensions without lifecycle authority.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "find": "fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain\n | CellCall::ServingScope\n        | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,\n        CellCall::ReadSuspension => OpenTo::Lifecycle,",
-          "replace": "fn open_to(call: CellCall) -> OpenTo {\n    match call {\n        CellCall::WatchSession | CellCall::Heads | CellCall::SealsAfter | CellCall::RestoreChain\n | CellCall::ServingScope\n        | CellCall::WriterContinuation | CellCall::DatabaseEnd | CellCall::ConfirmScopes => OpenTo::Readers,\n        CellCall::ReadSuspension => OpenTo::Readers,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/call_step.rs",
-          "function": "open_to",
           "category": "postcondition not satisfied"
         }
       ]

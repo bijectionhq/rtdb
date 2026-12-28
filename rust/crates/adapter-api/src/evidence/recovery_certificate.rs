@@ -22,7 +22,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use crate::{carried::{self, RegionLossForm}, admin::observation::v1 as wire};
+use crate::{carried::{self, RegionLossForm}, peer::observation::v1 as wire};
 use super::{
     observation::{Asked, Stale},
     recovery_certificate_step::{self, HeldRowsTag, StaleCause},

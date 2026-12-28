@@ -289,10 +289,6 @@ fn require_totals(valid: bool) -> Result<(), Status> {
     if valid { Ok(()) } else { Err(internal("invalid adapter table totals")) }
 }
 
-fn log_cut_stands(request: &proto::TableStorageTotalsQuery, cut: Option<&proto::LogCut>) -> bool {
-    cut.is_none_or(|cut| cut.database_id == request.database_id && directory_step::log_cut_told(cut.log_position, cut.time_micros.is_some()))
-}
-
 /// Every number of a named table is told.
 fn totals_stand(totals: &proto::TableTotals) -> bool {
     let told = totals.live_rows.is_some() && totals.key_bytes.is_some() && totals.value_bytes.is_some() && totals.index_bytes.is_some();
@@ -316,24 +312,16 @@ fn contents_stand(totals: &proto::TableStorageTotals) -> bool {
     }
 }
 
-/// The scope of a held suspension names a writer, and its retry key is one.
-fn suspension_stands(request: &proto::TableStorageTotalsQuery, held: &proto::SuspensionIdentity) -> Result<(), Status> {
-    let scope = serving_scope_reply(held.scope.as_ref(), &request.database_id)?;
-    require_totals(totals_step::suspension_bound(scope.writer_epoch, retry_key(&held.retry_key).is_ok()))
-}
-
 fn moved_head(request: &proto::TableStorageTotalsQuery, changed: &proto::table_storage_totals_entry::HeadChanged) -> Result<(), Status> {
     require_totals(directory_step::head_moved(request.expected_head_version, changed.current_head_version))?;
     outcome_cut(changed.current_cut.as_ref(), &request.database_id)?;
-    require_totals(changed.current_cut.as_ref().is_some_and(valid_read_cut)
-        && log_cut_stands(request, changed.current_log_cut.as_ref()))?;
-    changed.held.as_ref().map(|held| suspension_stands(request, held)).transpose().map(drop)
+    require_totals(changed.current_cut.as_ref().is_some_and(valid_read_cut))
 }
 
 fn taken_totals(request: &proto::TableStorageTotalsQuery, totals: &proto::TableStorageTotals) -> Result<(), Status> {
     require_totals(directory_step::head_stands(request.expected_head_version, totals.head_version))?;
     outcome_cut(totals.cut.as_ref(), &request.database_id)?;
-    require_totals(totals.cut.as_ref().is_some_and(valid_read_cut) && log_cut_stands(request, totals.log_cut.as_ref())
+    require_totals(totals.cut.as_ref().is_some_and(valid_read_cut)
         && contents_stand(totals))
 }
 

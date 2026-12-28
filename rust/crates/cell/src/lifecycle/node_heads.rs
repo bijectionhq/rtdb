@@ -147,9 +147,9 @@ impl HeadAuthority for NodeHeads {
         self.seats.give_up_refused_restore(db, retry_digest).await
     }
 
-    async fn base_under_lost_restore(&self, db: Db, lost: Option<&crate::decide::LossEvidence>, gives_up_counters: bool, damaged: Option<&str>) -> Result<Option<(u64, u64, Standing)>> {
+    async fn base_under_lost_restore(&self, db: Db, gives_up_counters: bool, damaged: Option<&str>) -> Result<Option<(u64, u64, Standing)>> {
         let ledgers = LedgerReads::of(self.seats.opener());
-        Ok(self.heads.under_lost_restore(db, ledgers, lost, gives_up_counters, damaged).await?
+        Ok(self.heads.under_lost_restore(db, ledgers, gives_up_counters, damaged).await?
             .map(|(_, base, _)| (base.version(), base.head.value.recorded().0, base.standing)))
     }
 
@@ -463,10 +463,10 @@ impl NodeHeads {
             SealOp::Drop { expected_version, standing, evidence } => {
                 self.seal_drop(db, expected_version, standing, evidence).await
             }
-            SealOp::DropUnderRestore { expected_version, evidence, lost, damaged } => {
+            SealOp::DropUnderRestore { expected_version, evidence, damaged } => {
                 self.seats.require_hold_drained(db).await?;
                 Ok(self.heads.drop_under_restore(
-                    db, expected_version, evidence, LedgerReads::of(self.seats.opener()), lost.as_ref(), damaged.as_deref(),
+                    db, expected_version, evidence, LedgerReads::of(self.seats.opener()), damaged.as_deref(),
                 ).await?)
             }
             SealOp::End { expected_version, decision } => {
@@ -474,11 +474,11 @@ impl NodeHeads {
                 self.seats.require_parked_home_history(db, expected_version).await?;
                 Ok(self.heads.end_parked(db, expected_version, &decision).await?)
             }
-            SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, custody_edep, source } => {
+            SealOp::Restore { expected_version, target_position, target_time, admitted, retry_digest, source } => {
                 require_source(source, db)?;
                 let version = self.parked_for_restore(db, expected_version).await?;
                 let target = rtdb_storage_encoding::coord::TerminalCut { position: target_position.0, time_micros: target_time };
-                Ok(self.seats.restore(db, version, target, admitted, retry_digest, custody_edep).await?)
+                Ok(self.seats.restore(db, version, target, admitted, retry_digest).await?)
             }
             SealOp::DeclareLost { expected_version, order, .. } => {
                 Ok(self.seats.declare_lost(db, expected_version, order).await

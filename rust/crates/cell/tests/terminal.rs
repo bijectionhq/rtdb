@@ -130,7 +130,7 @@ impl HeadAuthority for StubHeads {
     async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _: Db) {}
     async fn fence_for_move(&self, _: Db, _: rtdb_cell::lifecycle::acts::MoveFenceTarget) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
-    async fn base_under_lost_restore(&self, _: Db, _: Option<&rtdb_cell::decide::LossEvidence>, _: bool, _: Option<&str>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
+    async fn base_under_lost_restore(&self, _: Db, _: bool, _: Option<&str>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
     async fn fork_id_spent(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn is_fenced_unborn(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn signed_source(&self, _: Db) -> Result<Option<Option<Db>>> { Ok(None) }
@@ -211,7 +211,6 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
             audience: rtdb_domain::tenant::DatabaseAudience::for_local("c".to_owned().try_into().unwrap(), "op", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-            custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),
             history_window: None,
@@ -258,7 +257,6 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             founder: rtdb_cell::lifecycle::desk::FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
             audience: rtdb_domain::tenant::DatabaseAudience::for_local("c".to_owned().try_into().unwrap(), "op", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-            custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),
             history_window: None,
@@ -280,7 +278,6 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
             db,
             record: DropRecord { admitted_at_micros: None, unreadable_by_micros: 100, counters: Default::default(), origin: DropOrigin::default(), basis: rtdb_cell_registers::records::DropBasis::Unbound },
             scope: DropScope::Ordinary,
-            lost: None,
         },
     )
     .await

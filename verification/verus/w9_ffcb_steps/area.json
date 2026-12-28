@@ -508,23 +508,6 @@
         }
       ]
     },
-    "w9_hist_fold_edep_always_true": {
-      "defect": "Allows standalone CustodyEdep without a restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/history_step.rs",
-          "find": "    !has_edep || has_restored\n}",
-          "replace": "    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/history_step.rs",
-          "function": "fold_edep_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w9_hist_fold_time_strict_gt": {
       "defect": "Rejects equal system times on consecutive folds.",
       "mutate": [

@@ -66,7 +66,6 @@ impl OrderPort<'_> {
         let refusal = match reason {
             Reason::OtherDatabase => RestoreRefusal::OtherDatabase,
             Reason::PastHead => RestoreRefusal::PastHead,
-            Reason::AtHead => RestoreRefusal::AtHead,
             Reason::NoCut => RestoreRefusal::NoCut,
         };
         Told::Final(self.order.statement.refused_for_good(refusal))
@@ -101,20 +100,20 @@ impl OrderPort<'_> {
             Err(error) => return Err(error),
         };
         self.judged = Some(Judged { version, position, standing: current, recorded, admitted, source });
-        Ok(Told::Admitted { frontier: frontier.0, ends_suspension: admitted.ends_suspension() })
+        Ok(Told::Admitted { frontier: frontier.0 })
     }
 
     async fn seal(&mut self) -> Result<Told<LifecycleOutcome, Restored, Anomaly>> {
         let Self { acts, db, tenancy, .. } = *self;
         let Judged { version, recorded, admitted, source, .. } = self.judged.take().ok_or_else(astray)?;
-        let RestoreOrder { target, retry_digest, custody_edep, .. } = self.order;
+        let RestoreOrder { target, retry_digest, .. } = self.order;
         let standing = acts.heads.derive(db, acts.standing_disposition(db)).await?;
         let after = acts.heads.derive(db, Disposition::Parked).await?;
         let plan = SealPlan {
             cover: Some(standing.join(&after)),
             seal: SealOp::Restore {
                 expected_version: version, target_position: Version(target.position), target_time: target.time_micros, admitted,
-                retry_digest, custody_edep, source,
+                retry_digest, source,
             },
             exact: after,
             successor_version: version + 1,
@@ -144,11 +143,10 @@ impl LifecycleActs {
     /// A refusal that no later attempt can escape is recorded under the order's key before it is answered
     /// ([`RestoreStatement::refused_for_good`]), so that a repeat hears for certain that nothing was undone.
     pub async fn restore(&self, db: Db, order: RestoreOrder) -> Result<LifecycleOutcome> {
-        let custody = step::records_custody(order.custody_edep);
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         let target = order.target.position;
-        let wanted = restore_run::Order { target, custody };
+        let wanted = restore_run::Order { target };
         let port = OrderPort { acts: self, db, tenancy: &tenancy, order, judged: None, marker: None };
         let Ok((end, port)) = drive(lent(restore_run::begin(wanted), port), |(ask, mut port)| async move {
             let told = port.answer(ask).await.unwrap_or_else(Told::Failed);
@@ -173,7 +171,7 @@ impl LifecycleActs {
                     pool: self.pool.clone(),
                     cell: self.cell.clone(),
                 };
-                let receipt = RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, marker_home_lsn: None };
+                let receipt = RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None };
                 LifecycleOutcome::Restored {
                     database: db, writer_epoch: writer_epoch.0, marker_position, receipt: Some(Box::new(receipt)),
                 }
@@ -217,7 +215,7 @@ impl LifecycleActs {
     async fn restored_by(&self, db: Db, retry_digest: [u8; 32], sealed: Option<u64>) -> Result<Option<LifecycleOutcome>> {
         let Some(receipt) = self.heads.recorded_restore(db, retry_digest).await? else { return Ok(None) };
         let marker_position = receipt.restored.as_ref().map(rtdb_cell_registers::records::RestoredCut::marker_lsn)
-            .transpose()?.or(receipt.marker_home_lsn).map(|at| at.0).or(sealed).ok_or_else(|| {
+            .transpose()?.map(|at| at.0).or(sealed).ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_SCOPE, "The recorded Restore has no original marker position")
             })?;
         let writer_epoch = receipt.successor.r#ref.writer_epoch;
@@ -231,7 +229,6 @@ fn restore_error(db: Db, target: u64, refusal: Refusal<Anomaly>) -> Anomaly {
         Refusal::PastHead { greatest, frontier } => Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_TARGET, format!(
             "{db} cannot restore to version {}, past its head at {}", Version(target), Version(frontier),
         )).with_remedy(Remedy::RestorePastHead { greatest }),
-        Refusal::Suspended => Anomaly::from_code(STANDING_STATE, format!("{db} is suspended at the cut to restore; resume it")),
         Refusal::Quarantined => quarantined_during("restore"),
         Refusal::Stray => astray(),
     }

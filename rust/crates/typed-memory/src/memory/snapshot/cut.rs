@@ -155,7 +155,7 @@ fn encode_registers(before: &State, state: &State, tables: &[TableEdit<'_>], out
     let catalog = Catalog {
         definitions: tables.iter().filter(|table| table.redefined).map(|table| table.next.def.clone()).collect(),
     };
-    snapshot_write!(out, (state.ancestry.0, state.time, state.incarnation, state.custody_edep));
+    snapshot_write!(out, (state.ancestry.0, state.time, state.incarnation));
     snapshot_write!(out, catalog.encode().map_err(|_| invalid())?);
     Edits::of(&before.named_globals, &state.named_globals).write(out)?;
     let mut expiries = (Vec::new(), Vec::new());
@@ -185,10 +185,10 @@ fn decode_registers(input: &mut &[u8], state: &mut State, at: u64) -> Result<Vec
 }
 
 fn decode_clock(input: &mut &[u8], state: &mut State, at: u64) -> Result<()> {
-    let (ancestry, time, incarnation, custody_edep): (Digest, Option<Timestamp>, u64, Option<u64>) = snapshot_read!(input);
+    let (ancestry, time, incarnation): (Digest, Option<Timestamp>, u64) = snapshot_read!(input);
     if !snapshot_step::timed_soundly(time.is_some(), at) { return Err(invalid()); }
     state.ancestry = ancestry::Ancestry(ancestry);
-    (state.time, state.incarnation, state.custody_edep) = (time, incarnation, custody_edep);
+    (state.time, state.incarnation) = (time, incarnation);
     Ok(())
 }
 

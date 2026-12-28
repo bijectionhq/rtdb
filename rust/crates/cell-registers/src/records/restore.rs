@@ -16,9 +16,6 @@ pub struct RestoreReceipt {
     pub predecessor: ServingScope,
     pub successor: ServingScope,
     pub restored: Option<RestoredCut>,
-    /// Physical position of a stamped no-op restore.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub marker_home_lsn: Option<rtdb_storage_encoding::coord::Lsn>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

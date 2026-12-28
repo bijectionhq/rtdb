@@ -27,11 +27,6 @@
     "proof::model_step::write_reads_for_decision": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::ungranted_is_uncovered": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::cell_resolution_kind": "rust/crates/tx/src/model/model_step.rs",
-    "proof::service_step::watch_command_is_too_large": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-    "proof::service_step::watch_uses_own_chain": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-    "proof::service_step::watch_reply_reserve_bytes": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-    "proof::service_step::capability_check_needed": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-    "proof::service_step::refusal_wraps_write_verb": "rust/crates/adapter-services/src/cell/service/service_step.rs",
     "proof::seal_evidence_step::parked_cut_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::parked_exact_shape_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::parked_exact_continuity_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -255,91 +250,6 @@
         {
           "file": "rust/crates/tx/src/model/model_step.rs",
           "function": "cell_resolution_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_watch_command_is_too_large_always_false": {
-      "defect": "watch_command_is_too_large never flags OutOfRange.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "find": "pub fn watch_command_is_too_large(is_out_of_range: bool) -> bool {\n    is_out_of_range\n}",
-          "replace": "pub fn watch_command_is_too_large(is_out_of_range: bool) -> bool {\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "function": "watch_command_is_too_large",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_watch_uses_own_chain_accepts_empty": {
-      "defect": "watch_uses_own_chain returns true even for an empty chain.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "find": "pub fn watch_uses_own_chain(chain_len: usize) -> bool {\n    chain_len > 0\n}",
-          "replace": "pub fn watch_uses_own_chain(chain_len: usize) -> bool {\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "function": "watch_uses_own_chain",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_watch_reply_reserve_bytes_drops_overhead": {
-      "defect": "watch_reply_reserve_bytes drops the 512-byte reservation overhead.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "find": "    encoded_len.saturating_add(WATCH_REPLY_RESERVE_OVERHEAD)",
-          "replace": "    encoded_len"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "function": "watch_reply_reserve_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_capability_check_needed_skips_check": {
-      "defect": "capability_check_needed skips checking capabilities.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "find": "pub fn capability_check_needed(has_capability: bool) -> bool {\n    has_capability\n}",
-          "replace": "pub fn capability_check_needed(has_capability: bool) -> bool {\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "function": "capability_check_needed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_service_step_refusal_wraps_write_verb_never_wraps": {
-      "defect": "refusal_wraps_write_verb never wraps write verbs.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "find": "pub fn refusal_wraps_write_verb(verb_known: bool) -> bool {\n    verb_known\n}",
-          "replace": "pub fn refusal_wraps_write_verb(verb_known: bool) -> bool {\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/cell/service/service_step.rs",
-          "function": "refusal_wraps_write_verb",
           "category": "postcondition not satisfied"
         }
       ]

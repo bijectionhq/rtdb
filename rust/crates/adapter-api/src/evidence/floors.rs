@@ -13,6 +13,7 @@ use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use sha2::{Digest as _, Sha256};
 
+use crate::peer::observation::v1 as inventory;
 use crate::v1::tables as proto;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -60,8 +61,8 @@ fn own_cut(database: &[u8], cut: Option<&proto::Cut>) -> Result<Named> {
     Ok(named)
 }
 
-fn opening(entry: &proto::IncarnationFloor) -> Result<Option<u64>> {
-    use proto::incarnation::Opened;
+fn opening(entry: &inventory::IncarnationFloor) -> Result<Option<u64>> {
+    use inventory::incarnation::Opened;
     match entry.incarnation.as_ref().and_then(|inc| inc.opened.as_ref()) {
         Some(Opened::Birth(_)) => Ok(None),
         Some(Opened::RestoredAt(marker)) if admission_step::opener(*marker) => Ok(Some(*marker)),
@@ -71,7 +72,7 @@ fn opening(entry: &proto::IncarnationFloor) -> Result<Option<u64>> {
 
 /// Admit one newest-first chain. Home log positions order openings, while cap and floor
 /// comparisons use only database versions. The head's annex version is neither of those.
-pub fn admit_inventory(database: &[u8], floors: &proto::RestorableFloors) -> Result<Inventory> {
+pub fn admit_inventory(database: &[u8], floors: &inventory::RestorableFloors) -> Result<Inventory> {
     let own = own_cut(database, floors.database_floor.as_ref())?;
     if !admission_step::inventory_fits(
         floors.incarnations.len(), floors.targets.len(), MAX_INCARNATIONS, MAX_RESTORE_TARGETS,
@@ -219,8 +220,8 @@ fn put_cut(hash: &mut Sha256, cut: Option<&proto::Cut>) {
     }
 }
 
-fn put_incarnation(hash: &mut Sha256, incarnation: Option<&proto::Incarnation>) {
-    use proto::incarnation::Opened;
+fn put_incarnation(hash: &mut Sha256, incarnation: Option<&inventory::Incarnation>) {
+    use inventory::incarnation::Opened;
     let (tag, marker) = floors_step::opening_part(match incarnation.and_then(|incarnation| incarnation.opened.as_ref()) {
         None => Opening::Unsaid,
         Some(Opened::Birth(_)) => Opening::Birth,
@@ -233,7 +234,7 @@ fn put_incarnation(hash: &mut Sha256, incarnation: Option<&proto::Incarnation>) 
 }
 
 /// The SHA-256 digest of `floors`' canonical content, its `seal` excluded.
-pub fn restorable_floors_digest(floors: &proto::RestorableFloors) -> [u8; 32] {
+pub fn restorable_floors_digest(floors: &inventory::RestorableFloors) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.v1.tables.restorable-floors.v1");
     hash.update(floors.head_version.to_be_bytes());
@@ -264,7 +265,7 @@ pub fn restorable_floors_digest(floors: &proto::RestorableFloors) -> [u8; 32] {
 }
 
 /// Seals `floors` with `signer`, the pool signer of the database's `pool` in `cell`, over its content as it stands.
-pub fn seal(floors: &mut proto::RestorableFloors, cell: &str, pool: &str, signer: &PoolSigner) -> Result<()> {
+pub fn seal(floors: &mut inventory::RestorableFloors, cell: &str, pool: &str, signer: &PoolSigner) -> Result<()> {
     floors.seal = Bytes::new();
     let statement = FloorsSeal {
         activation: signer.version(), cell: cell.to_owned(), pool: pool.to_owned(), floors: restorable_floors_digest(floors),
@@ -278,7 +279,7 @@ pub fn seal(floors: &mut proto::RestorableFloors, cell: &str, pool: &str, signer
 ///
 /// The seal names no database of its own. Only the cuts among the floors carry a database id, so floors without a cut say
 /// nothing of which database of the pool they belong to, and the caller compares the ids of the cuts that are there.
-pub fn verify(floors: &proto::RestorableFloors, slot: &PoolSignerSlot) -> Result<FloorsSeal> {
+pub fn verify(floors: &inventory::RestorableFloors, slot: &PoolSignerSlot) -> Result<FloorsSeal> {
     let statement = Signed::<FloorsSeal>::from_bytes(&floors.seal)?.verify(slot.key())?;
     if !floors_step::seal_binds(statement.activation, slot.version(), &statement.floors, &restorable_floors_digest(floors)) {
         return Err(Anomaly::from_code(FLOORS_SEAL, "The restorable floors' seal does not bind their content"));
@@ -424,18 +425,18 @@ mod tests {
         assert_ne!(RetainedFloorSeal::DOMAIN, FloorsSeal::DOMAIN);
     }
 
-    fn floors() -> proto::RestorableFloors {
-        use proto::incarnation::Opened;
-        proto::RestorableFloors {
+    fn floors() -> inventory::RestorableFloors {
+        use inventory::incarnation::Opened;
+        inventory::RestorableFloors {
             head_version: 3,
             database_floor: cut(25),
             incarnations: vec![
-                proto::IncarnationFloor {
-                    incarnation: Some(proto::Incarnation { opened: Some(Opened::RestoredAt(50)) }), retired: None, floor: cut(25),
+                inventory::IncarnationFloor {
+                    incarnation: Some(inventory::Incarnation { opened: Some(Opened::RestoredAt(50)) }), retired: None, floor: cut(25),
                 },
-                proto::IncarnationFloor {
-                    incarnation: Some(proto::Incarnation { opened: Some(Opened::Birth(proto::Empty {})) }),
-                    retired: Some(proto::Retirement { marker: 50, marker_version: None, cap: cut(30) }),
+                inventory::IncarnationFloor {
+                    incarnation: Some(inventory::Incarnation { opened: Some(Opened::Birth(proto::Empty {})) }),
+                    retired: Some(inventory::Retirement { marker: 50, marker_version: None, cap: cut(30) }),
                     floor: cut(25),
                 },
             ],
@@ -454,7 +455,7 @@ mod tests {
         assert_eq!(admitted.live.opened, Some(50));
         assert_eq!(admitted.retired[0].retired_cap, Some(30));
         assert!(admit_inventory(&[8; 16], &valid).is_err());
-        let rejected = |change: fn(&mut proto::RestorableFloors)| {
+        let rejected = |change: fn(&mut inventory::RestorableFloors)| {
             let mut bad = valid.clone();
             change(&mut bad);
             seal(&mut bad, "cell", "pool", &signer).unwrap();
@@ -497,9 +498,9 @@ mod tests {
 
     #[test]
     fn the_digest_binds_every_incarnations_key_retirement_and_floor_and_every_target() {
-        use proto::incarnation::Opened;
+        use inventory::incarnation::Opened;
         let base = restorable_floors_digest(&floors());
-        let changed = |change: fn(&mut proto::RestorableFloors)| {
+        let changed = |change: fn(&mut inventory::RestorableFloors)| {
             let mut floors = floors();
             change(&mut floors);
             restorable_floors_digest(&floors)
@@ -507,9 +508,9 @@ mod tests {
         assert_ne!(base, changed(|floors| floors.head_version = 4));
         assert_ne!(base, changed(|floors| floors.database_floor = cut(26)));
         assert_ne!(base, changed(|floors| floors.incarnations[0].floor = cut(26)));
-        assert_ne!(base, changed(|floors| floors.incarnations[0].incarnation = Some(proto::Incarnation { opened: Some(Opened::RestoredAt(51)) })));
-        assert_ne!(base, changed(|floors| floors.incarnations[1].incarnation = Some(proto::Incarnation { opened: Some(Opened::RestoredAt(0)) })));
-        assert_ne!(base, changed(|floors| floors.incarnations[1].retired = Some(proto::Retirement { marker: 50, marker_version: None, cap: cut(31) })));
+        assert_ne!(base, changed(|floors| floors.incarnations[0].incarnation = Some(inventory::Incarnation { opened: Some(Opened::RestoredAt(51)) })));
+        assert_ne!(base, changed(|floors| floors.incarnations[1].incarnation = Some(inventory::Incarnation { opened: Some(Opened::RestoredAt(0)) })));
+        assert_ne!(base, changed(|floors| floors.incarnations[1].retired = Some(inventory::Retirement { marker: 50, marker_version: None, cap: cut(31) })));
         assert_ne!(base, changed(|floors| floors.incarnations[1].retired.as_mut().unwrap().marker_version = Some(51)));
         assert_ne!(base, changed(|floors| floors.incarnations[1].retired = None));
         assert_ne!(base, changed(|floors| { floors.incarnations.pop(); }));

@@ -36,10 +36,6 @@
       "note": "SigningDomain::ReadSelection, in a COSE Sig_structure."
     },
     {
-      "context": "rtdb.data.v1/recovery-certificate-read/v2",
-      "note": "SigningDomain::RecoveryCertificateRead, in a COSE Sig_structure."
-    },
-    {
       "context": "rtdb.data.v1/restorable-floors/v1",
       "note": "SigningDomain::RestorableFloors, in a COSE Sig_structure."
     },

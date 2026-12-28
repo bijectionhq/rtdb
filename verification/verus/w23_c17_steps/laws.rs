@@ -1,6 +1,6 @@
 //! Composition of allocation bounds, admission decisions and wire forms.
 
-use crate::{allocation_step, custody_edep_step, fences_step, funding, head_annex_step, ingress_step};
+use crate::{allocation_step, fences_step, funding, head_annex_step, ingress_step};
 use vstd::prelude::*;
 
 verus! {
@@ -63,22 +63,6 @@ proof fn releasing_a_permit_removes_only_the_last_pool_entry(used: int)
 
 proof fn a_closed_node_has_no_reply()
     ensures !ingress_step::has_reply(0),
-{
-}
-
-proof fn a_first_observation_may_record_zero(at: u64)
-    requires at > 0,
-    ensures custody_edep_step::later(None, at), custody_edep_step::higher(None, 0),
-{
-}
-
-proof fn skipping_an_intermediate_observation_preserves_both_orders(
-    a: (u64, u64), b: (u64, u64), c: (u64, u64),
-)
-    requires
-        custody_edep_step::later(Some(a.0), b.0), custody_edep_step::higher(Some(a.1), b.1),
-        custody_edep_step::later(Some(b.0), c.0), custody_edep_step::higher(Some(b.1), c.1),
-    ensures custody_edep_step::later(Some(a.0), c.0), custody_edep_step::higher(Some(a.1), c.1),
 {
 }
 

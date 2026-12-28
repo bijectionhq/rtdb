@@ -60,6 +60,11 @@ struct AdministeredDatabase {
 impl DatabaseLifecycle for AdministeredDatabase {
     fn realm(&self) -> Result<CellName> { CellName::try_from("cell".to_owned()) }
 
+    async fn database_status(&self, database: rtdb_cell_registers::records::Db, _: &PrincipalIdentity) -> Result<proto::DatabaseStatus> {
+        self.work.lookup.fetch_add(1, Ordering::Relaxed);
+        Ok(proto::DatabaseStatus { database_id: database.0.as_bytes().to_vec(), state: proto::database_status::State::Serving as i32 })
+    }
+
     async fn create_database(&self, request: proto::CreateDatabaseRequest, _: &PrincipalIdentity) -> Result<proto::NamedDatabase> {
         self.work.lookup.fetch_add(1, Ordering::Relaxed);
         self.work.effect.fetch_add(1, Ordering::Relaxed);
@@ -121,10 +126,10 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
         let channel = running.server.channel().await;
         let mut client = AdminClient::new(channel);
         let create = proto::CreateDatabaseRequest { name: TENANT.into(), statement: vec![0x5a; 32], ..Default::default() };
-        let delete = proto::DeleteDatabaseRequest { name: TENANT.into(), statement: None, writer_epoch: 1, owed_counters_abandoned: false };
+        let delete = proto::DeleteDatabaseRequest { name: TENANT.into(), statement: None, suspension_token: vec![1], owed_counters_abandoned: false };
         let denied_create = client.create_database(authenticated(READER, create)).await.unwrap_err();
         let denied_delete = client.delete_database(authenticated(READER, delete.clone())).await.unwrap_err();
-        let write_only = proto::DeleteDatabaseRequest { name: MAIN.into(), statement: None, writer_epoch: 1, owed_counters_abandoned: false };
+        let write_only = proto::DeleteDatabaseRequest { name: MAIN.into(), statement: None, suspension_token: vec![1], owed_counters_abandoned: false };
         let missing_erase = client.delete_database(authenticated(OWNER, write_only)).await.unwrap_err();
         assert_eq!(denied_create.code(), tonic::Code::PermissionDenied);
         assert_eq!(denied_delete.code(), tonic::Code::PermissionDenied);

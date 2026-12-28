@@ -458,7 +458,7 @@
 -- A floor truncates the restore chain strictly below its signed version.
 -- Root collection and pool adoption resolve archived floor evidence by the signed version.
 -- For adoption the physical floor frame must lie at or below the moved log cut.
--- SealsAfter accepts physical endpoints and authenticates their versions before judging an undone interval.
+-- The internal seal reader accepts physical endpoints and authenticates their versions before judging an undone interval.
 -- For a nonzero genesis start, the first signed frame must open the named segment and its chain base, and its own version is judged for undo.
 -- An initial genesis at position zero opens the full physical prefix, including the records that establish the restore chain.
 -- R84 fence floors are persisted with the head's registers only after a fence scope exists.
@@ -667,13 +667,8 @@ entity HistoryFold {
     head: Cut
     fold_digest: Bytes
     restores: List<RestoreLink>
-    -- The version of the last frame folded that carried no transaction; the head cut stays at the last transaction, or at a later stamped restore to the head.
+    -- A frame without a transaction leaves the head cut at the last transaction.
     last_control: Version?
-    -- D5: each owner records its first custody dependency and later strict increases along the retained version line.
-    -- A stamped commit joins the admitted client dependency at its version.
-    -- Restore and fork take the retained register at their selected cap, and a floor raise keeps its predecessor value.
-    -- Every later increase is greater than every earlier retained value.
-    owner_edep: Map<Version, Integer>
     -- The undone intervals of the restores the inherited history passed through before this database's birth, one per restore.
     inherited_undone: Set<UndoneSpan>
     -- The newest restore of an ancestor whose cap the birth cut reaches, else the one the parent inherited.
@@ -706,23 +701,9 @@ entity HistoryFold {
     }
 }
 
--- D5 custody dependencies are versions of the custody sequencer, independent of the RTDB version line.
--- Absence means unobserved, and zero enrolls the owner like any other present value.
--- A qualifying write, erase or closure joins its admitted dependency at the commit's logical version.
--- The join is maximum over present values, with absence as identity.
--- The owner stores the first observation and later strict increases.
--- A cap selects the retained prefix and a trim keeps the predecessor at its floor.
--- A checkpoint authenticates admission and validates strict increases on reopen.
--- The head codec supplies Home ownership to the common fold.
--- A closure folds the common index at the decision.
--- A database that never enrolls uses the same transaction, admission and checkpoint bytes (PO-1).
-entity CustodyEdepHistory {
-    increases: Map<Version, Integer>
-}
-
 entity IncarnationFloor {
-    -- The restorable floor of one writer incarnation of a database (Data.Read of rtdb.sys.restorable_floors, wave 46 R2), read in one head observation and sealed by the pool signer under its own domain.
-    -- The admitted RestorableFloors and RetainedFloor requests provide a decoded database identity to the evidence route.
+    -- The restorable floor of one writer incarnation of a database (internal floor proof), read in one head observation and sealed by the pool signer under its own domain.
+    -- The admitted RetainedFloor requests provide a decoded database identity to the evidence route.
     -- Producer and consumer admit the same inventory shape even when the signer is trusted.
     -- The live entry comes first, home markers and retirement versions descend separately, each retired floor is the lesser of the live floor and its cap, and promotable identities are nonzero, distinct, ordered and exclude the database itself.
     -- A database's writer incarnations are its birth and each in-place restore, which opens one at its marker and retires the one before; RTDB pairs every restore record of the chain with the incarnation it retired, so a reader never pairs them itself.
@@ -1247,7 +1228,7 @@ rule CursorRefusesChangedLine {
 }
 
 rule CursorRefusesBrokenChain {
-    -- SealsAfter decodes a typed database, upper cut and genesis or seal anchor.
+    -- The internal seal reader decodes a typed database, upper cut and genesis or seal anchor.
     -- The evidence route binds a seal anchor to the authorized log and feed key before using it.
     -- A writer seal must fit the segment's batch span and end no later than its inclusive append cutoff.
     -- Its end must have an exclusive successor. A first batch starts at the segment's chain seed.
@@ -1291,7 +1272,7 @@ rule RecordInPlaceRestore {
     -- Signed openings and compact links admit the same logical fields.
     -- The signed marker position must also be positive and belongs to the physical log.
     -- Both signed timestamp endpoints are reserved for marker commits.
-    -- RestoreChain admits a typed database and an optional positive starting marker.
+    -- The internal restore reader admits a typed database and an optional positive starting marker.
     -- A page's signed entries, continuation and end are checked against that admitted chain start.
     -- A reverse walk compares every opened record with the next named version and the exclusive newer physical and commit bounds.
     -- No older open rollback interval may hide a cap from any newer page.
@@ -1304,7 +1285,7 @@ rule RecordInPlaceRestore {
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.
     -- A restore's cap survives: the fold refuses a restore whose cap lies strictly inside an earlier link's undone interval, kept or evicted, with restore-chain, as History's exact opening refuses it for the writer's selection.
     -- In-place restore is the succession of a line by itself; fork and declared loss are births of another line.
-    -- Each succession declares one carry class for every register of the head: an in-place restore rewinds the definitions, global generations, owner counters, custody dependencies, text epochs and row addresses to the cap, clears the pending staging publication and fence confirmations, ends the undone session and hold claims, and keeps every other register.
+    -- Each succession declares one carry class for every register of the head: an in-place restore rewinds the definitions, global generations, owner counters, text epochs and row addresses to the cap, clears the pending staging publication and fence confirmations, ends the undone session and hold claims, and keeps every other register.
     -- One function names each register with its class and applies that class's operation, and the writer's restore, recovery replay and the index fold of a Restored section all restore through it, so no class can name an operation another path applies.
     -- The kept registers are forgetting state (erasure, grouped carries, revocations), monotone evidence (the witness, admitted schemas, fence entries and seals), fork pins and configuration; the marker's census section replaces the live census.
     -- A restore rewinds every row except retry receipts.
@@ -1333,9 +1314,7 @@ rule RecordInPlaceRestore {
     -- Eviction from the kept restores bounds only what the fold keeps whole (the restored root); every undone, coverage and change-feed judgment reads kept and evicted links alike, so a feed cursor inside an evicted restore's undone interval still refuses feed-restored and a cursor at its cap still gets its marker.
     -- The fold keeps one compact link per restore for the life of the database id and trims none, so its restore index grows linearly with the number of in-place restores.
     -- Head and Exact do not apply the AsOf time interval.
-    -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.
-    -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.
-    -- One decision says what a restore to an ordered cut appends, for an awake writer and for a parked database: nothing where the cut reaches the head, one stamp there if the order has a custody dependency, and below the head exactly one marker whose cap is the ordered cut (RTDB.System.OrderedRestore).
+    -- A restore at the current head appends nothing. Below the head it appends exactly one marker whose cap is the ordered cut.
     -- A cut below a parked head that no published root holds is refused as unrooted, never answered as done.
     -- A restore by time of an awake writer takes no retry identity, so a repeated call is a second restore. At the recorded time of the first cap it appends a second marker and takes back the writes since the first. At a later time below the first marker it is refused cut_undone.
     -- A parked restore that ends before its append is declined, whatever the error was: the private segment is fenced and shown to be empty, and the head returns to its parked base.
@@ -1356,7 +1335,7 @@ rule RecordInPlaceRestore {
     -- A restore whose record is committed is decided. A later act finishes its exposure from the cut and times in the record, and asks nobody again whether it may happen.
     -- Whatever may refuse a restore, a hold included, is therefore judged before its record is appended.
     -- A plain read of a head with a pending restore answers Busy and ends nothing. The time of a further restore is read from the parked base.
-    -- An unstamped restore to head appends no record.
+    -- A restore to the head appends no record.
     -- A scoped cold restore marker is the first frame after the root it restores in the home log.
     -- The private cold-restore receipt authenticates the successor epoch's restore with its Exact source and singleton marker.
     -- Replay checks adjacency in log positions and records the marker and surviving cut in database versions.
@@ -1599,7 +1578,7 @@ rule ControlEntryFoldsAtTheHead {
     -- Its keeper witness raises the head's witnessed lower bound, which never falls, and expires the pins it passes.
     -- Its control sections (fork pins, their release and materialization, history pins and their release, the history window) route through the index's one section routing, stamped at the frame's version, so a history pin records the version it was logged at and a renewal names an earlier one.
     -- Staging root edits and fence enrollments also fold through that routing at the frame's version without moving the transaction cut.
-    -- One control record moves the head cut: the Beacon of a stamped restore to the head (R123b) moves it to its own version at the same system time, so its custody dependency holds from that version on. It decides no transaction. Every other control record that would move the cut is refused.
+    -- A control record that would move the transaction cut is refused.
     -- A writer checks a control record against its head by folding the very section it is about to log; a refusal leaves the head standing.
     when: ControlEntryFolded(fold, frame)
     requires: frame.version.value > fold.head.version.value
@@ -1732,11 +1711,6 @@ invariant AlignedBirth {
 -- A Reservation is an aligned record and does not establish a placement.
 -- Format 7 lineage manifests emit a fresh non-nil per-write identity on every CAS so returning to an earlier logical manifest never aliases object bytes or ETags.
 -- Before adopting a loss successor the writer authenticates the retained tail beyond the surviving point and refuses a retired record or critical frame.
--- A custody dependency recorded by a birth joins the new stream at its first version.
--- The dependency of a birth stands in its root alone. So the successor of a loss that no root of the lost database covers is born only with a dependency that is not below the one of the lost birth, whether that one was empty, a fork or an import.
--- Restore rewinds the register to the surviving cut and joins the admitted client cover when the marker lands.
--- Mask covers follow the admitted lineage and remain outside the restored register.
-
 -- History, receipt rows and feed events carry no client credentials or authorization evidence.
 -- The stored outcome and request remain bound to the exact actor namespace and retry key.
 -- Unstamped births and restores omit the optional cover.

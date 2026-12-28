@@ -24,7 +24,7 @@ use rtdb_wire::grpc::{DATABASE_HEADER, database::{DATABASE_TARGET_HEADER, take_d
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
 
-use crate::protocol::{Verb, ingress_step::{self, Destination, KeyClaim, Loss, WitnessHeaders}, status::{
+use crate::protocol::{Verb, ingress_step::{self, Destination, KeyClaim, Loss}, status::{
     RefusalEffect, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
     told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
@@ -34,7 +34,6 @@ use crate::protocol::{Verb, ingress_step::{self, Destination, KeyClaim, Loss, Wi
 mod ingress_call_step;
 
 const MAX_STREAMS_PER_CLIENT: u32 = 128;
-const WATCH_SESSION: &str = admin_paths::WATCH_SESSION;
 
 /// A passive RPC router. Backend channels are shared by all clients of this ingress.
 pub struct RoutedIngress {
@@ -53,7 +52,6 @@ struct RoutedCall {
     sent: Arc<AtomicBool>,
     pool: PoolName,
     route: ingress_step::Forward,
-    watch: bool,
     /// Whether the answer needs the witness of a keeper.
     bounded: bool,
     /// Whether the caller sees that witness.
@@ -128,19 +126,13 @@ impl RoutedIngress {
             let pool = route_database(self.pools.router(), &mut request, &client, &hint).await?;
             let now = self.effects.wall().now().to_system_time().ok_or_else(|| unavailable_status("The cell clock is outside the certificate time range", RefusalEffect::NotApplied))?;
             admit_route(&mut request, &pool, &client, now, remote)?;
-            let watch = request.uri().path() == WATCH_SESSION;
             let bounded = Verb::from_path(request.uri().path()).is_some_and(ingress_step::needs_witness);
             let route = ingress_step::forward(request.uri().path() == rtdb_paths::CHANGES);
-            let WitnessHeaders { ask_pool, report_deadline } = ingress_step::witness_headers(
-                watch, request.headers().get(DELEGATION_HEADER).map(|value| value == "forward"),
-            );
-            request.headers_mut().remove(DELEGATION_HEADER);
+            let report_deadline = request.headers().get(DELEGATION_HEADER).is_some_and(|value| value == "forward");
             request.headers_mut().remove(crate::data::service::SYSTEM_RESULT);
-            if ask_pool {
-                request.headers_mut().insert(DELEGATION_HEADER, http::HeaderValue::from_static("forward"));
-            }
+            request.headers_mut().insert(DELEGATION_HEADER, http::HeaderValue::from_static("forward"));
             self.forward_routed(RoutedCall {
-                request, hint, sent, pool, route, watch, bounded, report_deadline,
+                request, hint, sent, pool, route, bounded, report_deadline,
             }).await
         })
     }
@@ -151,14 +143,14 @@ impl RoutedIngress {
         use ingress_step::Forward;
         Box::pin(async move {
             let RoutedCall {
-                request, hint, sent, pool, route, watch, bounded, report_deadline,
+                request, hint, sent, pool, route, bounded, report_deadline,
             } = call;
             let mut channel = match route {
                 Forward::Changes => {
-                    let channel = Arc::clone(&self).channel(pool, hint, watch).await?;
+                    let channel = Arc::clone(&self).channel(pool, hint).await?;
                     return Ok(self.forward_changes(request, channel).await);
                 }
-                Forward::Direct => Arc::clone(&self).channel(pool, hint, watch).await?,
+                Forward::Direct => Arc::clone(&self).channel(pool, hint).await?,
             };
             let after_handoff = forwarded_effect(request.uri().path());
             let anchor = RelayAnchor::sample(self.effects.monotonic());
@@ -239,9 +231,9 @@ impl RoutedIngress {
         Ok(())
     }
 
-    fn channel(self: Arc<Self>, pool: PoolName, hint: Arc<str>, watch: bool) -> BoxFuture<'static, std::result::Result<PoolChannel, Status>> {
+    fn channel(self: Arc<Self>, pool: PoolName, hint: Arc<str>) -> BoxFuture<'static, std::result::Result<PoolChannel, Status>> {
         Box::pin(async move {
-            self.pools.connect(pool, hint, watch).await.map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))
+            self.pools.connect(pool, hint, false).await.map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))
         })
     }
 }
@@ -354,8 +346,7 @@ mod tests {
 
         for (path, expected) in [
             (DATA_READ, Effect::NotApplied),
-            (WATCH_SESSION, Effect::NotApplied),
-            (admin_paths::SERVING_SCOPE, Effect::NotApplied),
+            (admin_paths::DATABASE_STATUS, Effect::NotApplied),
             (rtdb_paths::TRANSACT, Effect::MayHaveApplied),
             (admin_paths::CREATE_DATABASE, Effect::MayHaveApplied),
         ] {
@@ -392,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn a_recovery_certificate_read_needs_a_witness_like_every_writer_port_read() {
+    fn a_data_read_needs_a_witness() {
         for path in [DATA_READ] {
             assert!(Verb::from_path(path).is_some_and(ingress_step::needs_witness), "{path}");
         }
@@ -410,7 +401,7 @@ mod tests {
             (DATA_READ, Effect::NotApplied),
             (admin_paths::CREATE_DATABASE, Effect::MayHaveApplied),
             (admin_paths::DELETE_DATABASE, Effect::MayHaveApplied),
-            (admin_paths::HEADS, Effect::NotApplied),
+            (admin_paths::DATABASE_STATUS, Effect::NotApplied),
         ] {
             for sent in [false, true] {
                 let status = ingress_refusal(Verb::from_path(path), forbidden_status("another pool"), sent);
@@ -452,7 +443,7 @@ mod tests {
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert_eq!(refusal.effect, rtdb_adapter_api::v1::tables::refusal::Effect::NotApplied as i32);
         }
-        for path in [DATA_READ, rtdb_paths::CHANGES, rtdb_paths::TRANSACT, WATCH_SESSION] {
+        for path in [DATA_READ, rtdb_paths::CHANGES, rtdb_paths::TRANSACT] {
             refuse_private_exchange(path).unwrap();
         }
     }
@@ -532,7 +523,7 @@ mod tests {
             admit_route(&mut call, &home, &client, now, None).unwrap();
             assert!(call.headers().contains_key(ROUTED_CLIENT_HEADER));
         }
-        for path in [DATA_READ, rtdb_paths::CHANGES, WATCH_SESSION, "/other/Capabilities", "/other/CreateDatabase"] {
+        for path in [DATA_READ, rtdb_paths::CHANGES, admin_paths::DATABASE_STATUS, "/other/Capabilities", "/other/CreateDatabase"] {
             let mut call = http::Request::post(path).body(()).unwrap();
             assert_eq!(route_database(&homes, &mut call, &client, "hint").await.unwrap_err().code(), tonic::Code::InvalidArgument);
         }

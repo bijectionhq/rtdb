@@ -120,9 +120,6 @@ pub struct Entry {
     /// the ledger holds no plaintext unit: every database of the fork family refuses a later write of a row carrying
     /// one. Empty for an erase of whole subjects.
     pub units: Vec<[u8; 32]>,
-    /// The custody dependency in the authenticated mask.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custody_edep: Option<u64>,
     /// The set of names that holds the pages: the first, unless a page that says something else stood there already.
     #[serde(default, skip_serializing_if = "is_first_set")]
     pub page_set: u32,
@@ -199,9 +196,6 @@ impl Entry {
     /// All that this entry says beside its rows.
     fn read_beside_rows(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64) -> Result<()> {
         let deadline = self.inflight()?.deadline(self.t_e);
-        if let Some(dependency) = self.custody_edep {
-            erased.record_custody_edep(*issuer.as_bytes(), position, dependency);
-        }
         erased.record_inflight_until(self.t_e, deadline);
         erased.close_units(self.units.iter().copied(), deadline);
         erased.due_units(self.units.iter().copied(), self.removal_due());
@@ -1332,12 +1326,12 @@ pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSub
 async fn write(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
-    resolves: &[([u8; 16], u64)], scope: &[Uuid], custody_edep: Option<u64>, inflight: EraseInflight,
+    resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
 ) -> Result<()> {
     let number = 1 + listed(sealing, domain, issuer).await?.into_iter().filter(|&at| at < position).count() as u64;
     write_entry(
         sealing, domain, issuer, position, number, t_e, erase_by, None, erased, versions, &BTreeSet::new(), units, resolves, scope,
-        inflight, BTreeSet::new(), custody_edep, BTreeSet::new(), false, None,
+        inflight, BTreeSet::new(), BTreeSet::new(), false, None,
     ).await
 }
 
@@ -1400,7 +1394,7 @@ pub(crate) async fn enter_units(
 ) -> Result<()> {
     write_entry(
         sealing, domain, issuer, position, number, Timestamp(60), Timestamp(95), None, &[], &[], &BTreeSet::new(), units, &[], &[issuer],
-        EraseInflight::DEFAULT, BTreeSet::new(), None, BTreeSet::new(), false, None,
+        EraseInflight::DEFAULT, BTreeSet::new(), BTreeSet::new(), false, None,
     ).await
 }
 
@@ -1411,7 +1405,7 @@ async fn write_entry(
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], places: &BTreeSet<(TableRef, Iid)>, units: &[[u8; 32]],
     resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-    custody_edep: Option<u64>, erase_ordinals: BTreeSet<u32>, rows_owed: bool, part_of: Option<([u8; 16], u64)>,
+    erase_ordinals: BTreeSet<u32>, rows_owed: bool, part_of: Option<([u8; 16], u64)>,
 ) -> Result<()> {
     let FormedPages { tables, pages } = form_pages(Rows { erased, versions, places })?;
     let page_set = store_pages(sealing, domain, issuer, position, &pages).await?;
@@ -1422,7 +1416,7 @@ async fn write_entry(
     let resolves = each_once(resolves);
     ciborium::into_writer(&Entry {
         number, tables, t_e, erase_by, scope, recovery_bucket: sealing.recovery_bucket().map(str::to_owned), inflight_micros, units, resolves, erase_ordinals,
-        kept_totals, custody_edep, page_set, rows_owed, part_of, requested_at,
+        kept_totals, page_set, rows_owed, part_of, requested_at,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
@@ -1537,7 +1531,7 @@ impl EraseLedger {
     /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
     /// rewrites the same entry, and one a racing writer sealed first stands.
     pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
-        self.write_with_kept_totals(sealing, owed, BTreeSet::new(), None).await
+        self.write_with_kept_totals(sealing, owed, BTreeSet::new()).await
     }
 
     /// Seals the applied carry confirmations in the same entry as the erase. Without masking marks no erase is entered: no
@@ -1545,7 +1539,6 @@ impl EraseLedger {
     pub async fn write_with_kept_totals(
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-            custody_edep: Option<u64>,
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         let number = match (&self.marks, &self.lost) {
@@ -1562,7 +1555,7 @@ impl EraseLedger {
         };
         write_entry(
             sealing, &self.domain, self.database, owed.position, number, owed.t_e, owed.erase_by, owed.requested_at, owed.erased, owed.versions, owed.places, owed.units,
-            owed.resolves, &owed.scope, owed.inflight, kept_totals, custody_edep, owed.erase_ordinals,
+            owed.resolves, &owed.scope, owed.inflight, kept_totals, owed.erase_ordinals,
             owed.rows_owed, owed.part_of,
         ).await
     }
@@ -2563,7 +2556,7 @@ mod tests {
             let store = rtdb_unit_store::memory::writer();
             let (docs, issuer) = (TableRef::new("public", "docs"), Uuid::from_u128(1));
             let erased = [(docs.clone(), Iid([1; 16]), 3), (docs.clone(), Iid([2; 16]), 0), (docs.clone(), Iid([1; 16]), 5)];
-            write(store.as_ref(), "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[], &[], &[issuer], None, EraseInflight::default())
+            write(store.as_ref(), "test", issuer, 7, Timestamp(10), Timestamp(20), &erased, &[], &[], &[], &[issuer], EraseInflight::default())
                 .await.unwrap();
             let (_, recorded) = subjects(store.as_ref(), "test", issuer, 7).await.unwrap();
             assert_eq!(recorded.of(&docs), Some(&BTreeMap::from([(Iid([1; 16]), 5), (Iid([2; 16]), 0)])),
@@ -2580,7 +2573,7 @@ mod tests {
                 number: 1, erase_ordinals: BTreeSet::new(), tables: vec![(docs, 1)], t_e: Timestamp(30), erase_by: Timestamp(40), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
                 inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(), rows_owed: false, part_of: None,
                 kept_totals: BTreeSet::new(),
-                custody_edep: None, page_set: 0, requested_at: None,
+                page_set: 0, requested_at: None,
             };
             let mut bytes = ENTRY.to_vec();
             ciborium::into_writer(&entry, &mut bytes).unwrap();
@@ -2752,7 +2745,7 @@ mod tests {
             let standing = Entry {
                 number: 1, erase_ordinals: BTreeSet::new(), tables: vec![(docs.clone(), 3)], t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
                 inflight_micros: 3_600_000_000, units: Vec::new(),
-                custody_edep: None, page_set: 0, requested_at: None, resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(),
+                page_set: 0, requested_at: None, resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(),
             };
             let bytes = cbor(ENTRY, &|out| ciborium::into_writer(&standing, out).unwrap());
             put_unit(sealing.as_ref(), entry_key("test", issuer, 9).unwrap(), bytes).await.unwrap();
@@ -2942,7 +2935,7 @@ mod tests {
             let scope = ledger().scope_to_seal(5).await.unwrap().unwrap();
             assert_eq!(scope, [issuer, child]);
             assert_eq!(marks.open(&store, issuer, 5, None).await.unwrap(), Some(1));
-            write(&store, "test", issuer, 5, Timestamp(50), Timestamp(90), &[], &[], &[], &[], &scope, None, EraseInflight::DEFAULT)
+            write(&store, "test", issuer, 5, Timestamp(50), Timestamp(90), &[], &[], &[], &[], &scope, EraseInflight::DEFAULT)
                 .await.unwrap();
             rtdb_unit_store::lineage::hold_disposing_child(&store, child, later).await.unwrap();
             let before = probe.reads_under(&history);
@@ -2965,10 +2958,10 @@ mod tests {
             let erased = [(TableRef::new("public", "docs"), Iid([1; 16]), 0)];
             let first = EraseInflight::DEFAULT;
             let racing = EraseInflight::recorded(Duration::from_secs(2 * 60 * 60)).unwrap();
-            write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[], &[issuer], None, first)
+            write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[], &[issuer], first)
                 .await.unwrap();
             keys.publish().await.unwrap();
-            write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[], &[issuer, forked], None, racing)
+            write(sealing.as_ref(), "test", issuer, 5, Timestamp(50), Timestamp(90), &erased, &[], &[], &[], &[issuer, forked], racing)
                 .await.unwrap();
 
             let standing = entry(units.as_ref(), "test", issuer, 5).await.unwrap();
@@ -3018,7 +3011,7 @@ mod tests {
             let base = Entry {
                 number: 1, erase_ordinals: BTreeSet::new(), tables: Vec::new(), t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![*issuer.as_bytes()], recovery_bucket: None,
                 inflight_micros: 3_600_000_000, units: vec![[9; 32]],
-                custody_edep: None, page_set: 0, requested_at: None, resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(),
+                page_set: 0, requested_at: None, resolves: Vec::new(), rows_owed: false, part_of: None, kept_totals: BTreeSet::new(),
             };
             use ciborium::value::Value;
             for (index, field) in ["shards", "anchors", "scoped_partitions", "confirmed_kept_totals"].into_iter().enumerate() {
@@ -3167,7 +3160,7 @@ mod tests {
             let (store, issuer) = (rtdb_unit_store::memory::writer(), Uuid::from_u128(72));
             let (docs, notes) = (TableRef::new("public", "docs"), TableRef::new("public", "notes"));
             write(store.as_ref(), "test", issuer, 4, Timestamp(10), Timestamp(20), &[(docs.clone(), Iid([1; 16]), 0), (notes.clone(), Iid([2; 16]), 0)],
-                &[], &[], &[], &[issuer], None, EraseInflight::default()).await.unwrap();
+                &[], &[], &[], &[issuer], EraseInflight::default()).await.unwrap();
             let reader = ErasureReader::new(store, "test".into(), issuer, None);
             let (_, read) = reader.left_out_rows(*issuer.as_bytes(), 4, Some(&[docs.clone()].into())).await.unwrap();
             assert_eq!(read.tables.keys().collect::<Vec<_>>(), [&docs]);
@@ -3189,7 +3182,7 @@ mod tests {
             for position in [4, 9] {
                 let row = Iid([position as u8; 16]);
                 write(store.as_ref(), "test", issuer, position, Timestamp(position as i64), Timestamp(80), &[(docs.clone(), row, 0), (models.clone(), row, 0)],
-                    &[], &[unit], &[], &[issuer], None, EraseInflight::default()).await.unwrap();
+                    &[], &[unit], &[], &[issuer], EraseInflight::default()).await.unwrap();
                 marks.advance(&store, issuer, position).await.unwrap();
             }
             let root = |at: u64| Root { at, digest: [at as u8; 32] };
@@ -3282,7 +3275,7 @@ mod tests {
             let docs = TableRef::new("public", "docs");
             let first = Iid([1; 16]);
             let second = Iid([2; 16]);
-            write(store.as_ref(), "test", parent, 1, Timestamp(10), Timestamp(20), &[(docs.clone(), first, 0)], &[], &[], &[], &[parent, child], None, EraseInflight::default())
+            write(store.as_ref(), "test", parent, 1, Timestamp(10), Timestamp(20), &[(docs.clone(), first, 0)], &[], &[], &[], &[parent, child], EraseInflight::default())
                 .await.unwrap();
             marks.advance(&store, parent, 1).await.unwrap();
 
@@ -3293,7 +3286,7 @@ mod tests {
             assert!(!erasures.erases(&docs, second, Timestamp(15), 0, 0));
             assert!(reader.remasked(&captured, &erasures).await.unwrap().is_none());
 
-            write(store.as_ref(), "test", parent, 2, Timestamp(15), Timestamp(25), &[(docs.clone(), second, 0)], &[], &[], &[], &[parent, child], None, EraseInflight::default())
+            write(store.as_ref(), "test", parent, 2, Timestamp(15), Timestamp(25), &[(docs.clone(), second, 0)], &[], &[], &[], &[parent, child], EraseInflight::default())
                 .await.unwrap();
             marks.advance(&store, parent, 2).await.unwrap();
 
@@ -3314,7 +3307,7 @@ mod tests {
             let docs = TableRef::new("public", "docs");
             let (first, second, third) = (Iid([1; 16]), Iid([2; 16]), Iid([3; 16]));
             write(memory.writer(), "test", parent, 1, Timestamp(10), Timestamp(20), &[(docs.clone(), first, 0)],
-                &[], &[], &[], &[parent, child], None, EraseInflight::default()).await.unwrap();
+                &[], &[], &[], &[parent, child], EraseInflight::default()).await.unwrap();
             marks.advance(memory.writer(), parent, 1).await.unwrap();
             let reader = ErasureReader::new(store, "test".into(), child, Some(marks.clone()));
             let chain = [child, parent];
@@ -3334,7 +3327,7 @@ mod tests {
 
             for (database, position, iid) in [(parent, 4, second), (child, 7, third)] {
                 write(memory.writer(), "test", database, position, Timestamp(20), Timestamp(30), &[(docs.clone(), iid, 0)],
-                    &[], &[], &[], &[database], None, EraseInflight::default()).await.unwrap();
+                    &[], &[], &[], &[database], EraseInflight::default()).await.unwrap();
                 marks.advance(memory.writer(), database, position).await.unwrap();
             }
             assert!(reader.confirmed_masks(&chain).await.unwrap().is_none());
@@ -3374,7 +3367,7 @@ mod tests {
         let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
         let (parent, child) = (Uuid::from_u128(66), Uuid::from_u128(67));
         for (database, position, unit) in [(parent, 1, 4), (child, 2, 5)] {
-            write(store.as_ref(), "test", database, position, Timestamp(10), Timestamp(20), &[], &[], &[[unit; 32]], &[], &[database], None, EraseInflight::default())
+            write(store.as_ref(), "test", database, position, Timestamp(10), Timestamp(20), &[], &[], &[[unit; 32]], &[], &[database], EraseInflight::default())
                 .await?;
             marks.advance(store.as_ref(), database, position).await?;
         }
@@ -3448,7 +3441,7 @@ mod tests {
             let reader = ErasureReader::new(Arc::clone(&store), "test".into(), child, Some(marks.clone())).charged_to(Arc::clone(&memory));
             for (position, charged) in [(1, erase), (2, 2 * erase), (3, 2 * erase)] {
                 write(store.as_ref(), "test", parent, position, Timestamp(10), Timestamp(20), &[(docs.clone(), Iid([position as u8; 16]), 0)],
-                    &[], &[], &[], &[parent, child], None, EraseInflight::default()).await.unwrap();
+                    &[], &[], &[], &[parent, child], EraseInflight::default()).await.unwrap();
                 marks.advance(store.as_ref(), parent, position).await.unwrap();
                 let masks = reader.refresh(line(&[child, parent]), AncestorMarks::Fresh).await.unwrap();
                 assert!((1..=position).all(|row| masks.erases(&docs, Iid([row as u8; 16]), Timestamp(5), 0, 0)));
@@ -3473,7 +3466,7 @@ mod tests {
             assert_eq!(marks.leased(root).await.unwrap().erase, None);
             assert!(masking.ledgers_unchanged().await.unwrap());
 
-            write(store.as_ref(), "test", root, 3, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]], &[], &[root, fork], None, EraseInflight::default())
+            write(store.as_ref(), "test", root, 3, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]], &[], &[root, fork], EraseInflight::default())
                 .await.unwrap();
             assert!(masking.ledgers_unchanged().await.unwrap());
             marks.advance(&store, root, 3).await.unwrap();
@@ -3492,7 +3485,7 @@ mod tests {
             let issuer = Uuid::from_u128(40);
             for position in [3, 5] {
                 if position == 3 { assert_eq!(marks.open(&store, issuer, 3, None).await.unwrap(), Some(1)); }
-                write(store.as_ref(), "test", issuer, position, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]], &[], &[issuer], None, EraseInflight::default())
+                write(store.as_ref(), "test", issuer, position, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]], &[], &[issuer], EraseInflight::default())
                     .await.unwrap();
                 if position == 3 { assert_eq!(marks.purge_positions(store.as_ref(), issuer).await.unwrap(), (Vec::new(), true)); }
             }
@@ -3514,7 +3507,7 @@ mod tests {
             let (issuer, member) = (Uuid::from_u128(42), Uuid::from_u128(43));
             for (database, position, resolves) in [(issuer, 3, Vec::new()), (member, 5, vec![(issuer.into_bytes(), 3)])] {
                 write(store.as_ref(), "test", database, position, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]],
-                    &resolves, &[issuer, member], None, EraseInflight::default()).await.unwrap();
+                    &resolves, &[issuer, member], EraseInflight::default()).await.unwrap();
                 assert!(marks.committed_entry(store.as_ref(), database, position).await.unwrap().is_none());
                 assert_eq!(marks.leased(database).await.unwrap().erase, None);
                 marks.advance(&store, database, position).await.unwrap();
@@ -3543,7 +3536,7 @@ mod tests {
             let early = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), before, Some(marks.clone()));
             assert!(!early.refresh(line(&[before, root]), AncestorMarks::Fresh).await.unwrap().closes_in_memory(&gone));
 
-            write(store.as_ref(), "test", root, 4, Timestamp(40), Timestamp(80), &[], &[], &[gone], &[], &[root, before], None, EraseInflight::default())
+            write(store.as_ref(), "test", root, 4, Timestamp(40), Timestamp(80), &[], &[], &[gone], &[], &[root, before], EraseInflight::default())
                 .await.unwrap();
             marks.advance(&store, root, 4).await.unwrap();
 
@@ -3628,10 +3621,10 @@ mod tests {
             let (lost, successor) = (Uuid::from_u128(90), Uuid::from_u128(91));
             let (acknowledged, unfinished) = ([0xaa; 32], [0xbb; 32]);
             let recorded = EraseInflight::recorded(Duration::from_secs(60 * 60)).unwrap();
-            write(store.as_ref(), "test", lost, 4, Timestamp(40), Timestamp(90), &[], &[], &[acknowledged], &[], &[lost, successor], None, recorded)
+            write(store.as_ref(), "test", lost, 4, Timestamp(40), Timestamp(90), &[], &[], &[acknowledged], &[], &[lost, successor], recorded)
                 .await.unwrap();
             marks.advance(&store, lost, 4).await.unwrap();
-            write(store.as_ref(), "test", lost, 6, Timestamp(60), Timestamp(90), &[], &[], &[unfinished], &[], &[lost, successor], None, recorded)
+            write(store.as_ref(), "test", lost, 6, Timestamp(60), Timestamp(90), &[], &[], &[unfinished], &[], &[lost, successor], recorded)
                 .await.unwrap();
 
             let (domain, chain) = ("test", [successor, lost]);
@@ -3659,7 +3652,7 @@ mod tests {
             assert!(!overtaken(store.as_ref(), domain, Some(&marks), &chain, &listed).await.unwrap());
 
             let unmarked = Uuid::from_u128(92);
-            write(store.as_ref(), "test", unmarked, 3, Timestamp(30), Timestamp(90), &[], &[], &[unfinished], &[], &[unmarked, successor], None, recorded)
+            write(store.as_ref(), "test", unmarked, 3, Timestamp(30), Timestamp(90), &[], &[], &[unfinished], &[], &[unmarked, successor], recorded)
                 .await.unwrap();
             let error = mark(store.as_ref(), domain, Some(&marks), &[successor, unmarked]).await.unwrap_err();
             assert_eq!(error.code, crate::errors::MASKING_MARK_MISSING, "a rewrite does not read a lost mark as no erase");
@@ -3685,7 +3678,7 @@ mod tests {
             let deadline = recorded.deadline(Timestamp(60));
             let captured = member.reading().unwrap().mark().clone();
             marks.open(store.as_ref(), root, 6, None).await.unwrap();
-            write(store.as_ref(), "test", root, 6, Timestamp(60), Timestamp(90), &[], &[], &[gone], &[], &[root, fork], None, recorded)
+            write(store.as_ref(), "test", root, 6, Timestamp(60), Timestamp(90), &[], &[], &[gone], &[], &[root, fork], recorded)
                 .await.unwrap();
             let unraised = member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
             assert!(!unraised.closes_in_memory(&gone), "the entry alone, its mark unraised, is not yet the family's closure");
@@ -3712,11 +3705,11 @@ mod tests {
             let iid = Iid([4; 16]);
             let exact = EraseMark { time: Timestamp(10), version: 0, ordinal: 3 };
             write(store.as_ref(), "test", root, 6, Timestamp(20), Timestamp(90), &[(table.clone(), iid, 5)],
-                &[], &[], &[], &[root, fork], None, EraseInflight::DEFAULT).await?;
+                &[], &[], &[], &[root, fork], EraseInflight::DEFAULT).await?;
             write(store.as_ref(), "test", root, 8, Timestamp(30), Timestamp(90), &[],
-                &[(table.clone(), iid, exact)], &[], &[], &[root, fork], None, EraseInflight::DEFAULT).await?;
+                &[(table.clone(), iid, exact)], &[], &[], &[root, fork], EraseInflight::DEFAULT).await?;
             write(store.as_ref(), "test", root, 11, Timestamp(40), Timestamp(90), &[(table.clone(), iid, 8)],
-                &[], &[], &[], &[root, fork], None, EraseInflight::DEFAULT).await?;
+                &[], &[], &[], &[root, fork], EraseInflight::DEFAULT).await?;
 
             marks.advance(&store, root, 8).await?;
             reader.refresh(line(&[fork, root]), AncestorMarks::Fresh).await?;
@@ -3744,7 +3737,7 @@ mod tests {
             let reader = ErasureReader::new(Arc::clone(&store), "test".into(), member, Some(marks.clone()));
             for position in [4, 6, 8] {
                 write(&store, "test", issuer, position, Timestamp(20), Timestamp(90), &[], &[],
-                    &[[position as u8; 32]], &[], &[issuer, member], Some(position), EraseInflight::DEFAULT).await?;
+                    &[[position as u8; 32]], &[], &[issuer, member], EraseInflight::DEFAULT).await?;
             }
             marks.advance(&store, issuer, 6).await?;
             let issuer_id = issuer.into_bytes();
@@ -3757,7 +3750,6 @@ mod tests {
             assert!(!reopened.closes_in_memory(&[4; 32]));
             assert!(reopened.closes_in_memory(&[6; 32]));
             assert!(!reopened.closes_in_memory(&[8; 32]));
-            assert_eq!(reopened.admitted_custody_edeps().collect::<Vec<_>>(), vec![6]);
             Ok(())
         })
     }
@@ -3773,9 +3765,8 @@ mod tests {
             let member = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
             let before = member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
             let held = member.reading().unwrap().mark().clone();
-            assert_eq!(before.admitted_custody_edeps().max(), None);
-            for (position, digest, stamp) in [(6, committed, 800), (9, prepared, 901)] {
-                write(store.as_ref(), "test", root, position, Timestamp(10), Timestamp(90), &[], &[], &[digest], &[], &[root, fork], Some(stamp), EraseInflight::default())
+            for (position, digest) in [(6, committed), (9, prepared)] {
+                write(store.as_ref(), "test", root, position, Timestamp(10), Timestamp(90), &[], &[], &[digest], &[], &[root, fork], EraseInflight::default())
                     .await.unwrap();
             }
             marks.advance(&store, root, 6).await.unwrap();
@@ -3784,13 +3775,10 @@ mod tests {
                 member.remasked(&held, &before).await.unwrap().unwrap()] {
                 assert!(masks.closes_in_memory(&committed));
                 assert!(!masks.closes_in_memory(&prepared));
-                assert_eq!(masks.admitted_custody_edeps().max(), Some(800));
-                assert_eq!(masks.custody_edep(*root.as_bytes(), 6), Some(800));
             }
             marks.advance(&store, root, 9).await.unwrap();
             let current = member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
             assert!(current.closes_in_memory(&prepared));
-            assert_eq!(current.admitted_custody_edeps().max(), Some(901));
             marks.advance(&store, root, 10).await.unwrap();
             assert!(member.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.is_err());
         })
@@ -3963,7 +3951,7 @@ mod tests {
             assert_eq!(own.confirmed_masks(&[root]).await.unwrap_err().code, crate::errors::MASKING_MARK_MISSING);
             let refused = marks.open(store.as_ref(), root, 9, Some(6)).await.unwrap_err();
             assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING, "no second entry follows a mark at no position");
-            write(store.as_ref(), "test", root, 9, Timestamp(90), Timestamp(99), &[], &[], &[[0xcf; 32]], &[], &[root, fork], None, EraseInflight::DEFAULT)
+            write(store.as_ref(), "test", root, 9, Timestamp(90), Timestamp(99), &[], &[], &[[0xcf; 32]], &[], &[root, fork], EraseInflight::DEFAULT)
                 .await.unwrap();
             let refused = reader(fork, &marks).refresh(line(&[fork, root]), AncestorMarks::Leased).await.unwrap_err();
             assert_eq!(refused.code, crate::errors::MASKING_MARK_MISSING);
@@ -3994,7 +3982,7 @@ mod tests {
             held.refresh(line(&[fork, root]), AncestorMarks::Fresh).await.unwrap();
             let before = held.reading().unwrap().mark().clone();
             for position in [3, 5, 7] {
-                write(&sealing, "test", root, position, Timestamp(10), Timestamp(20), &[], &[], &[[position as u8; 32]], &[], &[root, fork], None, EraseInflight::DEFAULT)
+                write(&sealing, "test", root, position, Timestamp(10), Timestamp(20), &[], &[], &[[position as u8; 32]], &[], &[root, fork], EraseInflight::DEFAULT)
                     .await.unwrap();
             }
             keys.publish().await.unwrap();
@@ -4047,7 +4035,7 @@ mod tests {
             let (root, member, child) = (Uuid::from_u128(97), Uuid::from_u128(98), Uuid::from_u128(99));
             let (keys, sealing) = sealing_handle(&store, root).await;
             for (position, resolves) in [(3, &[][..]), (5, &[(root.into_bytes(), 2)][..]), (7, &[][..])] {
-                write(&sealing, "test", member, position, Timestamp(10), Timestamp(20), &[], &[], &[[position as u8; 32]], resolves, &[member, child], None, EraseInflight::DEFAULT)
+                write(&sealing, "test", member, position, Timestamp(10), Timestamp(20), &[], &[], &[[position as u8; 32]], resolves, &[member, child], EraseInflight::DEFAULT)
                     .await.unwrap();
             }
             keys.publish().await.unwrap();
@@ -4080,7 +4068,7 @@ mod tests {
             let issuer = Uuid::from_u128(121);
             let (keys, sealing) = sealing_handle(&store, issuer).await;
             for position in [3, 5] {
-                write(&sealing, "test", issuer, position, Timestamp(10), Timestamp(20), &[], &[], &[[position as u8; 32]], &[], &[issuer], None, EraseInflight::DEFAULT)
+                write(&sealing, "test", issuer, position, Timestamp(10), Timestamp(20), &[], &[], &[[position as u8; 32]], &[], &[issuer], EraseInflight::DEFAULT)
                     .await.unwrap();
             }
             keys.publish().await.unwrap();
@@ -4127,7 +4115,7 @@ mod tests {
                 let root = Uuid::from_u128(100);
                 let (keys, sealing) = sealing_handle(&store, root).await;
                 for position in [3, 5, 7] {
-                    write(&sealing, "test", root, position, Timestamp(10), Timestamp(20), &[], &[], &[], &[], &[root], None, EraseInflight::DEFAULT)
+                    write(&sealing, "test", root, position, Timestamp(10), Timestamp(20), &[], &[], &[], &[], &[root], EraseInflight::DEFAULT)
                         .await.unwrap();
                 }
                 keys.publish().await.unwrap();
@@ -4182,7 +4170,7 @@ mod tests {
             let marks = MaskingMarks::new(rtdb_store::register::RegisterStore::in_memory(), "test".into(), clock);
             let (root, member, grandchild) = (Uuid::from_u128(90), Uuid::from_u128(91), Uuid::from_u128(92));
             let gone = [0xdd; 32];
-            write(store.as_ref(), "test", root, 3, Timestamp(30), Timestamp(60), &[], &[], &[gone], &[], &[root, member], None, EraseInflight::default())
+            write(store.as_ref(), "test", root, 3, Timestamp(30), Timestamp(60), &[], &[], &[gone], &[], &[root, member], EraseInflight::default())
                 .await.unwrap();
             marks.advance(&store, root, 3).await.unwrap();
 
@@ -4197,7 +4185,7 @@ mod tests {
             let docs = TableRef::new("public", "docs");
             marks.open(store.as_ref(), member, 7, None).await.unwrap();
             write(store.as_ref(), "test", member, 7, Timestamp(70), Timestamp(99), &[], &[(docs.clone(), Iid([5; 16]), version)], &[gone],
-                &[(*root.as_bytes(), 3)], &[member, grandchild], None, EraseInflight::default()).await.unwrap();
+                &[(*root.as_bytes(), 3)], &[member, grandchild], EraseInflight::default()).await.unwrap();
             let prepared = reader.refresh(line(&[member, root]), AncestorMarks::Fresh).await.unwrap();
             assert_eq!(prepared.first_resolution(root.into_bytes(), 3), None);
             marks.advance(&store, member, 7).await.unwrap();
@@ -4235,7 +4223,7 @@ mod tests {
             for (number, (position, erase_by, versions, units, resolves, rows_owed, part_of)) in (1..).zip(entries) {
                 write_entry(
                     store.as_ref(), "test", root, position, number, Timestamp(30), Timestamp(erase_by), None, &[], versions, &BTreeSet::new(), units, resolves,
-                    &[root], EraseInflight::default(), BTreeSet::new(), None, BTreeSet::new(), rows_owed, part_of,
+                    &[root], EraseInflight::default(), BTreeSet::new(), BTreeSet::new(), rows_owed, part_of,
                 ).await.unwrap();
                 marks.advance(&store, root, position).await.unwrap();
                 let masks = reader.refresh(line(&[root]), AncestorMarks::Fresh).await.unwrap();
@@ -4267,7 +4255,7 @@ mod tests {
             for (number, (position, part_of)) in (1..).zip([(3, None), (4, Some((*parent.as_bytes(), 2)))]) {
                 write_entry(
                     store.as_ref(), "test", fork, position, number, Timestamp(30), Timestamp(60), None, &[], &row(number as u8), &BTreeSet::new(), &[], &[],
-                    &[fork], EraseInflight::default(), BTreeSet::new(), None, BTreeSet::new(), false, part_of,
+                    &[fork], EraseInflight::default(), BTreeSet::new(), BTreeSet::new(), false, part_of,
                 ).await.unwrap();
                 marks.advance(&store, fork, position).await.unwrap();
             }
@@ -4322,7 +4310,7 @@ mod tests {
             let erase = [(*issuer.as_bytes(), 3)];
             for (at, resolves) in [(1, &[][..]), (4, &erase[..]), (7, &erase[..])] {
                 write(memory.writer(), "test", member, at, Timestamp(20), Timestamp(30), &[], &[], &[], resolves,
-                    &[member], None, EraseInflight::default()).await.unwrap();
+                    &[member], EraseInflight::default()).await.unwrap();
             }
             let head = ObjectKey::new(format!("{}/rtdb/domain/test/domain-mutable/rtdb-erase-ledger/erase-retirement-head/{}", rtdb_blob::FamilySpace::Register.prefix(), member.simple())).unwrap();
             assert_eq!(resolution(&store, "test", member, issuer, 3).await.unwrap().last, Some(4));

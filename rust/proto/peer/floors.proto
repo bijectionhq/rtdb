@@ -1,0 +1,55 @@
+syntax = "proto3";
+package rtdb.peer.observation.v1;
+
+import "v1/types.proto";
+
+// Private encoding of the floor proof produced by the pool.
+// One writer incarnation of a database.
+message Incarnation {
+  oneof opened {
+    // The database's birth, until its first in-place restore.
+    rtdb.v1.tables.Empty birth = 1;
+    // The home LSN of the in-place restore that opened it.
+    uint64 restored_at = 2;
+  }
+}
+
+// The in-place restore that retired an incarnation.
+message Retirement {
+  // The restore record's home LSN, where the next incarnation opened.
+  uint64 marker = 1;
+  // The last version the restore kept.
+  rtdb.v1.tables.Cut cap = 2;
+  // The version the restore record holds. Omitted when equal to the home LSN.
+  optional uint64 marker_version = 3;
+}
+
+message IncarnationFloor {
+  Incarnation incarnation = 1;
+  // Absent for the live incarnation.
+  Retirement retired = 2;
+  // The lowest cut, in the database's positions, a restore may still
+  // reinstate of the incarnation.
+  rtdb.v1.tables.Cut floor = 3;
+}
+
+message RestorableFloors {
+  // The head version of the one observation the floors were read in.
+  uint64 head_version = 1;
+  // The database's own restorable floor, the restore chain's end.
+  rtdb.v1.tables.Cut database_floor = 2;
+  // Newest first: the live incarnation, then each the restore chain retired,
+  // back to the floor or birth.
+  repeated IncarnationFloor incarnations = 3;
+  // The 16-byte ids of every promotable descendant whose birth bounds the
+  // floors, ascending; the database itself is not listed.
+  repeated bytes targets = 4;
+  // The pool signer's COSE_Sign1 seal, domain
+  // RestorableFloors, over CBOR
+  // [activation, cell, pool, digest], where digest is the SHA-256 of the
+  // floors' canonical content: every field but this one, in field order
+  // (rtdb_adapter_api::evidence::floors::restorable_floors_digest). Empty when the
+  // call was not admitted under a capability, whose deployment has no pool
+  // signer.
+  bytes seal = 5;
+}

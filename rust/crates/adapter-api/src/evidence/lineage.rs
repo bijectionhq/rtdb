@@ -9,7 +9,7 @@ use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use rtdb_value::error::Result;
 
 use super::{certificate::{required, sealed_frame}, reply::ReplyVerifier};
-use crate::admin::observation::v1 as cell;
+use crate::peer::observation::v1 as cell;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_w41_step;

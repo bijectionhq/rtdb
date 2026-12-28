@@ -163,19 +163,6 @@ mod tests {
     }
 
     #[test]
-    fn watch_sessions_refuse_pool_feed_commands_and_replies() {
-        use crate::admin::observation::v1::{WatchSessionReply, WatchSessionRequest};
-
-        let mut command = Vec::new();
-        encode(4, &vec![10u8, 0], &mut command);
-        assert!(check_request_fields::<WatchSessionRequest>(&command).is_err());
-        let mut reply = Vec::new();
-        encode(6, &vec![10u8, 0], &mut reply);
-        assert!(check_reply_fields::<WatchSessionReply>(&reply).is_err());
-    }
-
-
-    #[test]
     fn retired_fields_cannot_turn_into_absence_on_relay() {
         let mut footprint = Vec::new();
         encode(10, &Vec::new(), &mut footprint);
@@ -224,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_retired_field_is_refused_whatever_it_asked_for() {
-        use crate::admin::observation::v1 as cell;
+        use crate::peer::observation::v1 as cell;
 
         fn refused<M: Name>(tag: u32, nested: &[u32]) {
             let mut bytes = Vec::new();
@@ -282,7 +269,7 @@ mod tests {
 #[cfg(test)]
 mod placed_wire_tests {
     use super::*;
-    use crate::{admin::observation::v1 as cell, v1::tables as data};
+    use crate::{peer::observation::v1 as cell, v1::tables as data};
 
     fn rejected<M: Name>(tag: u32) {
         let mut bytes = Vec::new();

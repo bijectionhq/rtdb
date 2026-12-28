@@ -564,7 +564,7 @@ impl ControlPlane {
         self.desk.admit_placed(&caller, order, now, LifecycleRequest::Create {
             founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
-            custody: request.custody, statement: request.statement, custody_edep: request.custody_edep, audience: request.audience,
+            custody: request.custody, statement: request.statement, audience: request.audience,
             ceilings: request.ceilings,
         }, node).await.map_err(|refused| if unborn { refused } else { refused.open() })
     }
@@ -969,14 +969,14 @@ impl ControlPlane {
                     // The id is new in every order, so no later order comes for it. The unbound timer ends what
                     // an interrupted one left, and the operator orders the create again.
                     founder: FounderProvision::Declare { stale_work_bound_micros, id_chosen: false },
-                    custody_edep: None, name: db_name, pool, history_window: window_secs.map(Duration::from_secs),
+                    name: db_name, pool, history_window: window_secs.map(Duration::from_secs),
                     planned: Db(crate::fresh_uuid(self.desk.entropy())?), custody: rtdb_history::disposal::Custody::Standalone, statement,
                     audience, ceilings: Default::default(),
                 }, budget).await?;
                 self.created_reply(name, outcome)
             }
-            Request::Drop { name, writer_epoch, statement, holds_read_after_quarantine, lost_keepers, owed_counters_abandoned } => {
-                self.admin_drop(operator, caller, name, writer_epoch, statement, holds_read_after_quarantine, lost_keepers, owed_counters_abandoned, budget).await
+            Request::Drop { name, writer_epoch, statement, holds_read_after_quarantine, owed_counters_abandoned } => {
+                self.admin_drop(operator, caller, name, writer_epoch, statement, holds_read_after_quarantine, owed_counters_abandoned, budget).await
             }
             Request::Fork { parent, child, as_of_micros, valid_time_micros, window_secs } => {
                 self.admin_fork(operator, caller, parent, child, as_of_micros, valid_time_micros, window_secs, budget).await
@@ -1037,11 +1037,8 @@ impl ControlPlane {
     async fn admin_drop(
         &self, operator: &AdminCall, caller: &CallerScope, name: String, writer_epoch: NonZeroU64,
         statement: rtdb_cell_registers::records::DropStatement, holds_read_after_quarantine: Option<[u8; 32]>,
-        lost_keepers: Option<crate::admin::LostKeepers>, owed_counters_abandoned: bool, budget: &DispatchBudget,
+        owed_counters_abandoned: bool, budget: &DispatchBudget,
     ) -> Result<Reply> {
-        let lost = lost_keepers.map(|lost| LossEvidence::from_operator(
-            lost.keepers, Vec::new(), lost.terminated, lost.statement, lost.confirmed,
-        )).transpose()?;
         let db_name = DatabaseName::parse(&name)?;
         let records = self.registers().control_records();
         let Some((pool, db)) = records.drop_target(&self.control.cell, &name).await? else { return Ok(Reply::Done) };
@@ -1053,7 +1050,7 @@ impl ControlPlane {
         };
         let record = self.desk.drop_record(lo_micros, origin, basis, rtdb_cell_registers::records::DropCounters::ordered(owed_counters_abandoned))?;
         let (now, key) = self.receipt_key(operator).await?;
-        match self.desk.admit_until(caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope, lost }, budget).await? {
+        match self.desk.admit_until(caller, &key, now, LifecycleRequest::Drop { name: db_name, pool, db, record, scope }, budget).await? {
             LifecycleOutcome::Dropped { .. } => Ok(Reply::Done),
             other => Err(unexpected_outcome(&other)),
         }
@@ -1097,7 +1094,7 @@ impl ControlPlane {
         };
         let (now, key) = self.receipt_key(operator).await?;
         let outcome = self.desk.admit_until(caller, &key, now, LifecycleRequest::Fork {
-            custody_edep: None, parent: parent_name, parent_db, cut_position,
+            parent: parent_name, parent_db, cut_position,
             child: child_name, pool, history_window: window_secs.map(Duration::from_secs),
             planned: Db(crate::fresh_uuid(self.desk.entropy())?),
         }, budget).await?;
@@ -1118,7 +1115,7 @@ impl ControlPlane {
         };
         let (now, key) = self.receipt_key(operator).await?;
         match self.desk.admit_until(caller, &key, now, LifecycleRequest::Restore {
-            custody_edep: None, name: Some(db_name), pool, db, target: to, statement,
+            name: Some(db_name), pool, db, target: to, statement,
             sender: rtdb_cell_registers::standing::SuspensionParty::operator(&key.principal),
         }, budget).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(Reply::Restored {
@@ -1136,13 +1133,12 @@ impl ControlPlane {
         &self, operator: &AdminCall, caller: &CallerScope, name: String,
         keepers: Vec<String>, replaced: Vec<String>,
         terminated: Vec<String>, statement: String, confirmed: bool,
-        retry_key: [u8; 32], custody_edep: Option<u64>,
+        retry_key: [u8; 32],
         budget: &DispatchBudget,
     ) -> Result<Reply> {
         let declaration = LossDeclaration {
             name: DatabaseName::parse(&name)?,
             evidence: LossEvidence::from_operator(keepers, replaced, terminated, statement, confirmed)?,
-            custody_edep,
         };
         self.require_operator(operator).await?;
         let locate = self.bound(&name);
@@ -1189,8 +1185,8 @@ impl ControlPlane {
 
     async fn execute_admin_route_or_policy(&self, operator: &AdminCall, caller: &CallerScope, request: Request, budget: &DispatchBudget) -> Result<Reply> {
         match request {
-            Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, retry_key, custody_edep } => {
-                self.admin_declare_loss(operator, caller, name, keepers, replaced, terminated, statement, confirmed, retry_key, custody_edep, budget).await
+            Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, retry_key } => {
+                self.admin_declare_loss(operator, caller, name, keepers, replaced, terminated, statement, confirmed, retry_key, budget).await
             }
             Request::Route { name, pool } => {
                 self.require_operator(operator).await?;

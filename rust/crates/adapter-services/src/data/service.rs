@@ -14,7 +14,6 @@ use rtdb_adapter_server::{streaming_route, unary_route};
 
 pub(crate) mod feed_codec;
 use feed_codec::{Delivery, peer_changes};
-mod recovery;
 pub(in crate::data) mod page_release;
 mod unary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -1187,9 +1186,7 @@ impl RtdbService {
             .ok_or_else(|| invalid_request_status("Expected the system table matching these keys"))?;
         Ok(match keys {
             Keys::ErasureStatus(keys) => self.erase_status(request.map(|_| keys)).await?.map(Rows::ErasureStatus),
-            Keys::RecoveryCertificate(keys) => self.read_recovery_certificate(request.map(|_| keys)).await?.map(Rows::RecoveryCertificate),
             Keys::RetainedFootprint(keys) => self.retained_footprint(request.map(|_| keys)).await?.map(Rows::RetainedFootprint),
-            Keys::RestorableFloors(keys) => self.restorable_floors(request.map(|_| keys)).await?.map(Rows::RestorableFloors),
             Keys::RetainedFloor(keys) => self.retained_floor(request.map(|_| keys)).await?.map(Rows::RetainedFloor),
             Keys::TableStorageTotals(keys) => self.table_storage_totals(request.map(|_| keys)).await?.map(Rows::TableStorageTotals),
         })
@@ -1203,8 +1200,6 @@ impl RtdbService {
             Rows::Indexed(index) => LookupResult::Indexed(index.database_id.clone()),
             Rows::ErasureStatus(status) => LookupResult::ErasureStatus(status.database_id.clone()),
             Rows::RetainedFloor(floor) => LookupResult::RetainedFloor(floor.database_id.clone()),
-            Rows::RestorableFloors(floors) => LookupResult::RestorableFloors(floors.database_id.clone()),
-            Rows::RecoveryCertificate(_) => LookupResult::RecoveryCertificate,
             Rows::RetainedFootprint(_) => LookupResult::RetainedFootprint,
             Rows::TableStorageTotals(_) => LookupResult::TableStorageTotals,
         }
@@ -1765,8 +1760,8 @@ impl RtdbService {
         request.admitted.principal().require_erasure(&body.database).map_err(pre)?;
         let decoded = DecodedEraseStatus::try_from(body)?;
         let route = WriterRoute {
-            verb: WriterVerb::EraseStatus { at_epoch: decoded.writer_epoch.is_some() },
-            name: body.database.clone(), epoch: decoded.writer_epoch,
+            verb: WriterVerb::EraseStatus { at_epoch: false },
+            name: body.database.clone(), epoch: None,
         };
         self.unary_writer_write(
             request, route,
@@ -1796,7 +1791,7 @@ impl RtdbService {
             }
             principal.authorize_control(&body.database).map_err(|error| before(pre(error)))?;
         }
-        let route = WriterRoute { verb: WriterVerb::AdvanceRetentionFloor, name: body.database.clone(), epoch: body.writer_epoch };
+        let route = WriterRoute { verb: WriterVerb::AdvanceRetentionFloor, name: body.database.clone(), epoch: None };
         self.unary_write(
             request, route,
             move |call, body, _, _| async move {
@@ -2045,7 +2040,7 @@ mod tests {
 
         for outcome in [
             Outcome::FloorsAdvanced(proto::RestorableFloorsAdvanced {
-                at: 7, floors: Some(proto::RestorableFloors::default()), interests: vec![1],
+                at: 7, proof: Bytes::new(), interests: vec![1],
             }),
             Outcome::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
                 at: 7, retained: Some(proto::RetainedFloor::default()), interests: vec![1],
@@ -2367,8 +2362,6 @@ mod tests {
             (Rows::Indexed(proto::CertifiedIndex { database_id: id.clone(), ..Default::default() }), false, Some(&id)),
             (Rows::ErasureStatus(proto::EraseStatusReply { database_id: id.clone(), ..Default::default() }), true, Some(&id)),
             (Rows::RetainedFloor(proto::RetainedFloorReply { database_id: id.clone(), ..Default::default() }), true, Some(&id)),
-            (Rows::RestorableFloors(proto::RestorableFloorsReply { database_id: id.clone(), ..Default::default() }), true, Some(&id)),
-            (Rows::RecoveryCertificate(Default::default()), false, None),
             (Rows::RetainedFootprint(Default::default()), true, None),
             (Rows::TableStorageTotals(Default::default()), true, None),
         ] {
@@ -2391,7 +2384,7 @@ mod tests {
         };
         let wrong_table = v1::QueryRequest {
             lookup: Some(Lookup::System(proto::SystemQuery {
-                table: "rtdb.sys.restorable_floors".into(),
+                table: "rtdb.sys.erasure_status".into(),
                 keys: Some(Keys::RetainedFloor(Default::default())),
             })),
             ..Default::default()
@@ -2417,7 +2410,7 @@ mod tests {
         assert_eq!(RtdbService::route(rtdb_paths::CHANGES), Some(Route::OwnerChanges));
         assert_eq!(RtdbService::route(rtdb_paths::QUERY), Some(Route::Read));
         assert_eq!(RtdbService::route("/rtdb.v1.Rtdb/NoSuchMethod"), None);
-        assert_eq!(RtdbService::route("/rtdb.admin.v1.Admin/Heads"), None);
+        assert_eq!(RtdbService::route("/rtdb.admin.v1.Admin/DatabaseStatus"), None);
     }
 
     #[test]

@@ -30,7 +30,7 @@ pub struct PgwireSettings { pub connections: usize }
 impl Default for PgwireSettings { fn default() -> Self { Self { connections: 42 } } }
 
 /// The gRPC services' settings: `paging.pageTokenTtl` bounds the continuation tokens they issue, Native and Flight SQL
-/// alike, and `flightSql` mounts Flight SQL beside `rtdb.v1`, `rtdb.v1.tables`, `rtdb.admin.observation.v1` and `rtdb.admin.v1` unless
+/// alike, and `flightSql` mounts Flight SQL beside `rtdb.v1`, `rtdb.v1.tables`, `rtdb.peer.observation.v1` and `rtdb.admin.v1` unless
 /// it is null. `typedReadTimeout` ends one read of `rtdb.v1.tables`. The engine binds no socket: a node's client front, its
 /// peer relay, the cell ingress and a local deployment's loopback listener hand the services their connections.
 #[derive(Clone, Debug)]

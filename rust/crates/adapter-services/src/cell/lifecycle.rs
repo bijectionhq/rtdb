@@ -8,13 +8,10 @@ mod lifecycle_step;
 mod reach_step;
 mod reads;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod suspension_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verb_step;
 
 use rtdb_value::error::public;
 use hosted::{Acts, LifecycleApi};
-pub use reads::BoundLifecycleReads;
 pub use verb_step::Verb;
 use verb_step::needed;
 use crate::protocol::decode::admin::{DecodedDatabaseFork, DecodedDatabaseRestore, DecodedDatabaseSuspend};
@@ -25,7 +22,7 @@ use std::{fmt, sync::Arc};
 use prost::Message;
 use rtdb_cell::lifecycle::placement::BirthPlacement;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
-use rtdb_cell_registers::records::Pool;
+use rtdb_cell_registers::records::{Db, Pool};
 use bijection_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::trust_roots::DatabaseSession;
@@ -54,19 +51,10 @@ enum Done {
     Restored(proto::RestoreDone),
     Created(proto::Created),
     Dropped(proto::Dropped),
-    Forked(ForkedChild),
+    Forked(Db),
     Suspended(proto::SuspensionReceipt),
     Resumed(proto::ResumptionReceipt),
 }
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ForkedChild {
-    pub child: rtdb_cell_registers::records::Db,
-    pub scope: proto::ServingScope,
-    pub birth: proto::ForkBirthEvidence,
-    pub audience_salt: Option<bytes::Bytes>,
-}
-
 
 /// Tells of the grant alone. The caller may have lost its access after it gave the order, so a refusal says nothing about an
 /// earlier attempt, nor about any database.
@@ -96,14 +84,6 @@ impl BoundLifecycle {
 
     pub fn replication(&self) -> rtdb_log::physical::Replication {
         self.api.replication
-    }
-
-    /// The part of this caller's rights that can only ask.
-    pub fn reads(&self) -> BoundLifecycleReads {
-        BoundLifecycleReads {
-            reads: Arc::clone(&self.api.reads), caller: self.caller.clone(), capability: self.capability.clone(),
-            creator: self.creator.clone(), wall: Arc::clone(&self.wall), frame_facts: self.api.frame_facts,
-        }
     }
 
     fn admit(&self, verb: Verb) -> Reply<()> { admit(verb, self.capability.as_ref(), self.wall.as_ref()) }
@@ -224,6 +204,8 @@ impl PoolLifecycle {
 pub trait DatabaseLifecycle: Send + Sync {
     fn realm(&self) -> Result<rtdb_domain::names::CellName>;
 
+    async fn database_status(&self, database: Db, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::DatabaseStatus>;
+
     async fn create_database(
         &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> rtdb_value::error::Result<admin::NamedDatabase>;
@@ -261,6 +243,14 @@ impl DatabaseLifecycle for PoolLifecycle {
         self.api.administrator_realm()
     }
 
+    async fn database_status(&self, database: Db, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::DatabaseStatus> {
+        self.api.require_current_administrator(actor).await?;
+        self.api.account_acts(actor, database).await.map_err(|reason| admin_refusal(&reason))?;
+        let answer = self.api.database_status(&self.administrator(actor), database).await;
+        self.api.require_current_administrator(actor).await?;
+        answer.map_err(|reason| admin_refusal(&reason))
+    }
+
     async fn create_database(
         &self, request: admin::CreateDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity,
     ) -> Result<admin::NamedDatabase> {
@@ -278,9 +268,13 @@ impl DatabaseLifecycle for PoolLifecycle {
     async fn delete_database(&self, request: admin::DeleteDatabaseRequest, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::ErasureProof> {
         self.api.require_current_administrator(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
-        if !lifecycle_step::names_writer(request.writer_epoch) { return Err(rtdb_cell_registers::records::DropOrigin::without_writer()); }
         let statement = drop_statement(request.statement.clone()).map_err(|_| admin_refusal(&Reason::InvalidRequest(Default::default())))?;
-        let response = match self.api.delete_database(&caller, &request, statement).await {
+        let scope = crate::protocol::decode::admin::suspension_scope(&request.suspension_token)
+            .map_err(|_| rtdb_cell_registers::records::DropOrigin::without_writer())?;
+        if scope.database_id != statement.dropped {
+            return Err(admin_refusal(&Reason::InvalidRequest(Default::default())));
+        }
+        let response = match self.api.delete_database(&caller, &request, statement, scope.writer_epoch).await {
             Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.name, &dropped)),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(refused) => Err(admin_refusal(refused.reason())),
@@ -296,7 +290,7 @@ impl DatabaseLifecycle for PoolLifecycle {
         self.api.require_current_administrator(actor).await?;
         match answer {
             Ok(Done::Forked(forked)) => Ok(admin::NamedDatabase {
-                name, basis: None, database_id: forked.child.0.as_bytes().to_vec(), scope: Some(admin_scope(forked.scope)?),
+                name, basis: None, database_id: forked.0.as_bytes().to_vec(),
             }),
             answer => Err(unmade(Call::ForkDatabase, answer)),
         }
@@ -318,7 +312,7 @@ impl DatabaseLifecycle for PoolLifecycle {
     async fn suspend_database(&self, order: DecodedDatabaseSuspend, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::Suspension> {
         match self.administer(Request::SuspendDatabase(order), actor).await? {
             Ok(Done::Suspended(receipt)) => Ok(admin::Suspension {
-                scope: Some(admin_scope(told(receipt.scope)?)?),
+                token: told(told(receipt.scope)?.r#ref)?.encode_to_vec(),
                 retry_key: receipt.retry_key.to_vec(),
                 fence: Some(admin_cut(told(receipt.fence_cut)?)),
             }),
@@ -329,7 +323,7 @@ impl DatabaseLifecycle for PoolLifecycle {
     async fn resume_database(&self, order: DecodedResume, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::ResumedDatabase> {
         match self.administer(Request::Resume(order), actor).await? {
             Ok(Done::Resumed(receipt)) => Ok(admin::ResumedDatabase {
-                scope: Some(admin_scope(told(receipt.successor)?)?),
+                database_id: told(told(receipt.successor)?.r#ref)?.database_id.to_vec(),
                 head: Some(admin_cut(told(receipt.resumed_cut)?)),
             }),
             answer => Err(unmade(Call::ResumeDatabase, answer)),
@@ -377,26 +371,17 @@ fn told<T>(field: Option<T>) -> Result<T> {
     field.ok_or_else(|| Anomaly::from_code(crate::protocol::errors::CREATE_SCOPE, "The order of the pool answered no scope or no cut"))
 }
 
-fn admin_scope(scope: proto::ServingScope) -> Result<admin::ServingScope> {
-    let reference = told(scope.r#ref)?;
-    Ok(admin::ServingScope {
-        r#ref: Some(admin::ScopeRef { database_id: reference.database_id.to_vec(), writer_epoch: reference.writer_epoch }),
-        pool: scope.pool,
-        cell: scope.cell,
-    })
-}
-
 fn admin_cut(cut: proto::Cut) -> admin::Cut {
     admin::Cut { database_id: cut.database_id.to_vec(), position: cut.position, time_micros: cut.time_micros }
 }
 
-/// The `RestoredDatabase` a restore answers: the scope it left, and the rewind that every feed crossing it is told of.
+/// The database and the rewind reported to every feed crossing it.
 fn restored_database(done: proto::RestoreDone) -> Result<admin::RestoredDatabase> {
     let rewind = done.restored.map(|restored| Ok::<_, Anomaly>(admin::restored_database::Rewind {
         through: told(restored.cap)?, at: told(restored.at)?, through_time_micros: restored.cap_time_micros,
     })).transpose()?;
     Ok(admin::RestoredDatabase {
-        scope: Some(admin_scope(told(done.successor)?)?), rewind,
+        database_id: told(told(done.successor)?.r#ref)?.database_id.to_vec(), rewind,
     })
 }
 
@@ -409,7 +394,6 @@ fn named_database(request: admin::CreateDatabaseRequest, created: proto::Created
         name: request.name,
         basis: None,
         database_id: created.database_id.to_vec(),
-        scope: Some(admin_scope(told(created.scope)?)?),
     })
 }
 

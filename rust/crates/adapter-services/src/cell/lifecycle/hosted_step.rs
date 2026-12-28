@@ -240,15 +240,6 @@ pub fn suspension_anchor_is_genesis(head_position: u64) -> bool {
     head_position == 0
 }
 
-/// Whether a `NoWriter` standing-read verdict upgrades to `WriterQuarantined`.
-#[cfg_attr(verus_keep_ghost, verus_spec(refuse =>
-    ensures
-        refuse == (is_no_writer && quarantined),
-))]
-pub fn standing_quarantine_refused(is_no_writer: bool, quarantined: bool) -> bool {
-    is_no_writer && quarantined
-}
-
 /// A prepared source permits a reach check only for the granted parent.
 /// Otherwise only the caller's own reservation can authorize attachment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

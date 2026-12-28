@@ -627,7 +627,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
-        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, decision: None, visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
+        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, decision: None, visibility: rtdb_domain::scope::DecisionScope::unrestricted(),
             fences: FencePremises::default(), fence_gate: None, fence_fence_read_count: None, fence_actor: None,
             work: None,
             append: Default::default(),
@@ -718,48 +718,6 @@ fn a_fence_lineage_travels_in_the_canonical_request_with_its_bound_actor_and_sco
     assert!(ordinary.as_bytes().windows(FENCE_LINEAGE_CANONICAL.len()).all(|window| window != FENCE_LINEAGE_CANONICAL),
             "an unfenced request keeps its bytes");
     assert_ne!(crate::adapter::fingerprint(&named("installation-a")).unwrap(), crate::adapter::fingerprint(&named("installation-b")).unwrap());
-    Ok(())
-}
-
-#[test]
-fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Result<()> {
-    let request = request_value(vec![4; 16]);
-    let encoded = request.canonical_request()?;
-    let stamp = 0;
-    let wrong = 1;
-    let stamped = request.clone().with_custody_edep(Some(stamp.clone()))?.canonical_request()?;
-    let decoded = stamped.decode()?;
-    assert_eq!(decoded.canonical_request()?, stamped);
-    let recorded = RecordedRequest::of(&decoded, Answered::Applied)?;
-    assert_eq!(recorded.custody_edep()?, Some(stamp.clone()));
-    assert_eq!(recorded.decode()?.custody_edep(), Some(stamp.clone()));
-    assert_eq!(recorded.payload()?, RecordedRequest::of(&request, Answered::Applied)?.payload()?);
-    assert_eq!(stamped.as_bytes(), [b"\xffrtdb.custody-edep.v1\0".as_slice(), &0u64.to_be_bytes(), encoded.as_bytes()].concat());
-    assert!(GuardedWrite::decode_canonical_request(b"\xffrtdb.edep-cover.v1\0").is_err());
-    assert_eq!(crate::adapter::bind_custody_edep_fingerprint([9; 32], Some(0)), [0xa9, 0x06, 0xec, 0x12, 0xaa, 0xcf, 0x8c, 0x1c, 0xc9, 0xbf, 0x91, 0x0e, 0x69, 0x94, 0x68, 0x2d, 0x59, 0xea, 0x39, 0x12, 0x0a, 0x6f, 0xc1, 0x94, 0x31, 0x53, 0x0a, 0xf0, 0xc3, 0xa5, 0xde, 0x6e]);
-    assert_eq!(crate::adapter::bind_custody_edep_fingerprint([9; 32], None), [9; 32]);
-    let ordinary = request.adapter.as_ref().unwrap();
-    let stamped_submission = decoded.adapter.as_ref().unwrap();
-    assert_ne!(
-        crate::adapter::ordered_fingerprint(ordinary, &ordinary.submit).unwrap(),
-        crate::adapter::ordered_fingerprint(stamped_submission, &stamped_submission.submit).unwrap(),
-    );
-
-    let mut tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
-        fingerprint: [9; 32], receipt: receipt(decoded.key.as_bytes()), metadata: Metadata::default(), receipt_namespace: None,
-        effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL, units: Default::default() }],
-        admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(recorded),
-        adapter_frame: Some(Vec::new()), opened: Default::default(), appended: None,
-    };
-    assert!(tx.check_custody_edep_binding().is_err());
-    tx.metadata.set_custody_edep(Some(wrong), &tx.effects);
-    assert!(tx.check_custody_edep_binding().is_err());
-    tx.metadata.set_custody_edep(Some(stamp), &tx.effects);
-    tx.check_custody_edep_binding()?;
-    assert_eq!(tx.custody_edep(), Some(stamp));
-    tx.effects.clear();
-    assert!(tx.check_custody_edep_binding().is_err());
     Ok(())
 }
 
@@ -1879,71 +1837,6 @@ fn fence_premises_round_trip_and_bind_the_retry_and_the_publication_part() {
     let gate = FenceGate::for_predecessor(&head, None);
     assert_eq!(gate.require_incarnation(fences.expected_incarnation), Err(rtdb_typed_model::submit::Refusal::IncarnationChanged));
     assert_eq!(gate.require_incarnation(Some(head.fence_incarnation())), Ok(()));
-}
-
-#[test]
-fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay() -> Result<()> {
-    use rtdb_tx_contract::proto;
-    use crate::family::typed;
-    use rtdb_typed_model::{model::TableName, submit::{DeleteValidTime, Mutation, Submit, Write}};
-    use rtdb_fold_persisted::history::custody_edep::{CustodyEdep};
-    use rtdb_storage_encoding::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, row_key::row_key, schema::Schema};
-
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
-        rtdb_storage_encoding::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-        rtdb_fold_persisted::catalog::PageCache::new(budget), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    let first = 0;
-    let next = 7;
-    let log = LogId::of(DatabaseId([1; 16]));
-    let table = TableName::new("app", "notes").unwrap();
-    let principal = [6; 32];
-    let retry_key = test_key(&[5; 16]);
-    let request = GuardedWrite::adapter(principal, Submit {
-        fence_lineage: None, blinding: None,
-        database_id: log.bytes(), retry_key: retry_key.clone(), guards: Vec::new(),
-        ops: vec![Mutation::Delete { table: table.clone(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() }],
-        within: None,
-    }).with_custody_edep(Some(next.clone()))?;
-    let submission = request.adapter.as_ref().unwrap();
-    let fingerprint = crate::adapter::ordered_fingerprint(submission, &submission.submit).unwrap();
-    let write = Write::Delete { table, key: row_key(b"home", b"a"), valid: DeleteValidTime::All, units: Default::default() };
-    let frame = proto::SubmitFrame {
-        database_id: Some(log.bytes().to_vec()), predecessor_position: Some(2), predecessor_time: Some(20),
-        position: Some(3), time: Some(30), observed: Some(30), principal: Some(principal.to_vec()),
-        retry_key: Some(retry_key.into_bytes()), fingerprint: Some(fingerprint.to_vec()),
-        outcome: Some(proto::submit_frame::Outcome::Writes(proto::submit_frame::Writes {
-            writes: vec![typed::write(&write)], ..Default::default()
-        })),
-        ..Default::default()
-    }.encode_to_vec();
-    let effects = vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL, units: Default::default() }];
-    let mut metadata = Metadata::default();
-    metadata.set_custody_edep(Some(next), &effects);
-    let tx = TransactionRecord::Tx(ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
-        fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(request.key.as_bytes()) },
-        metadata, receipt_namespace: Some(principal), effects,
-        admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(RecordedRequest::of(&request, Answered::Applied)?),
-        adapter_frame: Some(frame), opened: Default::default(), appended: None,
-    });
-    let payload = tx.carried_payload()?;
-    assert_eq!(TransactionRecord::from_carried(payload.as_ref())?.carried_payload()?, payload);
-
-    let at = |version| TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(10 * version as i64) };
-    let base = head.meta.advance(at(1))?.with_custody_edep(&CustodyEdep(first.clone()))?;
-    let expected = first.max(next);
-    let version = 3;
-    let share = payload.as_ref();
-    assert!(share.sections.iter().any(|entry| entry.family() == CustodyEdep::NAME));
-    let TransactionRecord::Tx(resolved) = TransactionRecord::from_carried(share)?;
-    let installed = resolved.metadata().fold(&base.advance(at(version))?, Timestamp::MIN, &head.snapshot().addresses())?;
-    assert_eq!(installed.index().edep_at(Version(2)), Some(first));
-    assert_eq!(installed.index().edep_at(Version(version)), Some(expected));
-    Ok(())
 }
 
 #[tokio::test]
@@ -3501,7 +3394,7 @@ fn ordered_comparison_uses_current_submit_and_session_digest() -> Result<()> {
     adapter.submit.ops = vec![BoundedSeats::put(1, None, 2)];
     let after = crate::adapter::ordered_fingerprint(adapter, &adapter.submit).unwrap();
     assert_ne!(before, after);
-    assert_eq!(after, crate::adapter::submit_fingerprint(&adapter.submit, &adapter.fences, None).unwrap());
+    assert_eq!(after, crate::adapter::submit_fingerprint(&adapter.submit, &adapter.fences).unwrap());
 
     let mut session = native_request(&[5; 16]);
     session.request_digest = Some([7; 32]);

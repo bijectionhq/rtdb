@@ -4,7 +4,6 @@
     "rust/crates/query-operators/src/result.rs",
     "rust/crates/tx/src/transact/fences.rs",
     "rust/crates/cell-ingress/src/ingress.rs",
-    "rust/crates/fold-persisted/src/history/custody_edep.rs",
     "rust/crates/log/src/head_annex/standing.rs",
     "rust/crates/log/src/head_annex.rs",
     "rust/crates/plan/src/allocation.rs"
@@ -43,14 +42,6 @@
     "proof::ingress_step::offer_result": "rust/crates/cell-ingress/src/ingress_step.rs",
     "proof::ingress_step::label_separator": "rust/crates/cell-ingress/src/ingress_step.rs",
     "proof::ingress_step::label_end": "rust/crates/cell-ingress/src/ingress_step.rs",
-    "proof::custody_edep_step::wire_stamp": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-    "proof::custody_edep_step::wire_increase": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-    "proof::custody_edep_step::restore_pair": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-    "proof::custody_edep_step::version_rises": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-    "proof::custody_edep_step::stamp_rises": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-    "proof::custody_edep_step::strict_increase": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-    "proof::custody_edep_step::has_observation": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-    "proof::custody_edep_step::restore_stamp": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
     "proof::head_annex_step::standing_payload": "rust/crates/log/src/head_annex_step.rs",
     "proof::laws::tagged_standing_round_trip": "verification/verus/w23_c17_steps/laws.rs",
     "proof::head_annex_step::namespace_bytes": "rust/crates/log/src/head_annex_step.rs",
@@ -73,8 +64,6 @@
     "proof::laws::enrollment_requires_a_matching_register_and_ledger": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::releasing_a_permit_removes_only_the_last_pool_entry": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::a_closed_node_has_no_reply": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::laws::a_first_observation_may_record_zero": "verification/verus/w23_c17_steps/laws.rs",
-    "proof::laws::skipping_an_intermediate_observation_preserves_both_orders": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::append_tags_round_trip": "verification/verus/w23_c17_steps/laws.rs",
     "proof::laws::accepted_append_tags_are_canonical": "verification/verus/w23_c17_steps/laws.rs"
   },
@@ -367,142 +356,6 @@
         {
           "file": "rust/crates/cell-ingress/src/ingress_step.rs",
           "function": "label_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_custody_edep_wire_stamp": {
-      "defect": "Elides a stamped value, including zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "find": "    Some(value)\n",
-          "replace": "    None\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "function": "wire_stamp",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_custody_edep_wire_increase": {
-      "defect": "Exchanges the owner version and dependency.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "find": "    (Some(at), wire_stamp(stamp))\n",
-          "replace": "    (Some(stamp), wire_stamp(at))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "function": "wire_increase",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_custody_edep_restore_pair": {
-      "defect": "Erases a nonzero dependency from the restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "find": "        Some(value) => Some((marker, value)),\n",
-          "replace": "        Some(_) => Some((marker, 0)),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "function": "restore_pair",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_custody_edep_version_rises": {
-      "defect": "Allows an initial observation at version zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "find": "        None => at > 0,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "function": "version_rises",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_custody_edep_stamp_rises": {
-      "defect": "Admits a repeated stamp as an increase.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "find": "        Some(last) => stamp > last,\n",
-          "replace": "        Some(last) => stamp >= last,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "function": "stamp_rises",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_custody_edep_strict_increase": {
-      "defect": "Accepts a decrease at a later version.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "find": "    version_rises(version, at) && stamp_rises(dependency, stamp)\n",
-          "replace": "    version_rises(version, at)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "function": "strict_increase",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_custody_edep_has_observation": {
-      "defect": "Rejects a history with a single observation.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "find": "    count != 0\n",
-          "replace": "    count > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "function": "has_observation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c17_custody_edep_restore_stamp": {
-      "defect": "Loses the special treatment of an inherited birth stamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "find": "    if birth { RestoreStamp::Birth(stamp) } else { RestoreStamp::Join(stamp) }\n",
-          "replace": "    RestoreStamp::Join(stamp)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/custody_edep_step.rs",
-          "function": "restore_stamp",
           "category": "postcondition not satisfied"
         }
       ]

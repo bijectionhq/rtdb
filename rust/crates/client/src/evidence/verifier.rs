@@ -7,17 +7,13 @@ use rtdb_adapter_api::{
     v1::tables as proto,
     evidence::{
         certificate::PageRecord, cut::CutStanding,
-        failover::verify_failover_certificate, floors, lineage::LineageEvidence,
+        failover::verify_failover_certificate, floors,
     },
 };
-use rtdb_client_api::evidence::{
-    Ancestry, FloorInventory, FloorStatement, Inherited, Lineage, LineageEnvelope,
-    PastRestore, ErasureCertificate, ErasureProof, ErasureStatus, UndoneFloor,
-    VerifiedFloorInventory, VerifiedLineage,
-};
-use {rtdb_frame_evidence::{certificate::Invalid, frame_header::RestoredControlFields}, rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, LossStart}};
+use rtdb_client_api::evidence::{ErasureCertificate, ErasureProof, ErasureStatus};
+use rtdb_frame_evidence::certificate::Invalid;
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version};
-use rtdb_value::{error::{Anomaly, public}, timestamp::Timestamp};
+use rtdb_value::error::{Anomaly, public};
 use rtdb_wire::admin::v1::{self as admin, failed_over_database::Outcome as TakenOver};
 
 use super::{CellTrustAnchors, PoolKey, unproven};
@@ -104,28 +100,6 @@ impl EvidenceVerifier {
         })
     }
 
-    /// What a restore of `database` could reach when the statement was made.
-    pub fn floor_inventory(&self, database: DatabaseId, statement: &FloorStatement) -> Result<VerifiedFloorInventory, Anomaly> {
-        self.floors(database, &read(statement.as_bytes())?)
-    }
-
-    pub(crate) fn floors(&self, database: DatabaseId, stated: &proto::RestorableFloors) -> Result<VerifiedFloorInventory, Anomaly> {
-        self.by_a_pool(|key| {
-            let seal = floors::verify(stated, &key.signer)?;
-            self.in_scope(key, &seal.cell, &seal.pool)
-        })?;
-        let inventory = floors::admit_inventory(&database.0, stated).map_err(unproven)?;
-        Ok(VerifiedFloorInventory::new(FloorInventory {
-            database,
-            retained: Version(inventory.own.position),
-            restorable: Version(inventory.live.floor),
-            undone: inventory.retired.iter().map(|undone| {
-                Ok(UndoneFloor { floor: Version(undone.floor), through: Version(undone.retired_cap.ok_or_else(malformed)?) })
-            }).collect::<Result<_, Anomaly>>()?,
-            descendants: inventory.targets.into_iter().map(DatabaseId).collect(),
-        }))
-    }
-
     /// The signer of a pool stated this answer to a raise of the floor of `database`. The caller reads the answer itself.
     pub(crate) fn raised_floor(&self, database: DatabaseId, raised: &proto::RaisedFloor) -> Result<(), Anomaly> {
         self.by_a_pool(|key| {
@@ -140,24 +114,6 @@ impl EvidenceVerifier {
             let seal = floors::verify_retained(retained, &key.signer)?;
             self.in_scope(key, &seal.cell, &seal.pool)
         })
-    }
-
-    /// Where `database` comes from and which restores it went through. The CAs of the cell suffice for it, without a pool key.
-    pub fn lineage(&self, database: DatabaseId, envelope: &LineageEnvelope) -> Result<VerifiedLineage, Anomaly> {
-        self.descent(database, &read(envelope.as_bytes())?)
-    }
-
-    pub(crate) fn descent(&self, database: DatabaseId, evidence: &LineageEvidence) -> Result<VerifiedLineage, Anomaly> {
-        let shown = self.anchors.replies(database).lineage(evidence).map_err(unproven)?;
-        Ok(VerifiedLineage::new(Lineage {
-            database,
-            ancestry: ancestry(shown.birth),
-            immutable: false,
-            born_at: shown.born_at,
-            birth: shown.birth_digest,
-            restores: shown.restores.iter().map(past_restore).collect::<Result<_, _>>()?,
-            restores_known_from: evidence.floor.map(Version),
-        }))
     }
 
     /// Checks a saved regional proof against the original order and the exact inherited cut.
@@ -241,34 +197,6 @@ fn malformed() -> Anomaly { unproven(Invalid::Malformed.anomaly()) }
 
 fn read<M: prost::Message + Default>(bytes: &[u8]) -> Result<M, Anomaly> { M::decode(bytes).map_err(|_| malformed()) }
 
-fn ancestry(birth: Birth) -> Ancestry {
-    let Some(fork) = birth.forked() else { return Ancestry::Created };
-    match fork.origin() {
-        ForkOrigin::Branch { from } => Ancestry::Forked { from: inherited(from) },
-        ForkOrigin::SucceedsLoss { lost, start } => Ancestry::Succeeds {
-            lost,
-            from: match start {
-                LossStart::Empty => None,
-                LossStart::At(from) => Some(inherited(from)),
-            },
-        },
-    }
-}
-
-fn inherited(from: ForkPoint) -> Inherited {
-    Inherited {
-        database: DatabaseId(from.cut.basis.database_id()), version: from.cut.basis.version(),
-        time: from.time_micros().map(Timestamp), filtered: false,
-    }
-}
-
-fn past_restore(fields: &RestoredControlFields) -> Result<PastRestore, Anomaly> {
-    Ok(PastRestore {
-        at: fields.marker_version, through: fields.cap_position, time: fields.cap_time_micros.map(Timestamp),
-        restored_at: Timestamp(fields.restore_time_micros.ok_or_else(malformed)?),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use prost::Message as _;
@@ -293,10 +221,6 @@ mod tests {
         PoolKey::told(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from(pool.to_owned()).unwrap(), signer.slot())
     }
 
-    fn believing(keys: impl IntoIterator<Item = PoolKey>) -> EvidenceVerifier {
-        EvidenceVerifier::new(keys.into_iter().fold(anchors("cell"), |anchors, key| anchors.with_pool_key(key).unwrap()))
-    }
-
     #[test]
     fn sdk_uses_commissioned_receipt_owners_and_requires_https() {
         use crate::{Connections, HandleEvidence};
@@ -319,31 +243,6 @@ mod tests {
     #[test]
     fn anchors_take_no_pool_key_of_another_cell() {
         assert!(anchors("other").with_pool_key(key("pool", &PoolSigner::new(1, &[7; 32]))).is_err());
-    }
-
-    #[test]
-    fn floors_hold_under_the_key_of_their_pool_and_for_their_database() {
-        let (former, today) = (PoolSigner::new(1, &[7; 32]), PoolSigner::new(2, &[8; 32]));
-        let cut = |position| Some(proto::Cut { database_id: DATABASE.0.to_vec().into(), position: Some(position), time_micros: Some(5) });
-        let mut stated = proto::RestorableFloors {
-            head_version: 3, database_floor: cut(4),
-            incarnations: vec![proto::IncarnationFloor {
-                incarnation: Some(proto::Incarnation { opened: Some(proto::incarnation::Opened::Birth(proto::Empty {})) }),
-                retired: None, floor: cut(4),
-            }],
-            ..Default::default()
-        };
-        floors::seal(&mut stated, "cell", "pool", &former).unwrap();
-        let kept = FloorStatement::from_bytes(stated.encode_to_vec());
-
-        let proven = believing([key("pool", &today), key("pool", &former)]).floor_inventory(DATABASE, &kept).unwrap();
-        assert_eq!((proven.facts().retained, proven.facts().restorable), (Version(4), Version(4)));
-        assert!(believing([]).floor_inventory(DATABASE, &kept).is_err());
-        assert!(believing([key("pool", &today)]).floor_inventory(DATABASE, &kept).is_err());
-        assert!(believing([key("other", &former)]).floor_inventory(DATABASE, &kept).is_err(), "the seal names another pool");
-        assert!(believing([key("pool", &former)]).floor_inventory(DatabaseId([8; 16]), &kept).is_err());
-        let edited = proto::RestorableFloors { head_version: 9, ..stated };
-        assert!(believing([key("pool", &former)]).floor_inventory(DATABASE, &FloorStatement::from_bytes(edited.encode_to_vec())).is_err());
     }
 
     #[test]

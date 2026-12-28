@@ -12,8 +12,6 @@ use rtdb_effects::plan::{Next, Plan};
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
-    /// Read whether the head shows a stamp of this order. A stamp undoes nothing, so it leaves the timers as they are.
-    Stamp,
     /// Read whether the head shows a rewind of this order.
     Rewind,
     /// Say whether this pool still keeps the database's timers.
@@ -30,7 +28,6 @@ pub enum Told<E> {
 
 /// What the head shows of the order.
 pub enum Shown {
-    Stamp,
     Rewind,
     Nothing,
 }
@@ -42,7 +39,6 @@ pub enum Refusal<E> {
 }
 
 enum Stage {
-    Stamp,
     Rewind,
     Keeps,
     Timers,
@@ -61,7 +57,6 @@ verus! {
 
 // The facts about the order. They have no definition, so whatever is proved holds for every history.
 
-pub uninterp spec fn stamped() -> bool;
 pub uninterp spec fn rewound() -> bool;
 /// This pool keeps the database's timers.
 pub uninterp spec fn keeps() -> bool;
@@ -71,7 +66,6 @@ pub uninterp spec fn in_step() -> bool;
 pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
     match (ask, told) {
         (_, Told::Failed(_)) => true,
-        (Ask::Stamp, Told::Yes(yes)) => yes == stamped(),
         (Ask::Rewind, Told::Yes(yes)) => yes == rewound(),
         (Ask::Keeps, Told::Yes(yes)) => yes == keeps(),
         (Ask::Timers, Told::Done) => in_step(),
@@ -83,8 +77,7 @@ impl AnswerRun {
     /// The run waits for the answer to `ask`, and what `ask` stands on is known.
     pub closed spec fn asks(self, ask: Ask) -> bool {
         match (self.stage, ask) {
-            (Stage::Stamp, Ask::Stamp) => true,
-            (Stage::Rewind, Ask::Rewind) => !stamped(),
+            (Stage::Rewind, Ask::Rewind) => true,
             (Stage::Keeps, Ask::Keeps) => rewound(),
             (Stage::Timers, Ask::Timers) => rewound() && keeps(),
             _ => false,
@@ -92,15 +85,14 @@ impl AnswerRun {
     }
 
     pub closed spec fn rest(self) -> nat {
-        match self.stage { Stage::Stamp => 3, Stage::Rewind => 2, Stage::Keeps => 1, Stage::Timers => 0 }
+        match self.stage { Stage::Rewind => 2, Stage::Keeps => 1, Stage::Timers => 0 }
     }
 }
 
 pub open spec fn true_of<E>(end: End<E>) -> bool {
     match end {
-        Ok(Shown::Stamp) => stamped(),
         Ok(Shown::Rewind) => rewound() && (keeps() ==> in_step()),
-        Ok(Shown::Nothing) => !stamped() && !rewound(),
+        Ok(Shown::Nothing) => !rewound(),
         Err(Refusal::Failed(_)) => true,
         Err(Refusal::Stray) => false,
     }
@@ -125,15 +117,13 @@ impl<E> Law<Ask, Told<E>, End<E>> for AnswerRun {
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, AnswerRun>(out, ()),
 ))]
-pub fn begin<E>() -> Step<E> { Next::Ask(Ask::Stamp, AnswerRun { stage: Stage::Stamp }) }
+pub fn begin<E>() -> Step<E> { Next::Ask(Ask::Rewind, AnswerRun { stage: Stage::Rewind }) }
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for AnswerRun {
     fn step(self, answer: Told<E>) -> Step<E> {
         match (self.stage, answer) {
             (_, Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),
-            (Stage::Stamp, Told::Yes(true)) => Next::Done(Ok(Shown::Stamp)),
-            (Stage::Stamp, Told::Yes(false)) => Next::Ask(Ask::Rewind, AnswerRun { stage: Stage::Rewind }),
             (Stage::Rewind, Told::Yes(true)) => Next::Ask(Ask::Keeps, AnswerRun { stage: Stage::Keeps }),
             (Stage::Rewind, Told::Yes(false)) => Next::Done(Ok(Shown::Nothing)),
             (Stage::Keeps, Told::Yes(true)) => Next::Ask(Ask::Timers, AnswerRun { stage: Stage::Timers }),

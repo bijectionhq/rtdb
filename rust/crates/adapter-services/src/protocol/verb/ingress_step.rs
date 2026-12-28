@@ -36,23 +36,6 @@ pub(super) fn method_start(path: &[u8]) -> Option<usize> {
     None
 }
 
-/// Only watch sessions skip the request for a witness.
-/// A caller sees the witness only when it sent the forwarding marker.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct WitnessHeaders {
-    pub(crate) ask_pool: bool,
-    pub(crate) report_deadline: bool,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out.ask_pool <==> !watch,
-        out.report_deadline <==> marker == Some(true),
-))]
-pub(crate) fn witness_headers(watch: bool, marker: Option<bool>) -> WitnessHeaders {
-    WitnessHeaders { ask_pool: !watch, report_deadline: matches!(marker, Some(true)) }
-}
-
 /// Expiry of the local wait is not a refusal from the remote pool.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Loss<C, E> {
@@ -171,12 +154,12 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
         Verb::Query => true,
         Verb::Transact | Verb::TxStatus | Verb::Changes
         | Verb::AdvanceRetentionFloor | Verb::Capabilities
-        | Verb::WatchSession | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
+        | Verb::DatabaseStatus | Verb::Heads | Verb::RestoreChain
         | Verb::FeedPosition | Verb::PoolWatch
-        | Verb::ServingScope | Verb::WriterContinuation | Verb::Route | Verb::DatabaseEnd | Verb::RetirePool | Verb::RouteChanges
+        | Verb::Route | Verb::RetirePool | Verb::RouteChanges
         | Verb::RouteSnapshot | Verb::PoolEnvelope | Verb::ConfirmScopes | Verb::Drop
         | Verb::Restore | Verb::Suspend
-        | Verb::ReadSuspension | Verb::Resume
+        | Verb::Resume
         | Verb::CreateDatabase | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase
         | Verb::SuspendDatabase | Verb::ResumeDatabase => false,
     }
@@ -221,16 +204,6 @@ pub(crate) fn answer<T>(first: Option<T>, extra: bool, bounded: bool, terminal: 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_forwarding_marker_controls_disclosure_independently_of_the_pool_request() {
-        let direct = witness_headers(false, None);
-        assert!(direct.ask_pool && !direct.report_deadline);
-        let relayed = witness_headers(false, Some(true));
-        assert!(relayed.ask_pool && relayed.report_deadline);
-        let watch = witness_headers(true, Some(false));
-        assert!(!watch.ask_pool && !watch.report_deadline);
-    }
 
     #[test]
     fn a_deadline_drops_the_transport_error_and_keeps_the_claim() {

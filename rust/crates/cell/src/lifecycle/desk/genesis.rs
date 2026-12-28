@@ -231,7 +231,6 @@ impl LifecycleDesk {
         let GenesisDatabase { name, database_id, pool, statement, .. } = database;
         self.records.require_open_route_pool(&self.cell, pool).await?;
         let outcome = self.dispatch(pool, LifecycleAct::Create {
-            custody_edep: None,
             name: name.clone(),
             db: *database_id,
             window: self.policy.resolve(None)?,

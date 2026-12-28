@@ -21,7 +21,6 @@
     "proof::submission::GuardedWrite::with_span": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::publication_live_until": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_closed_ancestors": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::custody_edep": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_submit_work": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_append_mark": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_turn": "rust/crates/tx/src/model/submission.rs",
@@ -31,7 +30,6 @@
     "proof::laws::an_erase_is_told_wherever_it_stands": "verification/verus/guarded_write/laws.rs",
     "proof::laws::an_erase_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs",
     "proof::laws::a_declaration_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs",
-    "proof::submission::GuardedWrite::with_custody_edep": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_fence_premises": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_fence_gate": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_fence_admission": "rust/crates/tx/src/model/submission.rs",
@@ -377,40 +375,6 @@
         {
           "file": "rust/crates/tx/src/model/submission.rs",
           "function": "publication_live_until",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_custody_dependency_is_not_told": {
-      "defect": "A write that depends on custody reads as free of it.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(adapter) => adapter.custody_edep",
-          "replace": "Some(_) => None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "custody_edep",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_stamp_is_dropped": {
-      "defect": "A decision is recorded without the stamp that was admitted.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(held) => Some(AdapterSubmission { custody_edep: cover, ..held }),",
-          "replace": "Some(held) => Some(held),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "with_custody_edep",
           "category": "postcondition not satisfied"
         }
       ]

@@ -90,7 +90,18 @@ pub struct Suspension {
     database: DatabaseId,
     key: OrderKey,
     fence: Standing,
-    scope: messages::Stopped,
+    token: Vec<u8>,
+}
+
+/// The lifecycle state reported by the database's administrator.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DatabaseStatus {
+    Serving,
+    Suspending,
+    Suspended,
+    Resuming,
+    Quarantined,
+    Ended,
 }
 
 impl Suspension {
@@ -205,7 +216,7 @@ pub struct DeleteDatabase {
 /// RTDB's record of the end of a database. It is not a signature.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ErasureProof {
-    /// The encoded `rtdb.adapter.v1.Dropped`.
+    /// The opaque deletion record.
     pub record: Vec<u8>,
     /// When the data of the database is unreadable at the latest.
     pub unreadable_by: Option<Timestamp>,
@@ -248,6 +259,15 @@ impl AdminClient {
         let mut client = self.connections.call(self.connections.turn());
         let told = self.in_time(client.capabilities(request)).await?;
         EffectiveCapabilities::told(told.caller)
+    }
+
+    pub async fn database_status(&self, database: DatabaseId) -> Result<DatabaseStatus, Anomaly> {
+        let session = DatabaseSession::new(database);
+        let told = self.ordered(&session, || {
+            let request = addressed(&session, proto::DatabaseStatusRequest { database_id: database.0.to_vec() });
+            self.send(request, |mut client, request| async move { client.database_status(request).await })
+        }).await?;
+        messages::status(database, told)
     }
 
     /// Makes a database under this name and id, or finds the one that was made so before.

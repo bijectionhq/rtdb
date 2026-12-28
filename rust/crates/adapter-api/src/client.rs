@@ -1,4 +1,4 @@
-//! The client-facing gRPC contract of `rtdb.v1.tables`, `rtdb.admin.observation.v1` and `rtdb.admin.v1`'s database administration
+//! Database calls, lifecycle administration and authenticated peer routing.
 //! (Pass N §3.3, DEVIATIONS item 10).
 //!
 //! Pool services share an HTTP/2 connection per pool.
@@ -22,21 +22,13 @@ use crate::evidence::retired_wire::{Affordable, CheckedReplyCodec};
 
 use rtdb_wire::admin::v1 as admin;
 
-use crate::{admin::observation::v1 as cell, v1::tables as data, operator::v1 as operator};
+use crate::{v1::tables as data, operator::v1 as operator};
 use rtdb_wire::{rtdb_paths, peer_paths, whole_stream::WholeAnswers};
 
 /// gRPC paths of `rtdb.admin.v1.Admin`.
 pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
-    pub const HEADS: &str = "/rtdb.admin.v1.Admin/Heads";
-    pub const SEALS_AFTER: &str = "/rtdb.admin.v1.Admin/SealsAfter";
-    pub const RESTORE_CHAIN: &str = "/rtdb.admin.v1.Admin/RestoreChain";
-    pub const SERVING_SCOPE: &str = "/rtdb.admin.v1.Admin/ServingScope";
-    pub const WRITER_CONTINUATION: &str = "/rtdb.admin.v1.Admin/WriterContinuation";
-    pub const DATABASE_END: &str = "/rtdb.admin.v1.Admin/DatabaseEnd";
-    pub const CONFIRM_SCOPES: &str = "/rtdb.admin.v1.Admin/ConfirmScopes";
-    pub const WATCH_SESSION: &str = "/rtdb.admin.v1.Admin/WatchSession";
-    pub const READ_SUSPENSION: &str = "/rtdb.admin.v1.Admin/ReadSuspension";
+    pub const DATABASE_STATUS: &str = "/rtdb.admin.v1.Admin/DatabaseStatus";
     pub const ADVANCE_RETENTION_FLOOR: &str = "/rtdb.admin.v1.Admin/AdvanceRetentionFloor";
     pub const CREATE_DATABASE: &str = "/rtdb.admin.v1.Admin/CreateDatabase";
     pub const DELETE_DATABASE: &str = "/rtdb.admin.v1.Admin/DeleteDatabase";
@@ -162,9 +154,7 @@ macro_rules! system_tables {
 
 system_tables! {
     EraseStatusRequest => "rtdb.sys.erasure_status", ErasureStatus, EraseStatusReply;
-    ReadRecoveryCertificateRequest => "rtdb.sys.recovery_certificate", RecoveryCertificate, ReadRecoveryCertificateReply;
     RetainedFootprintRequest => "rtdb.sys.retained_footprint", RetainedFootprint, RetainedFootprintReply;
-    RestorableFloorsRequest => "rtdb.sys.restorable_floors", RestorableFloors, RestorableFloorsReply;
     RetainedFloorRequest => "rtdb.sys.retained_floor", RetainedFloor, RetainedFloorReply;
     TableStorageTotalsRequest => "rtdb.sys.table_storage_totals", TableStorageTotals, TableStorageTotalsReply;
 }
@@ -253,39 +243,6 @@ where
     }
 }
 
-impl<T> AdminClient<T>
-where
-    T: GrpcService<tonic::body::Body>,
-    T::Error: Into<StdError>,
-    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
-    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
-{
-    /// Database subscriptions multiplexed by subscription id.
-    pub async fn watch_session(
-        &mut self,
-        requests: impl IntoStreamingRequest<Message = cell::WatchSessionRequest>,
-    ) -> Result<Response<Streaming<cell::WatchSessionReply>>, Status> {
-        self.ready().await?;
-        self.inner.streaming(requests.into_streaming_request(), PathAndQuery::from_static(admin_paths::WATCH_SESSION), CheckedReplyCodec::new()).await
-    }
-
-    unary!(heads, admin_paths::HEADS, cell::HeadsRequest, cell::HeadsReply);
-    unary!(seals_after, admin_paths::SEALS_AFTER, cell::SealsAfterRequest, cell::SealsAfterReply);
-    unary!(restore_chain, admin_paths::RESTORE_CHAIN, cell::RestoreChainRequest, cell::RestoreChainReply);
-    unary!(serving_scope, admin_paths::SERVING_SCOPE, cell::ServingScopeRequest, cell::ServingScopeReply);
-    unary!(
-        /// Whether the writer that serves a database continues the one that the caller knew.
-        writer_continuation, admin_paths::WRITER_CONTINUATION, cell::WriterContinuationRequest, cell::WriterContinuationReply
-    );
-    unary!(
-        /// What the pool that answers states of how a database ended. Check it with
-        /// [`crate::evidence::database_end::verify_end_stated_by_pool`]. It is no permission to delete.
-        database_end, admin_paths::DATABASE_END, cell::DatabaseEndRequest, cell::DatabaseEndReply
-    );
-    unary!(confirm_scopes, admin_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
-    unary!(read_suspension, admin_paths::READ_SUSPENSION, cell::ReadSuspensionRequest, cell::ReadSuspensionReply);
-}
-
 client!(
     /// The router's directory client on the authenticated pool peer connection.
     PeerPortClient, CheckedReplyCodec, CheckedReplyCodec::new
@@ -333,6 +290,7 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
+    unary!(database_status, admin_paths::DATABASE_STATUS, admin::DatabaseStatusRequest, admin::DatabaseStatus);
     unary!(advance_retention_floor, admin_paths::ADVANCE_RETENTION_FLOOR, data::AdvanceRetentionFloorRequest, data::AdvanceRetentionFloorReply);
     unary!(create_database, admin_paths::CREATE_DATABASE, admin::CreateDatabaseRequest, admin::NamedDatabase);
     unary!(delete_database, admin_paths::DELETE_DATABASE, admin::DeleteDatabaseRequest, admin::ErasureProof);
@@ -434,31 +392,10 @@ mod tests {
         }
         read!(IndexedQuery);
         read!(EraseStatusRequest);
-        read!(ReadRecoveryCertificateRequest);
         read!(RetainedFootprintRequest);
-        read!(RestorableFloorsRequest);
         read!(RetainedFloorRequest);
         read!(TableStorageTotalsRequest);
-        assert_eq!(*paths.lock().unwrap(), [rtdb_paths::QUERY; 7]);
-    }
-
-    #[tokio::test]
-    async fn every_cell_rpc_travels_on_its_own_path() {
-        let (paths, service) = recording();
-        let mut client = AdminClient::new(service);
-        client.watch_session(futures::stream::iter([cell::WatchSessionRequest::default()])).await.unwrap_err();
-        client.heads(cell::HeadsRequest::default()).await.unwrap_err();
-        client.seals_after(cell::SealsAfterRequest::default()).await.unwrap_err();
-        client.restore_chain(cell::RestoreChainRequest::default()).await.unwrap_err();
-        client.serving_scope(cell::ServingScopeRequest::default()).await.unwrap_err();
-        client.writer_continuation(cell::WriterContinuationRequest::default()).await.unwrap_err();
-        client.database_end(cell::DatabaseEndRequest::default()).await.unwrap_err();
-        client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
-        client.read_suspension(cell::ReadSuspensionRequest::default()).await.unwrap_err();
-        assert_eq!(*paths.lock().unwrap(), [
-            admin_paths::WATCH_SESSION, admin_paths::HEADS, admin_paths::SEALS_AFTER, admin_paths::RESTORE_CHAIN,
-            admin_paths::SERVING_SCOPE, admin_paths::WRITER_CONTINUATION, admin_paths::DATABASE_END,
-        ]);
+        assert_eq!(*paths.lock().unwrap(), [rtdb_paths::QUERY; 5]);
     }
 
     #[tokio::test]
@@ -486,7 +423,7 @@ mod tests {
             .map(|rpc| rpc.split_once('(').unwrap().0)
             .collect::<Vec<_>>();
         assert_eq!(methods, [
-            "AdvanceRetentionFloor", "CreateDatabase", "DeleteDatabase", "ForkDatabase",
+            "DatabaseStatus", "AdvanceRetentionFloor", "CreateDatabase", "DeleteDatabase", "ForkDatabase",
             "RestoreDatabase", "SuspendDatabase", "ResumeDatabase",
         ]);
     }
@@ -495,6 +432,7 @@ mod tests {
     async fn every_deployment_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = AdminClient::new(service);
+        client.database_status(admin::DatabaseStatusRequest::default()).await.unwrap_err();
         client.advance_retention_floor(data::AdvanceRetentionFloorRequest::default()).await.unwrap_err();
         client.create_database(admin::CreateDatabaseRequest::default()).await.unwrap_err();
         client.delete_database(admin::DeleteDatabaseRequest::default()).await.unwrap_err();
@@ -503,7 +441,7 @@ mod tests {
         client.suspend_database(admin::SuspendDatabaseRequest::default()).await.unwrap_err();
         client.resume_database(admin::ResumeDatabaseRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::DATABASE_STATUS, admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
             admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
         ]);
     }
@@ -531,9 +469,6 @@ mod tests {
         for path in [rtdb_paths::QUERY, rtdb_paths::TRANSACT, rtdb_paths::CAPABILITIES] {
             assert!(path.starts_with(&format!("/{}/", rtdb_paths::SERVICE)));
         }
-        for path in [admin_paths::HEADS, admin_paths::WATCH_SESSION, admin_paths::READ_SUSPENSION] {
-            assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));
-        }
         for path in peer_paths::DIRECTORY {
             assert!(path.starts_with(&format!("/{}/", peer_paths::SERVICE)));
         }
@@ -541,7 +476,7 @@ mod tests {
             assert!(path.starts_with(&format!("/{}/", operator_paths::SERVICE)));
         }
         for path in [
-            admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::DATABASE_STATUS, admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
             admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
         ] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));

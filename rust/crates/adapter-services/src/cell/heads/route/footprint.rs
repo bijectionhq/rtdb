@@ -217,7 +217,7 @@ impl BoundHeads {
     async fn storage_totals_of(
         &self, query: TotalsQuery, database_id: &Bytes, grant: &Reply<FootprintGrant<'_>>,
     ) -> Reply<Cleared<proto::table_storage_totals_entry::Outcome>> {
-        use proto::{SuspensionIdentity, table_storage_totals_entry::{HeadChanged, Outcome}};
+        use proto::table_storage_totals_entry::{HeadChanged, Outcome};
 
         let grant = *grant.as_ref().map_err(Clone::clone)?;
         let binding = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant, self.footprint_reach(grant)).await?;
@@ -229,31 +229,16 @@ impl BoundHeads {
         let cut_message = |cut: TotalsCut| proto::Cut {
             database_id: database_id.clone(), position: Some(cut.version.0), time_micros: cut.time_micros,
         };
-        let log_cut = |cut: TotalsCut| cut.log_position.map(|position| proto::LogCut {
-            database_id: database_id.clone(), log_position: Some(position.0), time_micros: cut.time_micros,
-        });
         let (totals, closure) = result.map_err(|error| refusal(&error))?.split();
         let outcome = match totals {
             StorageTotals::HeadChanged(current) => Outcome::HeadChanged(HeadChanged {
                 current_head_version: current.version,
                 current_cut: Some(cut_message(current.cut)),
-                current_log_cut: log_cut(current.cut),
-                held: current.held.map(|held| SuspensionIdentity {
-                    retry_key: held.retry_key.into(),
-                    scope: Some(proto::ServingScope {
-                        r#ref: Some(proto::ScopeRef {
-                            database_id: database_id.clone(), writer_epoch: held.scope.writer_epoch,
-                        }),
-                        pool: pool.clone(),
-                        cell: node.access.cell().to_owned(),
-                    }),
-                }),
             }),
             StorageTotals::At(TotalsAt { version, cut, as_of, contents }) => {
                 Outcome::Totals(proto::TableStorageTotals {
                     head_version: version,
                     cut: Some(cut_message(cut)),
-                    log_cut: log_cut(cut),
                     as_of_micros: as_of.0,
                     contents: Some(totals_contents(contents)),
                 })

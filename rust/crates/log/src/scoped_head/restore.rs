@@ -360,9 +360,7 @@ pub(super) fn ends(bytes: &[u8], input: &[u8]) -> bool {
     equal
 }
 
-/// A private append is either an ordinary dependency stamp or a
-/// masking restore. Both add exactly one physical position. The
-/// parked image determines which evidence is required.
+/// A private restore masks exactly one new physical position.
 #[derive(Clone, Copy)]
 pub(super) struct Parked {
     pub version: u64,
@@ -382,20 +380,15 @@ pub(super) open spec fn singleton_at(
 }
 
 pub(super) open spec fn publishable(
-    base: Parked, next: Parked, predecessor: u64, writer: u64, seal: u64, marker: Option<(u64, u64, &BatchSeal)>,
+    base: Parked, next: Parked, predecessor: u64, writer: u64, seal: u64, marker: (u64, u64, &BatchSeal),
 ) -> bool {
     &&& 0 < predecessor <= base.version
     &&& writer == base.version + 1
     &&& writer < next.version && next.version == seal
     &&& base.masking <= base.through
     &&& next.through == base.through + 1 && next.through < u64::MAX
-    &&& match marker {
-        None => next.masking == base.masking,
-        Some((at, first, batch)) => {
-            &&& next.masking == next.through && at == next.through
-            &&& singleton_at(next.through, next.chain, first, *batch)
-        },
-    }
+    &&& next.masking == next.through && marker.0 == next.through
+    &&& singleton_at(next.through, next.chain, marker.1, *marker.2)
 }
 }
 
@@ -541,7 +534,7 @@ pub(super) fn installed(
     }
 }
 
-/// A birth and a rewind use the same one-position batch check.
+/// A rewind occupies exactly one position.
 /// The batch starts a new segment, so its initial chain is specific
 /// to the segment rather than the previous parked image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -558,38 +551,14 @@ fn singleton(through: u64, chain: [u8; 32], first: u64, batch: &BatchSeal) -> bo
     true
 }
 
-/// Only a stamp can also be the database's first frame.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (
-        masking == inherited && masking < through && cut_digest == Some(frame)
-        && singleton_at(through, chain, first, *batch)
-    ),
-))]
-pub(super) fn birth_stamp(
-    through: u64, chain: [u8; 32], masking: u64, cut_digest: Option<[u8; 32]>,
-    first: u64, inherited: u64, frame: [u8; 32], batch: &BatchSeal,
-) -> bool {
-    if masking != inherited || masking >= through { return false; }
-    let Some(digest) = cut_digest else { return false; };
-    if digest != frame { return false; }
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(digest@ =~= frame@); assert(digest =~= frame); }
-    singleton(through, chain, first, batch)
-}
-
-/// A dependency stamp retains the old serving epoch. A restore
-/// installs the writer epoch of its first private seal.
+/// A restore installs the writer epoch of its first private seal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> publishable(base, next, predecessor, writer, seal, marker),
-        out matches Some(epoch) ==> {
-            &&& (epoch == predecessor) == (next.masking == base.masking)
-            &&& (epoch == writer) == (next.masking == next.through)
-            &&& epoch == if marker is Some { writer } else { predecessor }
-        },
+        out matches Some(epoch) ==> epoch == writer,
 ))]
 pub(super) fn serving_epoch(
-    base: Parked, next: Parked, predecessor: u64, writer: u64, seal: u64, marker: Option<(u64, u64, &BatchSeal)>,
+    base: Parked, next: Parked, predecessor: u64, writer: u64, seal: u64, marker: (u64, u64, &BatchSeal),
 ) -> Option<u64> {
     if !bounded_epoch(predecessor, base.version)
         || next_writer(base.version) != Some(writer) || next.version <= writer || next.version != seal
@@ -597,11 +566,11 @@ pub(super) fn serving_epoch(
     {
         return None;
     }
-    match marker {
-        None if next.masking == base.masking => Some(predecessor),
-        Some((at, first, batch)) if next.masking == next.through && at == next.through
-            && singleton(next.through, next.chain, first, batch) => Some(writer),
-        _ => None,
+    let (at, first, batch) = marker;
+    if next.masking == next.through && at == next.through && singleton(next.through, next.chain, first, batch) {
+        Some(writer)
+    } else {
+        None
     }
 }
 

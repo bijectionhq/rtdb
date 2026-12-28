@@ -64,12 +64,3 @@ impl RestorePlace {
     }
 }
 
-/// Whether exactly one of the records that can commit a custody dependency carries it: a transaction, a restore or a stamped
-/// restore.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == ((transaction && !restore && !stamped) || (!transaction && restore && !stamped)
-        || (!transaction && !restore && stamped)),
-))]
-pub(super) fn one_carrier(transaction: bool, restore: bool, stamped: bool) -> bool {
-    if transaction { !restore && !stamped } else { restore != stamped }
-}

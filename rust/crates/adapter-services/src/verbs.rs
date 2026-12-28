@@ -8,7 +8,6 @@
 use acknowledge_step::Reach;
 use answer_step::{Met, Next, Progress, proceed, progress, restore_meets, rose};
 use submitted::submit_reply;
-use watch_step::{WatchAsk, WatchVerdict, watch_command};
 use rtdb_typed_engine::interest::PrefixRows;
 use rtdb_typed_engine::read::ReadReport;
 use rtdb_adapter_api::carried::{self, RestoredForm};
@@ -24,14 +23,17 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
+#[cfg(test)]
+#[cfg(test)]
+use crate::protocol::decode::cell::{DecodedHeadsRequest, DecodedConfirmScopes, DecodedRestoreChain};
 use crate::protocol::decode::cell::{
-    DecodedConfirmScopes, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedFeedPosition, DecodedHeadsRequest, DecodedPoolWatch,
-    DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealsAfter,
-    DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
+    DecodedDrop,
+    DecodedFeedPosition, DecodedPoolWatch,
+    DecodedRestore, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot,
+    DecodedSuspend, LifecycleDecodeError,
 };
-use crate::cell::heads::route::{BoundHeads, OpenedScope, SignedEnd};
-use crate::cell::lifecycle::{BoundLifecycle, BoundLifecycleReads, Verb as LifecycleVerb};
+use crate::cell::heads::route::BoundHeads;
+use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedRaiseFloor, FeedCursor, SealedChangeRange,
@@ -42,7 +44,7 @@ use rtdb_storage_encoding::coord::{DatabaseId, Version};
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, Outcome,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
-    SuspensionRead, Verb, WriteOutcome, WriterBinding,
+    Verb, WriteOutcome, WriterBinding,
     change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
     fields,
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, Target, admission_step::{FeedForm, names_authority, registers, subscribes}, interest_kind},
@@ -52,7 +54,6 @@ use crate::protocol::{
         RefusalVerbExt as _, WriteRefused, ends_submit_session, internal_status, limit_exceeded_status, settled_refusal, status_after_handoff,
         status_from_refusal,
     },
-    watch::{WATCH_FRAME_BYTES, watch_bytes_refusal, watch_resume_bytes},
 };
 
 /// A reply and whether the verb handed its request to a mutating port before answering.
@@ -518,7 +519,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             let delivered = if rose { port.floors_for(&mut next, &interests).await } else { None };
                             if let Some(ids) = delivered {
                                 yield FeedFrame::Released(Cleared::unerasable(vec![reply(Reply::FloorsAdvanced(proto::RestorableFloorsAdvanced {
-                                    at: position, floors: Some(next), interests: ids,
+                                    at: position, proof: prost::Message::encode_to_vec(&next).into(), interests: ids,
                                 }))], NoErasable::HistoryFloors));
                             }
                         }
@@ -835,7 +836,7 @@ where
     let (answered, _) = at_bound(bound, Some(request.database), || status(request)).await;
     let outcome = match answered {
         Ok(answer) => {
-            issuer_lineage = answer.issuer_lineage;
+            issuer_lineage = answer.issuer_lineage.iter().map(|proof| prost::Message::encode_to_vec(proof).into()).collect();
             Outcome::Certificate(answer.certificate)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Query, reason, false)),
@@ -866,7 +867,8 @@ where
     Ok(proto::AdvanceRetentionFloorReply { database_id, outcome: Some(outcome) })
 }
 
-pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<UnaryAnswer<proto::HeadsReply>, Status> {
+#[cfg(test)]
+pub(crate) async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<UnaryAnswer<proto::HeadsReply>, Status> {
     use proto::heads_reply::Outcome;
     let decoded = DecodedHeadsRequest::try_from(&request)?;
     let answer = backend.heads(decoded).await;
@@ -911,61 +913,6 @@ pub async fn retained_footprint(
     }))
 }
 
-pub async fn serving_scope(
-    backend: &BoundHeads,
-    request: proto::ServingScopeRequest,
-    coverage: Option<&dyn rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead>,
-) -> Result<UnaryAnswer<proto::ServingScopeReply>, Status> {
-    use proto::serving_scope_reply::Outcome;
-    let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
-    let database_id = Bytes::copy_from_slice(&database.0);
-    let mut reply = match backend.opened_scope(database).await {
-        Ok(OpenedScope { scope, birth, audience_salt }) => {
-            fields::serving_scope_reply(Some(&scope), &database_id)?;
-            proto::ServingScopeReply {
-                database_id, outcome: Some(Outcome::Scope(scope)), recovery_coverage: None, birth,
-                audience_salt,
-            }
-        }
-        Err(reason) => directory::refused_scope(database_id, Verb::ServingScope, reason),
-    };
-    directory::attach_recovery_coverage(coverage, std::slice::from_mut(&mut reply)).await;
-    directory::release_scope(backend, reply, Verb::ServingScope).await
-}
-
-/// Whether the writer that serves a database continues the one that the caller knew.
-pub async fn writer_continuation(
-    backend: &BoundHeads, request: proto::WriterContinuationRequest,
-) -> Result<UnaryAnswer<proto::WriterContinuationReply>, Status> {
-    use proto::writer_continuation_reply::{Broken, Outcome, broken::Cause};
-    use rtdb_history::continuation::{Break, Continuation};
-
-    let asked = DecodedWriterContinuation::try_from(request)?;
-    let database_id = Bytes::copy_from_slice(asked.scope.database_id.0.as_bytes());
-    let database = DatabaseId(*asked.scope.database_id.0.as_bytes());
-    let reply = |outcome| proto::WriterContinuationReply { database_id: database_id.clone(), outcome: Some(outcome) };
-    let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::WriterContinuation, reason, true))));
-    let (scope, continuation) = match backend.writer_continuation(asked).await {
-        Ok(answer) => answer,
-        Err(reason) => return Ok(refused(reason)),
-    };
-    match backend.release_scope(database, &scope).await {
-        Ok(()) => {},
-        Err(reason) => return Ok(refused(reason)),
-    };
-    let broken = |cause: Cause| Outcome::Broken(Broken { cause: cause.into() });
-    let outcome = match continuation {
-        Continuation::Current => Outcome::Current(scope),
-        Continuation::Continued => Outcome::Continued(scope),
-        Continuation::Broken(Break::Retired) => broken(Cause::Retired),
-        Continuation::Broken(Break::Restored) => broken(Cause::Restored),
-        Continuation::Ahead => {
-            return Ok(refused(proto::Reason::WriterEpochStale(proto::WriterEpochStale { current_scope: Some(scope) })));
-        }
-    };
-    Ok(UnaryAnswer::cleared(Cleared::unerasable(reply(outcome), NoErasable::Directory)))
-}
-
 /// Where one database lives: its pool and RTDB's route generation (round 28 G3).
 pub async fn database_route(
     backend: &BoundHeads,
@@ -980,24 +927,6 @@ pub async fn database_route(
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),
         };
         proto::RouteReply { database_id, outcome: Some(outcome) }
-    }))
-}
-
-/// What the pool that answers states of how a database ended.
-pub async fn database_end(
-    backend: &BoundHeads,
-    request: proto::DatabaseEndRequest,
-) -> Result<UnaryAnswer<proto::DatabaseEndReply>, Status> {
-    use proto::database_end_reply::Outcome;
-    let asked = DecodedDatabaseEnd::try_from(request)?;
-    let database_id = Bytes::copy_from_slice(&asked.database.0);
-    Ok(UnaryAnswer::from_unerasable(backend.database_end(asked).await, NoErasable::Directory, |answer| {
-        let (outcome, lost_cut) = match answer {
-            Ok(Some(SignedEnd { statement, lost_cut })) => (Outcome::Statement(statement), lost_cut),
-            Ok(None) => (Outcome::NotEnded(proto::Empty {}), None),
-            Err(reason) => (Outcome::Refusal(proto::Refusal::for_verb(Verb::DatabaseEnd, reason, true)), None),
-        };
-        proto::DatabaseEndReply { database_id, outcome: Some(outcome), lost_cut }
     }))
 }
 
@@ -1029,7 +958,7 @@ pub async fn route_changes(
     }))
 }
 
-/// One page of routes in the selected pool (`rtdb.admin.observation.v1` `RouteSnapshot`, wave 46 R14).
+/// One page of routes in the selected pool (`rtdb.peer.observation.v1` `RouteSnapshot`, wave 46 R14).
 pub async fn route_snapshot(
     backend: &BoundHeads, request: proto::RouteSnapshotRequest,
 ) -> Result<UnaryAnswer<proto::RouteSnapshotReply>, Status> {
@@ -1044,7 +973,8 @@ pub async fn route_snapshot(
     }))
 }
 
-pub async fn confirm_scopes(
+#[cfg(test)]
+pub(crate) async fn confirm_scopes(
     backend: &BoundHeads, request: proto::ConfirmScopesRequest,
     coverage: Option<&dyn rtdb_adapter_api::evidence::recovery_certificate::CellCoverageRead>,
 ) -> Result<UnaryAnswer<proto::ConfirmScopesReply>, Status> {
@@ -1077,21 +1007,8 @@ pub async fn confirm_scopes(
     Ok(UnaryAnswer::batch(entries).map(|scopes| proto::ConfirmScopesReply { scopes }))
 }
 
-pub async fn seals_after(
-    backend: &BoundHeads, request: proto::SealsAfterRequest,
-) -> Result<UnaryAnswer<proto::SealsAfterReply>, Status> {
-    use proto::seals_after_reply::Outcome;
-    let decoded = DecodedSealsAfter::try_from(request)?;
-    Ok(UnaryAnswer::from_unerasable(backend.seals_after(decoded).await, NoErasable::Directory, |answer| {
-        let outcome = match answer {
-            Ok(page) => Outcome::Page(page),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealsAfter, reason, true)),
-        };
-        proto::SealsAfterReply { outcome: Some(outcome) }
-    }))
-}
-
-pub async fn restore_chain(
+#[cfg(test)]
+pub(crate) async fn restore_chain(
     backend: &BoundHeads, request: proto::RestoreChainRequest,
 ) -> Result<UnaryAnswer<proto::RestoreChainReply>, Status> {
     use proto::restore_chain_reply::Outcome;
@@ -1345,27 +1262,6 @@ pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -
     Ok(proto::SuspendReply { database_id, result: Some(result) })
 }
 
-pub async fn read_suspension(
-    backend: &BoundLifecycleReads, request: proto::ReadSuspensionRequest,
-) -> Result<proto::ReadSuspensionReply, Status> {
-    use proto::read_suspension_reply::State;
-    let verb = Verb::ReadSuspension;
-    let decoded = DecodedReadSuspension::try_from(&request)?;
-    let database_id = Bytes::copy_from_slice(decoded.0.database_id.0.as_bytes());
-    let state = match backend.read_suspension(decoded).await {
-        Ok(SuspensionRead::Suspended(receipt)) => {
-            lifecycle::suspension_receipt(&receipt, request.scope.as_ref(), None, backend.frame_facts())?;
-            State::Suspended(receipt)
-        }
-        Ok(SuspensionRead::Running(running)) => {
-            lifecycle::matching_scope(Some(&running), request.scope.as_ref())?;
-            State::Running(running)
-        }
-        Err(reason) => State::Refusal(proto::Refusal::for_verb(verb, reason, true)),
-    };
-    Ok(proto::ReadSuspensionReply { database_id, state: Some(state) })
-}
-
 pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> Result<proto::ResumeReply, Status> {
     use proto::resume_reply::Result as Answer;
     let verb = Verb::Resume;
@@ -1382,160 +1278,6 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
     Ok(proto::ResumeReply { database_id, result: Some(result) })
 }
 
-pub(crate) struct WatchSubscription {
-    pub database_id: Bytes,
-    pub events: Subscription,
-}
-
-pub(crate) enum WatchFrame {
-    Subscribed,
-    Unsubscribed,
-    Refusal(proto::Refusal),
-    Event(proto::SubscriptionEvent),
-}
-
-impl WatchSubscription {
-    fn replies(self) -> BoxStream<'static, Result<WatchFrame, Status>> {
-        let Self { database_id, events } = self;
-        events.map(move |event| match event {
-            Ok(event) if verbs_step::watch_event_valid(event.database_id == database_id, event.event.is_some()) => {
-                Ok(WatchFrame::Event(event))
-            }
-            Ok(_) => Err(internal_status("The subscription returned an invalid event", RefusalEffect::NotApplied)),
-            Err(reason) => Ok(WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true))),
-        }).boxed()
-    }
-}
-
-struct WatchRegistration {
-    id: u64,
-    events: futures::future::Abortable<BoxStream<'static, Result<WatchFrame, Status>>>,
-    _memory: Arc<rtdb_budget::memory::MemoryReservation>,
-}
-
-impl WatchRegistration {
-    async fn next(mut self) -> (Self, Option<Result<WatchFrame, Status>>) {
-        let event = self.events.next().await;
-        (self, event)
-    }
-}
-
-/// The refusal a watch-session command whose encoding exceeds [`WATCH_FRAME_BYTES`] meets before it is decoded.
-pub fn watch_command_too_large() -> Status { watch_command_past(WATCH_FRAME_BYTES) }
-
-fn watch_command_past(limit: usize) -> Status {
-    limit_exceeded_status(
-        proto::refusal::LimitKind::WatchFrameBytes, Some(limit as u64), "Watch-session command exceeds its byte limit",
-    )
-}
-
-/// One watch session: decoded commands, each with its encoded size, in; replies keyed by subscription id out.
-/// Subscription ids rise strictly; an unsubscribe names a live or ended id. The session's subscriptions share
-/// `memory`, which bounds the session.
-pub(crate) fn watch_session<F, Admit>(
-    commands: impl Stream<Item = Result<(proto::WatchSessionRequest, usize), Status>> + Send + 'static,
-    memory: Arc<rtdb_budget::memory::MemoryBudget>,
-    mut subscribe: Admit,
-) -> BoxStream<'static, Result<(u64, WatchFrame), Status>>
-where
-    F: Future<Output = Outcome<WatchSubscription>> + Send,
-    Admit: FnMut(proto::SubscribeRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
-{
-    use futures::{future::AbortHandle, stream::FuturesUnordered};
-    use proto::watch_session_request::Command;
-
-    enum WatchStep<F, E> { Command(F), Event(E) }
-    async_stream::try_stream! {
-        let _session = memory.try_reserve(4096).ok_or_else(|| {
-            status_from_refusal(
-                settled_refusal(watch_bytes_refusal()),
-                "Watch-session memory limit reached",
-            )
-        })?;
-        let mut commands = Box::pin(commands);
-        let mut high = 0;
-        let mut subscriptions = BTreeMap::<u64, AbortHandle>::new();
-        let mut events = FuturesUnordered::new();
-        loop {
-            // The branches run after the select, where `try_stream!` sees their `?`.
-            let step = tokio::select! {
-                biased;
-                command = commands.next() => WatchStep::Command(command),
-                next = events.next(), if !events.is_empty() => WatchStep::Event(next),
-            };
-            let (id, reply) = match step {
-                WatchStep::Command(command) => {
-                    let Some((request, frame_bytes)) = command.transpose()? else { break };
-                    let id = request.subscription_id;
-                    let ask = match &request.command {
-                        Some(Command::Subscribe(_)) => WatchAsk::Subscribe,
-                        Some(Command::Unsubscribe(_)) => WatchAsk::Unsubscribe,
-                        None => WatchAsk::Nothing,
-                    };
-                    let request = match (watch_command(ask, id, high, frame_bytes, WATCH_FRAME_BYTES), request.command) {
-                        (WatchVerdict::Opens, Some(Command::Subscribe(request))) => {
-                            let own = request.from.as_ref().is_some_and(|cut| cut.database_id == request.database_id);
-                            if !subscribes(request.database_id.len(), own, request.resume_cursor.len(), watch_resume_bytes()) {
-                                Err(invalid_request_status("Subscribe requires a starting cut for its database and a bounded cursor"))?;
-                            }
-                            Some(request)
-                        }
-                        (WatchVerdict::Ends, _) => {
-                            if let Some(abort) = subscriptions.remove(&id) { abort.abort(); }
-                            None
-                        }
-                        (WatchVerdict::PastLimit(limit), _) => Err(watch_command_past(limit))?,
-                        (WatchVerdict::Opens | WatchVerdict::Invalid, _) =>
-                            Err(invalid_request_status("Invalid watch-session subscription ID or command"))?,
-                    };
-                    let reply = if let Some(request) = request {
-                        high = id;
-                        match memory.try_reserve(4096 + 4 * frame_bytes) {
-                            Some(reservation) => match subscribe(request, Arc::clone(&memory)).await {
-                                Ok(subscription) => {
-                                    let (abort, registration) = AbortHandle::new_pair();
-                                    subscriptions.insert(id, abort);
-                                    let registration = WatchRegistration {
-                                        id, events: futures::future::Abortable::new(subscription.replies(), registration), _memory: reservation,
-                                    };
-                                    events.push(registration.next());
-                                    WatchFrame::Subscribed
-                                }
-                                Err(reason) => WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, reason, true)),
-                            },
-                            None => WatchFrame::Refusal(proto::Refusal::for_verb(Verb::WatchSession, watch_bytes_refusal(), false)),
-                        }
-                    } else {
-                        WatchFrame::Unsubscribed
-                    };
-                    (id, reply)
-                }
-                WatchStep::Event(next) => {
-                    let Some((registration, next)) = next else { continue };
-                    let id = registration.id;
-                    if !subscriptions.contains_key(&id) { continue; }
-                    match next {
-                        Some(reply) => {
-                            let reply = reply?;
-                            if matches!(reply, WatchFrame::Refusal(_)) {
-                                subscriptions.remove(&id);
-                            } else {
-                                events.push(registration.next());
-                            }
-                            (id, reply)
-                        }
-                        None => {
-                            subscriptions.remove(&id);
-                            continue;
-                        }
-                    }
-                }
-            };
-            yield (id, reply);
-        }
-    }.boxed()
-}
-
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod acknowledge_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -1550,8 +1292,6 @@ pub(crate) mod submitted;
 mod submitted_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verbs_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod watch_step;
 
 #[cfg(test)]
 mod tests;

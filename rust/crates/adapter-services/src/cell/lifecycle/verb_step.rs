@@ -14,7 +14,6 @@ pub enum Verb {
     Drop,
     Restore,
     Suspend,
-    ReadSuspension,
     Resume,
 }
 
@@ -23,7 +22,6 @@ pub enum Verb {
         Verb::Drop => AccessVerb::Drop,
         Verb::Restore => AccessVerb::Restore,
         Verb::Suspend => AccessVerb::Suspend,
-        Verb::ReadSuspension => AccessVerb::ReadSuspension,
         Verb::Resume => AccessVerb::Resume,
     },
 ))]
@@ -32,7 +30,6 @@ pub(super) fn needed(verb: Verb) -> AccessVerb {
         Verb::Drop => AccessVerb::Drop,
         Verb::Restore => AccessVerb::Restore,
         Verb::Suspend => AccessVerb::Suspend,
-        Verb::ReadSuspension => AccessVerb::ReadSuspension,
         Verb::Resume => AccessVerb::Resume,
     }
 }

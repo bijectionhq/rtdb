@@ -2,7 +2,7 @@
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
-//! The RTDB adapter's `rtdb.v1.tables` and `rtdb.admin.observation.v1` wire messages, their codecs and receipt evidence.
+//! The RTDB adapter's `rtdb.v1.tables` and `rtdb.peer.observation.v1` wire messages, their codecs and receipt evidence.
 //!
 //! The feature `grpc` adds the gRPC clients. Without it this crate links no transport, so an embedded database takes its codecs.
 
@@ -233,27 +233,23 @@ pub mod v1 {
     }
 }
 
-pub mod admin {
+pub mod peer {
     pub mod observation {
         pub mod v1 {
-            include!(concat!(env!("OUT_DIR"), "/rtdb.admin.observation.v1.rs"));
+            include!(concat!(env!("OUT_DIR"), "/rtdb.peer.observation.v1.rs"));
         }
     }
-}
-
-pub mod peer {
     pub mod directory {
         pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/rtdb.peer.directory.v1.rs"));
+            include!(concat!(env!("OUT_DIR"), "/rtdb.peer.directory.v1.rs"));
 
-        listed! {
-            RouteSnapshotPage { routes, closed_pools, draining_pools, unread }, "route_snapshot.listed";
-            PoolWatchPage {
-                changes, pool_lifecycle, not_covered, shard_horizons
-            }, "pool_watch.listed";
+            listed! {
+                RouteSnapshotPage { routes, closed_pools, draining_pools, unread }, "route_snapshot.listed";
+                PoolWatchPage {
+                    changes, pool_lifecycle, not_covered, shard_horizons
+                }, "pool_watch.listed";
+            }
         }
-
-    }
     }
 }
 

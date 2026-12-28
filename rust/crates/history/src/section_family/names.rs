@@ -60,8 +60,6 @@ names! {
     FencesEnrolled => "rtdb.fold.FencesEnrolled",
     InstantSeriesDelta => "rtdb.fold.InstantSeriesDelta",
     LineageMask => "rtdb.fold.LineageMask",
-    CustodyEdep => "rtdb.fold.CustodyEdep",
-    EdepHeadRestore => "rtdb.fold.EdepHeadRestore",
 }
 
 impl SectionFamily {

@@ -7,12 +7,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether a drop names the writer that has to stop. No writer has epoch zero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> epoch == 0))]
-pub(super) fn names_writer(epoch: u64) -> bool {
-    epoch != 0
-}
-
 /// Whether two ids are the same, byte for byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> left@ == right@))]
 pub(super) fn same_id(left: &[u8], right: &[u8]) -> bool {

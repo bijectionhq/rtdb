@@ -2525,15 +2525,14 @@ mod tests {
     }
 
     #[test]
-    fn a_prepared_attachment_needs_a_private_nonempty_cut_with_a_digest() {
+    fn prepared_cuts_reject_trailing_bytes() {
         let held = RecordedCut::parked(Some(i64::MIN), [0; 32]);
-        let payload = [128, 0, 1, 135];
-        let raw = cut::prepare(1, true, held, &payload).unwrap();
-        assert_eq!(cut::reopen(1, true, &raw), Some((held, &payload[..])));
-        assert!(cut::reopen(1, false, &raw).is_none());
-        assert!(cut::reopen(0, true, &raw).is_none());
-        assert!(cut::prepare(1, true, RecordedCut::default(), &payload).is_none());
-        assert_eq!(cut::prepare(0, false, held, &[]), Some(vec![128]));
+        let mut raw = cut::prepare(1, held).unwrap();
+        assert_eq!(cut::reopen(1, &raw), Some(held));
+        assert!(cut::reopen(0, &raw).is_none());
+        raw.push(128);
+        assert!(cut::reopen(1, &raw).is_none());
+        assert_eq!(cut::prepare(0, held), Some(vec![128]));
     }
 
     #[test]

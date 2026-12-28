@@ -49,7 +49,6 @@ struct Declaration<'a> {
     window: Duration,
     evidence: LossEvidence,
     stated: rtdb_cell_registers::records::LossStated,
-    custody_edep: Option<u64>,
     end_position: u64,
     current: Standing,
 }
@@ -62,19 +61,16 @@ impl Declaration<'_> {
             original.successor_name == self.successor_name,
             original.successor == self.successor,
             original.window == self.window,
-            original.custody_edep == self.custody_edep,
             original.evidence == self.evidence,
-            true,
         )
     }
 }
 
-/// What one call orders about the end of a database. `lost` is the operator's evidence of lost keepers.
+/// What one call orders about the end of a database.
 struct DropOrder<'a> {
     name: &'a DatabaseName,
     record: DropRecord,
     scope: DropScope,
-    lost: Option<LossEvidence>,
 }
 
 /// The head that a Drop goes over, and the dues that its end leaves.
@@ -231,15 +227,15 @@ pub(super) fn left_this_pool(error: &Anomaly) -> bool {
 impl LifecycleActs {
     /// Drop: seals `End{Dropped}`, bracketed by the standing ⊔ dropped cover and the dropped exact
     /// report, and records the drop evidence and `Dropped` name after the seal. A quarantined
-    /// database is dropped only in [`DropScope::Quarantined`]. `lost` is the operator's evidence of lost keepers, which is
-    /// read only when a stamp hides the head and nobody can finish it. A Resume that its caller left is finished first,
+    /// database is dropped only in the quarantined scope.
+    /// A resume that its caller left is finished first,
     /// or withdrawn if it cannot be finished.
     pub async fn drop_database(
-        &self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope, lost: Option<LossEvidence>,
+        &self, db: Db, name: &DatabaseName, record: DropRecord, scope: DropScope,
     ) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        let order = &DropOrder { name, record, scope, lost };
+        let order = &DropOrder { name, record, scope };
         let tenancy = &tenancy;
         let port = |act| async move {
             Ok::<_, Infallible>(self.drop_act(db, tenancy, order, act).await.unwrap_or_else(drop_run::Told::Failed))
@@ -278,10 +274,10 @@ impl LifecycleActs {
     // A failed read does not prove that nobody can finish the restore.
     async fn prove_drop_base(&self, db: Db, order: &DropOrder<'_>, unfinished: Anomaly) -> Result<DropReply> {
         use drop_run::Told;
-        let DropOrder { record, lost, .. } = order;
+        let DropOrder { record, .. } = order;
         let damaged = FailedRead::of(&unfinished).is_final().then(|| unfinished.code.name.to_owned());
         let abandoned = record.counters.abandoned;
-        let base = self.heads.base_under_lost_restore(db, lost.as_ref(), abandoned, damaged.as_deref()).await;
+        let base = self.heads.base_under_lost_restore(db, abandoned, damaged.as_deref()).await;
         match base {
             Ok(Some((version, lsn, standing))) => Ok(Told::Proved((version, lsn, standing, damaged))),
             Ok(None) => Err(unfinished),
@@ -339,9 +335,9 @@ impl LifecycleActs {
 
     async fn check_drop(&self, db: Db, order: &DropOrder<'_>, under_restore: bool, due: DropDue) -> Result<DropReply> {
         use drop_run::Told;
-        let DropOrder { name, record, scope, lost } = order;
+        let DropOrder { name, record, scope } = order;
         let DropDue { version, lsn, current, damaged, dropped } = due;
-        let (record, scope, lost) = (record.clone(), *scope, lost.clone());
+        let (record, scope) = (record.clone(), *scope);
         self.require_listed(db, &record.basis).await?;
         self.retain_completed_resume(db, &current).await?;
         current.step(StandingEvent::End(TerminalDecision::Dropped { end_position: lsn }))
@@ -352,7 +348,7 @@ impl LifecycleActs {
             &standing,
             dropped,
             if under_restore {
-                SealOp::DropUnderRestore { expected_version: version, evidence, lost, damaged }
+                SealOp::DropUnderRestore { expected_version: version, evidence, damaged }
             } else {
                 SealOp::Drop { expected_version: version, standing: current, evidence }
             },
@@ -571,13 +567,12 @@ impl LifecycleActs {
         window: Duration,
         evidence: LossEvidence,
         stated: rtdb_cell_registers::records::LossStated,
-        custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
         let (version, lsn, current) = self.loss_standing(db, name, &evidence).await?;
         let found = found_lost(db, version, &current);
         let declaration = &Declaration {
-            name, successor_name, successor, window, evidence, stated, custody_edep, end_position: lsn, current,
+            name, successor_name, successor, window, evidence, stated, end_position: lsn, current,
         };
         let port = |act| async move {
             match self.loss_act(db, declaration, act).await {
@@ -633,8 +628,8 @@ impl LifecycleActs {
 
     async fn birth_loss_successor(&self, db: Db, declaration: &Declaration<'_>, over: u64, checked: LossChecked) -> Result<LossReply> {
         use loss_run::Told;
-        let Declaration { successor_name, successor, window, evidence, custody_edep, .. } = declaration;
-        let (successor, window, custody_edep) = (*successor, *window, *custody_edep);
+        let Declaration { successor_name, successor, window, evidence, .. } = declaration;
+        let (successor, window) = (*successor, *window);
         let LossChecked { after, source } = checked;
         let origin = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value;
         let (terms, seed) = self.records.birth_terms(&self.cell, db).await?;
@@ -647,21 +642,21 @@ impl LifecycleActs {
             ..NamedRecord::new(successor_name.as_str(), terms.statement)
         };
         // A successor whose loss is refused is given up. Its birth declares nothing lost.
-        let born = crate::lifecycle::aside(self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window, custody_edep }, named, IdClaim::Again)).await?;
+        let born = crate::lifecycle::aside(self.execute_birth(successor, BirthPlan::LossSuccessor { lost: source, evidence: evidence.clone(), window }, named, IdClaim::Again)).await?;
         Ok(Told::Born(LossBorn { after, born }))
     }
 
     // A declared loss introduces no predecessor dues and needs no read from the lost segment.
     async fn seal_loss(&self, db: Db, declaration: &Declaration<'_>, over: u64, born: LossBorn) -> Result<LossReply> {
         use loss_run::Told;
-        let Declaration { name, successor_name, successor, window, evidence, stated, custody_edep, end_position, .. } = declaration;
-        let (successor, window, custody_edep, end_position) = (*successor, *window, *custody_edep, *end_position);
+        let Declaration { name, successor_name, successor, window, evidence, stated, end_position, .. } = declaration;
+        let (successor, window, end_position) = (*successor, *window, *end_position);
         let LossBorn { after, born } = born;
         let plan = SealPlan::unbracketed(
             SealOp::DeclareLost {
                 expected_version: over, end_position,
                 order: Box::new(LossOrder {
-                    name: (*name).clone(), successor_name: successor_name.clone(), successor, window, custody_edep,
+                    name: (*name).clone(), successor_name: successor_name.clone(), successor, window,
                     evidence: evidence.clone(), stated: stated.clone(), born: born.clone(),
                 }),
             },

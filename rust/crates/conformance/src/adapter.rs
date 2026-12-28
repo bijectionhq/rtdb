@@ -15,7 +15,6 @@ use std::{
 use bytes::Bytes;
 use rtdb_adapter_api::{
     AdminClient, RtdbClient,
-    admin::observation::v1 as cell,
     v1::tables::{self as wire, Reason},
     typed,
 };
@@ -44,7 +43,6 @@ pub struct Metadata {
 pub struct Adapter {
     local: Option<Box<Adapter>>,
     data: RtdbClient<Channel>,
-    cell: AdminClient<Channel>,
     admin: AdminClient<Channel>,
     metadata: Metadata,
     target: Target,
@@ -67,8 +65,7 @@ impl Adapter {
         Ok(Self {
             local: None,
             data: RtdbClient::new(channel.clone()),
-            admin: AdminClient::new(channel.clone()),
-            cell: AdminClient::new(channel),
+            admin: AdminClient::new(channel),
             metadata,
             target,
             child: None,
@@ -90,29 +87,14 @@ impl Adapter {
         Ok(())
     }
 
-    pub async fn serving_epoch(&mut self, expected: &str) -> Result<u64> {
-        self.current_serving_epoch(Some(expected)).await
-    }
-
-    async fn current_serving_epoch(&mut self, expected: Option<&str>) -> Result<u64> {
-        let request = self.request(cell::ServingScopeRequest {
-            database_id: Bytes::copy_from_slice(&self.target.id),
-            writer_epoch: self.target.writer_epoch,
-        });
-        let reply = self.cell.serving_scope(request).await?.into_inner();
-        let Some(cell::serving_scope_reply::Outcome::Scope(scope)) = reply.outcome else {
-            return Err("adapter refused the Atlas fixture's serving scope".into());
-        };
-        let reference = scope
-            .r#ref
-            .ok_or("adapter omitted the fixture's serving reference")?;
-        if !rules::commissioned(same_bytes(&reply.database_id, &self.target.id),
-            same_bytes(&reference.database_id, &self.target.id), expected.map(|pool| scope.pool == pool)) {
-            return Err(
-                "adapter serves a different database or pool than Atlas commissioned".into(),
-            );
+    pub async fn require_serving(&mut self) -> Result<()> {
+        use rtdb_wire::admin::v1::{DatabaseStatusRequest, database_status::State};
+        let request = self.request(DatabaseStatusRequest { database_id: self.target.id.to_vec() });
+        let status = self.admin.database_status(request).await?.into_inner();
+        if status.database_id != self.target.id || status.state() != State::Serving {
+            return Err("the commissioned database is not serving".into());
         }
-        Ok(reference.writer_epoch)
+        Ok(())
     }
 
     fn open(&self, after: u64, positioned: bool) -> wire::ChangesOpen {
@@ -498,7 +480,6 @@ impl Runner for Adapter {
         let request = self.request(wire::AdvanceRetentionFloorRequest {
             database: self.target.name.clone(),
             database_id: Bytes::copy_from_slice(&self.target.id),
-            writer_epoch: self.target.writer_epoch,
             floor: Some(through),
         });
         let reply = self.admin.advance_retention_floor(request).await?.into_inner();

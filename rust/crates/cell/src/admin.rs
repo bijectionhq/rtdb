@@ -42,8 +42,6 @@ pub enum Request {
     /// has moved. A quarantined database has no writer to suspend, and `ReadQuarantine` answers its epoch.
     /// `holds_read_after_quarantine` is the `digest` that `ReadQuarantine` answered before the holds were read. A quarantined
     /// database is dropped only by an order that names it, and an order that names one where none stands is refused.
-    /// `lost_keepers` is needed only when a stamp hides the database, has its receipt, and lost the keepers of its segment. It is
-    /// judged as in `DeclareLoss`. A drop that does not need it does not look at it.
     /// `owed_counters_abandoned` gives up the owner counters that the database still owes. Without it the drop is refused while
     /// one is owed.
     Drop {
@@ -52,8 +50,6 @@ pub enum Request {
         statement: rtdb_cell_registers::records::DropStatement,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         holds_read_after_quarantine: Option<[u8; 32]>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        lost_keepers: Option<LostKeepers>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         owed_counters_abandoned: bool,
     },
@@ -113,8 +109,6 @@ pub enum Request {
         statement: String,
         confirmed: bool,
         retry_key: [u8; 32],
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        custody_edep: Option<u64>,
     },
     /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left. Answers `Routed`.
     Route { name: String, pool: Pool },
@@ -288,17 +282,6 @@ impl From<FounderAuthority> for Reply {
     }
 }
 
-/// The operator's statement that the keepers of a hidden stamp's segment are lost, with the fields of
-/// [`Request::DeclareLoss`] that name one segment.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LostKeepers {
-    pub keepers: Vec<String>,
-    pub terminated: Vec<String>,
-    pub statement: String,
-    pub confirmed: bool,
-}
-
 /// The pool-signer entry of a pool's published grant root set: its cell, pool, activation version and key
 /// (base64 DER SubjectPublicKeyInfo), as a standalone installation's binding names it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -428,14 +411,11 @@ mod tests {
         }));
     }
     #[test]
-    fn declare_loss_accepts_present_zero_and_rejects_the_retired_object() {
+    fn declare_loss_accepts_the_keeper_statement() {
         let key = serde_json::to_string(&[7u8; 32]).unwrap();
         let request = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":[],"terminated":[],"statement":"","confirmed":true,"retry_key":{key}"#);
         let decode = |field| serde_json::from_str::<Request>(&format!("{request}{field}}}"));
-        assert!(matches!(decode(r#","custody_edep":0"#).unwrap(), Request::DeclareLoss { custody_edep: Some(0), .. }));
-        assert!(matches!(decode("").unwrap(), Request::DeclareLoss { custody_edep: None, .. }));
-        assert!(decode(r#","edep_stamp":{"c":0,"entries":[]}"#).is_err());
-        assert!(decode(r#","custody_edep":-1"#).is_err());
+        assert!(matches!(decode("").unwrap(), Request::DeclareLoss { .. }));
     }
 
     #[test]

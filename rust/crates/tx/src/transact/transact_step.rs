@@ -165,14 +165,6 @@ pub(super) fn entry_count(owes_rows: bool) -> usize {
     if owes_rows { 2 } else { 1 }
 }
 
-/// The entries with a custody dependency.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out as int == if custody { once_or_twice(owes_rows) } else { 0 },
-))]
-pub(super) fn custody_count(custody: bool, owes_rows: bool) -> usize {
-    if custody { entry_count(owes_rows) } else { 0 }
-}
-
 /// The erases that an entry resolves. The entry that names the last rows resolves its erase once more.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out as int == capped(resolved + if owes_rows { 1int } else { 0int }),

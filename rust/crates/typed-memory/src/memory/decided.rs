@@ -52,16 +52,11 @@ impl Identity {
     }
 
     /// The one composition of a fingerprint, for a live request, its resend and a record alike.
-    pub(super) fn fingerprint(&self, cover: Option<u64>) -> Result<Digest, Refusal> {
+    pub(super) fn fingerprint(&self) -> Result<Digest, Refusal> {
         let mut writer = Sha256Writer::new(Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v3\0"));
         bincode::serialize_into(&mut writer, &(&self.database_id, &self.retry_key, &self.within, &self.fence_lineage, &self.parts))
             .map_err(|_| Refusal::EvidenceUnavailable)?;
-        let base: Digest = writer.finalize();
-        Ok(match cover {
-            Some(cover) => Sha256::new_with_prefix(b"rtdb.memory/custody-edep/v1\0")
-                .chain_update(base).chain_update(cover.to_be_bytes()).finalize().into(),
-            None => base,
-        })
+        Ok(writer.finalize())
     }
 }
 
@@ -72,8 +67,6 @@ pub struct DecidedSubmit {
     pub(super) predecessor: Ancestry,
     pub(super) principal: Digest,
     pub(super) request: Identity,
-    /// The custody position the request named, which the fingerprint binds and an applied write raises.
-    pub(super) cover: Option<u64>,
     pub(super) fingerprint: Digest,
     pub(super) recorded: Recorded,
     /// What it wrote: an applied arm's writes, or the bounds a refusal reclaimed.
@@ -88,7 +81,7 @@ pub struct DecidedSubmit {
 
 impl DecidedSubmit {
     pub(super) fn of(
-        predecessor: Ancestry, principal: Digest, request: &Submit, identity: Identity, cover: Option<u64>, head: Head,
+        predecessor: Ancestry, principal: Digest, request: &Submit, identity: Identity, head: Head,
         prepared: PreparedBatch, mut units: BTreeSet<KeyId>, folded: Folded,
     ) -> Result<Self, Refusal> {
         units.extend(request.denied_units(prepared.outcome()).iter().map(|unit| KeyId::of(unit)));
@@ -106,7 +99,7 @@ impl DecidedSubmit {
             BatchOutcome::Refused(cause) => (Recorded::Refused { head, cause }, reclaimed, ArmEffects::default()),
         };
         let mut decided = Self {
-            predecessor, principal, request: identity, cover, fingerprint, recorded, writes, arm, units, folded, withheld: false,
+            predecessor, principal, request: identity, fingerprint, recorded, writes, arm, units, folded, withheld: false,
         };
         decided.withheld = decided.erases() && !Evidence::from(decided.recorded.clone()).acknowledges_only(request);
         Ok(decided)
@@ -121,22 +114,6 @@ impl DecidedSubmit {
     pub fn retry_key(&self) -> &RetryIdentity { &self.request.retry_key }
 
     pub fn fingerprint(&self) -> &Digest { &self.fingerprint }
-
-    /// The custody position bound by the submitted fingerprint. An observed zero is distinct from no observation.
-    pub fn custody_cover(&self) -> Option<u64> { self.cover }
-
-    /// A metadata-only applied decision may carry a host obligation even
-    /// though it publishes no data dependency. The host need only retain
-    /// this residual alongside its own lifecycle records.
-    pub fn receipt_only_cover(&self) -> Option<u64> {
-        decided_w29_step::residual_cover(self.applied(), self.stamps_state(), self.cover)
-    }
-
-    fn stamps_state(&self) -> bool {
-        self.erases() || self.applied_writes().iter().any(|write| {
-            matches!(write, Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::InstantSeries(_))
-        })
-    }
 
     fn receipt_key(&self) -> RetryIdentity { rtdb_typed_model::submit::receipt_key(&self.principal, &self.request.retry_key) }
 
@@ -187,7 +164,7 @@ impl DecidedSubmit {
         let recorded = self.recorded.checkpoint_bytes().map_err(|_| invalid())?;
         snapshot_write!(&mut out, (
             self.predecessor.0, self.principal, self.request.database_id, self.request.retry_key.as_bytes(), window,
-            &self.request.fence_lineage, &self.request.parts, self.cover, self.fingerprint,
+            &self.request.fence_lineage, &self.request.parts, self.fingerprint,
         ));
         snapshot_write!(&mut out, (recorded, &self.writes, &self.arm, &self.units, &self.folded.tables, self.folded.any, self.withheld));
         Ok(out)
@@ -202,8 +179,8 @@ impl DecidedSubmit {
             return Err(super::snapshot::other_format("another form of a decided submission", "form v7 of a decided submission"));
         }
         let input = &mut input;
-        let (predecessor, principal, database_id, retry_key, window, fence_lineage, parts, cover, fingerprint):
-            (Digest, Digest, [u8; 32], Vec<u8>, Option<Window>, _, Commitments, Option<u64>, Digest) = snapshot_read!(input);
+        let (predecessor, principal, database_id, retry_key, window, fence_lineage, parts, fingerprint):
+            (Digest, Digest, [u8; 32], Vec<u8>, Option<Window>, _, Commitments, Digest) = snapshot_read!(input);
         let (recorded, writes, arm, units, tables, any, withheld):
             (Vec<u8>, Vec<Write>, ArmEffects, BTreeSet<KeyId>, BTreeSet<[u8; 16]>, bool, bool) = snapshot_read!(input);
         if !input.is_empty() { return Err(invalid()); }
@@ -211,7 +188,7 @@ impl DecidedSubmit {
         let decided = Self {
             predecessor: Ancestry(predecessor), principal,
             request: Identity { database_id, retry_key: RetryIdentity::decode_ledger_bytes(&retry_key)?, within, fence_lineage, parts },
-            cover, fingerprint,
+            fingerprint,
             recorded: Recorded::from_checkpoint_bytes(&recorded).map_err(|_| invalid())?,
             writes, arm, units, folded: Folded { tables, any }, withheld,
         };
@@ -228,7 +205,7 @@ impl DecidedSubmit {
 
     fn coherent(&self) -> bool {
         let head = self.head();
-        let fp_ok = self.request.fingerprint(self.cover).is_ok_and(|fingerprint| fingerprint == self.fingerprint);
+        let fp_ok = self.request.fingerprint().is_ok_and(|fingerprint| fingerprint == self.fingerprint);
         decided_step::decided_coherent(
             head.time.is_some(), head.cut.through.0, head.cut.log.bytes() == self.request.database_id,
             fp_ok, self.withheld, self.erases(), self.payload_coherent(),
@@ -344,7 +321,7 @@ impl MemoryDatabase {
         }
         family.record(self.timed_cut(position.0, state), decided.arm.erase_requested, erasures, own_closed.clone(), reached,
             std::mem::take(&mut effects.kept_totals),
-            decided.cover).map_err(|_| Refusal::EvidenceUnavailable)?;
+        ).map_err(|_| Refusal::EvidenceUnavailable)?;
         Ok(own_closed)
     }
 
@@ -355,7 +332,6 @@ impl MemoryDatabase {
         let head = decided.head();
         let position = head.cut.through;
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
-        state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, decided.stamps_state());
         let erasures = decided.own_erasures();
         let own_closed = match erasures {
             Some(erasures) => self.record_erase(decided, &state, &mut effects, family, erasures)?,

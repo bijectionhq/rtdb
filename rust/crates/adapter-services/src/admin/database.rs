@@ -6,6 +6,7 @@ use tonic::Status;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DatabaseAdminAction<'a> {
+    Status { database: Db },
     Create {
         name: &'a str,
     },

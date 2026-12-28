@@ -165,17 +165,6 @@ pub(super) fn head_stands(expected: Option<u64>, head: u64) -> bool {
     }
 }
 
-/// Whether a cut of the log states its position, and a time only behind the first record.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (position is Some && (timed ==> position->0 > 0)),
-))]
-pub(super) fn log_cut_told(position: Option<u64>, timed: bool) -> bool {
-    match position {
-        Some(position) => position != 0 || !timed,
-        None => false,
-    }
-}
-
 /// Whether none of these parts is there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> forall|i: int| 0 <= i < parts@.len() ==> !(#[trigger] parts@[i]),

@@ -622,17 +622,18 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 It registers the five admitted adapter services together and owns charged tonic dispatch.
 Its request codec takes a decoding function from the service that owns the request policy.
 `rtdb-adapter-services::data` serves `rtdb.v1` through placed database ports and pool routing.
-`rtdb-adapter-services::cell::service` and `rtdb-adapter-services::admin` serve `rtdb.admin.v1.Admin` through cell ports with constructor-injected collaborators.
+The admin adapter serves the database lifecycle on the pool listener.
+The cell service handles directory reads on the authenticated peer port.
 `rtdb-adapter-services::cell` owns the cell routes that the verbs drive and the host constructs.
 `rtdb-adapter-services::ingress::RoutedIngress` is the cell ingress: it finds the pool of the database that a client RPC names, authorizes that pool, or the one that the RPC names itself, against the client certificate and forwards the RPC over a connection of `rtdb-cell-ingress::pool_connections`, which picks the member and dials it.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
-`rtdb-adapter-api` generates and owns the `rtdb.v1`, `rtdb.admin.observation.v1`, `rtdb.peer.directory.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
+`rtdb-adapter-api` generates and owns the `rtdb.v1`, `rtdb.peer.observation.v1`, `rtdb.peer.directory.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
 `rtdb-client` answers `rtdb-client-api::Database` over `rtdb.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds, the interests that share one, retries, Arrow scans and the orders of `rtdb.admin.v1`.
 It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, from `rtdb-trust` the capability header, the narrowing of a chain and the names of rights and orders, and from `rtdb-identity` the authority that certifies the writers of a cell.
 It opens its channels with `rtdb-outbound::grpc` over the `rtdb-net` network that its host gives it, so a simulated network carries it as a socket does.
 Its module `evidence` is the one judge of a cell's evidence for another repository, which names neither `rtdb-history` nor `rtdb-identity`.
 Control alone serves `Operator` and data nodes receive its internal maintenance calls on the peer plane.
-The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
+The public services import their domain messages from rust/proto/v1/ and rust/proto/admin/.
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.
 Its client-side row codec writes self-contained Arrow IPC streams directly with `rtdb_arrow_ipc::writer::StreamWriter`.
 The adapter server reuses the same codec for typed row pages.

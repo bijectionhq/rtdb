@@ -18,18 +18,27 @@ message NamedDatabase {
   rtdb.v1.sql.Basis basis = 2;
   // The database id confirmed by CreateDatabase or ForkDatabase.
   bytes database_id = 3;
-  ServingScope scope = 4;
-}
-message ScopeRef {
-  bytes database_id = 1;
-  uint64 writer_epoch = 2;
 }
 
-message ServingScope {
-  ScopeRef ref = 1;
-  string pool = 2;
-  string cell = 3;
+message DatabaseStatusRequest {
+  bytes database_id = 1;
 }
+
+// A database's lifecycle state, independent of placement and log history.
+message DatabaseStatus {
+  bytes database_id = 1;
+  enum State {
+    UNSPECIFIED = 0;
+    SERVING = 1;
+    SUSPENDING = 2;
+    SUSPENDED = 3;
+    RESUMING = 4;
+    QUARANTINED = 5;
+    ENDED = 6;
+  }
+  State state = 2;
+}
+
 // A version of one database, with the time of its data. The position is required, also when it is zero.
 message Cut {
   bytes database_id = 1;
@@ -53,10 +62,9 @@ message SuspendDatabaseRequest {
   // The pool selects the writer once under the retry key.
   bytes database_id = 2;
 }
-// One suspension, for good: no other one has the same scope and retry key.
+// Return the opaque token unchanged on resume or delete.
 message Suspension {
-  // The writer epoch that was stopped. DeleteDatabaseRequest.writer_epoch names it.
-  ServingScope scope = 1;
+  bytes token = 1;
   // The retry key of the SuspendDatabase that began it.
   bytes retry_key = 2;
   // The head that it fixed. No commit but an erase lies behind it.
@@ -71,9 +79,7 @@ message ResumeDatabaseRequest {
   Cut expected_head = 3;
 }
 message ResumedDatabase {
-  // The database under the epoch that the resume admitted.
-  ServingScope scope = 1;
-  // The head that this epoch starts from.
+  bytes database_id = 1;
   Cut head = 2;
 }
 message RestoreDatabaseRequest {
@@ -93,8 +99,7 @@ message RestoreDatabaseRequest {
   Cut expected_head = 7;
 }
 message RestoredDatabase {
-  // Where the database is served after the restore.
-  ServingScope scope = 1;
+  bytes database_id = 1;
   // What the restore undid. Absent for a restore to the head.
   message Rewind {
     // The last version visible after the restore.
@@ -110,9 +115,7 @@ message DeleteDatabaseRequest {
   string name = 1;
   // Required. A retry keeps the statement the first call recorded.
   rtdb.disposal.v1.DropStatement statement = 2;
-  // Required: the writer epoch that SuspendDatabase stopped before the owner decided. A call without it is
-  // refused `rtdb.cell/drop-writer`. The drop is refused if the epoch has moved.
-  uint64 writer_epoch = 3;
+  bytes suspension_token = 3;
   // Gives up the owner counters that the database still owes. Without it the call is refused while one is owed. The
   // Dropped in the proof tells how many were lost.
   bool owed_counters_abandoned = 4;
@@ -120,8 +123,7 @@ message DeleteDatabaseRequest {
 message ErasureProof {
   // The name that the deleted database had.
   string name = 1;
-  // The encoded rtdb.adapter.v1.Dropped: the dropped database id and unreadable_by_micros, read from the record the
-  // database's drop wrote. A retry answers the same bytes. It is RTDB's record, not a signature.
+  // Opaque record of the database deletion and its deadline.
   bytes proof = 2;
   // The legal deadline by which the database's data is unreadable: the keepers' witnessed time the drop was admitted
   // plus the legal erasure bound of 30 days, as Dropped.unreadable_by_micros.

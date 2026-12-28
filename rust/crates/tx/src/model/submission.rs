@@ -32,7 +32,6 @@ pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub(crate) span: Option<Span>,
     pub submit: rtdb_typed_model::submit::Submit,
-    pub(crate) custody_edep: Option<u64>,
     /// What the commitment this submission's recorded decision signs binds besides the outcome. The writer draws its salt and
     /// the request digest covers the wire request, so the canonical bytes and every comparison of two requests leave it out.
     pub(crate) decision: Option<rtdb_typed_model::submit::decision::Binding>,
@@ -128,7 +127,6 @@ impl AdapterSubmission {
 
     pub closed spec fn marked(self, append: rtdb_tx_contract::adapter::AppendMark) -> Self { Self { append, ..self } }
 
-    pub closed spec fn covered(self, cover: Option<u64>) -> Self { Self { custody_edep: cover, ..self } }
 
     pub closed spec fn fenced(self, fences: FencePremises) -> Self { Self { fences, ..self } }
 
@@ -155,7 +153,6 @@ impl AdapterSubmission {
 
     pub closed spec fn live_until(self) -> Option<Timestamp> { self.publication_live_until }
 
-    pub closed spec fn cover(self) -> Option<u64> { self.custody_edep }
 
 }
 
@@ -235,15 +232,6 @@ impl GuardedWrite {
         self
     }
 
-    /// The custody dependency that the request names for what it writes.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match self.adapter { Some(held) => held.cover(), None => None }))]
-    pub fn custody_edep(&self) -> Option<u64> {
-        match &self.adapter {
-            Some(adapter) => adapter.custody_edep,
-            None => None,
-        }
-    }
-
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.worked(work)), None => None }),
     ))]
@@ -276,19 +264,6 @@ impl GuardedWrite {
             None => None,
         };
         self
-    }
-
-    /// Binds an admitted structured stamp to a typed decision and its canonical retries.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> self.adapter is Some,
-        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.covered(cover))),
-    ))]
-    pub fn with_custody_edep(mut self, cover: Option<u64>) -> std::result::Result<Self, Untyped> {
-        self.adapter = match self.adapter {
-            Some(held) => Some(AdapterSubmission { custody_edep: cover, ..held }),
-            None => return Err(Untyped),
-        };
-        Ok(self)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

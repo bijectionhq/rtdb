@@ -850,7 +850,7 @@ Null, empty, oversized and out-of-family destinations admit no member.
 Distinct admitted destinations across all selectors form the place set before data matching, ranking, aggregation or pagination.
 The reader opens the membership section at the data cut and applies the same reader scope independently to the membership table.
 Before opening the registry posting section, the reader records its admitted dependency at the pinned cut.
-A refusal carries the examined registry observation and its joined `custody_edep`, including when the section open itself refuses.
+A refusal carries the examined registry observation, including when the section open itself refuses.
 For a bitemporal membership table, the reader selects the explicit valid instant or window, defaulting to the admitted cut's instant.
 The membership table can express validity with its valid timeline and requires a definition without row expiry.
 An index-served answer binds each selector's membership section, generation, ordered interval, destination column and fixed valid window alongside its data dependency.

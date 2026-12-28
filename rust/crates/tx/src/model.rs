@@ -174,14 +174,6 @@ impl AnswerFloor {
 
 pub(crate) type OpenedWitness = rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>;
 
-/// Bind the client cover without changing the fingerprint of an unstamped order.
-pub fn bind_custody_edep_fingerprint(base: Digest, cover: Option<u64>) -> Digest {
-    if !model_step::should_bind_fingerprint(cover.is_some()) { return base; }
-    let Some(cover) = cover else { return base; };
-    Sha256::new_with_prefix(b"rtdb.data.v1/custody-edep\0")
-        .chain_update(base).chain_update(cover.to_be_bytes()).finalize().into()
-}
-
 impl GuardedWrite {
 
     pub fn fence_read_count(&self) -> Option<(FenceNamespace, u64)> {

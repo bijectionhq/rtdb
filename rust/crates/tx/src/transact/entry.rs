@@ -18,7 +18,6 @@ use rtdb_typed_model::instant::Edit;
 use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::{Addresses, DbHead, FenceEdits, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
-    history::custody_edep::{CustodyEdep, EdepHeadRestore},
     scoped_hold::{ExpiresAt, HoldFloor, HoldRequest, PublicationRow, WrittenAt, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
@@ -49,7 +48,6 @@ pub struct Metadata {
     set_globals: Option<SetGlobals>,
     instant_series: Option<InstantSeriesDelta>,
     owner_counter_edit: Option<OwnerCounterEdit>,
-    custody_edep: Option<CustodyEdep>,
 }
 
 /// The scoped hold a transaction takes or releases: `floor` is the history floor when it was decided, which bounds
@@ -73,7 +71,6 @@ impl Metadata {
         entry_step::metadata_has_stored_edits(
             self.has_non_staging_edits(),
             self.staging.is_some(),
-            self.custody_edep.is_some(),
         )
     }
 
@@ -86,12 +83,6 @@ impl Metadata {
             self.instant_series.is_some(),
             self.owner_counter_edit.is_some(),
         )
-    }
-
-    pub(super) fn set_custody_edep(&mut self, cover: Option<u64>, effects: &[Effect]) {
-        self.custody_edep = cover
-            .filter(|_| entry_step::custody_edep_applicable(writes_edep(effects), self.instant_edits().is_empty()))
-            .map(CustodyEdep);
     }
 
     pub fn owner_counter_edit(&self) -> Option<&OwnerCounterEdit> { self.owner_counter_edit.as_ref() }
@@ -191,9 +182,6 @@ impl Metadata {
         if let Some(edit) = entry_step::home_counter(counter, HOME_OWNER).map_err(|()| invalid_record())? {
             head = head.with_owner_counter_edit(edit)?;
         }
-        if let Some(stamp) = &self.custody_edep {
-            head = head.with_custody_edep(stamp)?;
-        }
         Ok(head)
     }
 
@@ -210,7 +198,6 @@ impl Metadata {
             set_globals: self.set_globals.clone(),
             instant_series: self.instant_series.clone(),
             owner_counter_edit: self.owner_counter_edit.clone(),
-            custody_edep: self.custody_edep.clone(),
             text_erase: None,
             text_writes: None,
             row_addresses: None,
@@ -224,9 +211,6 @@ impl Metadata {
     /// `None` when it changes nothing. Its definitions are their owner's section; a record does not
     /// carry the history floor its definitions were decided over, so their section records the least timestamp.
     pub(super) fn message(&self) -> Result<Option<proto::TransactionMetadata>> {
-        if self.custody_edep.is_some() {
-            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Owner metadata requires its transaction entry or owner share"));
-        }
         if !self.has_stored_edits() {
             return Ok(None);
         }
@@ -258,9 +242,6 @@ impl Metadata {
         digest.update(b"rtdb/submit-metadata/v1\0");
         digest.update((metadata.len() as u64).to_be_bytes());
         digest.update(metadata);
-        if let Some(stamp) = &self.custody_edep {
-            digest.update(owner_section(stamp)?.encode_to_vec());
-        }
         Ok(Some(digest.finalize().into()))
     }
 
@@ -285,7 +266,6 @@ impl Metadata {
             set_globals: message.set_globals.map(owner_section_of).transpose()?,
             instant_series: message.instant_series.map(owner_section_of).transpose()?,
             owner_counter_edit: message.owner_counter_edit.map(owner_section_of).transpose()?,
-            custody_edep: None,
         };
         if metadata.is_empty() {
             return Err(family::invalid("A record's metadata message changes nothing"));
@@ -369,7 +349,6 @@ pub struct MetadataSections {
     set_globals: Option<SetGlobals>,
     instant_series: Option<InstantSeriesDelta>,
     owner_counter_edit: Option<OwnerCounterEdit>,
-    custody_edep: Option<CustodyEdep>,
     pub(super) text_erase: Option<TextEraseCorrections>,
     pub(super) text_writes: Option<TextWriteUpdates>,
     /// The payload-free addresses of the row events it wrote (SHARD-v2 R61), authored only by a database of shards.
@@ -398,7 +377,6 @@ impl MetadataSections {
             set_globals: self.set_globals.clone(),
             instant_series: self.instant_series.clone(),
             owner_counter_edit: self.owner_counter_edit.clone(),
-            custody_edep: self.custody_edep.clone(),
         })
     }
 
@@ -414,7 +392,6 @@ impl MetadataSections {
 
     fn encode_aux_sections(&self, sections: &mut Vec<Section>) -> Result<()> {
         if let Some(edit) = &self.owner_counter_edit { sections.push(Framed::encode(edit)?); }
-        if let Some(stamp) = &self.custody_edep { sections.push(Framed::encode(stamp)?); }
         if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?); }
         if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?); }
         if let Some(addresses) = &self.row_addresses { sections.push(Framed::encode(addresses)?); }
@@ -437,19 +414,12 @@ impl MetadataSections {
             set_globals: entry.decode_section()?,
             instant_series: entry.decode_section()?,
             owner_counter_edit: entry.decode_section()?,
-            custody_edep: entry.decode_section()?,
             text_erase: entry.decode_section()?,
             text_writes: entry.decode_section()?,
             row_addresses: entry.decode_section()?,
             routed: false,
         })
     }
-}
-
-fn writes_edep(effects: &[Effect]) -> bool {
-    effects.iter().any(|effect| {
-        effect.written_table().is_some() || effect.is_erase()
-    })
 }
 
 impl ResolvedTransact {
@@ -524,35 +494,6 @@ impl ResolvedTransact {
                 || self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()))
     }
 
-    pub fn custody_edep(&self) -> Option<u64> {
-        self.metadata.custody_edep.map(|section| section.0)
-    }
-
-    pub(super) fn check_custody_edep_binding(&self) -> Result<()> {
-        let admitted = self.request.as_ref().map(super::RecordedRequest::custody_edep).transpose()?.flatten();
-        let expected = admitted.filter(|_| (writes_edep(&self.effects) || !self.metadata.instant_edits().is_empty()) && !matches!(self.receipt.outcome, super::Outcome::Refused { .. }));
-        if self.custody_edep() != expected {
-            return Err(invalid_record());
-        }
-        Ok(())
-    }
-
-    pub(super) fn check_custody_edep(&self) -> Result<()> {
-        let own_order = self.receipt_namespace == Some(crate::request::resolution_namespace());
-        let valid = entry_step::custody_edep_valid(
-            self.custody_edep().is_some(),
-            writes_edep(&self.effects),
-            self.metadata.instant_edits().is_empty(),
-            matches!(self.receipt.outcome, super::Outcome::Refused { .. }),
-            self.adapter_frame.is_some(),
-            own_order,
-        );
-        if !valid {
-            return Err(invalid_record());
-        }
-        Ok(())
-    }
-
 }
 
 impl ResolvedTransact {
@@ -607,9 +548,6 @@ impl TransactionRecord {
         tx.check_owner_sections()?;
         let mut sections = Vec::new();
         let mut record = tx.clone();
-        if let Some(stamp) = record.metadata.custody_edep.take() {
-            sections.push(Framed::encode(&stamp)?);
-        }
         if let Some(binding) = record.receipt.decision.take() {
             sections.push(Framed::encode(&DecisionBinding(binding.to_bytes()))?);
         }
@@ -626,7 +564,6 @@ impl TransactionRecord {
             Anomaly::from_code(crate::errors::CARRIED_INVALID, "A carried payload must be one resolved transaction")
         })?;
         let entry = Entry::new(carried.sections.to_vec())?;
-        tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));
         if let Some(section) = carried.sections.iter().find(|section| {
             !SectionFamily::of(section.family()).is_some_and(SectionFamily::stands_beside_payload)
@@ -634,8 +571,6 @@ impl TransactionRecord {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
                 format!("Unknown section {} beside a carried transaction", section.family())));
         }
-        tx.check_custody_edep()?;
-        tx.check_custody_edep_binding()?;
         tx.check_owner_sections()?;
         Ok(Self::Tx(tx))
     }
@@ -685,9 +620,6 @@ impl EntryBatch {
 
     fn check_no_orphan_qualifiers(entry: &Entry) -> Result<()> {
         let orphan = entry_step::orphan_qualifier_without_batch(
-            entry.section(CustodyEdep::NAME).is_some(),
-            entry.section(rtdb_history::lineage::Restored::NAME).is_some(),
-            entry.section(EdepHeadRestore::NAME).is_some(),
             entry.section(InstantSeriesDelta::NAME).is_some(),
             entry.section(OwnerCounterEdit::NAME).is_some(),
             entry.section(DecisionBinding::NAME).is_some(),
@@ -710,8 +642,6 @@ impl EntryBatch {
         }
         tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));
         tx.check_owner_sections()?;
-        tx.check_custody_edep()?;
-        tx.check_custody_edep_binding()?;
         tx.appended = Some(sections);
         Ok(tx)
     }

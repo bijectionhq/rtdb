@@ -165,18 +165,18 @@ impl Seats {
         use crate::lifecycle::acts::BirthPlan;
         let Bearing { db, plan, terms, .. } = bearing;
         match plan {
-            BirthPlan::Created { window, custody_edep, .. } => {
-                let cold = RootImage::empty_birth(*window, terms)?.with_birth_custody_edep(*custody_edep)?;
+            BirthPlan::Created { window, .. } => {
+                let cold = RootImage::empty_birth(*window, terms)?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
                 Ok(cold)
             }
-            BirthPlan::Forked { parent, cut_position, window, custody_edep } => {
-                self.fork_root(parent.db(), db, *cut_position, *window, *custody_edep, terms).await
+            BirthPlan::Forked { parent, cut_position, window } => {
+                self.fork_root(parent.db(), db, *cut_position, *window, terms).await
             }
-            BirthPlan::LossSuccessor { lost, evidence, custody_edep, .. } =>
-                self.loss_successor_root(lost.db(), db, evidence, *custody_edep, terms).await,
+            BirthPlan::LossSuccessor { lost, evidence, .. } =>
+                self.loss_successor_root(lost.db(), db, evidence, terms).await,
         }
     }
 

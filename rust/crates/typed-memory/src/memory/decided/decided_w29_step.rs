@@ -15,16 +15,7 @@ pub open spec fn follows(last: Option<i64>, time: i64) -> bool {
     last is None || last->Some_0 < time
 }
 
-pub open spec fn residual(applied: bool, stamps: bool, cover: Option<u64>) -> Option<u64> {
-    if applied && !stamps { cover } else { None }
-}
 
-}
-
-/// The custody position that an applied decision leaves to its host when it stamps no state.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == residual(applied, stamps, cover)))]
-pub(super) fn residual_cover(applied: bool, stamps: bool, cover: Option<u64>) -> Option<u64> {
-    if applied && !stamps { cover } else { None }
 }
 
 /// Whether the time of a decision does not come after the last time of its log.

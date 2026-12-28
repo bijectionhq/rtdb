@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package rtdb.v1.tables;
 
-import "v1/evidence.proto";
 import "v1/outcome.proto";
 import "v1/types.proto";
 
@@ -55,14 +54,6 @@ message EraseStatusRequest {
   bytes erasure = 2;
   // The database's current name, which routes the call; the id in the body must be its id.
   string database = 3;
-  // Required.
-  oneof bound {
-    // The writer epoch the call is bound to. It must match the current writer epoch: a retired epoch is refused Gone and
-    // any other mismatch WriterEpochStale.
-    uint64 writer_epoch = 4;
-    // The call stands under the database's own authority, whichever writer serves it. It wakes a suspended database.
-    Empty any_epoch = 5;
-  }
 }
 
 // The pool attests the erase commit time and whether key destruction is proved.
@@ -85,70 +76,8 @@ message EraseStatusReply {
     ErasureCertificate certificate = 9;
     Refusal refusal = 3;
   }
-  // Signed births from the requested database to the issuer, nearest first.
-  repeated ReadCutEvidence issuer_lineage = 7;
-}
-
-// Current recovery evidence for the exact database and writer generation.
-// The caller supplies a fresh 32-byte challenge for each dispatch decision.
-message ReadRecoveryCertificateRequest {
-  bytes database_id = 1;
-  string database = 2;
-  uint64 expected_writer_epoch = 3;
-  bytes challenge = 4;
-}
-
-message ReadRecoveryCertificateReply {
-  oneof outcome {
-    RecoveryCertificateRead certificate = 1;
-    // Current authority affirmatively found no eligible certificate.
-    Empty no_recovery_certificate = 2;
-    // Recovery is disabled or current authoritative evidence is unavailable.
-    Empty recovery_certificate_unavailable = 3;
-    // Required authenticated evidence failed to open or disagreed.
-    Empty recovery_certificate_integrity = 4;
-    Refusal refusal = 5;
-  }
-}
-
-message RecoveryCertificateRead {
-  bytes sealed_certificate = 1;
-  RecoveryCertifiedHead certified_head = 2;
-  RecoveryFamilyHead checked_family_head = 3;
-  sint64 witnessed_now_micros = 4;
-  uint64 route_generation = 5;
-  // COSE_Sign1 by the current pool slot under the RecoveryCertificateRead domain.
-  bytes seal = 6;
-}
-
-message RecoveryCertifiedHead {
-  // The inclusive logical version and authenticated time on this database's history line.
-  Cut cut = 1;
-  uint64 writer_epoch = 2;
-  string storage_domain = 3;
-  bytes founder_id = 4;
-  string retention_class = 5;
-  uint64 format_epoch = 6;
-  sint64 bucket_start_micros = 7;
-  sint64 bucket_end_micros = 8;
-  sint64 bucket_expires_at_micros = 9;
-  // Exactly two distinct regions in ascending order.
-  repeated RecoveryCertificateRegionalKey regional_keys = 10;
-  uint64 escrow_generation = 11;
-  RecoveryFamilyHead certified_family_head = 12;
-  // Exact physical keeper position covered by the signed inventory.
-  uint64 covered_log_position = 13;
-  sint64 bucket_time_micros = 14;
-}
-
-message RecoveryCertificateRegionalKey {
-  string region = 1;
-  uint64 generation = 2;
-}
-
-message RecoveryFamilyHead {
-  uint64 revision = 1;
-  bytes digest = 2;
+  // Opaque evidence of the path to the erase issuer.
+  repeated bytes issuer_lineage = 7;
 }
 
 message HeadQuery {
@@ -168,7 +97,7 @@ message HeadQuery {
 //
 // The caller must also be in the audience of each database it names. Only a
 // chain under a root that the pool's configuration lists in censusClientRoots
-// needs no place there. TableStorageTotals, RetainedFloor and RestorableFloors ask
+// needs no place there. TableStorageTotals and RetainedFloor ask
 // the same. A database outside the audience is refused with
 // Unauthorized{outside_footprint_audience}, as one that does not exist is.
 // RetainedFootprint and TableStorageTotals never leave such a database out: each
@@ -183,7 +112,7 @@ message HeadQuery {
 // with InvalidRequest to a caller that holds the right and Unauthorized to one
 // that does not. More than 1024 entries or a repeated id refuse the call with
 // INVALID_ARGUMENT before any of this.
-// TableStorageTotals, RetainedFloor and RestorableFloors judge the right before the
+// TableStorageTotals and RetainedFloor judge the right before the
 // ids as well: a caller without it gets Unauthorized whatever id it sends. To a
 // caller that holds it they refuse a malformed id with INVALID_ARGUMENT.
 // The all-zero id counts as malformed in all four.
@@ -235,89 +164,6 @@ message RetainedFootprintReply {
   }
 }
 
-// RestorableFloors. Unary, with no rows or database route, admitted as
-// RetainedFootprint is (a footprint capability or permission to read the
-// database's head). It never wakes, attaches, or resumes a database.
-// The restorable floor of every writer incarnation of the database, read in
-// one head observation, so a reader keys its records by incarnation and never
-// pairs restore records with incarnations itself. An incarnation is the
-// database's birth or an in-place restore, which opens a new one at its
-// marker and retires the one before it.
-//   - The live incarnation's floor is the database's restorable floor F, the
-//     restore chain's end.
-//   - A retired incarnation's floor is F where F lies at or below the cap of
-//     the restore that retired it, otherwise that cap.
-//   - An incarnation not listed was retired below F: all of it is below the
-//     floor.
-// Every floor is lowered to the lowest birth cut of the database's linked fork
-// children: a restore may promote one in the database's place (its own
-// descendants hold only what it holds of the database). Nothing below an
-// incarnation's floor can come back. Refuses Gone or Moved as
-// RetainedFootprint does, and LimitExceeded{BATCH_SIZE} past 1024
-// incarnations or 1024 promotable descendants.
-
-message RestorableFloorsRequest {
-  bytes database_id = 1;
-}
-
-// One writer incarnation of a database.
-message Incarnation {
-  oneof opened {
-    // The database's birth, until its first in-place restore.
-    Empty birth = 1;
-    // The home LSN of the in-place restore that opened it.
-    uint64 restored_at = 2;
-  }
-}
-
-// The in-place restore that retired an incarnation.
-message Retirement {
-  // The restore record's home LSN, where the next incarnation opened.
-  uint64 marker = 1;
-  // The last version the restore kept.
-  Cut cap = 2;
-  // The version the restore record holds. Omitted when equal to the home LSN.
-  optional uint64 marker_version = 3;
-}
-
-message IncarnationFloor {
-  Incarnation incarnation = 1;
-  // Absent for the live incarnation.
-  Retirement retired = 2;
-  // The lowest cut, in the database's positions, a restore may still
-  // reinstate of the incarnation.
-  Cut floor = 3;
-}
-
-message RestorableFloors {
-  // The head version of the one observation the floors were read in.
-  uint64 head_version = 1;
-  // The database's own restorable floor, the restore chain's end.
-  Cut database_floor = 2;
-  // Newest first: the live incarnation, then each the restore chain retired,
-  // back to the floor or birth.
-  repeated IncarnationFloor incarnations = 3;
-  // The 16-byte ids of every promotable descendant whose birth bounds the
-  // floors, ascending; the database itself is not listed.
-  repeated bytes targets = 4;
-  // The pool signer's COSE_Sign1 seal, domain
-  // RestorableFloors, over CBOR
-  // [activation, cell, pool, digest], where digest is the SHA-256 of the
-  // floors' canonical content: every field but this one, in field order
-  // (rtdb_adapter_api::evidence::floors::restorable_floors_digest). Empty when the
-  // call was not admitted under a capability, whose deployment has no pool
-  // signer.
-  bytes seal = 5;
-}
-
-message RestorableFloorsReply {
-  bytes database_id = 100;
-  oneof outcome {
-    RestorableFloors floors = 1;
-    Refusal refusal = 2;
-  }
-}
-
 // RaiseFloor. Unary. Raises a database's history floor to the batch at a
 // cut: from the raise on, no read below it is served (CutRetired, live and
 // sealed alike), and the history below it, pages, roots and log, is left to
@@ -338,9 +184,6 @@ message AdvanceRetentionFloorRequest {
   // The database's current name, which routes the call; the id in the body
   // must be its id.
   string database = 2;
-  // The writer epoch the call is bound to; absent for a call under the
-  // database's own authority.
-  optional uint64 writer_epoch = 3;
   // The position of the batch the floor is raised to. Required: history below it is given up.
   optional uint64 floor = 4;
 }
@@ -482,8 +325,6 @@ message TableStorageTotals {
   uint64 head_version = 1;
   // The version that the totals hold at. An awake database is read at the durable end of its log.
   Cut cut = 2;
-  // The place of cut in the log. Set only for a parked or suspended database.
-  LogCut log_cut = 3;
   // Every batch after cut is timed at or after this moment, by its census moment and by its commit time.
   // With unknown contents it is only the time of the read.
   sint64 as_of_micros = 4;
@@ -496,10 +337,8 @@ message TableStorageTotals {
 message TableStorageTotalsEntry {
   message HeadChanged {
     uint64 current_head_version = 1;
-    // The version of the recorded cut of the head, and its place in the log.
+    // The version of the recorded cut of the head.
     Cut current_cut = 2;
-    LogCut current_log_cut = 3;
-    SuspensionIdentity held = 4;
   }
   oneof outcome {
     TableStorageTotals totals = 1;

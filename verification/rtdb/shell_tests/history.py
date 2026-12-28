@@ -4212,62 +4212,6 @@ class HistoryShellTests(ShellCase):
             ("let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache), storage.head_codec());\n"
              "        let own: Vec<_> = catalog.tries(table).await?.descriptors().to_vec();",))
 
-    def test_r123_xact_share_mutants(self):
-        for law, original, mutants in (
-            ("R123 the Xact author writes a cover only as an optional framed owner share section",
-             "if let Some(stamp) = record.metadata.custody_edep.take() {",
-             ("if let Some(stamp) = None::<CustodyEdep> {",)),
-            ("R123 the holder and coordinator pair the authenticated cover section before folding",
-             "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;",
-             ("tx.metadata.custody_edep = None;",)),
-            ("R123 the owner applies its share stamp when its transaction folds",
-             "head = head.with_custody_edep(stamp)?;", ("",)),
-            ("PO-1 the two cover schemas are admitted only lazily",
-             "inventory.add_lazy::<crate::history::custody_edep::CustodyEdepHistory>()",
-             ("inventory.add::<crate::history::custody_edep::CustodyEdepHistory>()",)),
-            ("PO-1 an unstamped checkpoint omits the cover register",
-             "if !custody_edep.is_empty() {\n            sections.push(Framed::encode(custody_edep)?);", ("if true {\n            sections.push(Framed::encode(custody_edep)?);",)),
-            ("R123 the register joins the section at the stamped head cut",
-             "self.join_edep_at(self.cut.basis.version(), stamp.0, inventory)",
-             ("self.join_edep_at(Version(1), stamp.0, inventory)",)),
-        ):
-            self.check_rejected_replacements("edep-xact-share", law, original, mutants)
-
-    def test_r123_pinned_cover_mutants(self):
-        for law, original, mutants in (
-            ('CO-EDEP inherited masks carry the original commitments',
-             'join(&mut self.custody_edeps, custody_edeps, further);', ('',)),
-        ):
-            self.check_rejected_replacements("edep-pinned-cover", law, original, mutants)
-
-    def test_owner_edep_binds_restore(self):
-        for law, original, mutant in (
-            ("R103 restore rewinds the owner register to the data cap",
-             "custody_edep.rewind(rtdb_value::coord::Version(position));", ""),
-        ):
-            self.check_rejected_replacements("owner-edep", law, original, (mutant,))
-
-    def test_owner_edep_binds_transaction_and_mask(self):
-        for law, original, mutant in (
-            ("R103 replay requires the section to equal the ordered stamp",
-             "if self.custody_edep() != expected {", "if false {"),
-            ("R103 only an admitted ledger entry contributes its stamp",
-             "erased.record_custody_edep(*issuer.as_bytes(), position, dependency);", ""),
-        ):
-            self.check_rejected_replacements("owner-edep", law, original, (mutant,))
-
-    def test_owner_edep_replies_include_admission_masks_at_the_delivered_cut(self):
-        for law, original, mutants in (
-            ("R103 a read joins the owner value at its cut with the admitted mask",
-             "self.owner.edep_at(cut).into_iter().chain(self.mask_covers())",
-             ("self.owner.edep_at(cut).into_iter()",)),
-            ("R103 the changes page uses the delivered through cut and every admitted mask",
-             "owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied())",
-             ("owners.iter().flat_map(|owner| owner.covers_at(Version(through))).chain(mask_covers.iter().copied())",
-              "owners.iter().flat_map(|owner| owner.covers_at(Version(last)))")),
-        ):
-            self.check_rejected_replacements("owner-edep", law, original, mutants)
-
     def test_placed_sections_leave_ordinary_descriptors_and_admission_frozen(self):
         manifest = RULES / "placed-only-descriptors-frozen.json"
         checks = json.loads(manifest.read_text())["checks"]
@@ -4288,10 +4232,6 @@ class HistoryShellTests(ShellCase):
              "    message Derivation { bytes placed_owner = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::FenceEdits>()",
              "inventory.add::<crate::history::FenceEdits>()", "PO-1 open admission set changed"),
-            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::custody_edep::CustodyEdep>()",
-             "inventory.add::<crate::history::custody_edep::CustodyEdep>()", "PO-1 open admission set changed"),
-            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::custody_edep::CustodyEdepHistory>()",
-             "inventory.add::<crate::history::custody_edep::CustodyEdepHistory>()", "PO-1 open admission set changed"),
         ):
             with self.subTest(path=path, original=original), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)

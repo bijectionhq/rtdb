@@ -309,12 +309,6 @@ pub fn publish_intent(manifest: Digest, tail: Option<&Part>, within: Option<Hist
     digest.finalize().into()
 }
 
-/// The intent a Publish receipt retains: its [`publish_intent`] bound to the request's custody dependency and client admission tag.
-/// A retry is compared against it after the staged parts are released.
-pub fn retained_intent(intent: Digest, custody_edep: Option<u64>) -> Digest {
-    crate::model::bind_custody_edep_fingerprint(intent, custody_edep)
-}
-
 /// A regular typed decision over every part, in manifest order, followed by Publish's own small part.
 /// The caller judges this one submission, so all rows share the time, overlay, unit closure and branch.
 pub fn join<'a>(

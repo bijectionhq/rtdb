@@ -1,5 +1,5 @@
 use prost::{Message, bytes::Bytes};
-use rtdb_adapter_api::{admin::observation::v1::HeadsRequest, v1::tables::HeadQuery};
+use rtdb_adapter_api::{peer::observation::v1::HeadsRequest, v1::tables::HeadQuery};
 
 #[test]
 fn cell_heads_uses_the_data_contract_and_preserves_wire_bytes() {

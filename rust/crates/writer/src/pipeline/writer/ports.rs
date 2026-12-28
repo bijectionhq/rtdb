@@ -30,7 +30,7 @@ use super::*;
 mod ports_step;
 use super::super::flush::{ForkScan, JobCheckpoint, JobRootImage, MaterializedFork, SegmentScan};
 use crate::{
-    ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, RecordedHeadRestore, RecordedRestore, Restored,
+    ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, RecordedRestore, Restored,
     Roll, SeatGrant,
 };
 use rtdb_writer_index::publication::directory::StagedPart;
@@ -114,12 +114,10 @@ pub(super) enum WriterControl {
     PendingLineageMasks(Reply<bool>),
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
-    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
+    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
     ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
-    RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
     RecordedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
     RestoreColdCut {
-        custody_edep: Option<u64>,
         standing: Option<crate::JudgedStanding>,
         log: DatabaseLog,
         to: TerminalCut,
@@ -167,7 +165,6 @@ pub(super) enum AfterCutControl {
         /// The reservation turn the assembled decision is ordered by (SHARD-v2 R40).
         turn: rtdb_typed_model::reservation::Turn,
         require_turn_support: bool,
-        custody_edep: Option<u64>,
         /// The closed units that the publication looked up in its earlier rounds.
         looked_up: Arc<OwnAnswers>,
         reply: super::asked::Deciding<Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>>,
@@ -630,8 +627,8 @@ impl WriterControl {
                 let result = db.forks().shared_birth(child, &origin, window, terms).await;
                 finish(db, status, reply, result);
             }
-            Self::ForkLost { log, durable, child, birth_time, custody_edep, terms, reply } => {
-                let result = db.forks().fork_lost(&log, &durable, child, birth_time, custody_edep, terms).await;
+            Self::ForkLost { log, durable, child, birth_time, terms, reply } => {
+                let result = db.forks().fork_lost(&log, &durable, child, birth_time, terms).await;
                 finish(db, status, reply, result);
             }
             other => return Some(other),
@@ -645,16 +642,12 @@ impl WriterControl {
                 let r = db.fork_history().resolve_restore_time(&log, &observed, time).await;
                 finish(db, status, reply, r);
             }
-            Self::RecordedHeadRestore { log, retry, reply } => {
-                let r = db.fork_history().visible_stamped_head(&log, retry).await;
-                finish(db, status, reply, r);
-            }
             Self::RecordedRestore { log, retry, reply } => {
                 let r = db.fork_history().visible_restore(&log, retry).await;
                 finish(db, status, reply, r);
             }
-            Self::RestoreColdCut { log, to, expected, scope, custody_edep, standing, reply } => {
-                let result = db.forks().restore_cold_cut(&log, to, expected, scope, custody_edep, standing).await;
+            Self::RestoreColdCut { log, to, expected, scope, standing, reply } => {
+                let result = db.forks().restore_cold_cut(&log, to, expected, scope, standing).await;
                 finish(db, status, reply, result);
             }
             other => return Some(other),
@@ -721,9 +714,9 @@ impl AfterCutControl {
                 let result = db.stage_stored_part(admission, &id, key, expected, body, staging_limit, &visibility).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, requirement, id, manifest, tail, within, visibility, turn, require_turn_support, custody_edep, looked_up, reply } => {
+            Self::PublishParts { admission, requirement, id, manifest, tail, within, visibility, turn, require_turn_support, looked_up, reply } => {
                 let result = async {
-                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, Some(looked_up)).await?;
+                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, Some(looked_up)).await?;
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
                     db.write_view().submit_seal(receipt, requirement).await.map_err(Anomaly::from)
                 }.await;
@@ -836,15 +829,15 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.publish_publication_with_edep(admission, CommitRequirement::Standard, id, manifest, tail, within, visibility, turn, false, None).await
+        self.publish_publication_with_requirement(admission, CommitRequirement::Standard, id, manifest, tail, within, visibility, turn, false).await
     }
 
     /// Orders Publish with the client stamp committed into the manifest's decision.
     /// Hosted requests for a dedicated turn require its configured support on fresh ordering.
-    pub async fn publish_publication_with_edep(
+    pub async fn publish_publication_with_requirement(
         &self, admission: PublicationAdmission, requirement: CommitRequirement, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
-        require_turn_support: bool, custody_edep: Option<u64>,
+        require_turn_support: bool,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let mut reordering = super::Reordering::new(super::reorder_caller_end(within, admission.grant));
         let looked_up = Arc::new(OwnAnswers::new(&self.memory));
@@ -852,7 +845,7 @@ impl WriterHandle {
             let mut applied = self.watch_applied();
             let result = self.call_publication(|reply| AfterCutControl::PublishParts {
                 admission, requirement, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(),
-                turn: turn.clone(), require_turn_support, custody_edep,
+                turn: turn.clone(), require_turn_support,
                 looked_up: Arc::clone(&looked_up), reply,
             }).await;
             if let super::Attempt::Answered(result) = self.finish_attempt(
@@ -1444,20 +1437,16 @@ impl WriterHandle {
 
     /// The declared-loss successor born on the newest authenticated checkpoint.
     pub async fn fork_lost(
-        &self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
+        &self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
         let (log, durable) = (log.clone(), durable.clone());
-        self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, custody_edep, terms, reply }).await
+        self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, terms, reply }).await
     }
 
     pub async fn resolve_restore_time(&self, log: &DatabaseLog, observed: HeadObservation, time: Timestamp) -> Result<TerminalCut> {
         let log = log.clone();
         self.call_control(|reply| WriterControl::ResolveRestoreTime { log, observed, time, reply }).await
-    }
-
-    pub async fn recorded_stamped_head(&self, log: DatabaseLog, retry: [u8; 32]) -> Result<Option<RecordedHeadRestore>> {
-        self.call_control(|reply| WriterControl::RecordedHeadRestore { log, retry, reply }).await
     }
 
     /// The restore that `retry` recorded, if the head of `log`'s database shows it.
@@ -1466,11 +1455,11 @@ impl WriterHandle {
     }
 
     pub async fn restore_cold_cut(
-        &self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange, custody_edep: Option<u64>,
+        &self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
         standing: Option<crate::JudgedStanding>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let log = log.clone();
-        self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, custody_edep, standing, reply }).await
+        self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, standing, reply }).await
     }
 
     /// Ends the restore that another caller left pending on the parked head of `log`'s database, and answers the rewind it

@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use rtdb_adapter_api::admin::observation::v1 as cell;
+use rtdb_adapter_api::peer::observation::v1 as cell;
 use rtdb_adapter_services::cell::heads::{
     collaborators::CellHeadsCollaborators,
     route::{NodeHeads, PoolWatch},

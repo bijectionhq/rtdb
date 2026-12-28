@@ -154,7 +154,6 @@ class TransactionShellTests(ShellCase):
         branch = "an applied erase cannot skip the selected branch when deriving floors"
         asked = "a framed erase takes its requested time from the kept operations or propagates the read error"
         for law, original, mutant in (
-            (opening, "self.check_custody_edep_binding()?;", ""),
             (opening, "self.validate_admission()?;", ""),
             (opening, "frame.check_metadata_digest(self.metadata.submit_digest()?)?;", ""),
             (opening, "if restored.is_some() { self.decoded_request()?; }", ""),
@@ -438,8 +437,8 @@ class TransactionShellTests(ShellCase):
             ("ordered typed retries compare the admitted tag digest",
              "ordered_fingerprint(adapter, submit, request.client_admission_digest())", "ordered_fingerprint(adapter, submit, None)"),
             ("the retained publication intent retains the same tag commitment",
-             "retained_intent(adapter.publication_intent?, adapter.custody_edep, self.client_admission_digest())",
-             "retained_intent(adapter.publication_intent?, adapter.custody_edep, None)"),
+             "retained_intent(adapter.publication_intent?, self.client_admission_digest())",
+             "retained_intent(adapter.publication_intent?, None)"),
         ):
             self.check_rejected_replacements("authz-client-admission-commitment", law, original, (mutant,))
 
@@ -564,8 +563,8 @@ class TransactionShellTests(ShellCase):
             ("admission is authenticated by the application entry without changing its transaction batch",
              "entry.push(Framed::encode(admission)?);", ""),
             ("only an authenticated entry or owner share opens recorded admission",
-             "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = entry.decode_section::<EventAdmission>()?;",
-             "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = None;"),
+             "tx.write_admission = entry.decode_section::<EventAdmission>()?;",
+             "tx.write_admission = None;"),
             ("only an authenticated entry or owner share opens recorded admission",
              "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;",
              "tx.write_admission = None;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;"),
@@ -2976,24 +2975,22 @@ class TransactionShellTests(ShellCase):
         )
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
-        condition = "|| crate::adapter::recorded_fingerprint(submission, request.custody_edep(), request.client_admission_digest())? != tx.fingerprint"
+        condition = "|| crate::adapter::recorded_fingerprint(submission)? != tx.fingerprint"
         self.check_rejected_replacements(
             "staged-publication", "replay checks every typed record's fingerprint against the manifest and premises in its request",
             condition, (
                 "",
-                "|| (submission.publication_manifest.is_some() && crate::adapter::recorded_fingerprint(submission, request.custody_edep(), request.client_admission_digest())? != tx.fingerprint)",
+                "|| (submission.publication_manifest.is_some() && crate::adapter::recorded_fingerprint(submission)? != tx.fingerprint)",
                 condition.replace("!=", "=="),
             ),
         )
         for original, mutant in (
             ("let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
              "let base = submission_fingerprint(submit, None, submission.publication_intent)"),
-            ("Ok(bind_submit_premises(base, &submission.fences, submission.custody_edep, tag))", "Ok(base)"),
-            ("bind_fence_fingerprint(base, fences), custody_edep", "base, custody_edep"),
-            ("bind_custody_edep_fingerprint(bind_fence_fingerprint(base, fences), custody_edep)", "bind_fence_fingerprint(base, fences)"),
+            ("Ok(bind_fence_fingerprint(base, &submission.fences))", "Ok(base)"),
         ):
             self.check_rejected_replacements(
-                "staged-publication", "ordered fingerprints bind the manifest, fences and erasure dependency", original, (mutant,),
+                "staged-publication", "ordered fingerprints bind the manifest and fences", original, (mutant,),
             )
 
     def test_staged_bindings_do_not_expose_an_undecided_erase(self):
@@ -4256,8 +4253,8 @@ class TransactionShellTests(ShellCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "visibility, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation",
-             "ScopeFilter::Unrestricted.for_decision(), work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation"),
+             "visibility, work, options, fences, write_admission, self.descendant_reader.clone(), &self.cancellation",
+             "ScopeFilter::Unrestricted.for_decision(), work, options, fences, write_admission, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -5958,29 +5955,6 @@ class TransactionShellTests(ShellCase):
              "return &BOUND_PARENT;", ("return &HOME;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_r123_publication_scoped_cover_mutants(self):
-        for law, original, mutants in (
-            ('R123 the mask opens and stores the authenticated cover',
-             'erased.record_custody_edep(*issuer.as_bytes(), position, dependency);', ('',)),
-            ('R123 a framed cover must match the admitted request after owner shaping',
-             'if self.custody_edep() != expected {', ('if false {',)),
-        ):
-            self.check_rejected_replacements("edep-publish-scoped-cover", law, original, mutants)
-
-    def test_r123_lifecycle_cover_mutants(self):
-        for law, original, mutants in (
-            ("R123 a fork or a successor joins the client cover at the new stream's first version",
-             'let first = state.stream.version(first_lsn)?;\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;',
-             ('let first = state.stream.version(first_lsn)?;',
-              'state.transactions.fold_control(|head| head.with_edep_at(Version(1), fork.custody_edep))?;',
-              'let first = state.stream.version(first_lsn)?;\n                let first = Version(1);\n                state.transactions.fold_control(|head| head.with_edep_at(first, fork.custody_edep))?;')),
-            ('R123 a created database joins the optional cover at genesis',
-             'let head = head.with_meta(Arc::new(meta.with_edep_at(Version(1), *custody_edep)?));', ('let head = head.with_meta(Arc::new(meta));',)),
-            ('PO-1 the client-cover birth envelope is omitted when unenrolled',
-             'if let Some(dependency) = marks.custody_edep {', ('if let dependency = marks.custody_edep.unwrap_or_default() {',)),
-        ):
-            self.check_rejected_replacements("edep-birth-stamp", law, original, mutants)
 
     def test_r91_ordered_tuple_key(self):
         for law, original, mutants in (

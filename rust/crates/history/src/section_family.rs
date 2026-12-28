@@ -52,8 +52,6 @@ pub enum SectionFamily {
     FencesEnrolled,
     InstantSeriesDelta,
     LineageMask,
-    CustodyEdep,
-    EdepHeadRestore,
 }
 
 /// What the writer owes the keepers' log with a record outside any transaction.
@@ -117,15 +115,15 @@ pub open spec fn silent(family: SectionFamily) -> bool {
 /// every row and every batch time as the last decision left them, but for what an inherited erase hides.
 pub open spec fn undecided(family: SectionFamily) -> bool {
     silent(family) || controls(family) || family is LineageMask
-        || family is TextEraseCorrections || family is CustodyEdep
+        || family is TextEraseCorrections
 }
 
 pub open spec fn qualifies(family: SectionFamily) -> bool {
-    family is SchemaAdmitted || family is CustodyEdep || family is EdepHeadRestore || family is CensusSnapshot
+    family is SchemaAdmitted || family is CensusSnapshot
 }
 
 pub open spec fn beside(family: SectionFamily) -> bool {
-    family is CustodyEdep || family is DecisionBinding
+    family is DecisionBinding
 }
 
 pub open spec fn stored(family: SectionFamily) -> bool {
@@ -194,7 +192,7 @@ impl SectionFamily {
             | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::SetGlobals
             | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta
-            | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
+            | Self::LineageMask => false,
         }
     }
 
@@ -210,8 +208,7 @@ impl SectionFamily {
             | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
-            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::LineageMask
-            | Self::CustodyEdep | Self::EdepHeadRestore => false,
+            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::LineageMask => false,
         }
     }
 
@@ -228,7 +225,7 @@ impl SectionFamily {
             | Self::TextEraseCorrections | Self::DecisionBinding
             | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished
             | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits | Self::FencesEnrolled
-            | Self::InstantSeriesDelta | Self::CustodyEdep | Self::EdepHeadRestore => false,
+            | Self::InstantSeriesDelta => false,
         }
     }
 
@@ -245,7 +242,7 @@ impl SectionFamily {
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
             | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
-            | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
+            | Self::LineageMask => false,
         }
     }
 
@@ -264,14 +261,11 @@ impl SectionFamily {
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
-            | Self::InstantSeriesDelta | Self::LineageMask | Self::CustodyEdep
-            | Self::EdepHeadRestore => true,
+            | Self::InstantSeriesDelta | Self::LineageMask => true,
         }
     }
 
-    /// Whether a record can carry it without deciding a transaction or a restore. Erase evidence of text statistics and a
-    /// custody dependency stand beside a record that decides, beside an inherited mask or beside a birth, and the section
-    /// that decides says so itself.
+    /// Whether a record can carry it without deciding a transaction or a restore.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == undecided(self)))]
     pub fn decides_nothing(self) -> bool {
         match self {
@@ -280,12 +274,10 @@ impl SectionFamily {
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
             | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TextEraseCorrections
-            | Self::StagingRootEdit | Self::TextSamplePublished | Self::FencesEnrolled | Self::LineageMask
-            | Self::CustodyEdep => true,
+            | Self::StagingRootEdit | Self::TextSamplePublished | Self::FencesEnrolled | Self::LineageMask => true,
             Self::Restored | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::SetGlobals
-            | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta
-            | Self::EdepHeadRestore => false,
+            | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta => false,
         }
     }
 
@@ -293,7 +285,7 @@ impl SectionFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == qualifies(self)))]
     pub fn qualifies_genesis(self) -> bool {
         match self {
-            Self::SchemaAdmitted | Self::CensusSnapshot | Self::CustodyEdep | Self::EdepHeadRestore => true,
+            Self::SchemaAdmitted | Self::CensusSnapshot => true,
             Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::Restored | Self::HistoryPin
             | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected | Self::HistoryWindow
             | Self::HistoryFloorRaised | Self::Punctured | Self::CatalogPublish
@@ -310,7 +302,7 @@ impl SectionFamily {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == beside(self)))]
     pub fn stands_beside_payload(self) -> bool {
         match self {
-            Self::DecisionBinding | Self::CustodyEdep => true,
+            Self::DecisionBinding => true,
             Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
             | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryPinRejected
             | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured
@@ -319,7 +311,7 @@ impl SectionFamily {
             | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::TableDefinitions
             | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals
             | Self::OwnerCounterEdit | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
-            | Self::LineageMask | Self::EdepHeadRestore => false,
+            | Self::LineageMask => false,
         }
     }
 
@@ -336,7 +328,7 @@ impl SectionFamily {
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
             | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
-            | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
+            | Self::LineageMask => false,
         }
     }
 
@@ -354,8 +346,7 @@ impl SectionFamily {
             | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit | Self::StagingRootEdit
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
-            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::CustodyEdep
-            | Self::EdepHeadRestore => LogWork::Control,
+            | Self::FencesEnrolled | Self::InstantSeriesDelta => LogWork::Control,
         }
     }
 
@@ -372,7 +363,7 @@ impl SectionFamily {
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::RowAddresses
             | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::TableDefinitions
             | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished | Self::FencesEnrolled
-            | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
+            | Self::LineageMask => false,
         }
     }
 
@@ -388,8 +379,7 @@ impl SectionFamily {
             | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
             | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
-            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta
-            | Self::CustodyEdep | Self::EdepHeadRestore => false,
+            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta => false,
         }
     }
 
@@ -407,8 +397,7 @@ impl SectionFamily {
             | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::TextWriteUpdates
             | Self::TextEraseCorrections | Self::TableDefinitions | Self::ScopedHoldEdit
             | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
-            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::LineageMask
-            | Self::CustodyEdep | Self::EdepHeadRestore => None,
+            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::LineageMask => None,
         }
     }
 }

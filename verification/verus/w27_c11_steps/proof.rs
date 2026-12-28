@@ -6,8 +6,6 @@ mod journal_step;
 mod hash;
 #[path = "../../../rust/crates/cell/src/control/store_admission_step.rs"]
 mod store_admission_step;
-#[path = "../../../rust/crates/fold-persisted/src/history/custody_edep/stamp_step.rs"]
-mod stamp_step;
 #[path = "../../../rust/crates/host/src/providers_step.rs"]
 mod providers_step;
 #[path = "../../../rust/crates/tx-contract/src/slot_order_step.rs"]

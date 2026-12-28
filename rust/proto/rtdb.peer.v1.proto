@@ -4,6 +4,8 @@ package rtdb.peer.v1;
 
 import public "peer/mark.proto";
 import "peer/feeds.proto";
+import "peer/scope.proto";
+import "peer/watch.proto";
 import "peer/routing.proto";
 
 // Mark runs on an idle-owner session.

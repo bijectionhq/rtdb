@@ -1395,31 +1395,26 @@ proof fn cut_descriptors<I>(
     assert(read(descriptor(b), cut::body(b).skip(1) + padding(y)) == b);
 }
 
-/// The production preparation can be reopened in the original
-/// context, returning all and only the attached bytes.
+/// Preparing and reopening a Park preserves exactly its normalized cut.
 fn prepared_cut(
-    through: u64, private: bool, cut: cut::RecordedCut, attachment: &[u8],
-) -> (result: Option<(cut::RecordedCut, Vec<u8>)>)
+    through: u64, cut: cut::RecordedCut,
+) -> (result: Option<cut::RecordedCut>)
     ensures
         result is Some <==> {
             &&& through == 0 || cut.pending is None
-            &&& attachment@.len() == 0 || (through != 0 && private && cut.frame_digest is Some)
         },
-        result matches Some((held, tail)) ==> {
+        result matches Some(held) ==> {
             &&& held.pending is None
             &&& held.frame_digest == (if through == 0 { None } else { cut.frame_digest })
             &&& held.time_micros == (if through == 0 { None } else { cut.time_micros })
-            &&& tail@ == attachment@
         },
 {
-    let bytes = cut::prepare(through, private, cut, attachment)?;
-    let (held, tail) = cut::reopen(through, private, &bytes)?;
+    let bytes = cut::prepare(through, cut)?;
+    let held = cut::reopen(through, &bytes)?;
     proof {
-        cut::injective(held, cut::normalized(through, cut), tail@, attachment@);
+        cut::injective(held, cut::normalized(through, cut), Seq::empty(), Seq::empty());
     }
-    let mut suffix = Vec::new();
-    suffix.extend_from_slice(tail);
-    Some((held, suffix))
+    Some(held)
 }
 
 /// The stamp is written after all evidence and the opaque cut and head
@@ -1772,21 +1767,13 @@ fn signed_batch(batch: &BatchSeal) -> (held: BatchSeal)
     held
 }
 
-/// The two calls are the only publication choices on a parked image.
+/// Only a masking rewind may publish a parked image.
 fn parked_receipt(
     base: restore::Parked, next: restore::Parked, predecessor: u64, writer: u64, seal: u64,
     marker: u64, first: u64, batch: &BatchSeal,
-) -> (out: (Option<u64>, Option<u64>))
+) -> (out: Option<u64>)
     ensures
-        out.0 is None || out.1 is None,
-        out.0 is Some <==> {
-            &&& 0 < predecessor <= base.version && writer == base.version + 1
-            &&& writer < seal && seal == next.version
-            &&& base.masking <= base.through && base.through + 1 == next.through && next.through < u64::MAX
-            &&& next.masking == base.masking
-        },
-        out.0 matches Some(epoch) ==> epoch == predecessor,
-        out.1 is Some <==> {
+        out is Some <==> {
             &&& 0 < predecessor <= base.version && writer == base.version + 1
             &&& writer < seal && seal == next.version
             &&& base.masking <= base.through && base.through + 1 == marker && marker < u64::MAX
@@ -1794,59 +1781,28 @@ fn parked_receipt(
             &&& batch.previous_last.0 == base.through && batch.last.0 == marker
             &&& batch.chain@ == next.chain@
         },
-        out.1 matches Some(epoch) ==> epoch == writer,
+        out matches Some(epoch) ==> epoch == writer,
 {
     let held = signed_batch(batch);
-    let stamp = restore::serving_epoch(base, next, predecessor, writer, seal, None);
-    let rewind = restore::serving_epoch(base, next, predecessor, writer, seal, Some((marker, first, &held)));
+    let rewind = restore::serving_epoch(base, next, predecessor, writer, seal, (marker, first, &held));
     let authority = restore::next_writer(base.version);
-    assert((stamp is Some || rewind is Some) ==> authority == Some(writer));
     assert(rewind is Some ==> rewind == authority);
-    (stamp, rewind)
-}
-
-/// A witnessed genesis attached to the parked cut can only accompany
-/// a dependency stamp. Every supplied position, mask, frame and batch
-/// must match the one new position or the evidence is inadmissible.
-fn born_stamp(
-    base: restore::Parked, next: restore::Parked, predecessor: u64, writer: u64, seal: u64,
-    first: u64, inherited: u64, cut_digest: Option<[u8; 32]>, frame: [u8; 32], batch: &BatchSeal,
-) -> (out: Option<u64>)
-    ensures
-        out is Some <==> {
-            &&& 0 < predecessor <= base.version && writer == base.version + 1
-            &&& writer < seal && seal == next.version
-            &&& base.masking <= base.through && base.through + 1 == next.through && next.through < u64::MAX
-            &&& next.masking == base.masking && inherited == base.masking && cut_digest == Some(frame)
-            &&& first == next.through && batch.last.0 == first && batch.previous_last.0 == base.through
-            &&& batch.chain@ == next.chain@
-        },
-        out matches Some(epoch) ==> epoch == predecessor,
-{
-    let held = signed_batch(batch);
-    if !restore::birth_stamp(next.through, next.chain, next.masking, cut_digest, first, inherited, frame, &held) {
-        return None;
-    }
-    let rewind = restore::serving_epoch(base, next, predecessor, writer, seal, Some((first, first, &held)));
-    assert(rewind is None);
-    restore::serving_epoch(base, next, predecessor, writer, seal, None)
+    rewind
 }
 
 /// Hold every projection except the last masking position fixed.
-/// Even the single question of publishing without a rewind separates
-/// the two images. The opposite publication has the opposite result.
 fn masking_witness<I>(
     prior: u64, batch: &BatchSeal,
     Ghost(project): Ghost<spec_fn(u64) -> I>,
     Ghost(answer): Ghost<spec_fn(I) -> Option<u64>>,
-) -> (out: ((Option<u64>, Option<u64>), (Option<u64>, Option<u64>)))
+) -> (out: (Option<u64>, Option<u64>))
     requires
         prior <= batch.previous_last.0,
         batch.previous_last.0 + 1 == batch.last.0, batch.last.0 < u64::MAX,
     ensures
-        out.0 == (Some(1u64), None),
-        out.1 == (None, Some(2u64)),
-        answer(project(prior)) == out.0.0 && answer(project(batch.last.0)) == out.1.0
+        out.0 == None,
+        out.1 == Some(2u64),
+        answer(project(prior)) == out.0 && answer(project(batch.last.0)) == out.1
             ==> project(prior) != project(batch.last.0),
 {
     let marker = batch.last.0;
@@ -1862,7 +1818,7 @@ fn masking_witness<I>(
 }
 
 /// For any legal predecessor, the next hot writer can still park
-/// either outcome at its only position. The version bound is tight.
+/// the rewind at its only position. The version bound is tight.
 /// An empty writer can be replaced again exactly when that replacement
 /// would itself retain a parking and an ending version.
 fn private_writer(

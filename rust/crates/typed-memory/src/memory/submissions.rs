@@ -142,15 +142,7 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp,
         order: &reservation::Order<'_>,
     ) -> SubmitOrder {
-        self.submit_ordered_with_erasure(request, principal, visibility, time, order, None)
-    }
-
-    /// Order the submit with erasure-family evidence bound to its retained receipt.
-    pub fn submit_ordered_with_erasure(
-        &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp,
-        order: &reservation::Order<'_>, cover: Option<u64>,
-    ) -> SubmitOrder {
-        self.submit_ordered_with_versions(request, principal, visibility, time, order, cover, None)
+        self.submit_ordered_with_versions(request, principal, visibility, time, order, None)
             .expect("an unconditional decision cannot refuse a version")
     }
 
@@ -169,7 +161,7 @@ impl MemoryDatabase {
     /// The exclusive ordering owner checks a fresh decision before spending a reservation or judging any guard.
     pub fn submit_ordered_with_versions(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, time: Timestamp,
-        order: &reservation::Order<'_>, cover: Option<u64>,
+        order: &reservation::Order<'_>,
         expected: Option<&rtdb_domain::table_versions::VersionExpectation>,
     ) -> Result<SubmitOrder, rtdb_domain::table_versions::VersionRefusal> {
         if self.publication.require_standalone().is_err() {
@@ -181,7 +173,7 @@ impl MemoryDatabase {
             Err(reason) => return Ok(SubmitOrder::Refused(reason)),
         };
         let (answer, _) = self.submit_ordered_recording(
-            &prepared, principal, visibility, at, order, cover, expected,
+            &prepared, principal, visibility, at, order, expected,
         )?;
         Ok(answer.submitted(prepared.ordinals()).unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable)))
     }
@@ -191,7 +183,7 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn submit_ordered_recording(
         &mut self, prepared: &PreparedSubmission<'_>, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
-        order: &reservation::Order<'_>, cover: Option<u64>,
+        order: &reservation::Order<'_>,
         expected: Option<&rtdb_domain::table_versions::VersionExpectation>,
     ) -> Result<(SubmitOrder, Option<DecidedSubmit>), rtdb_domain::table_versions::VersionRefusal> {
         let unrecorded = |answer| Ok((answer, None));
@@ -202,7 +194,7 @@ impl MemoryDatabase {
         let route = self.order_route(request, principal, at);
         match route {
             RetryRoute::Expired => return unrecorded(SubmitOrder::Refused(Refusal::KeyExpired)),
-            RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal, cover)),
+            RetryRoute::Retained => return unrecorded(self.replay_ordered(request, principal)),
             RetryRoute::Fresh => {}
         }
         if let Some(reason) = self.admit_fresh_order(prepared, at.stamp, expected)? {
@@ -212,7 +204,7 @@ impl MemoryDatabase {
             Ok(turn) => turn,
             Err(refusal) => return unrecorded(SubmitOrder::ReservationRefused(refusal)),
         };
-        let decided = self.decide_ordered(request, principal, visibility, at, turn, cover);
+        let decided = self.decide_ordered(request, principal, visibility, at, turn);
         Ok(self.finish_order(request, principal, visibility, turn, decided))
     }
 
@@ -307,7 +299,7 @@ impl MemoryDatabase {
     /// The hosted retry_adapter also compares an occupied slot before building
     /// a fresh predecessor. A redacted receipt never evaluates the fingerprint.
     pub(super) fn replay_ordered(
-        &self, request: &Submit, principal: Digest, cover: Option<u64>,
+        &self, request: &Submit, principal: Digest,
     ) -> SubmitOrder {
         if let Err(reason) = self.require_submit_scope(request) { return SubmitOrder::Refused(reason); }
         let family = self.erasures.lock().expect("memory erase ledger");
@@ -317,7 +309,7 @@ impl MemoryDatabase {
         let retained = self.retained_receipt(&principal, &request.retry_key, &family, &erased);
         match SubmitJudge::compare_receipt(retained, None, || {
             let normalized = Self::normalized_submit(request);
-            fingerprint(normalized.as_ref().unwrap_or(request), cover)
+            fingerprint(normalized.as_ref().unwrap_or(request))
         }).map(|selected| selected.cloned()) {
             Ok(Some(rtdb_typed_model::submit::Recorded::Refused { head, cause })) => SubmitOrder::RecordedRefusal { head, cause },
             Ok(Some(recorded)) => SubmitOrder::Settled(recorded.into()),
@@ -341,13 +333,13 @@ impl MemoryDatabase {
 
     fn decide_ordered(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
-        turn: Option<u64>, cover: Option<u64>,
+        turn: Option<u64>,
     ) -> Result<OrderedDecision, Refusal> {
         if !self.retention.has_settlements() {
-            return self.decide_unsettled(request, principal, visibility, at, turn, cover);
+            return self.decide_unsettled(request, principal, visibility, at, turn);
         }
         self.check_pin_fence(&principal, &request.retry_key, request.within)?;
-        let decided = self.decide_unsettled(request, principal, visibility, at, turn, cover);
+        let decided = self.decide_unsettled(request, principal, visibility, at, turn);
         match Self::classify_pin_settlement(&decided) {
             submissions_step::PinSettlementAction::SettlePrimary => self.settle_pins(&principal, &request.retry_key, true),
             submissions_step::PinSettlementAction::SettleNonPrimary => self.settle_pins(&principal, &request.retry_key, false),
@@ -360,14 +352,14 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     fn decide_unsettled(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
-        turn: Option<u64>, cover: Option<u64>,
+        turn: Option<u64>,
     ) -> Result<OrderedDecision, Refusal> {
         self.require_admission(request, visibility)?;
         let normalized = Self::normalized_submit(request);
         let request = normalized.as_ref().unwrap_or(request);
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
-        let (decided, advance, reflected, erased) = match self.judge_fresh(request, principal, visibility, at, cover, &family)? {
+        let (decided, advance, reflected, erased) = match self.judge_fresh(request, principal, visibility, at, &family)? {
             Fresh::Validated(evidence) => return Ok(OrderedDecision::Settled(evidence)),
             Fresh::Append { decided, advance, reflected, erased } => (decided, advance, reflected, erased),
         };
@@ -392,7 +384,7 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     fn judge_fresh(
         &self, request: &Submit, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
-        cover: Option<u64>, family: &purge::Family,
+        family: &purge::Family,
     ) -> Result<Fresh<'_>, Refusal> {
         let id = DatabaseId(self.id);
         if !family.open(id) { return Err(Refusal::EvidenceUnavailable); }
@@ -401,7 +393,7 @@ impl MemoryDatabase {
         let erased = family.closed_units(id);
         let reflected = self.reflected_carries(family)?;
         let Verdict { resolution, identity, read_units, folded } =
-            self.judge_over(request, principal, visibility, at, cover, (family, &erased, &reflected))?;
+            self.judge_over(request, principal, visibility, at, (family, &erased, &reflected))?;
         let prepared = match resolution {
             // Occupied keys returned before the turn. No other task can fill this slot.
             Resolution::Replay(_) => return Err(Refusal::EvidenceUnavailable),
@@ -410,7 +402,7 @@ impl MemoryDatabase {
         };
         let head = self.head_at(prepared.position().0, Some(prepared.time()));
         let identity = identity.ok_or(Refusal::EvidenceUnavailable)?;
-        let decided = DecidedSubmit::of(self.state.ancestry, principal, request, identity, cover, head, prepared, read_units, folded)?;
+        let decided = DecidedSubmit::of(self.state.ancestry, principal, request, identity, head, prepared, read_units, folded)?;
         let advance = self.admitted_advance(request, &decided, &erased)?;
         Ok(Fresh::Append { decided: Box::new(decided), advance, reflected, erased })
     }
@@ -426,7 +418,6 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     fn judge_over(
         &self, request: &Submit, principal: Digest, visibility: &DecisionScope, at: SubmissionTime,
-        cover: Option<u64>,
         (family, erased, reflected): (&purge::Family, &BTreeSet<KeyId>, &CarryBook),
     ) -> Result<Verdict, Refusal> {
         let time = at.stamp;
@@ -437,7 +428,7 @@ impl MemoryDatabase {
         let resolution = SubmitJudge::judge_at_with_fences(
                 &view, visibility, admitted, at.lower, |request| {
                     if identity.get().is_none() { let _ = identity.set(decided::Identity::of(request)?); }
-                    identity.get().ok_or(Refusal::EvidenceUnavailable)?.fingerprint(cover)
+                    identity.get().ok_or(Refusal::EvidenceUnavailable)?.fingerprint()
                 },
                 |previous| {
                     if let Some(previous) = previous && time.0 <= previous {

@@ -178,14 +178,6 @@ fn malformed_request_frame(error: impl std::fmt::Display) -> Status {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecodedFloorRequest(pub DatabaseId);
 
-impl TryFrom<proto::RestorableFloorsRequest> for DecodedFloorRequest {
-    type Error = Status;
-
-    fn try_from(request: proto::RestorableFloorsRequest) -> std::result::Result<Self, Status> {
-        measured(&request.database_id).map(Self)
-    }
-}
-
 impl TryFrom<proto::RetainedFloorRequest> for DecodedFloorRequest {
     type Error = Status;
 
@@ -205,8 +197,6 @@ pub struct DecodedSealedRead {
 
 pub struct DecodedEraseStatus {
     pub database: DatabaseId,
-    /// None only where the sender said that the call is bound to no writer epoch.
-    pub writer_epoch: Option<u64>,
     pub operation: Option<(Version, u32)>,
 }
 
@@ -217,13 +207,7 @@ impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
         let database = database(&request.database_id)?;
         let erasure = rtdb_typed_model::submit::erasure_bytes(&request.erasure)
             .ok_or_else(|| invalid_request_status("an erasure id is 16 bytes"))?;
-        use proto::erase_status_request::Bound;
-        let told = request.bound.as_ref().map(|bound| match bound {
-            Bound::WriterEpoch(epoch) => Reach::To(*epoch),
-            Bound::AnyEpoch(_) => Reach::Everything,
-        });
-        let writer_epoch = limit_of("erase_status.bound", told).map_err(field_refused)?;
-        Ok(Self { database, writer_epoch, operation: rtdb_typed_model::submit::erasure_of(erasure) })
+        Ok(Self { database, operation: rtdb_typed_model::submit::erasure_of(erasure) })
     }
 }
 
@@ -841,13 +825,13 @@ mod tests {
 
     #[test]
     fn retired_cell_operands_are_refused_before_prost() {
-        use rtdb_adapter_api::admin::observation::v1 as cell;
+        use rtdb_adapter_api::peer::observation::v1 as cell;
         assert_retired_field_is_refused::<cell::RestoreRequest>(&[7]);
     }
 
     #[test]
     fn retired_escrow_fields_are_refused_before_prost() {
-        use rtdb_adapter_api::admin::observation::v1 as cell;
+        use rtdb_adapter_api::peer::observation::v1 as cell;
 
         assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 19]);
         assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 27]);
@@ -913,8 +897,6 @@ mod tests {
             database_id: Bytes::from_static(&[6; 16]), erasure: Bytes::copy_from_slice(&erasure),
             ..Default::default()
         };
-        assert!(DecodedEraseStatus::try_from(&request).is_err(), "a request that says nothing of the writer");
-        request.bound = Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {}));
         let decoded = DecodedEraseStatus::try_from(&request).unwrap();
         assert_eq!(decoded.database, DatabaseId([6; 16]));
         assert_eq!(decoded.operation, Some((Version(12), 7)));
@@ -1106,11 +1088,11 @@ mod tests {
     }
 
     #[test]
-    fn both_floor_requests_decode_the_database_identity() {
+    fn retained_floor_decodes_the_database_identity() {
         let database_id = [11; 16].to_vec().into();
         let retained = proto::RetainedFloorRequest { database_id, ..Default::default() };
         assert_eq!(DecodedFloorRequest::try_from(retained).unwrap().0, DatabaseId([11; 16]));
-        let restorable = proto::RestorableFloorsRequest { database_id: vec![7; 15].into(), ..Default::default() };
+        let restorable = proto::RetainedFloorRequest { database_id: vec![7; 15].into() };
         assert_eq!(DecodedFloorRequest::try_from(restorable).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
@@ -1118,10 +1100,7 @@ mod tests {
     fn a_footprint_read_of_the_zero_id_is_a_mistake_and_not_an_unknown_database() {
         let zero = Bytes::from_static(&[0; 16]);
         let retained = proto::RetainedFloorRequest { database_id: zero.clone() };
-        let restorable = proto::RestorableFloorsRequest { database_id: zero.clone() };
-        for refused in [DecodedFloorRequest::try_from(retained), DecodedFloorRequest::try_from(restorable)] {
-            assert_eq!(refused.unwrap_err().code(), tonic::Code::InvalidArgument);
-        }
+        assert_eq!(DecodedFloorRequest::try_from(retained).unwrap_err().code(), tonic::Code::InvalidArgument);
         let footprints = proto::RetainedFootprintRequest {
             databases: vec![proto::HeadQuery { database_id: zero.clone(), incarnation_name: None }],
         };

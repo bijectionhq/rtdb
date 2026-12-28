@@ -204,7 +204,7 @@ fn adapter_staged_and_witnesses_plain(adapter: &AdapterSubmission) -> bool {
 
 fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
     let fences_pub = state_step::plain_adapter_fences_and_pub(
-        adapter.span.is_none(), adapter.custody_edep.is_none(),
+        adapter.span.is_none(),
         adapter_fences_plain(adapter), adapter.work.is_none(), adapter_publication_plain(adapter),
     );
     let guards = state_step::plain_adapter_guards(
@@ -1976,17 +1976,6 @@ impl TransactState {
         self.replace_head(head)
     }
 
-    /// Folds a restore to this head's own end that carries a custody dependency. Its record at `record` decides nothing,
-    /// yet the head's cut moves to it, so that the dependency holds from that version on (spec/history.allium
-    /// `ControlEntryFoldsAtTheHead`). `fold` must move the cut there and nowhere else.
-    pub fn fold_stamped_restore(
-        &mut self, record: rtdb_storage_encoding::coord::Version, fold: impl FnOnce(&DbHead) -> Result<DbHead>,
-    ) -> Result<()> {
-        let head = self.head().clone().with_meta(Arc::new(fold(self.head.meta.as_ref())?));
-        self.head = self.head.restored_to_its_end(record, head, head_cut, HeadState::keeping_witness_of).ok_or_else(invalid_record)?;
-        Ok(())
-    }
-
     /// Another image of the prefix this state applied, in its head's place.
     fn replace_head(&mut self, next: HeadState) -> Result<()> {
         self.head = self.head.replaced(next, head_cut, HeadState::keeping_witness_of).ok_or_else(invalid_record)?;
@@ -2317,7 +2306,7 @@ fn attach_notice_metadata(
     };
     let ordinals = super::erasure_ids::ordinals(at, ids).ok_or_else(invalid_record)?;
     // Every adoption path checked the arm and its erase ordinals before staging this notice.
-    Ok(notice.with_erase_ordinals(ordinals).with_custody_edep(tx.custody_edep())
+    Ok(notice.with_erase_ordinals(ordinals)
         .with_places(erased_places(effects, keys)))
 }
 
