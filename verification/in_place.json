@@ -107899,6 +107899,328 @@
           "find": "{ None } else { Some(at) }",
           "replace": "{ None } else { None }",
           "defect": "Answers a read of a time that is not applied."
+        },
+        "no_slice_is_told": {
+          "function": "rtdb_session::analytical::slice_step::id_slices",
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "        left -= 1;\n    }\n    slices\n",
+          "replace": "        left -= 1;\n    }\n    let _ = slices;\n    Vec::new()\n",
+          "defect": "Cuts the identities into slices and hands out none of them."
+        },
+        "a_slice_ends_where_it_starts": {
+          "function": "rtdb_session::analytical::slice_step::slice_end",
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "    start + more\n",
+          "replace": "    let _ = more;\n    start\n",
+          "defect": "Ends the last slice at its start, so that the identities above it lie in none."
+        },
+        "a_moved_database_is_lost": {
+          "function": "rtdb_session::connection::attached_connection::placement_step::absent",
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "find": "(true, Some(true)) => Absent::Follows,",
+          "replace": "(true, Some(true)) => Absent::Lost,",
+          "defect": "Loses a connection whose database still has its name."
+        },
+        "a_cell_that_nobody_named_is_refused": {
+          "function": "rtdb_session::connection::attached_connection::placement_step::takes",
+          "file": "rust/crates/session/src/connection/attached_connection/placement_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n",
+          "defect": "Refuses where nothing says that the database is not its own."
+        },
+        "progress_is_shown_to_anyone": {
+          "function": "rtdb_session::connection::control::show_step::needs_progress_authority",
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "find": "ProgressAsked::Shows(shown) => tells_progress(shown),",
+          "replace": "ProgressAsked::Shows(shown) => !tells_progress(shown),",
+          "defect": "Shows progress without the authority, and asks it for a setting that tells none."
+        },
+        "an_unchecked_snapshot_token_is_shown": {
+          "function": "rtdb_session::connection::control::show_step::progress_shown",
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "find": "snapshot_token: checked, ..nothing",
+          "replace": "snapshot_token: !checked, ..nothing",
+          "defect": "Shows a snapshot token that was not checked, and hides a checked one."
+        },
+        "every_setting_tells_progress": {
+          "function": "rtdb_session::connection::control::show_step::tells_progress",
+          "file": "rust/crates/session/src/connection/control/show_step.rs",
+          "find": "        Shown::Other => false,\n",
+          "replace": "        Shown::Other => true,\n",
+          "defect": "Says that a setting without progress tells some."
+        },
+        "an_unchanged_option_is_cleared": {
+          "function": "rtdb_session::session::option_update::OptionUpdate::apply",
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "find": "Self::Unchanged => old.clone(),",
+          "replace": "Self::Unchanged => None,",
+          "defect": "Clears an option that the update leaves as it was."
+        },
+        "a_cleared_option_is_unchanged": {
+          "function": "rtdb_session::session::option_update::OptionUpdate::is_unchanged",
+          "file": "rust/crates/session/src/session/option_update.rs",
+          "find": "matches!(self, Self::Unchanged)",
+          "replace": "matches!(self, Self::Clear)",
+          "defect": "Calls a cleared option unchanged."
+        },
+        "a_decision_that_was_not_applied_is_told": {
+          "function": "rtdb_session::session::state::end_step::last_decision",
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "find": "Heard::NotApplied => earlier,",
+          "replace": "Heard::NotApplied => decided,",
+          "defect": "Shows a decision that was not applied in place of the earlier one."
+        },
+        "an_undecided_end_keeps_its_changes": {
+          "function": "rtdb_session::session::state::end_step::stand_after",
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "find": "        Ended::RolledBack | Ended::Undecided | Ended::Decided { committed: false } => before,",
+          "replace": "        Ended::Undecided => now,\n        Ended::RolledBack | Ended::Decided { committed: false } => before,",
+          "defect": "Keeps what a transaction set although no commit was decided."
+        },
+        "a_fixed_clock_tells_no_instant": {
+          "function": "rtdb_session::settings::clock::SessionClock::fixed",
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "Self::Fixed(instant) => Some(instant),",
+          "replace": "Self::Fixed(_) => None,",
+          "defect": "Hides the instant of a fixed clock."
+        },
+        "a_live_clock_is_fixed": {
+          "function": "rtdb_session::settings::clock::SessionClock::is_fixed",
+          "file": "rust/crates/session/src/settings/clock.rs",
+          "find": "matches!(self, Self::Fixed(_))",
+          "replace": "matches!(self, Self::Live)",
+          "defect": "Calls a live clock fixed, and a fixed one live."
+        },
+        "an_unknown_zone_grounds_a_statement": {
+          "function": "rtdb_session::settings::zone_step::ground",
+          "file": "rust/crates/session/src/settings/zone_step.rs",
+          "find": "    } else if sets_zone {",
+          "replace": "    } else if !sets_zone {",
+          "defect": "Reads in UTC where no statement sets the zone, and refuses the statement that sets it."
+        },
+        "one_free_side_joins": {
+          "function": "rtdb_session::statement::join_step::joins",
+          "file": "rust/crates/session/src/statement/join_step.rs",
+          "find": "!earlier && !next",
+          "replace": "!earlier || !next",
+          "defect": "Joins two statements where only one of them may join."
+        },
+        "a_scan_is_confined_against_its_plan": {
+          "function": "rtdb_session::statement::prepared_result::PreparedResult::confines_iid_scan",
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "=> *iid_scan_confinable,",
+          "replace": "=> !*iid_scan_confinable,",
+          "defect": "Confines a scan that its plan does not allow to confine."
+        },
+        "a_query_is_a_write": {
+          "function": "rtdb_session::statement::prepared_result::PreparedResult::is_dml",
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "matches!(self, Self::Dml { .. })",
+          "replace": "matches!(self, Self::Query { .. })",
+          "defect": "Calls a prepared query a write."
+        },
+        "a_projection_is_told_against_its_plan": {
+          "function": "rtdb_session::statement::prepared_result::PreparedResult::projects_parameters",
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "=> *parameter_projection,",
+          "replace": "=> !*parameter_projection,",
+          "defect": "Says that a query projects its parameters where it does not."
+        },
+        "a_write_forgets_its_rows": {
+          "function": "rtdb_session::statement::prepared_result::PreparedResult::row_use",
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "Self::Dml { used, .. } => Some(used),",
+          "replace": "Self::Dml { .. } => None,",
+          "defect": "Hides the rows that a write used."
+        },
+        "a_query_has_no_schema": {
+          "function": "rtdb_session::statement::prepared_result::PreparedResult::schema",
+          "file": "rust/crates/session/src/statement/prepared_result.rs",
+          "find": "Self::Query { schema, .. } => Some(schema),",
+          "replace": "Self::Query { .. } => None,",
+          "defect": "Hides the schema of the rows that a query answers."
+        },
+        "a_spent_budget_plans_again": {
+          "function": "rtdb_session::statement::rebind_step::plans_in_the_query",
+          "file": "rust/crates/session/src/statement/rebind_step.rs",
+          "find": "{ ran_out && !one_budget }",
+          "replace": "{ ran_out || !one_budget }",
+          "defect": "Plans in the query although the budget did not run out."
+        },
+        "too_few_parameters_bind": {
+          "function": "rtdb_session::statement::rebind_step::rebinds",
+          "file": "rust/crates/session/src/statement/rebind_step.rs",
+          "find": "given != parameters",
+          "replace": "given > parameters",
+          "defect": "Binds a statement that got fewer parameters than it has."
+        },
+        "scalar_runs_bind_as_declared": {
+          "function": "rtdb_session::statement_read::arrow_step::arrow_binds",
+          "file": "rust/crates/session/src/statement_read/arrow_step.rs",
+          "find": "        ArrowBinds::Inner\n",
+          "replace": "        ArrowBinds::Declared\n",
+          "defect": "Binds runs of scalars by the declared type and not by the inner one."
+        },
+        "a_missing_value_opens_a_row": {
+          "function": "rtdb_session::statement_read::arrow_step::arrow_opens",
+          "file": "rust/crates/session/src/statement_read/arrow_step.rs",
+          "find": "} else if !all_given {",
+          "replace": "} else if all_given {",
+          "defect": "Opens a row where a value is missing."
+        },
+        "a_pinned_clock_opens_for_writes": {
+          "function": "rtdb_session::txn::access_step::has_access",
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "None => opens(clock_pinned, read_only),",
+          "replace": "None => opens(!clock_pinned, read_only),",
+          "defect": "Lets a session with a pinned clock write."
+        },
+        "a_lone_write_opens_read_only_ground": {
+          "function": "rtdb_session::txn::access_step::lone_opens",
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "(Lone::Writes, Opens::ReadOnly) => None,",
+          "replace": "(Lone::Writes, Opens::ReadOnly) => Some(Opens::ReadWrite),",
+          "defect": "Opens a write where the session is read-only."
+        },
+        "an_undeclared_access_writes": {
+          "function": "rtdb_session::txn::access_step::opens",
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "(false, None) => Opens::Undeclared,",
+          "replace": "(false, None) => Opens::ReadWrite,",
+          "defect": "Opens read-write where nobody declared the access."
+        },
+        "a_read_begins_under_auto_commit": {
+          "function": "rtdb_session::txn::access_step::read_begins",
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "!open && !auto_commit && matches!(access, Opens::ReadWrite)",
+          "replace": "!open && (!auto_commit || matches!(access, Opens::ReadWrite))",
+          "defect": "Begins a write transaction for a read that commits by itself."
+        },
+        "an_undeclared_access_takes_no_writes": {
+          "function": "rtdb_session::txn::access_step::takes_writes",
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "!matches!(access, Opens::ReadOnly)",
+          "replace": "matches!(access, Opens::ReadWrite)",
+          "defect": "Refuses the writes of a transaction whose access is not declared."
+        },
+        "an_unopened_write_stands": {
+          "function": "rtdb_session::txn::basis::confirm",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "pub(crate) fn confirm(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened { .. } => Confirm::Open,",
+          "replace": "pub(crate) fn confirm(stands: Stands) -> Confirm {\n    match stands {\n        Stands::Unopened { .. } => Confirm::Stands,",
+          "defect": "Says that a transaction stands that has not opened."
+        },
+        "a_failed_transaction_reads": {
+          "function": "rtdb_session::txn::basis::read_at",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "pub(crate) fn read_at(stands: Stands, auto_commit: bool) -> ReadAt {\n    match stands {\n        Stands::Failed => ReadAt::Refused,",
+          "replace": "pub(crate) fn read_at(stands: Stands, auto_commit: bool) -> ReadAt {\n    match stands {\n        Stands::Failed => ReadAt::Kept,",
+          "defect": "Answers a read in a transaction that failed."
+        },
+        "a_key_stays_with_a_read": {
+          "function": "rtdb_session::txn::basis::shape",
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "(Declares::ReadOnly, true) => Shape::DropsKey,",
+          "replace": "(Declares::ReadOnly, true) => Shape::Takes,",
+          "defect": "Keeps the retry key of a transaction that becomes read-only."
+        },
+        "a_near_deadline_does_not_shorten_the_rest": {
+          "function": "rtdb_session::txn::budget::Budget::allows",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "if distance < self.remaining {",
+          "replace": "if self.remaining < distance {",
+          "defect": "Keeps more time than the wall clock leaves before the deadline."
+        },
+        "the_backoff_is_the_whole_rest": {
+          "function": "rtdb_session::txn::budget::Budget::backoff",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "fn backoff(self) -> u64 { self.backoff_us }",
+          "replace": "fn backoff(self) -> u64 { self.remaining }",
+          "defect": "Waits for all of the time that remains."
+        },
+        "a_started_microsecond_is_free": {
+          "function": "rtdb_session::txn::budget::Budget::charge",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "(elapsed_ns - 1) / 1000 + 1",
+          "replace": "elapsed_ns / 1000",
+          "defect": "Charges no part of a microsecond that has started."
+        },
+        "the_backoff_does_not_grow": {
+          "function": "rtdb_session::txn::budget::Budget::complete",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "{ self.backoff_us * 2 }",
+          "replace": "{ self.backoff_us }",
+          "defect": "Waits as long after each failure as after the first."
+        },
+        "a_delay_without_a_floor_is_nothing": {
+          "function": "rtdb_session::txn::budget::Budget::delay",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "_ => (normal, backoff),",
+          "replace": "_ => (0, backoff),",
+          "defect": "Tries again at once where the server names no wait."
+        },
+        "the_rest_is_told_as_the_end": {
+          "function": "rtdb_session::txn::budget::Budget::end",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "{ self.end }",
+          "replace": "{ Timestamp(self.remaining as i64) }",
+          "defect": "Tells the time that remains where the deadline was asked."
+        },
+        "a_budget_starts_at_the_longest_backoff": {
+          "function": "rtdb_session::txn::budget::start",
+          "file": "rust/crates/session/src/txn/budget.rs",
+          "find": "remaining: micros as u64, backoff_us: INITIAL_US",
+          "replace": "remaining: micros as u64, backoff_us: CAP_US",
+          "defect": "Waits the longest time after the first failure."
+        },
+        "a_write_is_read_only": {
+          "function": "rtdb_session::txn::characteristics::TxnCharacteristics::is_read_only",
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "matches!(self, Self::ReadOnly)",
+          "replace": "matches!(self, Self::ReadWrite { .. })",
+          "defect": "Calls a read-write transaction read-only."
+        },
+        "a_write_loses_its_key": {
+          "function": "rtdb_session::txn::characteristics::TxnCharacteristics::read_write",
+          "file": "rust/crates/session/src/txn/characteristics.rs",
+          "find": "{ Self::ReadWrite { key } }",
+          "replace": "{ let _ = key; Self::ReadWrite { key: None } }",
+          "defect": "Drops the retry key of a write."
+        },
+        "a_session_key_resumes": {
+          "function": "rtdb_session::txn::submission_key::SubmissionKey::resumable",
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "find": "matches!(self, Self::Client(_))",
+          "replace": "matches!(self, Self::Session(_))",
+          "defect": "Resumes by the key of a session, and not by the key of a client."
+        },
+        "a_keyed_end_is_a_rollback": {
+          "function": "rtdb_session::txn::unasked_step::ends_as_rollback",
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "find": "{ told && !client_key }",
+          "replace": "{ told || !client_key }",
+          "defect": "Ends as a rollback a transaction whose client can still ask."
+        },
+        "a_commit_closes_the_question": {
+          "function": "rtdb_session::txn::unasked_step::stays_open",
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "find": "Found::Decided { committed } => committed,",
+          "replace": "Found::Decided { committed } => !committed,",
+          "defect": "Closes the question of a key that committed, and leaves a refused one open."
+        },
+        "a_client_key_is_absent": {
+          "function": "rtdb_session::txn::unasked_step::unasked",
+          "file": "rust/crates/session/src/txn/unasked_step.rs",
+          "find": "{ Key::Uncompared } else",
+          "replace": "{ Key::Absent } else",
+          "defect": "Says that no key was given where a client gave one."
+        },
+        "a_held_erase_is_tried_again": {
+          "function": "rtdb_session::txn::undecided::after_undecided",
+          "file": "rust/crates/session/src/txn/undecided.rs",
+          "find": "        (Fate::Transient, Cause::EraseHeld) => Next::Stop,\n        _ => match fate.turn() {",
+          "replace": "        (Fate::Transient, Cause::EraseHeld) => Next::Again,\n        _ => match fate.turn() {",
+          "defect": "Tries again while an erase holds the write."
         }
       }
     },
