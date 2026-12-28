@@ -153,15 +153,15 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/admission/step.rs",
-          "find": "whole_status(count, metadata, detail, reply);",
-          "replace": "whole_status(count, metadata, detail, detail);"
+          "find": "whole_status_spec(count, metadata, detail, reply);",
+          "replace": "whole_status_spec(count, metadata, detail, detail);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/admission/step.rs",
           "function": "an_unread_source_never_silently_disappears",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -170,15 +170,15 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/admission/step.rs",
-          "find": "let route = status_route(Some(error), reply, false);",
-          "replace": "let route = status_route(Some(error), reply, true);"
+          "find": "let route = status_route_spec(Some(error), reply, false);",
+          "replace": "let route = status_route_spec(Some(error), reply, true);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/admission/step.rs",
           "function": "unsettled_write_never_takes_the_detail",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -187,15 +187,15 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/admission/step.rs",
-          "find": "let write = status_route(Some(absent), Some(detail), false);",
-          "replace": "let write = status_route(Some(absent), Some(detail), true);"
+          "find": "let write = status_route_spec(Some(absent), Some(detail), false);",
+          "replace": "let write = status_route_spec(Some(absent), Some(detail), true);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/admission/step.rs",
           "function": "missing_key_is_decisive_only_for_the_read",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -204,15 +204,15 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/status/admission/step.rs",
-          "find": "let route = status_route(error, Some(reply), read);",
-          "replace": "let route = status_route(error, None, read);"
+          "find": "let route = status_route_spec(error, Some(reply), read);",
+          "replace": "let route = status_route_spec(error, None, read);"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/status/admission/step.rs",
           "function": "a_detail_without_nonapplication_cannot_decide",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },

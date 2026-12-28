@@ -421,48 +421,57 @@ pub(super) fn metadata_effect(not_applied: bool, discarded: bool, decides_fork: 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-fn an_unread_source_never_silently_disappears(count: usize, metadata: bool, detail: bool, reply: bool) {
-    let whole = whole_status(count, metadata, detail, reply);
-    assert(whole ==> count <= 1);
-    assert(whole ==> (count == 1) == metadata);
-    assert(whole ==> detail == reply);
-    assert((count > 0 && !metadata) || (detail && !reply) ==> !whole);
+// The laws of `whole_status_spec` and `status_route_spec`, which the contracts equate with the shipped steps.
+
+proof fn an_unread_source_never_silently_disappears(count: usize, metadata: bool, detail: bool, reply: bool)
+    ensures ({
+        let whole = whole_status_spec(count, metadata, detail, reply);
+        &&& whole ==> count <= 1
+        &&& whole ==> (count == 1) == metadata
+        &&& whole ==> detail == reply
+        &&& (count > 0 && !metadata) || (detail && !reply) ==> !whole
+    }),
+{
 }
 
-fn unsettled_write_never_takes_the_detail(error: ErrorView, reply: Option<ReplyView>)
+proof fn unsettled_write_never_takes_the_detail(error: ErrorView, reply: Option<ReplyView>)
     requires !error.not_applied,
+    ensures ({
+        let route = status_route_spec(Some(error), reply, false);
+        route is PreExchange || route is RetryUnverifiable
+    }),
 {
-    let route = status_route(Some(error), reply, false);
-    assert(route is PreExchange || route is RetryUnverifiable);
 }
 
-fn missing_key_is_decisive_only_for_the_read() {
-    let absent = ErrorView {
-        decides_fork: false,
-        retry_unverifiable: false, not_applied: false, may_have_applied: true,
-        unavailable: false, key_missing: true, cut_undone: false, cut_retired: false,
-        metadata_only: false, names_root_version: false,
-    };
-    let detail = ReplyView {
-        decides_fork: false,
-        retry_unverifiable: false, not_applied: true, unavailable: false,
-        key_missing: true, undone: false, cut_retired: false,
-    };
-    let read = status_route(Some(absent), None, true);
-    let detailed = status_route(Some(absent), Some(detail), true);
-    let write = status_route(Some(absent), Some(detail), false);
-    let lost = status_route(None, None, false);
-    assert(read is KeyMissing);
-    assert(detailed is Body);
-    assert(write is PreExchange);
-    assert(lost is Unanswered);
+proof fn missing_key_is_decisive_only_for_the_read()
+    ensures ({
+        let absent = ErrorView {
+            decides_fork: false,
+            retry_unverifiable: false, not_applied: false, may_have_applied: true,
+            unavailable: false, key_missing: true, cut_undone: false, cut_retired: false,
+            metadata_only: false, names_root_version: false,
+        };
+        let detail = ReplyView {
+            decides_fork: false,
+            retry_unverifiable: false, not_applied: true, unavailable: false,
+            key_missing: true, undone: false, cut_retired: false,
+        };
+        let read = status_route_spec(Some(absent), None, true);
+        let detailed = status_route_spec(Some(absent), Some(detail), true);
+        let write = status_route_spec(Some(absent), Some(detail), false);
+        let lost = status_route_spec(None, None, false);
+        read is KeyMissing && detailed is Body && write is PreExchange && lost is Unanswered
+    }),
+{
 }
 
-fn a_detail_without_nonapplication_cannot_decide(error: Option<ErrorView>, reply: ReplyView, read: bool)
+proof fn a_detail_without_nonapplication_cannot_decide(error: Option<ErrorView>, reply: ReplyView, read: bool)
     requires !reply.not_applied,
+    ensures ({
+        let route = status_route_spec(error, Some(reply), read);
+        !(route is Body) && !(route is BodyOrRoot) && !(route is KeyMissing)
+    }),
 {
-    let route = status_route(error, Some(reply), read);
-    assert(!(route is Body) && !(route is BodyOrRoot) && !(route is KeyMissing));
 }
 
 }
