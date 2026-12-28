@@ -1,6 +1,6 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::AppliedWatch;
-use rtdb_log::no_writer;
+use rtdb_log::errors::no_writer;
 use crate::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
 
@@ -15,7 +15,7 @@ use crate::speculation::SpeculativeHead;
 use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
-use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment_log_error, next}};
+use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment_log_error}};
 
 use rtdb_fold_persisted::catalog::roots::Catalogs;
 
@@ -301,7 +301,7 @@ impl Speculation {
     /// Reserves the next log position for a record that is not a decision (`Pin`, `Beacon`, …).
     fn reserve(&mut self) -> Result<Lsn> {
         let at = self.next;
-        self.next = next(at)?;
+        self.next = at.next().ok_or_else(rtdb_log::errors::exhausted)?;
         Ok(at)
     }
 
@@ -336,7 +336,7 @@ impl Speculation {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
         }
         stream.check_aligned(self.next, position)?;
-        next(self.next)
+        self.next.next().ok_or_else(rtdb_log::errors::exhausted)
     }
 
     fn take_grant(&mut self, grant: Grant, next: Lsn) {
@@ -677,7 +677,7 @@ impl WriterCore {
     pub(crate) fn head(&self) -> HeadState { self.applied_head().expect("the test opened this database") }
 
     async fn publish_scoped_birth_if_missing(&self, at: Lsn) -> Result<()> {
-        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
         let Some(registers) = seat.log.scoped_heads() else { return Ok(()); };
         if registers.birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_some() { return Ok(()); }
         let (segment, segment_end) = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
@@ -967,9 +967,9 @@ impl WriterCore {
     /// cancelled apply and a failed replay leave none until the next replay, so every request can meet its absence.
     pub(crate) fn require_prefix(&self) -> Result<&Committed> {
         match pipeline_step::prefix_status(self.seat.phase.prefix().is_some(), self.seat.phase.regressed().is_some()) {
-            pipeline_step::PrefixStatus::Ready => self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer),
-            pipeline_step::PrefixStatus::Regressed => Err(self.seat.phase.regressed().cloned().unwrap_or_else(rtdb_log::no_writer)),
-            pipeline_step::PrefixStatus::Missing => Err(rtdb_log::no_writer()),
+            pipeline_step::PrefixStatus::Ready => self.seat.phase.prefix().ok_or_else(rtdb_log::errors::no_writer),
+            pipeline_step::PrefixStatus::Regressed => Err(self.seat.phase.regressed().cloned().unwrap_or_else(rtdb_log::errors::no_writer)),
+            pipeline_step::PrefixStatus::Missing => Err(rtdb_log::errors::no_writer()),
         }
     }
 
@@ -1073,7 +1073,7 @@ impl WriterCore {
     }
 
     fn census_moment_at(&self, witnessed: Timestamp) -> Result<Timestamp> {
-        let writer = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?;
+        let writer = self.seat.phase.writer().ok_or_else(rtdb_log::errors::no_writer)?;
         Ok(witnessed.max(writer.census_floor()))
     }
 }

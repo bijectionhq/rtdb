@@ -2165,7 +2165,7 @@ async fn takeover_checks_the_capability_before_opening_another_database_or_annex
             next
         };
         let refusal = Won::failover(target, writer, cell.store.as_ref(), head).await.err().unwrap();
-        assert_eq!(refusal.code, rtdb_log::no_writer().code);
+        assert_eq!(refusal.code, rtdb_log::errors::no_writer().code);
         drop(first);
     }
 }
@@ -2355,7 +2355,7 @@ async fn archived(
     let units = cell.units();
     let range = SegmentRange { first: segment.genesis.base, last: through, segment: segment.id.0 };
     Archive::new(units.as_ref(), "test", log.database(), log.verifier.now().replication())
-        .kept(range).await?.ok_or_else(rtdb_log::no_writer)
+        .kept(range).await?.ok_or_else(rtdb_log::errors::no_writer)
 }
 
 /// The root of the park answers a recovery. The frames answer everyone else, so they stay while the archive lacks them.
@@ -6665,7 +6665,7 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
     let rtdb_tx::replay::CutTip::Boundary { end } = boundary.tip else { panic!("expected a boundary cut") };
     assert_eq!(boundary.consumed.packet().map(|image| image.last()), Some(end), "the claim folded the sealed segment from the log");
     let error = second.flush_writer().begin_cut(stale, flush::Trigger::Policy).await.err().unwrap();
-    assert_eq!(error.code, rtdb_log::no_writer().code);
+    assert_eq!(error.code, rtdb_log::errors::no_writer().code);
     let resumed = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
     assert_eq!(second.state().head, later);
     assert_eq!(second.state().cut.as_ref().unwrap().tip, boundary.tip);
@@ -6678,7 +6678,7 @@ async fn a_failed_empty_boundary_root_leaves_its_cut_pending_and_the_claim_still
     let tip = second.state().head;
     assert!(tip > later);
     let error = second.flush_writer().begin_cut(stale, flush::Trigger::Park).await.err().unwrap();
-    assert_eq!(error.code, rtdb_log::no_writer().code);
+    assert_eq!(error.code, rtdb_log::errors::no_writer().code);
     assert_eq!(second.state().head, tip);
     assert!(second.state().cut.is_none());
     let _fresh = second.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
@@ -6845,7 +6845,7 @@ async fn a_replaced_writer_refuses_to_judge_its_restores_by_a_successors_head() 
     let (log, writer, kept) = restorable(&cell).await;
     let authority = writer.authority().unwrap();
     let mut successor = n1_idle_floor_failover(&cell, &log).await;
-    let no_writer = rtdb_log::no_writer().code;
+    let no_writer = rtdb_log::errors::no_writer().code;
     let moved = log.observe_head().await.unwrap();
     assert_eq!(writer.require_settled_restore(&moved).unwrap_err().code, no_writer);
     assert_eq!(writer.settle_last_restore(authority).await.unwrap_err().code, no_writer);

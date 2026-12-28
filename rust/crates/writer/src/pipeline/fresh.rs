@@ -50,7 +50,7 @@ impl SeatLifecycle<'_> {
         let cut = probe.cut().await?;
         let read = self.confirm_cut(cut).await?;
         self.database.require_prefix()?;
-        let current = ReceiptsNow::of_read(&read, self.database.applied_prefix()?).ok_or_else(rtdb_log::no_writer)?;
+        let current = ReceiptsNow::of_read(&read, self.database.applied_prefix()?).ok_or_else(rtdb_log::errors::no_writer)?;
         Ok((Lsn(read.through()), current))
     }
 
@@ -70,7 +70,7 @@ impl SeatLifecycle<'_> {
 
     fn admit_read_index(&self, scope: Option<ReadIndexScope>) -> Result<AppendAuthority> {
         let held = self.database.authority()?;
-        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
         let db = &seat.log.db;
         let admission = self.database.seat.admission.suspension;
         if let Some(scope) = scope {
@@ -99,7 +99,7 @@ impl SeatLifecycle<'_> {
     /// The applied prefix, which still holds `read`. Settling a confirmed read awaits, so the prefix is asked again.
     fn confirmed_prefix(&self, read: &ReadThrough) -> Result<&Committed> {
         let state = self.database.require_prefix()?;
-        if !read.held_by(self.database_id(), state.head.0) { return Err(rtdb_log::no_writer()); }
+        if !read.held_by(self.database_id(), state.head.0) { return Err(rtdb_log::errors::no_writer()); }
         Ok(state)
     }
 
@@ -169,7 +169,7 @@ impl SeatLifecycle<'_> {
     fn withdraw_superseded(&mut self) -> Anomaly {
         if let Some(seat) = self.database.db_log.seat() { seat.stand().mark_fenced(); }
         self.database.writes().withdraw_writer();
-        rtdb_log::no_writer()
+        rtdb_log::errors::no_writer()
     }
 
     async fn confirm_as_reader(&mut self, cut: FreshCut) -> Result<ReadThrough> {

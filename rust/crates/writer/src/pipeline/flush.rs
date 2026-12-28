@@ -9,7 +9,7 @@ use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use rtdb_log::physical::{Head, Versioned};
-use rtdb_log::{ProvenRoot, no_writer, restorable_floor::RestorableFloor};
+use rtdb_log::{ProvenRoot, errors::no_writer, restorable_floor::RestorableFloor};
 use rtdb_store::register::Db;
 use rtdb_writer_retention::{floor_step::held_time, retention::RetentionSnapshot};
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc, time::Duration};
@@ -59,7 +59,6 @@ use rtdb_history::attachment::due::DueSet;
 use super::{AppendAuthority, WriterCore};
 use rtdb_tx::replay::{BoundaryError, Committed, CutTip, FrameChain, PendingCut, RootPublished, SegmentOpening, SegmentStart};
 use rtdb_fold_persisted::durable_roots::{RootRef, publication::{CertifiedRoot, Claim, FileRecords, InStore, PublishableNow, PublishedCheckpoint, Stored, claim_outlasts, put_root}};
-use rtdb_log::segment_log::next;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_step;
@@ -779,7 +778,7 @@ async fn preview_tables(state: &Committed, entries: &[rtdb_history::Entry]) -> R
     let mut at = state.head;
     let mut candidate = state.transactions.head().clone();
     for entry in entries {
-        at = next(at)?;
+        at = at.next().ok_or_else(rtdb_log::errors::exhausted)?;
         let event = prepared_publication(entry)?;
         let resident = candidate.make_event_resident(&event).await?;
         candidate = resident.step_opening(state.stream.version(at)?, &event)?;
@@ -910,7 +909,7 @@ impl FlushRead<'_> {
             head: state.transactions.head().clone(),
             epoch,
             through: state.head,
-            at: state.stream.version(next(state.head)?)?,
+            at: state.stream.version(state.head.next().ok_or_else(rtdb_log::errors::exhausted)?)?,
             horizon: self.compaction_horizon()?,
             owed: state.transactions.owed_notice().map(|owed| owed.at().0),
             ledger: self.database.erase_ledger(),
@@ -1351,7 +1350,7 @@ impl FlushWriter<'_> {
         self.resolve_flush_erasures().await?;
         let state = self.database.require_prefix()?;
         let catalog = state.transactions.head().catalog();
-        let at = state.stream.version(next(state.head)?)?;
+        let at = state.stream.version(state.head.next().ok_or_else(rtdb_log::errors::exhausted)?)?;
         let absorbed: BTreeMap<u32, Version> = uploaded.publications.iter()
             .filter_map(|(record, _)| match catalog.decide(at, record) {
                 BoundedCatalogDecision::Table(Decision::ErasedSincePlan(erase)) => Some((record.publication().table_oid, erase)),
@@ -1382,7 +1381,7 @@ impl FlushWriter<'_> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let segment = SegmentStart::of(&seat.segment().genesis);
         let tip = segment.own_tip(rtdb_storage_encoding::coord::Lsn(head.0), through_tx).map_err(|why| match why {
-            BoundaryError::Exhausted => rtdb_log::segment_log::log_exhausted(),
+            BoundaryError::Exhausted => rtdb_log::errors::exhausted(),
             BoundaryError::Misplaced => Anomaly::from_code(crate::errors::FLUSH, "A writer's own cut lies below its segment's first record"),
         })?;
         let seal = seat.writer.committed_seal(head).await
@@ -1538,7 +1537,7 @@ impl FlushWriter<'_> {
         let tables = self.sketch_drops()?;
         if tables.is_empty() { return Ok(()) }
         let state = self.database.require_prefix()?;
-        let at = state.stream.version(next(state.head)?)?;
+        let at = state.stream.version(state.head.next().ok_or_else(rtdb_log::errors::exhausted)?)?;
         state.transactions.head().step(at, &CatalogEvent::DropSketches(tables.clone()))?;
         let sections = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::SketchesDropped { tables })?;
         self.database.flush_cut.sketches_dropped = true;
@@ -1560,7 +1559,7 @@ impl FlushWriter<'_> {
         let forgettable = head.catalog().forgettable(covered).await?;
         for (table_oid, names) in forgettable {
             let event = CatalogEvent::Removed { table_oid, names: names.clone() };
-            at = next(at)?;
+            at = at.next().ok_or_else(rtdb_log::errors::exhausted)?;
             head = head.make_event_resident(&event).await?.step(state.stream.version(at)?, &event)?;
             entries.push(rtdb_history::Entry::single(&rtdb_fold_persisted::sections::Removed { table_oid, names })?);
         }
@@ -1785,7 +1784,7 @@ impl FlushWriter<'_> {
         let promised = rtdb_storage_encoding::coord::Lsn(end.0);
         let live = state.transactions.head().live();
         let cut = segment.boundary(applied, promised, live.boundary()).map_err(|why| match why {
-            BoundaryError::Exhausted => rtdb_log::segment_log::log_exhausted(),
+            BoundaryError::Exhausted => rtdb_log::errors::exhausted(),
             BoundaryError::Misplaced => Anomaly::from_code(crate::errors::FLUSH, "A boundary cut is the first record after the boundary it names"),
         })?;
         self.database.writes().append_section_group(writer_epoch, vec![rtdb_history::Entry::single(&cut)?]).await?;
@@ -2474,10 +2473,10 @@ async fn certify_root(
 /// uses). It never rests on the predecessor writer's seal, whose commit can lie below `end`. A claim that opened from a root
 /// at the boundary has no tail there, so the log is asked for the sealed segment, and the fence decides over the answer.
 async fn boundary_checkpoint(
-    seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: rtdb_log::physical::Digest32,
+    seat: &rtdb_log::segment_log::SeatedLog, end: Lsn, root: [u8; 32],
 ) -> Result<rtdb_log::physical::Checkpoint> {
     let stand = seat.stand();
-    let first = next(end)?;
+    let first = end.next().ok_or_else(rtdb_log::errors::exhausted)?;
     let missing = || Anomaly::from_code(crate::errors::FLUSH, "A boundary root names no sealed segment of the seat that ends there");
     let (continuing, _) = stand.segment_holding(first).ok_or_else(missing)?;
     let id = match &continuing.genesis.predecessor {
@@ -2504,7 +2503,7 @@ fn cut_segment(seat: &rtdb_log::segment_log::SeatedLog, through: Lsn) -> Result<
 /// so this rests on `seal`, which the cut's record has held since the writer of that segment signed it.
 pub(super) fn overtaken_checkpoint(
     segment: &rtdb_log::physical::SegmentRef, verifier: &dyn rtdb_log::physical::EvidenceVerifier,
-    seal: rtdb_log::physical::BatchSeal, through: Lsn, root: rtdb_log::physical::Digest32,
+    seal: rtdb_log::physical::BatchSeal, through: Lsn, root: [u8; 32],
 ) -> Result<rtdb_log::physical::Checkpoint> {
     let checkpoint = rtdb_log::physical::Checkpoint::committed(
         segment.genesis.header(), through, seal.chain, root, seal,
@@ -2946,7 +2945,7 @@ impl FlushRead<'_> {
         if chain.covering(target.0).is_some() {
             return Ok(ChainScan::Applied { chain, target, frames: Vec::new() });
         }
-        let from = next(Lsn(chain.through()))?;
+        let from = Lsn(chain.through()).next().ok_or_else(rtdb_log::errors::exhausted)?;
         // Keep the authenticated prefix with the checkpoint. Keeper reads may
         // still lag these acknowledged frames while the beacon is in flight.
         if let Some(frames) = state.frame_digests(from, target) {

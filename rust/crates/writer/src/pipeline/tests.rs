@@ -5388,7 +5388,7 @@ async fn a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail() {
         "rtdb.fold.PlacedHeadSnapshot",
         rtdb_storage_encoding::schema::SchemaId([0xaa; 32]),
     );
-    let at = rtdb_log::segment_log::next(writer.db_log.head().await.unwrap()).unwrap();
+    let at = writer.db_log.head().await.unwrap().next().unwrap();
     let mut entry = rtdb_log::segment_log::Entry {
         epoch: writer.authority().unwrap().epoch,
         record: Record::Beacon,

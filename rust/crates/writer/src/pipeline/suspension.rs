@@ -11,7 +11,7 @@ use suspension_step as step;
 use rtdb_storage_encoding::coord::Lsn;
 use super::grant::{WriterAdmission, scope_step};
 use rtdb_format_keys::log_record::ContinuingRecord as Record;
-use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, SegmentLog, next, segment_log_error}};
+use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, SegmentLog, segment_log_error}};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result};
 
@@ -90,7 +90,7 @@ impl WriterCore {
         &self, writer_epoch: u64, pool: Option<&str>, kind: rtdb_tx::request::RequestKind,
     ) -> Result<()> {
         self.require_locally_clear()?;
-        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
         let log = &seat.log;
         if !scope_step::pool_allowed(pool.map(|name| name == log.db.pool.name.as_str())) {
             return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
@@ -100,7 +100,7 @@ impl WriterCore {
         let (current_epoch, owns_head) = seat.head_epoch().await.map_err(rtdb_log::log_error)?;
         admission.require_scope_for(&log.db, current_epoch, writer_epoch, kind)?;
         if !scope_step::seat_live(owns_head.then(|| seat.stand().fence_seen())) {
-            return Err(rtdb_log::no_writer());
+            return Err(rtdb_log::errors::no_writer());
         }
         self.authority().map(drop)
     }
@@ -154,7 +154,7 @@ impl WriteView<'_> {
         let Some(erase_by) = self.database.erasure().earliest_owed_deadline().await? else {
             return Ok(());
         };
-        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
+        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::errors::no_writer)?;
         self.database.options.reclaim.page_kept_suspension(&time, self.database.options.database, end.0, erase_by).await;
         Ok(())
     }
@@ -205,7 +205,7 @@ impl WriteView<'_> {
         let read = state.stream.version(head)?.0;
         if !read_frontier::needs_scan(after, read) { return Ok(Some(after)); }
         // Below the stream's first record, the read starts at its first log position.
-        let from = next(Lsn(step::scan_predecessor(state.stream.lsn(Version(after)).map(|at| at.0))))?;
+        let from = Lsn(step::scan_predecessor(state.stream.lsn(Version(after)).map(|at| at.0))).next().ok_or_else(rtdb_log::errors::exhausted)?;
         if !step::retained(from.0, floor.0) { return Ok(None); }
         match self.first_non_erase(state, from, head).await {
             Ok(None) => Ok(Some(read)),
@@ -269,7 +269,7 @@ pub(super) fn require_append_admitted(
     let erasure = !commits_beyond_erasure(record, sections, log.record_facts())?
         && (LAPSES_COUNT_AS_ERASURE_EVERYWHERE || !commits_beyond_erasure_to_an_older_server(record, sections)?);
     if admission.allows_commit(erasure) { return Ok(()); }
-    admission.require_unsuspended(&log.seat().ok_or_else(rtdb_log::no_writer)?.log.db)
+    admission.require_unsuspended(&log.seat().ok_or_else(rtdb_log::errors::no_writer)?.log.db)
 }
 
 impl WriteView<'_> {

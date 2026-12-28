@@ -262,7 +262,7 @@ pub(crate) async fn checked_reader(
             opened => return opened,
         }
     }
-    Err(rtdb_log::no_writer())
+    Err(rtdb_log::errors::no_writer())
 }
 
 /// How often an open of the latest head reads the register, where each head it read was replaced before it was open.

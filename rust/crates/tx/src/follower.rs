@@ -212,7 +212,7 @@ pub(crate) mod tests {
         assert!(follower.finish_step(Err(transient)).is_err());
         assert!(step::permit(follower.regressed()).is_ok());
 
-        let fault = rtdb_log::segment_log::log_regressed("log regressed");
+        let fault = rtdb_log::errors::regressed("log regressed");
         let Err(err) = follower.finish_step(Err(ReplayError::Regressed(fault.clone()))) else {
             panic!("regression should return error");
         };

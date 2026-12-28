@@ -1089,25 +1089,25 @@ impl SegmentKeys for CreatedKeys {
 
     fn retirement_log<'a>(
         &'a self, scope: &'a logkeeper_contract::ScopeId, after: Option<logkeeper_contract::LogId>,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_proto::SegmentKeyObservationError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_proto::SegmentKeyObservationError>> {
         self.home.retirement_log(scope, after)
     }
 
     fn list_page<'a>(
         &'a self, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize, remaining: std::time::Duration,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<logkeeper_proto::ListedSegmentKeyPage, logkeeper_proto::SegmentKeyError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<logkeeper_proto::ListedSegmentKeyPage, logkeeper_proto::SegmentKeyError>> {
         self.home.list_page(log, after, limit, remaining)
     }
 
     fn inspect_live<'a>(
         &'a self, log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<logkeeper_proto::ListedSegmentKey>, logkeeper_proto::SegmentKeyError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Option<logkeeper_proto::ListedSegmentKey>, logkeeper_proto::SegmentKeyError>> {
         self.home.inspect_live(log, segment)
     }
 
     fn retirement_candidates<'a>(
         &'a self, scope: &'a logkeeper_contract::ScopeId, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_proto::SegmentKeyObservationError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_proto::SegmentKeyObservationError>> {
         self.home.retirement_candidates(scope, log, after, limit)
     }
 

@@ -10,7 +10,6 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::Digest32;
 use super::{Unsettled, settle};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -89,8 +88,8 @@ pub fn at_cut(asked: &[u8; 16], stated: &TimedVersion, signed: &TimedVersion) ->
         !out ==> named != segment || position != Some(at) || !shaped || verifies.ensures((commitment,), false),
 ))]
 pub(crate) fn sealed_at(
-    named: u128, segment: u128, position: Option<u64>, at: u64, shaped: bool, commitment: &Digest32,
-    verifies: impl FnOnce(&Digest32) -> bool,
+    named: u128, segment: u128, position: Option<u64>, at: u64, shaped: bool, commitment: &[u8; 32],
+    verifies: impl FnOnce(&[u8; 32]) -> bool,
 ) -> bool {
     let placed = match position { Some(position) => position == at, None => false };
     if named != segment || !placed || !shaped { return false; }
@@ -113,16 +112,16 @@ pub(crate) fn sealed_at(
         out matches Err(error) ==> verify.ensures((), Err(error))
             || exists|frame: F| #[trigger] verify.ensures((), Ok(frame)) && (
                 read.ensures((&frame,), Err(error))
-                || (error == elsewhere && exists|signed: TimedVersion, decision: Option<Digest32>|
+                || (error == elsewhere && exists|signed: TimedVersion, decision: Option<[u8; 32]>|
                     #[trigger] read.ensures((&frame,), Ok((signed, decision))) && !same_batch(*asked, *stated, signed))
             ),
 ))]
 pub fn open_at_cut<F, E>(
     asked: &[u8; 16], stated: &TimedVersion,
     verify: impl FnOnce() -> Result<F, E>,
-    read: impl FnOnce(&F) -> Result<(TimedVersion, Option<Digest32>), E>,
+    read: impl FnOnce(&F) -> Result<(TimedVersion, Option<[u8; 32]>), E>,
     elsewhere: E,
-) -> Result<(F, Option<Digest32>), E> {
+) -> Result<(F, Option<[u8; 32]>), E> {
     let frame = match verify() {
         Ok(frame) => frame,
         Err(error) => return Err(error),
@@ -200,7 +199,7 @@ pub fn admit_segment<E>(
         state.requires(()),
         forall|frame: F| #[trigger] show.requires((&frame,)),
     ensures
-        out matches Ok((frame, evidence)) ==> exists|signed: Option<Digest32>, stated: Digest32|
+        out matches Ok((frame, evidence)) ==> exists|signed: Option<[u8; 32]>, stated: [u8; 32]|
             #[trigger] open.ensures((), Ok((frame, signed)))
             && certify.ensures((&frame,), Ok(()))
             && #[trigger] state.ensures((), Ok(stated))
@@ -208,18 +207,18 @@ pub fn admit_segment<E>(
             && show.ensures((&frame,), Ok(evidence))
             && (!(evidence is SignedOnly) || replayed),
         out matches Err(error) ==> open.ensures((), Err(error))
-            || exists|frame: F, signed: Option<Digest32>| #[trigger] open.ensures((), Ok((frame, signed))) && (
+            || exists|frame: F, signed: Option<[u8; 32]>| #[trigger] open.ensures((), Ok((frame, signed))) && (
                 certify.ensures((&frame,), Err(error))
                 || state.ensures((), Err(error))
                 || show.ensures((&frame,), Err(error))
-                || (exists|stated: Digest32| #[trigger] state.ensures((), Ok(stated)) && signed != Some(stated))
+                || (exists|stated: [u8; 32]| #[trigger] state.ensures((), Ok(stated)) && signed != Some(stated))
                 || (show.ensures((&frame,), Ok(CommitEvidence::SignedOnly)) && !replayed)
             ),
 ))]
 pub fn check<F, E>(
-    open: impl FnOnce() -> Result<(F, Option<Digest32>), E>,
+    open: impl FnOnce() -> Result<(F, Option<[u8; 32]>), E>,
     certify: impl FnOnce(&F) -> Result<(), E>,
-    state: impl FnOnce() -> Result<Digest32, E>,
+    state: impl FnOnce() -> Result<[u8; 32], E>,
     show: impl FnOnce(&F) -> Result<CommitEvidence, E>,
     replayed: bool, other: E, unshown: E,
 ) -> Result<(F, CommitEvidence), E> {

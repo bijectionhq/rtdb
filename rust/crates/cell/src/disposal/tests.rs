@@ -150,14 +150,14 @@ struct NodeObjects {
 impl bijection_object_store::Objects for NodeObjects {
     fn get<'a>(
         &'a self, key: &'a str,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
         let beside = key.strip_prefix(self.beside.0.prefix().as_str()).is_some_and(|below| below.starts_with('/'));
         if beside { bijection_object_store::Objects::get(&self.beside, key) } else { self.heads.get(key) }
     }
 
     fn put_if<'a>(
         &'a self, key: &'a str, bytes: bytes::Bytes, condition: bijection_object_store::Condition,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
         bijection_object_store::Objects::put_if(&self.beside, key, bytes, condition)
     }
 }

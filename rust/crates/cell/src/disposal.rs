@@ -36,7 +36,7 @@ pub(crate) struct DisposalRunner {
 struct EndedPublisher(Arc<dyn WriterDatabases>);
 
 impl rtdb_erasure::OwedErases for EndedPublisher {
-    fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: LogEnded) -> logkeeper_proto::BoxFuture<'a, Result<()>> {
+    fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: LogEnded) -> futures::future::BoxFuture<'a, Result<()>> {
         Box::pin(async move {
             let head = log.head().await.map_err(log_error)?;
             if !disposal_step::selected_end(matches!(&head.value, Head::Ended { .. }), head.value.recorded().0, ended.end().0) {

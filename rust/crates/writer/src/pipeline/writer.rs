@@ -77,7 +77,7 @@ use route_step::Preparation;
 use submission::{JoinedRetries, Staged, stage_batch};
 
 use rtdb_tx_contract::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
-use rtdb_log::no_writer;
+use rtdb_log::errors::no_writer;
 use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -150,7 +150,7 @@ use super::bound_seed;
 use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut, WRITER_UPLOAD_LEASE};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
-    SegmentLog, Speculation, Uuid, missing_receipt, next,
+    SegmentLog, Speculation, Uuid, missing_receipt,
     sequencer,
 };
 
@@ -182,7 +182,7 @@ pub struct PairArrival {
 pub struct PreparedMember {
     pub key: rtdb_domain::retry_identity::RetryIdentity,
     pub position: Lsn,
-    pub commitment: rtdb_log::physical::Digest32,
+    pub commitment: [u8; 32],
     pub retained_charge: u64,
 }
 
@@ -3588,7 +3588,7 @@ impl WriteView<'_> {
             row_expiry: self.database.row_expiry.clone(),
             wall: Arc::clone(&self.database.options.wall),
             writer_epoch,
-            next: next(writer.acknowledged)?,
+            next: writer.acknowledged.next().ok_or_else(rtdb_log::errors::exhausted)?,
             stream: self.database.require_prefix()?.stream,
             budget: self.log_budget()?,
             erasures_past_limit: self.database.kept_evidence.erasures_past_limit().clone(),

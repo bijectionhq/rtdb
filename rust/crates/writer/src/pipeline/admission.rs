@@ -28,7 +28,7 @@ impl Admission {
     }
 
     pub(super) fn require_unsuspended(state: &AdmissionState, seat: Option<&SeatedLog>) -> Result<()> {
-        let seat = seat.ok_or_else(rtdb_log::no_writer)?;
+        let seat = seat.ok_or_else(rtdb_log::errors::no_writer)?;
         state.suspension.require_unsuspended(&seat.log.db)
     }
 

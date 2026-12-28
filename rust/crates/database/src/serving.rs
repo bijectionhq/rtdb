@@ -1121,7 +1121,7 @@ impl HostedDatabase {
             loop {
                 let raised = *floor.borrow_and_update();
                 if serving_step::floor_raise_wakes(raised, observed) { return Ok(raised); }
-                floor.changed().await.map_err(|_| rtdb_log::no_writer())?;
+                floor.changed().await.map_err(|_| rtdb_log::errors::no_writer())?;
             }
         }).await.ok_or_else(operation_cancelled)?
     }

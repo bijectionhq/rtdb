@@ -148,7 +148,7 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn retirement_log<'a>(
         &'a self, scope: &'a logkeeper_contract::ScopeId, after: Option<logkeeper_contract::LogId>,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_proto::SegmentKeyObservationError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::LogId>, logkeeper_proto::SegmentKeyObservationError>> {
         Box::pin(async move {
             let site = CallSite::new("segment-keys", "retirement_log", scope.as_str().to_owned());
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
@@ -165,7 +165,7 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn list_page<'a>(
         &'a self, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize, remaining: std::time::Duration,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<logkeeper_proto::ListedSegmentKeyPage, logkeeper_proto::SegmentKeyError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<logkeeper_proto::ListedSegmentKeyPage, logkeeper_proto::SegmentKeyError>> {
         Box::pin(async move {
             let start = self.clock.now();
             let site = CallSite::new("segment-keys", "list_page", log.0.to_string());
@@ -184,7 +184,7 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn inspect_live<'a>(
         &'a self, log: logkeeper_contract::LogId, segment: logkeeper_contract::SegmentId,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<logkeeper_proto::ListedSegmentKey>, logkeeper_proto::SegmentKeyError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<Option<logkeeper_proto::ListedSegmentKey>, logkeeper_proto::SegmentKeyError>> {
         Box::pin(async move {
             let site = CallSite::new("segment-keys", "inspect_live", format!("{}/{:?}", log.0, segment));
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
@@ -201,7 +201,7 @@ impl SegmentKeys for FaultySegmentKeys {
 
     fn retirement_candidates<'a>(
         &'a self, scope: &'a logkeeper_contract::ScopeId, log: logkeeper_contract::LogId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
-    ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_proto::SegmentKeyObservationError>> {
+    ) -> futures::future::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_proto::SegmentKeyObservationError>> {
         Box::pin(async move {
             let site = CallSite::new("segment-keys", "retirement_candidates", log.0.to_string());
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await

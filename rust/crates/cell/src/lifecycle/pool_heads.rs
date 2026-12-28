@@ -1861,13 +1861,13 @@ mod tests {
     impl bijection_object_store::Objects for DelayedPut {
         fn get<'a>(
             &'a self, key: &'a str,
-        ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
+        ) -> futures::future::BoxFuture<'a, std::result::Result<Option<(Bytes, bijection_object_store::Tag)>, bijection_object_store::RegisterError>> {
             bijection_object_store::Objects::get(&self.inner, key)
         }
 
         fn put_if<'a>(
             &'a self, key: &'a str, bytes: Bytes, condition: bijection_object_store::Condition,
-        ) -> logkeeper_proto::BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
+        ) -> futures::future::BoxFuture<'a, std::result::Result<bijection_object_store::Tag, bijection_object_store::RegisterError>> {
             Box::pin(async move {
                 if self.lose_after_apply.lock().unwrap().take_if(|armed| armed.as_str() == key).is_some() {
                     bijection_object_store::Objects::put_if(&self.inner, key, bytes, condition).await?;

@@ -36,7 +36,7 @@ fn contradicts(error: &Anomaly) -> bool {
 impl<T> Recorded<T> {
     /// The receipt with `current`, else a refusal that says nothing of what the key decided.
     pub(super) fn answer(self, current: &ReceiptsNow) -> Result<T> {
-        self.open(current).ok_or_else(|| rtdb_log::no_writer().with_prior_use_unknown())
+        self.open(current).ok_or_else(|| rtdb_log::errors::no_writer().with_prior_use_unknown())
     }
 }
 
@@ -55,7 +55,7 @@ impl WriterCore {
     /// A current refresh is evidence by itself: it read the whole log and no successor holds it.
     pub(super) async fn refresh_receipts(&mut self) -> Result<ReceiptsNow> {
         let current = self.refresh_as(Refresh::Current).await.map_err(Anomaly::with_prior_use_unknown)?;
-        current.ok_or_else(|| rtdb_log::no_writer().with_prior_use_unknown())
+        current.ok_or_else(|| rtdb_log::errors::no_writer().with_prior_use_unknown())
     }
 
     /// Neither a receipt lookup nor held delivery can use a prefix left behind by a fence, or a settled root the
@@ -79,7 +79,7 @@ impl WriterCore {
     async fn refresh_as(&mut self, purpose: Refresh) -> Result<Option<ReceiptsNow>> {
         Box::pin(async move {
             let Some(purpose) = purpose.start(self.seat.phase.serving().is_some(), self.seat.phase.recovering()) else {
-                return Err(rtdb_log::no_writer());
+                return Err(rtdb_log::errors::no_writer());
             };
             // Opened from a sealed head with no seat: its root is its whole state, and there is no tail to ask the log for.
             if evidence_step::settled_root(self.db_log.seat().is_some(), self.seat.phase.ready().is_some()) {
@@ -154,13 +154,13 @@ impl WriterCore {
             let prefix = self.prefix_at(state.head);
             let writes = self.seat.phase.writer().is_some();
             let Some(seat) = self.db_log.seat() else {
-                return if writes { Err(rtdb_log::no_writer()) } else { self.opened_root_receipts().await };
+                return if writes { Err(rtdb_log::errors::no_writer()) } else { self.opened_root_receipts().await };
             };
             let serves = self.seat.phase.serves_now();
             let owed = if serves.is_some() { None } else { seat.writer.owes_no_row_above(state.head) };
             let ends_here = if evidence_step::asks_log_end(serves.is_some(), owed.is_some()) { state.verify_unchanged_head(&self.db_log).await? } else { None };
             let head = if writes {
-                seat.owned_head().await.map_err(rtdb_log::log_error)?.ok_or_else(rtdb_log::no_writer)?
+                seat.owned_head().await.map_err(rtdb_log::log_error)?.ok_or_else(rtdb_log::errors::no_writer)?
             } else {
                 self.unsucceeded_head(seat).await?
             };
@@ -168,7 +168,7 @@ impl WriterCore {
                 Some(end) => ReceiptsNow::of_log(&end, prefix),
                 None => ReceiptsNow::of_owner(&head, serves.as_ref(), owed.as_ref(), prefix),
             };
-            current.ok_or_else(rtdb_log::no_writer)
+            current.ok_or_else(rtdb_log::errors::no_writer)
         }.await.map_err(Anomaly::with_prior_use_unknown)
     }
 
@@ -203,7 +203,7 @@ impl WriterCore {
         let current = self.current_receipts().await?;
         let acknowledged = if receipt.replayed { Some(AcknowledgedEnd::of(self)?.holds(receipt.basis)) } else { None };
         match evidence_step::judged(acknowledged) {
-            Judged::Unknown => Err(rtdb_log::no_writer().with_prior_use_unknown()),
+            Judged::Unknown => Err(rtdb_log::errors::no_writer().with_prior_use_unknown()),
             Judged::Recorded => Answer::recorded(Recorded::at(self.applied_prefix()?, receipt), &current).map(Unsent::Current),
             Judged::Waiting => Recorded::at(self.applied_prefix()?, receipt).answer(&current).map(Unsent::Waiting),
         }
@@ -220,7 +220,7 @@ impl WriterCore {
     }
 
     async fn unsucceeded_head(&self, seat: &rtdb_log::segment_log::SeatedLog) -> Result<rtdb_log::seat::HeadOwnedNow> {
-        seat.holds_segment(seat.stand().segment.id).await.map_err(rtdb_log::log_anomaly)?.ok_or_else(rtdb_log::no_writer)
+        seat.holds_segment(seat.stand().segment.id).await.map_err(rtdb_log::log_anomaly)?.ok_or_else(rtdb_log::errors::no_writer)
     }
 
     /// A prefix opened from a settled head with no seat has no log to follow. It is current only while the register still
@@ -235,14 +235,14 @@ impl WriterCore {
     /// The register as it stands now, for a prefix opened with no seat. Every opener of such a prefix installs the register it
     /// was opened at (`open_reader`, `open_terminal_reader`), so only a database that nothing opened has none.
     async fn settled_head(&self) -> Result<Versioned<Head>> {
-        let register = self.seat.register.as_ref().ok_or_else(rtdb_log::no_writer)?;
+        let register = self.seat.register.as_ref().ok_or_else(rtdb_log::errors::no_writer)?;
         register.head().await.map_err(rtdb_log::log_anomaly)
     }
 
     fn receipts_of_settled(&self, head: &Versioned<Head>) -> Result<ReceiptsNow> {
-        let state = self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
-        let through = head.value.cut().ok_or_else(rtdb_log::no_writer)?.through;
-        ReceiptsNow::of_settled(through, self.prefix_at(state.head)).ok_or_else(rtdb_log::no_writer)
+        let state = self.seat.phase.prefix().ok_or_else(rtdb_log::errors::no_writer)?;
+        let through = head.value.cut().ok_or_else(rtdb_log::errors::no_writer)?.through;
+        ReceiptsNow::of_settled(through, self.prefix_at(state.head)).ok_or_else(rtdb_log::errors::no_writer)
     }
 
     /// [`Self::refresh_current`] before an answer leaves, which also refuses a database that has ended. A drop destroys the

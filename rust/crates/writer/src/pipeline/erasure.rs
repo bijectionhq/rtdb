@@ -294,7 +294,7 @@ impl ErasureWork<'_> {
     }
 
     async fn run_here(&self, issuer: Uuid) -> Result<()> {
-        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
+        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::errors::no_writer)?;
         self.database.options.reclaim.run_erasures(&time, issuer).await
     }
 
@@ -596,7 +596,7 @@ impl ErasureWork<'_> {
                 Ask::Settle => work.every_append_decided().map(Told::Settled),
                 Ask::Finish => work.database.apply_lineage_masks().await.and_then(|_| work.no_erase_is_left()).map(Told::Finished),
                 Ask::Report => work.database.erasure().report_owed().await
-                    .and_then(|reported| if reported { Ok(Told::Reported) } else { Err(rtdb_log::no_writer()) }),
+                    .and_then(|reported| if reported { Ok(Told::Reported) } else { Err(rtdb_log::errors::no_writer()) }),
             };
             Ok::<_, Infallible>((told.unwrap_or_else(Told::Failed), work))
         })).await;
@@ -703,9 +703,9 @@ impl ErasureWork<'_> {
         let head = self.database.catalogs.following(self.database.require_prefix()?.transactions.head().clone());
         let resident: Vec<_> = head.catalog().tables().filter(|table| head.catalog().is_resident(table)).cloned().collect();
         let followed = head.make_resident(&resident).await?;
-        self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
+        self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::errors::no_writer)?.transactions.rebase(followed)?;
         let pipeline = self.database.write_view().new_pipeline()?;
-        let writer = self.database.seat.phase.writer_mut().ok_or_else(rtdb_log::no_writer)?;
+        let writer = self.database.seat.phase.writer_mut().ok_or_else(rtdb_log::errors::no_writer)?;
         if !erasure_step::followed_pipeline_valid(
             crate::speculation::durable::forward(writer.pipeline.durable_position(), pipeline.durable_position()),
             pipeline.durable().head().meta.covers_witness_of(&writer.pipeline.durable().head().meta),
@@ -739,7 +739,7 @@ impl ErasureView<'_> {
         use rtdb_log::physical::Head;
         use rtdb_reclaim_ledger::collection::CollectionRecords;
         let log = self.database.db_log.seat().map(|seat| &seat.log)
-            .or_else(|| self.database.seat.fresh.as_ref().map(|fresh| fresh.log())).ok_or_else(rtdb_log::no_writer)?;
+            .or_else(|| self.database.seat.fresh.as_ref().map(|fresh| fresh.log())).ok_or_else(rtdb_log::errors::no_writer)?;
         let records = CollectionRecords::new(self.database.options.domain_objects.as_ref());
         for ancestor in ancestors {
             let id = Uuid::from_bytes(ancestor.database_id);
@@ -756,7 +756,7 @@ impl ErasureView<'_> {
     /// captured replica has not folded the corresponding log records. The read applies the committed mask directly, at
     /// one shard and at every owner of a placed database alike (SHARD-v2 R52): it never waits on a resolution.
     pub(super) async fn read_masks(&self) -> Result<Arc<LineageErasures>> {
-        let state = self.database.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?;
+        let state = self.database.seat.phase.prefix().ok_or_else(rtdb_log::errors::no_writer)?;
         let descent = state.transactions.head().meta.descent();
         self.database.erasure_reader.refresh(self.database.chain_of(descent), rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await
     }
@@ -859,7 +859,7 @@ impl ErasureView<'_> {
         let (owed, remembered) = self.remembered_own_erases(told, known).await?;
         let proved = lost.proved(told, owed, &remembered);
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::no_writer()); }
+        if seat.epoch != epoch.epoch || !seat.matches_observed(&observed) { return Err(rtdb_log::errors::no_writer()); }
         let silent = silent_mark_erase(&remembered, proved.is_some(), lost.reads_as_never_erased());
         let new = rtdb_unit_store::lineage::lost_mark::LostMark {
             database: options.database, writer_epoch: epoch.epoch.0, told_through: told.through(), owed,
@@ -1036,7 +1036,7 @@ impl ErasureView<'_> {
     }
 
     fn seated_epoch(&self) -> Result<AppendAuthority> {
-        self.database.seat.phase.epoch().ok_or_else(rtdb_log::no_writer)
+        self.database.seat.phase.epoch().ok_or_else(rtdb_log::errors::no_writer)
     }
 
     /// Writes the ledger entry the erase this writer committed at `position` owes, sealed as a publication of its own in
@@ -1128,7 +1128,7 @@ impl ErasureView<'_> {
         let Some(entry) = rtdb_erase_ledger::erase_ledger::written_entry(store, domain, database, position).await? else {
             return Ok(());
         };
-        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::no_writer)?;
+        let time = self.database.keeper_time_source().ok_or_else(rtdb_log::errors::no_writer)?;
         let now = time.time_window().await?;
         let inflight = entry.inflight()?;
         Ok(inflight.require_acknowledged(entry.t_e, rtdb_domain::lapse::WitnessedUpper::from_widened(now.upper())).map_err(|refused| {
@@ -1324,7 +1324,7 @@ impl ErasureView<'_> {
             return Ok(erasure_step::floor_collection_pending(root_moved, true, true, false, false, false, false));
         };
         if disposition == rtdb_fold_persisted::obligations::Disposition::Serving && !seat.matches_observed(&head) {
-            return Err(rtdb_log::no_writer());
+            return Err(rtdb_log::errors::no_writer());
         }
         let (has_history, time_behind, collected_below) = floor_history_flags(&head.head, raised);
         Ok(erasure_step::floor_collection_pending(root_moved, true, true, true, has_history, time_behind, collected_below))

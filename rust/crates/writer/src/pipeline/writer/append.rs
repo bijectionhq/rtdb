@@ -296,7 +296,7 @@ impl Authority {
         let writer = view.database.seat.phase.writer().ok_or_else(no_writer)?;
         self.writer_epoch = writer_epoch;
         self.hold_gate = writer.hold_gate.clone();
-        self.next = next(writer.acknowledged)?;
+        self.next = writer.acknowledged.next().ok_or_else(rtdb_log::errors::exhausted)?;
         self.stream = view.database.require_prefix()?.stream;
         self.budget = view.log_budget()?;
         self.wal_schemas = Arc::clone(view.database.require_prefix()?.wal_schemas());
@@ -342,7 +342,7 @@ impl Authority {
             database: self.db_log.database_id(), epoch: self.writer_epoch.epoch, through: expected, offset: self.stream.offset,
         };
         // Commit the provisional charge with the cursor, after the last fallible preparation.
-        self.next = next(expected).map_err(AttemptError::Local)?;
+        self.next = expected.next().ok_or_else(rtdb_log::errors::exhausted).map_err(AttemptError::Local)?;
         self.budget = budget;
         self.erasures_past_limit.set(budget.erasures_past_limit);
         Ok(Prepared { claim: None, records: Arc::new(records), cut, frames, tail, restore_opening })

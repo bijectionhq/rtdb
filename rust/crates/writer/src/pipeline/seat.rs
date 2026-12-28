@@ -288,7 +288,7 @@ impl SeatPhase {
             _ => false,
         };
         let epoch = writer.writer_epoch.epoch.0;
-        self.start(writer, WriterMode::Serving(serving), epoch, epochs, admitted).map_err(|_refused| rtdb_log::no_writer())
+        self.start(writer, WriterMode::Serving(serving), epoch, epochs, admitted).map_err(|_refused| rtdb_log::errors::no_writer())
     }
 
     /// Serves again with the recovering writer on this seat, over the prefix `serving` replayed.
@@ -298,7 +298,7 @@ impl SeatPhase {
                 occupant.mode = WriterMode::Serving(serving);
                 Ok(())
             }
-            _ => Err(rtdb_log::no_writer()),
+            _ => Err(rtdb_log::errors::no_writer()),
         }
     }
 
@@ -314,7 +314,7 @@ impl SeatPhase {
 
     /// Starts a park of the serving writer: admission refuses new batches until [`Self::end_parking`].
     pub(super) fn begin_parking(&mut self) -> Result<Lsn> {
-        self.hold_batches().map(|opened| opened.at).ok_or_else(rtdb_log::no_writer)
+        self.hold_batches().map(|opened| opened.at).ok_or_else(rtdb_log::errors::no_writer)
     }
 }
 
@@ -370,8 +370,8 @@ impl WriterCore {
 
 impl WriterCore {
     pub(super) fn segment_opening(&self) -> Result<SegmentOpening> {
-        let stand = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
-        let head = self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer)?.head;
+        let stand = self.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?.stand();
+        let head = self.seat.phase.prefix().ok_or_else(rtdb_log::errors::no_writer)?.head;
         SegmentStart::of(&stand.segment.genesis).opening(rtdb_storage_encoding::coord::Lsn(head.0))
             .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_UNSETTLED, "The applied prefix does not reach the segment"))
     }
@@ -391,7 +391,7 @@ impl WriterCore {
     /// from that very image (`Opening::parked`).
     fn restore_root_history(&mut self, image: &ColdImage, woken: bool) -> Result<()> {
         let database = self.options.database;
-        let state = self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+        let state = self.seat.phase.ready_mut().ok_or_else(rtdb_log::errors::no_writer)?;
         if woken && let RootBasis::Checkpoint(seal) = &image.basis {
             let root = image.parked_publication(database)?;
             state.root_history.observe_seal(database, root, seal)?;
@@ -403,7 +403,7 @@ impl WriterCore {
         if let Some(register) = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
             .read_root_register(self.options.database).await?
         {
-            let state = self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+            let state = self.seat.phase.ready_mut().ok_or_else(rtdb_log::errors::no_writer)?;
             register.resume_seals(&mut state.root_history);
         }
         if self.withheld_root().is_some() {
@@ -426,7 +426,7 @@ impl SeatStatus<'_> {
         if self.database.authority()?.epoch != epoch {
             return Err(rtdb_log::log_error(Cause::Fenced));
         }
-        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
         if seat.epoch != epoch {
             return Err(rtdb_log::log_error(Cause::Fenced));
         }
@@ -639,9 +639,9 @@ impl SeatLifecycle<'_> {
         let database = &mut *self.database;
         let parked = database.parked_image(&log, &head).await?;
         let (root, recorded) = match head.value {
-            Head::Sealed { cut, .. } => (parked.ok_or_else(rtdb_log::no_writer)?, cut.through),
+            Head::Sealed { cut, .. } => (parked.ok_or_else(rtdb_log::errors::no_writer)?, cut.through),
             Head::Open { segment: id, writer, genesis } => {
-                if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
+                if writer != genesis.writer { return Err(rtdb_log::errors::no_writer()); }
                 let segment = rtdb_log::physical::SegmentRef { id, genesis };
                 let (root, tail) = match read_head {
                     ReadHead::Recorded => walk_recorded(&log, store, &segment).await?,
@@ -682,12 +682,12 @@ impl SeatLifecycle<'_> {
         let parked = database.parked_image(&log, &head).await?;
         let (root, below, through, way) = match head.value {
             Head::Sealed { .. } => {
-                let root = parked.ok_or_else(rtdb_log::no_writer)?;
+                let root = parked.ok_or_else(rtdb_log::errors::no_writer)?;
                 let through = root.through;
                 (root, through, through, crate::recovery::Way::parked(version))
             }
             Head::Open { segment: id, writer, genesis } => {
-                if writer != genesis.writer { return Err(rtdb_log::no_writer()); }
+                if writer != genesis.writer { return Err(rtdb_log::errors::no_writer()); }
                 let below = genesis.predecessor_end();
                 let segment = rtdb_log::physical::SegmentRef { id, genesis };
                 let looked = crate::recovery::look(&log, database.store.as_ref(), version, &segment).await?;
@@ -698,7 +698,7 @@ impl SeatLifecycle<'_> {
                 });
                 (looked.root, below, looked.through, looked.way)
             }
-            Head::Ended { .. } => return Err(rtdb_log::no_writer()),
+            Head::Ended { .. } => return Err(rtdb_log::errors::no_writer()),
         };
         let observed = database.db_log.observe();
         let (opening, state) = database.hydrate_reader(log.database(), root).await?;
@@ -735,7 +735,7 @@ impl SeatLifecycle<'_> {
                 let TerminalRead::EndedMember = read else {
                     return Err(Anomaly::gone("The database has no retained sealed root"));
                 };
-                let Head::Ended { cut, .. } = &head.value else { return Err(rtdb_log::no_writer()); };
+                let Head::Ended { cut, .. } = &head.value else { return Err(rtdb_log::errors::no_writer()); };
                 let end = cut.through;
                 let (segment, _) = log.segment_holding_from(&head.value, end).await.map_err(rtdb_log::log_error)?
                     .into_segment_or_loss()?
@@ -835,7 +835,7 @@ impl SeatLifecycle<'_> {
         // A clean wake can use the parallel ledger refresh as its only refresh.
         // Changing the birth set afterwards would invalidate the merged masks.
         self.database.hold_birth_erases(lease.base.root())?;
-        let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
+        let log = self.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?.log.clone();
         let restore_time_fence = restore_time_fence(
             self.database.options.restore_time_fence_reader.clone(),
             rtdb_store::register::Cell::new(log.db.cell.as_str()), rtdb_store::register::Db(self.database.options.database),
@@ -857,7 +857,7 @@ impl SeatLifecycle<'_> {
         // The replay ran through the claimed head and nothing was appended since. Any other end refuses the open.
         let serving = self.database.require_prefix()?.replayed()
             .and_then(|replayed| claim.opens(start)?.serving(replayed))
-            .ok_or_else(rtdb_log::no_writer)?;
+            .ok_or_else(rtdb_log::errors::no_writer)?;
         self.database.start_writer(writer_epoch, serving, restore_time_fence, first, birth_at).await?;
         let state = self.database.require_prefix()?;
         let version = state.stream.version(state.head)?;
@@ -875,7 +875,7 @@ impl SeatLifecycle<'_> {
         let oldest = tail.first().unwrap_or_else(|| writer.segment()).clone();
         let monotonic = self.database.monotonic();
         let writer = Seat::leased(&log, &observed, writer, tail, move || monotonic.now().into_std())
-            .map_err(|_| rtdb_log::no_writer())?;
+            .map_err(|_| rtdb_log::errors::no_writer())?;
         let segment = writer.segment();
         // Head versions only grow and a tenure keeps its first, so epochs order this writer's entries after every
         // earlier tenure's.
@@ -1080,13 +1080,13 @@ impl SeatLifecycle<'_> {
         let replayed = self.database.require_prefix()?;
         self.database.seat.witnessed.resume(replayed.witnessed, replayed.witnessed_bound());
         if !opening_step::epoch_admitted(self.database.require_prefix()?.epoch.0, writer_epoch.epoch.0) {
-            return Err(rtdb_log::no_writer());
+            return Err(rtdb_log::errors::no_writer());
         }
         self.database.owe_erases_over_replayed_files()?;
         self.database.restore_root_history(root, woken)?;
         self.database.resume_root_observations().await?;
         self.database.replace_passed_root(opened)?;
-        let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
+        let stand = self.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?.stand();
         self.database.write_view().keep_rolled_evidence(writer_epoch, &stand).await?;
         Ok(())
     }
@@ -1108,7 +1108,7 @@ impl SeatLifecycle<'_> {
                 SegmentOpening::Written | SegmentOpening::Beacon => None,
             },
         };
-        let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
+        let birth_at = is_birth.then(|| opened.next().ok_or_else(rtdb_log::errors::exhausted)).transpose()?;
         Ok((first, birth_at))
     }
 
@@ -1280,14 +1280,14 @@ impl SeatLifecycle<'_> {
         if !roll_starts(cause, status.needs_reseal(), cut_pending, status.reseal_forced()) {
             return Ok(Roll::NotDue);
         }
-        let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.database.db_log.seat().cloned().ok_or_else(rtdb_log::errors::no_writer)?;
         self.database.check_quarantine(&seat.log).await?;
         if seat.log.quarantined().await.map_err(log_anomaly)? {
             self.database.writes().withdraw_writer();
             return Ok(Roll::Lost);
         }
         let opening = seat.stand();
-        let writer_epoch = self.database.seat.phase.epoch().ok_or_else(rtdb_log::no_writer)?;
+        let writer_epoch = self.database.seat.phase.epoch().ok_or_else(rtdb_log::errors::no_writer)?;
         self.run_roll_attempt(cause, writer_epoch, &seat, &opening).await
     }
 
@@ -1398,7 +1398,7 @@ fn take_reusable_prewarmed(
 pub(super) async fn seat_version(seat: &SeatedLog) -> Result<HeadVersion> {
     let observed = seat.log.observe_head().await.map_err(log_anomaly)?;
     if !seat.matches_observed(&observed) {
-        return Err(rtdb_log::no_writer());
+        return Err(rtdb_log::errors::no_writer());
     }
     Ok(observed.head.version)
 }

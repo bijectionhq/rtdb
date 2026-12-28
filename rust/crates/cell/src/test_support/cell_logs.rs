@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 
 use {logkeeper_proto::{Clock, Ending, Feed, Head, HeadReads, Heads, Maintenance, Next, SealEnvelope, Sealed, SegmentReads, Versioned}, logkeeper_contract::{EvidenceVerifier, KeyDigest, Lsn, Record}};
 use rtdb_domain::placement::Scope;
-use rtdb_log::{CellLimits, DatabaseLog, RootBasis, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
+use rtdb_log::{CellLimits, DatabaseLog, RootBasis, checked_head, log_anomaly, memory::KeeperCell, errors::no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 

@@ -10,7 +10,7 @@ use rtdb_fold_persisted::{head::HeadState, history::DbHead, sections::HistoryPin
 use rtdb_history::history_pin::{
     CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, PinAccount, PinClass, PinTerms, expiry_refusal, feed_renewal,
 };
-use rtdb_log::{Witnessed, log_error, no_writer, restorable_floor::RestorableFloor};
+use rtdb_log::{Witnessed, log_error, errors::no_writer, restorable_floor::RestorableFloor};
 use rtdb_reclaim::history::admits_hold;
 use rtdb_storage_encoding::{coord::{Cut as Basis, Version}, schema::Framed};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Remedy, Result}, timestamp::Timestamp};

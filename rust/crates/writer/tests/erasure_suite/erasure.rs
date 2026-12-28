@@ -4084,7 +4084,7 @@ struct OpenerPublisher<'a>(&'a rtdb_writer::DatabaseOpener);
 
 impl rtdb_erasure::OwedErases for OpenerPublisher<'_> {
     fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
-        -> rtdb_log::physical::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> futures::future::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async move {
             let head = log.head().await.map_err(rtdb_log::log_error)?;
@@ -4154,7 +4154,7 @@ struct BirthDuringPublication<'a> {
 
 impl rtdb_erasure::OwedErases for BirthDuringPublication<'_> {
     fn publish<'a>(&'a self, _: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
-        -> rtdb_log::physical::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> futures::future::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async {
             self.cell.child(DATABASE, self.at, self.root).await;
@@ -4259,7 +4259,7 @@ struct RefusingPublisher;
 
 impl rtdb_erasure::OwedErases for RefusingPublisher {
     fn publish<'a>(&'a self, _: &'a rtdb_log::DatabaseLog, _: rtdb_log::ended::LogEnded)
-        -> rtdb_log::physical::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> futures::future::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async { Err(Anomaly::gone("This member cannot open the database")) })
     }
@@ -4383,7 +4383,7 @@ struct RacedPublisher<'a> {
 
 impl rtdb_erasure::OwedErases for RacedPublisher<'_> {
     fn publish<'a>(&'a self, log: &'a rtdb_log::DatabaseLog, ended: rtdb_log::ended::LogEnded)
-        -> rtdb_log::physical::BoxFuture<'a, rtdb_value::error::Result<()>>
+        -> futures::future::BoxFuture<'a, rtdb_value::error::Result<()>>
     {
         Box::pin(async move {
             let order = rtdb_erasure::DropOrder { owed: &self.winner, ..rtdb_erasure::DropOrder::unknown() };

@@ -3,7 +3,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_log::physical::{BatchSeal, Checkpoint, Lsn, HeldVotes, Cause, SegmentGenesis, SegmentRef};
 use rtdb_reclaim_ledger::{collection::{CollectionRecords, LogRetirement, TrimBasis, TrimEvidence, TrimRefusal}, seal_archive::{AccountedHistory, Archive, SegmentRange}};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
-use rtdb_log::{DatabaseLog, RtdbLog, log_error, segment_log::{commitment::StoredFrame, next}};
+use rtdb_log::{DatabaseLog, RtdbLog, log_error, segment_log::commitment::StoredFrame};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::log_entry::RecordLog;
@@ -484,7 +484,7 @@ impl WriteView<'_> {
     /// The seals of the batches after `after`, in order, from the keepers of the segment that holds the next record or
     /// from the archive once that segment is gone.
     async fn seals_past(&self, after: Lsn, max: usize) -> Result<Vec<WriterSeal>> {
-        let refused = match self.cut_segment(next(after)?).await? {
+        let refused = match self.cut_segment(after.next().ok_or_else(rtdb_log::errors::exhausted)?).await? {
             Some((log, segment, _)) => match log.segments().seals_after(&segment, after, segment.genesis.last_allowed, max).await {
                 Ok(seals) if !seals.is_empty() => return Ok(seals.into_iter()
                     .map(|seal| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }).collect()),
@@ -649,7 +649,7 @@ impl WriteView<'_> {
     pub(super) async fn keep_rolled_evidence(
         &self, epoch: super::AppendAuthority, stand: &rtdb_log::seat::Stand,
     ) -> Result<RolledEvidence> {
-        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
         let mut fenced = Vec::with_capacity(stand.tail.len());
         let mut kept = Vec::with_capacity(stand.tail.len());
         for (segment, next_segment) in stand.tail.iter().zip(stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment))) {
@@ -665,7 +665,7 @@ impl WriteView<'_> {
     pub(super) async fn keep_full_evidence_packs(
         &self, epoch: super::AppendAuthority, segment: &SegmentRef, through: Lsn,
     ) -> Result<FullEvidence> {
-        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
         self.keep_evidence(epoch, &seat.log, segment, through, false).await.map(FullEvidence::kept)
     }
 
@@ -674,7 +674,7 @@ impl WriteView<'_> {
     pub(super) fn prepare_full_evidence_packs(
         &self, epoch: super::AppendAuthority, segment: &SegmentRef, through: Lsn,
     ) -> Result<(FullEvidence, Option<FullEvidenceWork>)> {
-        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
         let feed = self.archive_feed(epoch);
         let owed = match packs::archived(feed.span(segment, through, false), Some(segment.genesis.base)) {
             Ok(kept) => return Ok((FullEvidence::kept(kept), None)),
@@ -1137,7 +1137,7 @@ impl ShownPort<'_, '_> {
         use rtdb_frame_evidence::{commit_proof::{MAX_LINKS, predecessor_end}, writer_evidence::BatchEnd};
         use shown_run::Told;
 
-        let first = next(self.end.last)?;
+        let first = self.end.last.next().ok_or_else(rtdb_log::errors::exhausted)?;
         let mut unread = false;
         let live = match self.view.database.db_log.seat() {
             Some(seat) => match seat.writer.committed_seal_holding(first).await {
@@ -1302,7 +1302,7 @@ pub(super) fn archive_range(segment: &SegmentRef, through: Lsn) -> SegmentRange 
 impl super::WriterCore {
     /// A recovered root can cover a prefix of a still-held segment. Index that prefix on takeover before serving.
     pub(super) async fn recover_archive_prefix(&mut self, opened: Lsn) -> Result<()> {
-        let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.db_log.seat().cloned().ok_or_else(rtdb_log::errors::no_writer)?;
         let stand = seat.stand();
         let port = PrefixPort { core: self, seat: &seat, stand: &stand, opened };
         let Ok((end, _)) = drive(lent(prefix_run::begin(stand.tail.len() as u64), port), |(ask, mut port)| async move {
@@ -1333,8 +1333,8 @@ impl PrefixPort<'_> {
             Ask::Missing { segment } => (segment, None),
             Ask::Index { segment, at } => (segment, Some(Lsn(at))),
         };
-        let place = usize::try_from(place).map_err(|_| rtdb_log::no_writer())?;
-        let segment = stand.tail.get(place).ok_or_else(rtdb_log::no_writer)?;
+        let place = usize::try_from(place).map_err(|_| rtdb_log::errors::no_writer())?;
+        let segment = stand.tail.get(place).ok_or_else(rtdb_log::errors::no_writer)?;
         let next_segment = port_step::fenced_after(place, stand.tail.len())
             .and_then(|after| stand.tail.get(after)).unwrap_or(&stand.segment);
         let end = next_segment.genesis.predecessor_end();
@@ -1353,7 +1353,7 @@ impl PrefixPort<'_> {
             Some(at) => {
                 let packet = seat.log.retained_frame_batch(segment, at, Some(end)).await?
                     .into_option_or_loss()?.ok_or_else(|| log_error(Cause::Busy))?;
-                self.core.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.index_retained_batch(&packet, at, through)?
+                self.core.seat.phase.ready_mut().ok_or_else(rtdb_log::errors::no_writer)?.index_retained_batch(&packet, at, through)?
             }
         };
         Ok(Told::From(from.map(|at| at.0)))

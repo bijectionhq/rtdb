@@ -257,7 +257,7 @@ struct Claims(std::sync::atomic::AtomicBool);
 impl rtdb_log::served::PoolClaims for Claims {
     fn keep(
         &self, _: Uuid, _: logkeeper_contract::SegmentId, _: rtdb_storage_encoding::coord::Lsn,
-    ) -> logkeeper_proto::BoxFuture<'_, rtdb_value::error::Result<()>> {
+    ) -> futures::future::BoxFuture<'_, rtdb_value::error::Result<()>> {
         Box::pin(async move {
             if self.0.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_registers::errors::SERVED_CLAIMS, "refused"));

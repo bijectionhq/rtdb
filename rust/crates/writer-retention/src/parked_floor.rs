@@ -276,7 +276,7 @@ async fn parked_image(roots: &StoredRoots<'_>, log: &DatabaseLog, head: &Version
         None => step::cold_image(roots.image_of_head(&log.db, head).await?),
     };
     image.map_err(|reason| match reason {
-        step::Refusal::NoWriter => rtdb_log::no_writer(),
+        step::Refusal::NoWriter => rtdb_log::errors::no_writer(),
         step::Refusal::Ended => Anomaly::ended(),
         step::Refusal::Gone => Anomaly::gone("The database has ended"),
     })

@@ -43,7 +43,7 @@ pub(super) struct Held(Mutex<Option<Arc<Seated>>>);
 
 impl Held {
     /// The seat, or a refusal while a roll replaces it.
-    pub(super) fn seated(&self) -> Result<Arc<Seated>> { self.0.lock().clone().ok_or_else(rtdb_log::no_writer) }
+    pub(super) fn seated(&self) -> Result<Arc<Seated>> { self.0.lock().clone().ok_or_else(rtdb_log::errors::no_writer) }
 
     fn hold(&self, seated: Arc<Seated>) { *self.0.lock() = Some(seated); }
 
@@ -87,10 +87,10 @@ impl SeatKeeper {
         durable_roots::put_birth_root(self.storage.opener.store(), self.storage.database, &cold, None).await?;
         let log = self.storage.pool.database(self.storage.database);
         let born = log.create(cold.root.clone()).await.map_err(rtdb_log::write_error)?;
-        let root = self.storage.opener.parent_roots().image_of_head(&log.db, &born).await?.ok_or_else(rtdb_log::no_writer)?;
+        let root = self.storage.opener.parent_roots().image_of_head(&log.db, &born).await?.ok_or_else(rtdb_log::errors::no_writer)?;
         match log.seal_hot_at(born.version).await.map_err(rtdb_log::write_error)? {
             Sealed::Hot { head, writer } => Ok(Won { version: head.version, log, writer, root, tail: Vec::new() }),
-            Sealed::Settled(_) => Err(rtdb_log::no_writer()),
+            Sealed::Settled(_) => Err(rtdb_log::errors::no_writer()),
         }
     }
 
@@ -98,7 +98,7 @@ impl SeatKeeper {
         let feed_key = rtdb_domain::feed_key::at_birth(&[], self.storage.database);
         let writer = Arc::new(self.storage.opener.writer_database(self.storage.database).await?);
         writer.open_writer_with_grant(won, SeatGrant::default()).await?;
-        let Role::Writer(WriterEpoch(epoch)) = writer.status().role else { return Err(rtdb_log::no_writer()) };
+        let Role::Writer(WriterEpoch(epoch)) = writer.status().role else { return Err(rtdb_log::errors::no_writer()) };
         let (dues, progress) = (Arc::clone(&self.dues), Arc::clone(&self.progress));
         writer.on_local_progress(move || {
             dues.arm_by(Duty::Pass, dues.after(PASS_AFTER));
@@ -145,7 +145,7 @@ impl SeatKeeper {
     async fn look(&self) -> Result<Duration> {
         let seated = self.held.seated()?;
         let status = seated.writer.status();
-        if !status.occupancy.holds(seated.epoch) { return Err(status.failure.unwrap_or_else(rtdb_log::no_writer)); }
+        if !status.occupancy.holds(seated.epoch) { return Err(status.failure.unwrap_or_else(rtdb_log::errors::no_writer)); }
         if status.compaction_backlog { self.dues.arm_by(Duty::Pass, NOW); }
         if let Some(next) = status.row_expiry_due && let Some(at) = status.expiry_invitation.owed(next, self.dues.now()) {
             self.dues.arm(Duty::RowExpiry, at);
@@ -162,7 +162,7 @@ impl SeatKeeper {
         match seated.writer.roll().await {
             Ok(Roll::InPlace(_)) => { publish(&seated.writer).await; Ok(true) }
             Ok(Roll::NotDue | Roll::Resumed(_)) => Ok(true),
-            Ok(Roll::Lost) => Err(rtdb_log::no_writer()),
+            Ok(Roll::Lost) => Err(rtdb_log::errors::no_writer()),
             Ok(Roll::Fenced) => self.reseat(seated).await.map(|()| true),
             Err(error) if seated.writer.status().occupancy.releases(seated.epoch) => Err(error),
             Err(error) => {
@@ -177,7 +177,7 @@ impl SeatKeeper {
         let _requests_wait = LocalAttachments::reopen(&self.node, &self.catalog);
         self.held.take();
         fenced.handle.stop_tasks();
-        let withdrawn = fenced.writer.withdraw().await?.ok_or_else(rtdb_log::no_writer)?;
+        let withdrawn = fenced.writer.withdraw().await?.ok_or_else(rtdb_log::errors::no_writer)?;
         let buffers = self.storage.opener.buffers();
         let store = buffers.object_store();
         let won = match withdrawn.reseal(store.as_ref()).await {
@@ -191,7 +191,7 @@ impl SeatKeeper {
         };
         let seated = self.seat(won).await?;
         self.held.hold(Arc::clone(&seated));
-        if seated.epoch != fenced.epoch { return Err(rtdb_log::no_writer()); }
+        if seated.epoch != fenced.epoch { return Err(rtdb_log::errors::no_writer()); }
         LocalAttachments::detach(&self.node, self.catalog.to_string()).await?;
         self.attach(&seated).await?;
         publish(&seated.writer).await;

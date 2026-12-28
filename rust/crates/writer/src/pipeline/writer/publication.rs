@@ -72,7 +72,7 @@ impl WriterCore {
 
     pub(super) async fn publication_pages(&self) -> Result<PublicationPages> {
         let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
-        self.publication_pages_under(authority, rtdb_log::segment_log::next(self.require_prefix()?.head)?).await
+        self.publication_pages_under(authority, self.require_prefix()?.head.next().ok_or_else(rtdb_log::errors::exhausted)?).await
     }
 
     /// The log-tail claim of each upload holds it until a root covers `next`. This writer cuts none before the edit that

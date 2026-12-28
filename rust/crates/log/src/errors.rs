@@ -1,6 +1,7 @@
 //! The error codes `rtdb-log` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::public;
+use rtdb_storage_encoding::coord::Lsn;
+use rtdb_value::error::{Anomaly, public};
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
 
 pub const CHAIN_MISMATCH: Code = Code::new("rtdb/chain-mismatch", Kind::Fault(FaultKind::Internal));
@@ -126,3 +127,23 @@ pub const WRITER_EQUIVOCATED: Code = Code::new("rtdb/writer-equivocated", Kind::
 pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));
 pub const NOT_ENDED: Code = public::NOT_ENDED.named("rtdb.multi/not-ended");
 pub const TERMINAL_REGISTER: Code = Code::new("rtdb/terminal-register", Kind::Fault(FaultKind::Internal));
+
+pub fn no_writer() -> Anomaly {
+    Anomaly::from_code(NO_WRITER, "This node has no active writer epoch")
+}
+
+pub fn exhausted() -> Anomaly {
+    Anomaly::from_code(LOG_EXHAUSTED, "The log has no next position")
+}
+
+pub fn regressed(detail: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(LOG_REGRESSED, format!("The log regressed: {detail}"))
+}
+
+pub fn tip_regressed(tip: Lsn, applied: Lsn) -> Anomaly {
+    regressed(format!("it ends at {} but this process applied through {}", tip.0, applied.0))
+}
+
+pub fn record_changed(at: Lsn) -> Anomaly {
+    regressed(format!("position {} holds a different record than the one this process applied", at.0))
+}

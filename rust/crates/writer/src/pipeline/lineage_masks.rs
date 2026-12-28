@@ -154,7 +154,7 @@ impl WriterCore {
         let (gone, unread) = (evidence.gone, evidence.unread);
         let masks = head.open_lineage_masks(&self.erasure_reader, &erases).await?;
         let fold = head.census_for_lineage_masks(census_moment, &masks)?;
-        let next = self.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
+        let next = self.seat.phase.writer().ok_or_else(rtdb_log::errors::no_writer)?.next;
         let version = self.require_prefix()?.stream.version(next)?;
         let mut sections = self.text_corrections(&head, &erases, version).await?;
         let census = self.persist_census_snapshot(writer_epoch, next, &fold).await?;

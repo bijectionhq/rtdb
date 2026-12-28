@@ -481,7 +481,7 @@ impl DatabaseOpener {
         let position = match opener_step::ended_receipts(standing, log.holds_pool(&head)) {
             Ended::Through(end) => end,
             Ended::NotYet => return Ok(None),
-            Ended::Refused => return Err(rtdb_log::no_writer()),
+            Ended::Refused => return Err(rtdb_log::errors::no_writer()),
         };
         let reader = self.terminal_core(log, head, TerminalRead::EndedMember).await?;
         let current = reader.current_receipts().await?;
@@ -577,7 +577,7 @@ impl DatabaseOpener {
     pub async fn finish_ended_erasure(
         &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
     ) -> Result<()> {
-        let epoch = rtdb_log::AppendAuthority::succeeding(&head).ok_or_else(rtdb_log::no_writer)?;
+        let epoch = rtdb_log::AppendAuthority::succeeding(&head).ok_or_else(rtdb_log::errors::no_writer)?;
         let mut database = self.terminal_core(log.clone(), head, TerminalRead::EndedMember).await?;
         database.erasure_work().finish_ended_erasure(&log.log, epoch).await
     }
@@ -726,7 +726,7 @@ impl ReceiptDirectory {
 
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
-            return Err(rtdb_log::no_writer());
+            return Err(rtdb_log::errors::no_writer());
         }
         self.reader.write_view().original_receipt(&self.current, key, namespace, anchor).await
     }
@@ -738,7 +738,7 @@ impl ReceiptDirectory {
         anchor: rtdb_storage_encoding::id::Place,
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         if !opener_step::answers_receipts(self.reader.applied_head()?.meta.placed()) {
-            return Err(rtdb_log::no_writer());
+            return Err(rtdb_log::errors::no_writer());
         }
         self.reader.write_view().inherited_receipt(&self.current, chain, key, namespace, anchor).await
     }

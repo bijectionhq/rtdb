@@ -8,7 +8,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use {logkeeper_proto::BoxFuture, logkeeper_contract::{Lsn, SegmentId}};
+use {futures::future::BoxFuture, logkeeper_contract::{Lsn, SegmentId}};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{Membership, PoolView, WriterPeer}};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_log::served::PoolClaims;

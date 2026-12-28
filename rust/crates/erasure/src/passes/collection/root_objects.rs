@@ -246,7 +246,7 @@ fn follows_checkpoint_of(predecessor: &rtdb_log::physical::Predecessor, newest: 
 }
 
 /// Whether a cut at `through` that states `digest` is the one of `newest`.
-fn names_image(through: rtdb_storage_encoding::coord::Lsn, digest: &rtdb_log::physical::Digest32, newest: &durable_roots::RootRef) -> Result<bool> {
+fn names_image(through: rtdb_storage_encoding::coord::Lsn, digest: &[u8; 32], newest: &durable_roots::RootRef) -> Result<bool> {
     let body = ColdRoot::Root(newest.clone()).encode()?;
     let same_root = *digest == rtdb_log::root_digest(&body);
     Ok(root_objects_step::is_checkpoint(through.0, newest.through.0, same_root))

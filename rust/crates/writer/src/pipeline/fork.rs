@@ -342,7 +342,7 @@ impl Forks<'_> {
             let rolled = match self.database.seat_lifecycle().roll().await? {
                 super::seat::Roll::InPlace(end) => Some(end),
                 super::seat::Roll::NotDue | super::seat::Roll::Resumed(_) | super::seat::Roll::Fenced => None,
-                super::seat::Roll::Lost => return Err(rtdb_log::no_writer()),
+                super::seat::Roll::Lost => return Err(rtdb_log::errors::no_writer()),
             };
             self.database.refresh().await?;
             self.database.authority()?;

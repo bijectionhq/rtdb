@@ -7,7 +7,7 @@
 use rtdb_value::error::public;
 use rtdb_value::error::AfterApply;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_log::{fenced_end, no_writer};
+use rtdb_log::{fenced_end, errors::no_writer};
 use rtdb_log::write_anomaly;
 use rtdb_log::physical::{Lsn, Cause, SegmentRef};
 use rtdb_log::{sealed_frame::{CommittedTip, SealedFrame}, writer_seal::WriterSeal};

@@ -68,7 +68,7 @@ impl WriterCore {
         if self.require_prefix()?.head != end {
             return Err(ambiguous("The reader did not reach exactly the sealed segment's end"));
         }
-        let stand = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
+        let stand = self.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?.stand();
         if !step::is_seated(&stand.segment.genesis == hot, end.0, hot.base.0) {
             return Err(ambiguous("The reader is not seated on the supplied boundary"));
         }

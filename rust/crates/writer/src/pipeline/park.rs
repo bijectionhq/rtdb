@@ -6,7 +6,7 @@ use rtdb_value::error::public;
 use rtdb_fold_persisted::obligations::Disposition;
 use rtdb_history::attachment::due::DueSet;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef};
-use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, no_writer, scoped_head::RecordedCut};
+use rtdb_log::{ComparedEnd, RecoveredEnd, fenced_end, errors::no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
 use rtdb_log::physical::{
     Checkpoint, Generation, HeadVersion, KeyDigest, Lsn, NO_ROOT, root_digest, Head, Cause, Versioned, WriteFailure,

@@ -701,7 +701,7 @@ mod tests {
                         .await
                         .map_err(rtdb_log::write_error)?;
                     let Sealed::Hot { head, writer } = sealed else {
-                        return Err(rtdb_log::no_writer());
+                        return Err(rtdb_log::errors::no_writer());
                     };
                     let won = Won::failover(log_b, writer, cell.store().as_ref(), head).await?;
                     let (writer_b, report) = staged

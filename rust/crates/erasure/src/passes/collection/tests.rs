@@ -1938,7 +1938,7 @@ fn lost_head(durable: DurablePoint, successor: Option<Uuid>) -> Versioned<Head> 
 }
 
 /// The recorded end of a segment of `log_ref` at `through`, whose root has the digest `root`. With `NO_ROOT` no root reaches it.
-fn checkpoint_at(log_ref: logkeeper_contract::LogRef, through: u64, root: logkeeper_contract::Digest32) -> DurablePoint {
+fn checkpoint_at(log_ref: logkeeper_contract::LogRef, through: u64, root: [u8; 32]) -> DurablePoint {
     use logkeeper_contract::{CheckpointEvidence, FenceCertificate, KeeperId, Member, StoreIncarnation, Zone};
 
     let members = (1..=3).map(|id| Member {

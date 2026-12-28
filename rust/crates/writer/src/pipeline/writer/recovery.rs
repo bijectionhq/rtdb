@@ -48,7 +48,7 @@ pub(super) fn resume_position(stream: FrameCoordinates, head: Lsn, through: Vers
     let stream = stream.require_aligned()?;
     let current = stream.version(head)?;
     let (decided, next) = cursor::after(head.0, current.0, through.0)
-        .ok_or_else(rtdb_log::segment_log::log_exhausted)?;
+        .ok_or_else(rtdb_log::errors::exhausted)?;
     stream.version(Lsn(next))?;
     Ok((Version(decided), Lsn(next)))
 }
@@ -681,7 +681,7 @@ impl Writes<'_> {
             }
             Err(cursor::NotKept::Lost(protected)) => {
                 self.withdraw_writer();
-                return Err(rtdb_log::segment_log::log_head_regressed(head, Lsn(protected)));
+                return Err(rtdb_log::errors::tip_regressed(head, Lsn(protected)));
             }
         };
         Ok(kept)
@@ -872,7 +872,7 @@ mod tests {
         let writer = db.seat.phase.serving().unwrap();
         assert_eq!(writer.acknowledged, head);
         assert_eq!(writer.sequencer.last(), version);
-        assert_eq!(writer.next, next(head).unwrap());
+        assert_eq!(writer.next, head.next().unwrap());
         assert_eq!(writer.pipeline.durable().head().applied_version(), version);
         assert_eq!(writer.pipeline.meta().history_window(), window);
         let replay = db.apply_transaction(&request).await.unwrap();
@@ -880,7 +880,7 @@ mod tests {
         assert_eq!(replay.basis.position(), position.0);
         let resumed = db.seat.phase.serving().unwrap();
         assert_eq!(resumed.acknowledged, head);
-        assert_eq!(resumed.next, next(head).unwrap());
+        assert_eq!(resumed.next, head.next().unwrap());
         assert_eq!(resumed.sequencer.last(), version);
         let after = db.apply_transaction(&put(2, 2, "after")).await.unwrap();
         assert_eq!(after.basis.position(), version.0 + 1);

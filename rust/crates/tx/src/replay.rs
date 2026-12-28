@@ -65,7 +65,7 @@ impl std::ops::Deref for ReplayCatalogs {
 use rtdb_log::segment_log::{ConsumedTo, Entry, ExtensionKind, ImageEnd, PacketSettlement, Retained, RetainedEnd};
 use {rtdb_history::{SectionFamily, admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}}, rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::{DecodedEntry, RecordLog};
-use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
+use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, replay_order};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod anchor;
@@ -186,7 +186,7 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
     match error {
         ScanError::Trimmed { floor } => ReplayError::failed(segment_log_error(SegmentLogError::Trimmed { base: floor }), resume),
         ScanError::Gap => ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), resume),
-        ScanError::Regressed => ReplayError::Regressed(log_regressed("the retained history moved backwards during replay")),
+        ScanError::Regressed => ReplayError::Regressed(rtdb_log::errors::regressed("the retained history moved backwards during replay")),
         ScanError::Read(error) => ReplayError::failed(segment_log_error(error), resume),
     }
 }
@@ -1113,13 +1113,13 @@ impl Committed {
         let end = db_log.held_end().await.map_err(segment_log_error)?;
         let head = Lsn(end.head());
         match replay_order::resume(self.head.0, head.0, false) {
-            replay_order::Resume::Regressed => return Err(log_head_regressed(head, self.head)),
+            replay_order::Resume::Regressed => return Err(rtdb_log::errors::tip_regressed(head, self.head)),
             replay_order::Resume::Current => (),
             replay_order::Resume::Verify | replay_order::Resume::Advance(_) => return Ok(None),
         }
         let Some(bytes) = db_log.unchanged_tail(self.head, self.log_floor).await? else { return Ok(None); };
         if self.replayed_anchor(db_log, self.head, &bytes)?.is_none() {
-            return Err(log_record_regressed(self.head));
+            return Err(rtdb_log::errors::record_changed(self.head));
         }
         Ok(Some(end))
     }
@@ -1243,7 +1243,7 @@ impl Committed {
                 ).await?;
                 use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
                 let (head, cut) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
-                let first_lsn = next(birth.image().through)?;
+                let first_lsn = birth.image().through.next().ok_or_else(rtdb_log::errors::exhausted)?;
                 let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
                 let point = ForkPoint { cut };
                 let origin = match fork.cut {
@@ -1319,7 +1319,7 @@ impl Committed {
     async fn over_published(
         head: HeadState, catalogs: &ReplayCatalogs, receipt_retention: std::time::Duration, root: RootPublished,
     ) -> Result<Self> {
-        Self::over(head, catalogs, receipt_retention, next(root.at)?, Some(root)).await
+        Self::over(head, catalogs, receipt_retention, root.at.next().ok_or_else(rtdb_log::errors::exhausted)?, Some(root)).await
     }
 
     /// Folds the window a database is born with, ahead of its first record, so its first cut's floor trails by it.
@@ -1370,7 +1370,7 @@ impl Committed {
         };
         state = state.with_log_shape(db_log);
         let advance = match replay_order::resume(state.head.0, end.0, !state.records.is_empty()) {
-            replay_order::Resume::Regressed => return Err(ReplayError::Regressed(log_head_regressed(end, state.head))),
+            replay_order::Resume::Regressed => return Err(ReplayError::Regressed(rtdb_log::errors::tip_regressed(end, state.head))),
             replay_order::Resume::Current => return Ok(state),
             replay_order::Resume::Verify => None,
             replay_order::Resume::Advance(from) => Some(from),
@@ -1421,7 +1421,7 @@ impl Committed {
     fn retain_after_trim(&self, verify: Option<Lsn>, end: Lsn, floor: Lsn) -> std::result::Result<(), WarmStop> {
         let unread = match verify {
             Some(at) => at,
-            None => next(self.head).map_err(WarmStop::Unseeded)?,
+            None => self.head.next().ok_or_else(rtdb_log::errors::exhausted).map_err(WarmStop::Unseeded)?,
         };
         match replay_order::after_trim(unread.0, verify.map(|at| at.0), end.0, floor.0) {
             replay_order::TrimProgress::RetainPrefix => Ok(()),
@@ -1439,7 +1439,7 @@ impl Committed {
             self.observe_floor(records.floor());
             if let Some(at) = verify.take() {
                 let digest = self.replayed_anchor(db_log, lsn, &bytes).map_err(WarmStop::Failed)?
-                    .ok_or_else(|| WarmStop::Regressed(log_record_regressed(at)))?;
+                    .ok_or_else(|| WarmStop::Regressed(rtdb_log::errors::record_changed(at)))?;
                 self.tail = Some(digest);
             } else {
                 Self::apply_warm(self, db_log, lsn, &bytes).await?;
@@ -1481,7 +1481,7 @@ impl Committed {
     fn finish_read(self, end: Lsn, pending_anchor: bool) -> std::result::Result<Self, ReplayError> {
         match replay_order::resume(self.head.0, end.0, pending_anchor) {
             replay_order::Resume::Current => Ok(self),
-            replay_order::Resume::Regressed => Err(ReplayError::Regressed(log_head_regressed(end, self.head))),
+            replay_order::Resume::Regressed => Err(ReplayError::Regressed(rtdb_log::errors::tip_regressed(end, self.head))),
             replay_order::Resume::Verify | replay_order::Resume::Advance(_) =>
                 Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), Some(self))),
         }
@@ -1876,7 +1876,7 @@ impl Committed {
         let Some(end) = end else { return Ok(()) };
         let continues = self.consumed.map(|prior| end.is(&prior) || end.extends(&prior));
         if !packet::admits(end.last().0, self.head.0, continues) {
-            return Err(log_record_regressed(self.head));
+            return Err(rtdb_log::errors::record_changed(self.head));
         }
         self.consumed = Some(end);
         Ok(())
@@ -1891,7 +1891,7 @@ impl Committed {
                 packet::Turn::Later => break,
                 packet::Turn::Behind => {}
                 packet::Turn::Due => {
-                    let end = ConsumedTo::acknowledged(packet).ok_or_else(|| log_record_regressed(self.head))?;
+                    let end = ConsumedTo::acknowledged(packet).ok_or_else(|| rtdb_log::errors::record_changed(self.head))?;
                     self.stand_on(Some(end))?;
                 }
             }
@@ -1919,7 +1919,7 @@ impl Committed {
     /// Re-reading it must agree with every digest the prefix already holds.
     pub fn index_frame(&mut self, at: Lsn, digest: [u8; 32]) -> Result<()> {
         if at.0 == 0 { return Err(segment_log_error(SegmentLogError::Corrupted)); }
-        if !self.resident_frames.bind(at.0, &digest) { return Err(log_record_regressed(at)); }
+        if !self.resident_frames.bind(at.0, &digest) { return Err(rtdb_log::errors::record_changed(at)); }
         self.chain = self.chain.and_then(|chain| chain.read(at.0, digest, rtdb_fold_core::digest::chain_link));
         Ok(())
     }
@@ -1943,7 +1943,7 @@ impl Committed {
             |frame| frame.opening.header.digest(),
         ) {
             Backfill::Invalid => Err(malformed()),
-            Backfill::Conflict(at) => Err(log_record_regressed(Lsn(at))),
+            Backfill::Conflict(at) => Err(rtdb_log::errors::record_changed(Lsn(at))),
             Backfill::Continue(at) => Ok(Some(Lsn(at))),
             Backfill::Done => Ok(None),
         }
@@ -2662,7 +2662,7 @@ impl Committed {
     fn misplaced_cut(why: Misplaced) -> Anomaly {
         match why {
             Misplaced::OwnFirst => invalid("A writer cuts its own tip only after its segment's first record"),
-            Misplaced::Exhausted => rtdb_log::segment_log::log_exhausted(),
+            Misplaced::Exhausted => rtdb_log::errors::exhausted(),
             Misplaced::NotAdjacent => invalid("A boundary cut is not the record after the boundary it names"),
             Misplaced::NotFirst => invalid("A boundary cut is not the first record of a segment that continues a sealed one"),
         }
@@ -2703,7 +2703,7 @@ impl Committed {
         match why {
             OwnError::WrongHead => invalid("A flush cut must freeze the live head"),
             OwnError::Pending => invalid("A flush cut begins while another is unpublished"),
-            OwnError::Evidence(BoundaryError::Exhausted) => rtdb_log::segment_log::log_exhausted(),
+            OwnError::Evidence(BoundaryError::Exhausted) => rtdb_log::errors::exhausted(),
             OwnError::Evidence(BoundaryError::Misplaced) =>
                 invalid("A flush cut's seal does not commit the tip it follows"),
         }

@@ -11,7 +11,7 @@ use rtdb_log::physical::{
     EvidenceVerifier, KeyDigest, Lsn, Record,
 };
 use rtdb_domain::placement::{DbRef, Scope};
-use rtdb_log::{CellLimits, DatabaseLog, RootBasis, RootedCheckpoint, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
+use rtdb_log::{CellLimits, DatabaseLog, RootBasis, RootedCheckpoint, checked_head, log_anomaly, memory::KeeperCell, errors::no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 

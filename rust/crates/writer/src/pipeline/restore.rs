@@ -41,7 +41,7 @@ use rtdb_store::register::{Cell, Db};
 use rtdb_storage_encoding::coord::{TerminalCut, Version};
 
 use super::{AppendAuthority, fork::{ForkHistory, Forks}, writer::record_sections::RecordSections};
-use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::{Entry as SegmentEntry, next}};
+use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::Entry as SegmentEntry};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut, RestoreDebt, restore_debt};
 use rtdb_reclaim_ledger::collection::ParkAdmission;
 use super::cut_evidence::{HomeFrameLookup, archive_range};
@@ -570,7 +570,7 @@ impl Placed {
     fn over(base: &Versioned<Head>, scope: RestoreScopeChange, standing: Option<bytes::Bytes>) -> Result<Self> {
         let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
         let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
-        let at = next(base.value.recorded())?;
+        let at = base.value.recorded().next().ok_or_else(rtdb_log::errors::exhausted)?;
         Ok(Self { scope, epoch, at, standing })
     }
 }
@@ -626,8 +626,8 @@ impl super::WriterCore {
     /// Compares the restores this writer folded with those of a head it still owns. A successor may already have
     /// restored again, and that head says nothing about this writer's log.
     fn last_restore_debt(&self, observed: &HeadObservation) -> Result<RestoreDebt> {
-        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        if seat.names_owned(observed).is_none() { return Err(rtdb_log::no_writer()); }
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
+        if seat.names_owned(observed).is_none() { return Err(rtdb_log::errors::no_writer()); }
         let folded = self.require_prefix()?.transactions.head().meta.restores().last()
             .map(|restore| (restore.previous_marker, restore.at));
         let held = observed.last_restore(&seat.log.db)?.map(|last| last.marker_version().0);
@@ -712,7 +712,7 @@ impl super::WriterCore {
     async fn publish_last_restore(
         &self, writer_epoch: AppendAuthority, at: Lsn, opening: Option<RestoredRecordOpening>,
     ) -> Result<()> {
-        let log = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
+        let log = self.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?.log.clone();
         let (domain, database) = (&self.options.domain, self.options.database);
         let kept = receipt_seals::restore_opening(
             self.store.as_ref(), domain, &log.db, at, log.facts(), log.verifier.now().replication(),
@@ -842,9 +842,9 @@ impl Forks<'_> {
             let point = point.ok_or_else(invalid_restore)?;
             let (through, root) = point.registered.identity();
             let previous_marker = point.head.meta.last_restore_marker();
-            let at_lsn = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
+            let at_lsn = self.database.seat.phase.writer().ok_or_else(rtdb_log::errors::no_writer)?.next;
             let at_version = self.database.require_prefix()?.stream.version(at_lsn)?;
-            let previous = self.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?
+            let previous = self.database.seat.phase.writer().ok_or_else(rtdb_log::errors::no_writer)?
                 .pipeline.grant_predecessor_time();
             let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
             let restore = Restore {
@@ -1029,7 +1029,7 @@ impl Forks<'_> {
         use rtdb_storage_encoding::schema::Schema as _;
 
         self.open_restore_base(log, base).await?;
-        let at = next(base.value.recorded())?;
+        let at = base.value.recorded().next().ok_or_else(rtdb_log::errors::exhausted)?;
         let page = committed_record(log, segment, at).await?;
         let db_log = &self.database.db_log;
         let accepted = db_log.open_frame(&page, at, segment).await
@@ -1233,7 +1233,7 @@ impl Forks<'_> {
         let mut entry = RecordSections::plain(sections)?.into_beacon(epoch);
         entry.coordinates = self.database.require_prefix()?.stream;
         // Nothing holds the record's bytes here, so the log is charged none and keeps no digest of them for a later read.
-        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::errors::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, 0).await?;
         state.index_frame(at, recorded.marker.frame_digest)?;
         if self.database.require_prefix()?.transactions.head().meta.restores().last() != Some(&recorded.restore) {
@@ -1287,7 +1287,7 @@ impl Forks<'_> {
             placed: Placed { scope, epoch, at, standing }, admission, parked, recorded, sealed_restore, segment, end,
         } = decided;
         let (retry, seal, digest) = (scope.retry_digest, end.seal(), recorded.marker.frame_digest);
-        self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.stand_on_restore(&segment, &seal)?;
+        self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::errors::no_writer)?.stand_on_restore(&segment, &seal)?;
 
         let chain = rtdb_tx::replay::published_chain(&parked.root_publish)
             .link(at.0, digest, rtdb_fold_core::digest::chain_link).ok_or_else(invalid_restore)?;
@@ -1500,7 +1500,7 @@ impl Forks<'_> {
     async fn settle_restore_base(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
         if !plan_step::base_needs_settle(matches!(base.value, Head::Sealed { .. }), base.value.checkpoint().is_some()) { return Ok(()); }
         let epoch = AppendAuthority::succeeding(base).ok_or_else(invalid_restore)?;
-        self.admit_restored_head(log, epoch, next(base.value.recorded())?).await?;
+        self.admit_restored_head(log, epoch, base.value.recorded().next().ok_or_else(rtdb_log::errors::exhausted)?).await?;
         self.open_restore_base(log, base).await?;
         self.drop_parked_restore_segment(log, base).await
     }
@@ -1530,7 +1530,7 @@ impl Forks<'_> {
     pub(super) async fn fold_restore_record(
         &mut self, at: Lsn, (entry, charge): (SegmentEntry<Record>, u64), (stored, digest): ([u8; 32], [u8; 32]),
     ) -> Result<()> {
-        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+        let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::errors::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, charge).await?;
         state.read_back(stored, digest)?;
         Ok(())
@@ -1903,7 +1903,7 @@ impl HiddenReceipt {
             // A private head without a segment gives nothing to check the receipt against, so nothing is proven.
             let Some(segment) = hidden.working.value.segment() else { return Ok(None) };
             let through = hidden.base.head.value.recorded();
-            Ok(Some(log.kept_end(&segment, through, next(through)?, kept).is_some()))
+            Ok(Some(log.kept_end(&segment, through, through.next().ok_or_else(rtdb_log::errors::exhausted)?, kept).is_some()))
         };
         Self::judged(Self::found(store, domain, hidden, log.database(), hidden.retry, fits).await?)
     }
@@ -2015,7 +2015,7 @@ impl RecordedRestore {
     fn seals_marker(&self, sealed_restore: &SealedRestore, seal: WriterSeal, at: Lsn) -> Result<bool> {
         let recorded = self;
         let differs = seal.genesis.base != at
-            || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
+            || Lsn(recorded.restore.through).next().ok_or_else(invalid_restore)? != at
             || sealed_restore.sealed != seal || sealed_restore.frame.opening.header.digest() != recorded.marker.frame_digest
             || !seal.seal.is_some_and(|batch| batch.last == at);
         Ok(!differs)
@@ -2270,7 +2270,7 @@ impl ForkHistory<'_> {
         if let Some(birth) = rtdb_fold_persisted::history::evidence::archived_birth(&archive, |_| true).await? {
             return Ok(birth);
         }
-        let at = next(root_lsn)?;
+        let at = root_lsn.next().ok_or_else(rtdb_log::errors::exhausted)?;
         if at > self.database.require_prefix()?.head {
             return Err(birth_evidence_missing());
         }
@@ -2665,7 +2665,7 @@ impl AwakePort<'_, '_> {
 
         let forks = &mut *self.forks;
         let writer_epoch = forks.database.authority()?;
-        let seat = forks.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let seat = forks.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?;
         let log = &seat.log;
         let observed = log.observe_head().await.map_err(log_anomaly)?;
         if admit_step::seat_stands(seat.epoch.0, writer_epoch.epoch.0, seat.matches_observed(&observed)) {
@@ -2678,11 +2678,11 @@ impl AwakePort<'_, '_> {
             history.require_unretired_basis(position, floor.position).await?;
             return Ok(Told::Ordered(history.ordered_restore(selected.cut().version(), true)?));
         }
-        Err(rtdb_log::no_writer())
+        Err(rtdb_log::errors::no_writer())
     }
 
     fn place(&self) -> Result<rewind_run::Told<Anomaly>> {
-        let at = self.forks.database.seat.phase.writer().ok_or_else(rtdb_log::no_writer)?.next;
+        let at = self.forks.database.seat.phase.writer().ok_or_else(rtdb_log::errors::no_writer)?.next;
         Ok(rewind_run::Told::Stands { last: self.forks.database.require_prefix()?.head.0, at: at.0 })
     }
 
@@ -2703,7 +2703,7 @@ impl AwakePort<'_, '_> {
                 self.point = Some(FlushedPoint { head, registered, cap: Timestamp(port_step::time_or_least(self.recorded.map(|time| time.0))) });
             }
             Ask::Keep { position } => {
-                let seat_log = &forks.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+                let seat_log = &forks.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?.log;
                 let rechecked = seat_log.observe_head().await.map_err(log_anomaly)?;
                 let history = forks.database.fork_history();
                 let (rechecked_floor, _) = history.restore_floor(seat_log, &rechecked).await?;

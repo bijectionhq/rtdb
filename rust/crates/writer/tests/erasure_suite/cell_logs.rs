@@ -11,7 +11,7 @@ use rtdb_log::physical::{
     KeyDigest, Lsn, Record,
 };
 use rtdb_domain::placement::{DbRef, Scope};
-use rtdb_log::{CellLimits, DatabaseLog, RootBasis, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
+use rtdb_log::{CellLimits, DatabaseLog, RootBasis, checked_head, log_anomaly, memory::KeeperCell, errors::no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -64,9 +64,9 @@ impl rtdb_log::physical::Writer for GatedWriter {
         Ok(rtdb_log::physical::Pending::new(expected, start, Box::pin(async move { append.await.unwrap() })))
     }
 
-    fn ready(&self) -> rtdb_log::physical::BoxFuture<'_, ()> { self.inner.ready() }
+    fn ready(&self) -> futures::future::BoxFuture<'_, ()> { self.inner.ready() }
 
-    fn checkpoint(&self, through: Lsn, root: rtdb_log::physical::Digest32)
+    fn checkpoint(&self, through: Lsn, root: [u8; 32])
         -> rtdb_log::physical::ReadResult<rtdb_log::physical::Checkpoint> {
         self.inner.checkpoint(through, root)
     }
@@ -79,24 +79,24 @@ impl rtdb_log::physical::Writer for GatedWriter {
         self.inner.committed_seal_holding(at)
     }
 
-    fn stamps(&self) -> rtdb_log::physical::BoxFuture<'_, rtdb_log::physical::ReadResult<rtdb_log::physical::Stamps>> {
+    fn stamps(&self) -> futures::future::BoxFuture<'_, rtdb_log::physical::ReadResult<rtdb_log::physical::Stamps>> {
         self.inner.stamps()
     }
 
     fn settle_live(
         &self,
-    ) -> rtdb_log::physical::BoxFuture<'_, rtdb_log::physical::WriteResult<rtdb_log::physical::LiveSettlement>> {
+    ) -> futures::future::BoxFuture<'_, rtdb_log::physical::WriteResult<rtdb_log::physical::LiveSettlement>> {
         self.inner.settle_live()
     }
 
-    fn drained(&self) -> rtdb_log::physical::BoxFuture<'_, ()> { self.inner.drained() }
+    fn drained(&self) -> futures::future::BoxFuture<'_, ()> { self.inner.drained() }
 
     fn crowded(&self) -> bool { self.inner.crowded() }
 
     fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
 
     fn reseal(self: Box<Self>, checkpoint: Option<rtdb_log::physical::Checkpoint>)
-        -> rtdb_log::physical::BoxFuture<'static, std::result::Result<Box<dyn rtdb_log::physical::Writer>, rtdb_log::physical::ResealFailed>> {
+        -> futures::future::BoxFuture<'static, std::result::Result<Box<dyn rtdb_log::physical::Writer>, rtdb_log::physical::ResealFailed>> {
         let writer = Arc::into_inner(self.inner).expect("the test reseals without an outstanding append");
         writer.reseal(checkpoint)
     }

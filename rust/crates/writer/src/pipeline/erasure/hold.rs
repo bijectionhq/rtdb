@@ -264,7 +264,7 @@ impl FamilyCapture {
     pub async fn settle_subtree(&self, issuer: Uuid, instance: &FenceInstance) -> Result<()> {
         let store = self.store.as_ref();
         let family = Uuid::from_bytes(self.units.lineage().0);
-        let log = self.log.as_ref().ok_or_else(rtdb_log::no_writer)?;
+        let log = self.log.as_ref().ok_or_else(rtdb_log::errors::no_writer)?;
         let mut visited = BTreeSet::new();
         let mut pending: Vec<Uuid> = lineage::children(store, issuer).await?.into_iter().collect();
         while let Some(member) = pending.pop() {

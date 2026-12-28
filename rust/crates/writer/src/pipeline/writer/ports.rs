@@ -395,7 +395,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::TimeSource(reply) => {
-                let result = db.keeper_time_source().ok_or_else(rtdb_log::no_writer);
+                let result = db.keeper_time_source().ok_or_else(rtdb_log::errors::no_writer);
                 finish(db, status, reply, result);
             }
             Self::AdapterWriter(reply) => {

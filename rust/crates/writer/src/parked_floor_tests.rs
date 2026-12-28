@@ -75,5 +75,5 @@ async fn parked_floor_refuses_hot_head_without_opening_a_writer() {
         .retention_floor(&log, &head, rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(1_000_000)))
         .await
         .unwrap_err();
-    assert_eq!(error.code, rtdb_log::no_writer().code);
+    assert_eq!(error.code, rtdb_log::errors::no_writer().code);
 }

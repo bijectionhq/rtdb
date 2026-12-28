@@ -38,7 +38,7 @@ impl ReservationLimitsSource {
         match &self.policy {
             crate::ReservationPolicy::Fixed(limits) => Ok(*limits),
             crate::ReservationPolicy::Controlled(reader) => {
-                let cell = self.cell.as_ref().ok_or_else(rtdb_log::no_writer)?;
+                let cell = self.cell.as_ref().ok_or_else(rtdb_log::errors::no_writer)?;
                 reader.read(cell, self.db).await
             }
         }
