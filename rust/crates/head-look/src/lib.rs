@@ -1,8 +1,9 @@
-//! A look at the head of one database that asks no pool and no node.
+//! A look at the standing of one database that asks no pool and no node.
 //!
-//! A signed end says what a pool states. Whoever deletes on it also reads the End on the head with credentials of its own, and
-//! this is that look: one read of one object, decoded and checked as the servers of RTDB do it. [`look_at_birth`] takes the signed
-//! birth from the same object, for an operator of the storage domain who has to show whose database an id is.
+//! A signed end says what a pool states. Whoever deletes on it also reads the recorded end with credentials of its own, and
+//! this is that look. A [`HeadReader`] reads the standing record of the cell beside the state of the log, and this crate decides
+//! what that says. [`look_at_birth`] takes the birth evidence from the same record, for an operator of the storage domain who
+//! has to show whose database an id is.
 
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -16,11 +17,8 @@ mod look_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod told_end;
 
-mod registers;
-
+use bytes::Bytes;
 use rtdb_domain::{names::{CellName, DomainName, PoolName}, placement::{DbRef, PoolId, Scope}};
-use rtdb_log::ended::HeadEnd;
-use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -29,26 +27,35 @@ use look_step::BirthKind;
 pub use told_end::ReportedKind;
 use told_end::{EndKind, EndPlace, EndRead, NamedPlace, OwnLook, RootRead, exit_code, own_look, read_end};
 
-/// How a database ended, as its classified End says.
+/// The end that the standing of a database records. A closed or lost log alone never says why it ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeadEnd {
+    Dropped,
+    /// Another database carries the data on.
+    Decided,
+    Lost { successor: Option<DatabaseId> },
+}
+
+/// How a database ended, as its recorded end says.
 pub fn read_head_end(end: &HeadEnd) -> EndRead {
     read_end(match end {
         HeadEnd::Dropped => EndKind::Terminal { named: false },
-        HeadEnd::Decided(_) => EndKind::Terminal { named: true },
+        HeadEnd::Decided => EndKind::Terminal { named: true },
         HeadEnd::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
     })
 }
 
-/// The database whose head is looked at.
+/// The database whose standing is looked at.
 #[derive(Clone, Debug)]
 pub struct AskedHead(DbRef);
 
 impl AskedHead {
-    /// `domain` is the storage domain of the pool of the database. A move stays in it.
+    /// `domain` is the storage domain of the pool of the database.
     pub fn new(cell: &str, domain: &str, database: DatabaseId) -> Result<Self> {
         let invalid = |what: &str, name: &str| Anomaly::from_code(errors::DATABASE_ID, format!("{name} is not the name of a {what}"));
         let scope = Scope {
             cell: CellName::try_from(cell.to_owned()).map_err(|_| invalid("cell", cell))?,
-            // The key and the check of a head name no pool, because the head says which one holds it.
+            // A look names no pool, because the standing says which one holds the database.
             pool: PoolId::new(
                 DomainName::try_from(domain.to_owned()).map_err(|_| invalid("storage domain", domain))?,
                 PoolName::try_from("any".to_owned())?,
@@ -69,6 +76,7 @@ pub enum HeadReport {
         /// The database that continues a lost one, as the End names it.
         #[serde(skip_serializing_if = "Option::is_none")]
         successor: Option<Uuid>,
+        /// The revision of the standing record.
         head_version: u64,
         position: u64,
         /// Whether the End stands at the version and position that the caller named. `true` where it named none.
@@ -93,15 +101,15 @@ pub struct Looked {
 }
 
 /// The end and its coordinates must come from the same observation.
-/// A damaged annex or a different database is a failed read.
-pub enum DurableRoot {
+/// A damaged record, one of a different database, or one that contradicts the log is a failed read.
+pub enum SeenHead {
     Unborn,
     Settled { at: EndPlace, end: Option<HeadEnd>, order: Option<String> },
 }
 
 /// A caller supplies its own authority to inspect one database.
 pub trait HeadReader: Sync {
-    fn root(&self, asked: &AskedHead) -> impl std::future::Future<Output = std::result::Result<DurableRoot, String>> + Send;
+    fn root(&self, asked: &AskedHead) -> impl std::future::Future<Output = std::result::Result<SeenHead, String>> + Send;
     fn birth(&self, asked: &AskedHead) -> impl std::future::Future<Output = BirthLook> + Send;
 }
 
@@ -112,9 +120,8 @@ pub async fn look(reader: &(impl HeadReader + ?Sized), asked: &AskedHead, named:
 /// What a look for the signed birth of a database found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthLook {
-    /// The birth as the first writer of the database signed it. Its seal was checked, and that its segment and a created birth
-    /// itself name the asked database. Whose key signed it is for the reader to judge.
-    Signed(Box<SealedBirth>),
+    /// The birth evidence that the standing keeps. The reader checked that it belongs to the asked database.
+    Signed(Bytes),
     /// The database stands, and no writer has signed its birth yet.
     Unsigned,
     /// The id was retired before any birth.
@@ -140,22 +147,22 @@ pub async fn look_at_birth(reader: &(impl HeadReader + ?Sized), asked: &AskedHea
     reader.birth(asked).await
 }
 
-fn root_read(shown: std::result::Result<DurableRoot, String>) -> RootRead<Uuid, String, String> {
+fn root_read(shown: std::result::Result<SeenHead, String>) -> RootRead<Uuid, String, String> {
     match shown {
         Err(because) => RootRead::Unread(because),
-        Ok(DurableRoot::Unborn) => RootRead::Unborn,
-        Ok(DurableRoot::Settled { at, end, order }) => {
+        Ok(SeenHead::Unborn) => RootRead::Unborn,
+        Ok(SeenHead::Settled { at, end, order }) => {
             let read = end.as_ref().map_or(EndRead::Silent, read_head_end);
             let successor = match end {
-                Some(HeadEnd::Lost { successor }) => successor.map(|next| next.db),
-                Some(HeadEnd::Dropped | HeadEnd::Decided(_)) | None => None,
+                Some(HeadEnd::Lost { successor }) => successor.map(DatabaseId::uuid),
+                Some(HeadEnd::Dropped | HeadEnd::Decided) | None => None,
             };
             RootRead::Settled { at, end: read, successor, order }
         }
     }
 }
 
-fn report(shown: std::result::Result<DurableRoot, String>, named: NamedPlace) -> Looked {
+fn report(shown: std::result::Result<SeenHead, String>, named: NamedPlace) -> Looked {
     let answer = own_look(root_read(shown), named);
     let exit_code = exit_code(&answer);
     let report = match answer {
@@ -171,18 +178,16 @@ fn report(shown: std::result::Result<DurableRoot, String>, named: NamedPlace) ->
 
 #[cfg(test)]
 mod tests {
-    use rtdb_log::succession::Successor;
-
     use super::*;
 
     fn asked(n: u128) -> AskedHead { AskedHead::new("cell", "domain", DatabaseId(n.to_be_bytes())).unwrap() }
 
-    fn successor(n: u128) -> Successor { Successor { pool: asked(n).0.pool, db: Uuid::from_u128(n) } }
+    fn successor(n: u128) -> DatabaseId { DatabaseId(n.to_be_bytes()) }
 
-    fn dropped() -> std::result::Result<DurableRoot, String> { settled(HeadEnd::Dropped) }
+    fn dropped() -> std::result::Result<SeenHead, String> { settled(HeadEnd::Dropped) }
 
-    fn settled(end: HeadEnd) -> std::result::Result<DurableRoot, String> {
-        Ok(DurableRoot::Settled { at: EndPlace { head_version: 4, position: 9 }, end: Some(end), order: None })
+    fn settled(end: HeadEnd) -> std::result::Result<SeenHead, String> {
+        Ok(SeenHead::Settled { at: EndPlace { head_version: 4, position: 9 }, end: Some(end), order: None })
     }
 
     #[test]
@@ -207,7 +212,7 @@ mod tests {
 
     #[test]
     fn a_mismatch_preserves_the_observed_place_and_order_and_a_failed_read_keeps_its_reason() {
-        let root = DurableRoot::Settled {
+        let root = SeenHead::Settled {
             at: EndPlace { head_version: 7, position: 11 },
             end: Some(HeadEnd::Dropped),
             order: Some("abc0".into()),
@@ -231,10 +236,19 @@ mod tests {
     #[test]
     fn only_a_terminal_root_can_confirm_an_end() {
         let named = NamedPlace::default();
-        let living = DurableRoot::Settled { at: EndPlace { head_version: 4, position: 9 }, end: None, order: None };
+        let living = SeenHead::Settled { at: EndPlace { head_version: 4, position: 9 }, end: None, order: None };
         assert_eq!(report(Ok(living), named).report, HeadReport::Living);
-        assert_eq!(report(Ok(DurableRoot::Unborn), named).report, HeadReport::NeverBorn);
+        assert_eq!(report(Ok(SeenHead::Unborn), named).report, HeadReport::NeverBorn);
         assert_eq!(report(Err("unavailable".into()), named).exit_code, 13);
         assert!(AskedHead::new("cell", "a/b", DatabaseId([1; 16])).is_err());
+    }
+
+    #[test]
+    fn only_a_signed_birth_exits_with_zero() {
+        let looks = [
+            BirthLook::Signed(Bytes::from_static(b"birth")), BirthLook::Unsigned, BirthLook::NeverBorn,
+            BirthLook::Unreadable { because: "denied".into() },
+        ];
+        assert_eq!(looks.map(|look| look.exit_code()), [0, 10, 11, 13]);
     }
 }

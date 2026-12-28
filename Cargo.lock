@@ -5315,10 +5315,8 @@ version = "0.1.0"
 name = "rtdb-head-look"
 version = "0.1.0"
 dependencies = [
- "bijection-object-store",
+ "bytes",
  "rtdb-domain",
- "rtdb-frame-evidence",
- "rtdb-log",
  "rtdb-storage-encoding",
  "rtdb-value",
  "serde",
