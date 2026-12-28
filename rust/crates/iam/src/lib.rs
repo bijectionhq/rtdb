@@ -11,16 +11,16 @@
 //! policies and what the issuer reads. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
 //! Cell-wide reads use a wildcard pool prefix.
 //! Logkeeper's own registers bucket holds no RTDB register, so no keeper holds a right on RTDB's.
-//! What a node and a follower may do there and in the log's key home, Logkeeper says itself ([`log_clients`]), within the
+//! What a node and a follower may do there and in the log's key home, the pinned Logkeeper cluster grants, within the
 //! registered storage domain. The control process alone reads every head, and an operator under its role keeps the words about
 //! destroyed stores ([`destroyed_stores`]).
 //! What RTDB writes beside a head, the [`KEEPER_SIDECARS`], lies in RTDB's own bucket.
 //!
 //! Each root has more than one [`Policy`]: `registers`, `key-home` ([`key_home`]: who reads, creates, replaces and unwraps
-//! which key of RTDB's own key home) and, for the cell alone, `log` and `witness`.
+//! which key of RTDB's own key home) and, for the cell alone, `witness`.
 //!
-//! [`terraform_template`] is one policy of a root as a Terraform template over the deployment's facts: the fields of [`Facts`],
-//! and for `log` the names of the log's stores. `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` render theirs with
+//! [`terraform_template`] is one policy of a root as a Terraform template over the deployment's facts: the fields of [`Facts`].
+//! `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` render theirs with
 //! `templatefile`, and `rtdb iam-policy <root> <policy>` prints them.
 
 //!
@@ -49,7 +49,6 @@ mod iam_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod iam_w41_step;
 mod key_home;
-mod log_clients;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod policy_step;
 mod register_access;
@@ -59,7 +58,6 @@ pub use witness::WitnessFacts;
 mod right_step;
 pub use grant_types::{Principal, Write};
 pub use key_home::KeyHomeFacts;
-pub use log_clients::{LogKeyCopy, LogStores};
 pub use policy_step::{Policy, Root};
 pub use right_step::{Grant, Reach, grant};
 use iam_step::{self as step, HeadRight, PutTag, SectionPool};
@@ -173,6 +171,11 @@ fn keeper_sidecars_path(below: &str) -> String {
 
 /// The pattern of every head of the cell's logs, of whatever domain.
 fn every_head() -> String { format!("{HEAD_ROOT}*") }
+
+#[allow(clippy::expect_used, reason = "Every DomainName is a valid ScopeId.")]
+fn log_scope(facts: &Facts) -> ScopeId {
+    ScopeId::new(facts.domain.as_str()).expect("validated domain name")
+}
 
 /// The pattern of the operator's words that a keeper's store was destroyed, which the nodes of `domain` read
 /// (`logkeeper::destroyed_store_key`).
@@ -436,8 +439,8 @@ impl Root {
 }
 
 impl Policy {
-    pub const ALL: [Self; 6] = [
-        Self::Registers(Root::Cell), Self::KeyHome(Root::Cell), Self::Log, Self::Witness, Self::Registers(Root::Pool), Self::KeyHome(Root::Pool),
+    pub const ALL: [Self; 5] = [
+        Self::Registers(Root::Cell), Self::KeyHome(Root::Cell), Self::Witness, Self::Registers(Root::Pool), Self::KeyHome(Root::Pool),
     ];
 
     /// The name `rtdb iam-policy` takes after the root's.
@@ -445,7 +448,6 @@ impl Policy {
         match self {
             Self::Registers(_) => "registers",
             Self::KeyHome(_) => "key-home",
-            Self::Log => "log",
             Self::Witness => "witness",
         }
     }
@@ -497,8 +499,6 @@ pub struct Facts {
     pub registers: String,
     /// The ARN of Logkeeper's registers bucket.
     pub log_registers: String,
-    /// The stores of the log, by name.
-    pub log: LogStores,
     pub cell: CellName,
     pub domain: DomainName,
     /// The pool whose root renders the statements; `None` for the cell root.
@@ -535,7 +535,7 @@ impl Resource {
             Self::DomainKeeperSidecars => vec![keeper_sidecars_path(&format!("{}/*", facts.domain.as_str()))],
             Self::AllKeeperEvidence => vec![keeper_sidecars_path("*/evidence/*")],
             Self::AllHeadObjects => vec![every_head()],
-            Self::DestroyedStores => vec![destroyed_stores(Part::Id(&log_clients::log_scope(facts)))],
+            Self::DestroyedStores => vec![destroyed_stores(Part::Id(&log_scope(facts)))],
         }
     }
 
@@ -755,7 +755,6 @@ pub fn terraform_template(policy: Policy) -> String {
     let sections = match policy {
         Policy::Registers(root) => register_sections(root),
         Policy::KeyHome(root) => key_home::sections(root),
-        Policy::Log => return log_clients::terraform_template(),
         Policy::Witness => return witness::terraform_template(),
     };
     let sections = sections.into_iter()
@@ -776,7 +775,6 @@ pub fn concrete(policy: Policy, facts: &Facts) -> Result<Value> {
     let sections = match policy {
         Policy::Registers(root) => register_sections(root),
         Policy::KeyHome(root) => key_home::sections(root),
-        Policy::Log => return Ok(log_clients::concrete(facts)),
         Policy::Witness => return Ok(witness::concrete(facts)),
     };
     Ok(Value::Object(sections.into_iter()

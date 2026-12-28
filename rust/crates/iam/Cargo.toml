@@ -11,7 +11,7 @@ description = "The IAM policies of a cell and the table of who sends which act, 
 verify = true
 
 [features]
-verus = ["logkeeper/verus",
+verus = [
     "logkeeper-contract/verus",
     "rtdb-blob/verus",
     "rtdb-cell-records/verus",
@@ -25,7 +25,6 @@ verus = ["logkeeper/verus",
 ]
 
 [dependencies]
-logkeeper.workspace = true
 rtdb-register-schema.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-contract.workspace = true

@@ -55,9 +55,6 @@ pub enum Policy {
     Registers(Root),
     /// RTDB's key home, and what a role of RTDB asks or refuses beside Logkeeper's rights in the log's.
     KeyHome(Root),
-    /// What a node and a follower of any pool may do with the stores of the log, in Logkeeper's own words.
-    /// The cell renders it once for all of its pools.
-    Log,
     /// Recovery witness identities and table policies, including both halves of a commissioned partnership.
     Witness,
 }
@@ -67,12 +64,12 @@ impl Policy {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self matches Policy::Registers(root) ==> out == root,
         self matches Policy::KeyHome(root) ==> out == root,
-        (self is Log || self is Witness) ==> out is Cell,
+        self is Witness ==> out is Cell,
     ))]
     pub const fn root(self) -> Root {
         match self {
             Self::Registers(root) | Self::KeyHome(root) => root,
-            Self::Log | Self::Witness => Root::Cell,
+            Self::Witness => Root::Cell,
         }
     }
 
@@ -80,14 +77,12 @@ impl Policy {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self is Registers ==> out@ == "registers-policy.generated.json.tftpl"@,
         self is KeyHome ==> out@ == "key-home-policy.generated.json.tftpl"@,
-        self is Log ==> out@ == "log-policy.generated.json.tftpl"@,
         self is Witness ==> out@ == "witness-policy.generated.json.tftpl"@,
     ))]
     pub const fn template_file(self) -> &'static str {
         match self {
             Self::Registers(_) => "registers-policy.generated.json.tftpl",
             Self::KeyHome(_) => "key-home-policy.generated.json.tftpl",
-            Self::Log => "log-policy.generated.json.tftpl",
             Self::Witness => "witness-policy.generated.json.tftpl",
         }
     }

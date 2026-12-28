@@ -81,20 +81,17 @@ GATES = {
     "lint/docs": "cargo doc --locked --workspace --no-deps",
     "lint/wasi": "cargo build --locked -p rtdb-query --target wasm32-wasip1",
     "lint/bench-lock": "cargo metadata --locked --format-version 1 --manifest-path bench/Cargo.toml > /dev/null",
-    "lint/alerts": "promtool check rules monitoring/rtdb-alerts.yml monitoring/logkeeper-alerts.yml",
+    "lint/alerts": "promtool check rules monitoring/rtdb-alerts.yml",
     "terraform/format": "terraform fmt -check -recursive aws/terraform",
 }
 TERRAFORM = (
-    "rtdb-cell", "rtdb-cell/keeper-fleet", "rtdb-cell/modules/store-endpoint", "rtdb-pool",
+    "rtdb-cell", "rtdb-cell/modules/store-endpoint", "rtdb-pool",
     "rtdb-pool/modules/member-network",
 )
 for _root in TERRAFORM:
     _terraform = f"terraform -chdir=aws/terraform/{_root}"
     GATES[f"terraform/{_root}"] = (
         f"{_terraform} init -backend=false -input=false && {_terraform} validate && {_terraform} test")
-for _script in ("identity", "leave"):  # Linux alone runs them.
-    GATES[f"terraform/keeper-{_script}"] = (
-        f'bash aws/terraform/rtdb-cell/keeper-fleet/tests/{_script}.sh "$(mktemp -d)"')
 # What writes the transitions of every actor.
 TLA_WRITER = "rust/crates/effects/src/actor"
 # The tests of a crate under a feature that no other profile turns on alone.

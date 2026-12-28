@@ -364,7 +364,7 @@ mod tests {
             keys: FileKeyHome { directory: "keys".into() },
             trust: "trust".into(),
             identity: CertificateFiles { certificate: "cert".into(), private_key: "key".into() },
-            keepers: Keepers { zones: vec![], quiet_ms: 0, clock_bounds: None },
+            keepers: Keepers { zones: vec![], quiet_ms: 0, clock_bounds: None, operator_key: None },
             domain: String::new(),
         };
         let refusal = |field: &str| Err(format!("deployment.local.{field} must be an absolute path"));

@@ -742,8 +742,6 @@ run "members_receive_the_exported_log_register_grants" {
   variables {
     keepers = merge(var.keepers, { metrics = {
       workspace_arn         = "arn:aws:aps:eu-north-1:123456789012:workspace/ws-11111111"
-      image_repository_name = "prometheus"
-      image_digest          = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     } })
     serving_network = {
       vpc_id               = "vpc-22222222"
@@ -923,14 +921,7 @@ override_module {
   target          = module.keepers
   override_during = plan
   outputs = {
-    keeper_endpoints = {
-      "00000000-0000-4000-8000-000000000001" = { zone = "eun1-az1", addresses = ["[2001:db8::1]:5448"] }
-    }
-    metrics = {
-      region           = "eu-north-1"
-      remote_write_url = "https://aps-workspaces.eu-north-1.amazonaws.com/workspaces/ws-11111111/api/v1/remote_write"
-    }
-    alert_rules = { sha256 = "f6e556a93879b22397deb1bb3ec82d25ea9c750d7bb520540ff399544ac9dca8" }
+    keeper_groups = { eu-north-1a = "group-a", eu-north-1b = "group-b", eu-north-1c = "group-c" }
     client_policies = {
       main = {
         reader = <<-JSON
@@ -1004,6 +995,7 @@ variables {
   aws_https_ca_pem    = "-----BEGIN CERTIFICATE-----\naws-api-fixture\n-----END CERTIFICATE-----"
   keepers = {
     subnet_ids            = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
+    client_security_group_id = "sg-abcdffff"
     ami_id                = "ami-11111111"
     image_repository_name = "logkeeper"
     image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -1014,7 +1006,7 @@ variables {
   alert_definitions = {
     processes = file("../../../monitoring/rtdb-alerts.yml")
     pools     = file("../../../monitoring/rtdb-pool-alerts.yml.tftpl")
-    keepers   = "groups: [{name: external, rules: [{alert: ExternalAlert, expr: \"vector(0) == 1\"}]}]"
+    keepers   = file(".terraform/modules/keepers/deploy/prometheus/logkeeper-alerts.yml")
   }
 }
 
@@ -1114,8 +1106,20 @@ run "a_cell_without_configured_access_states_the_empty_policy_once" {
   }
 }
 
-run "the_cell_uses_logkeeper_endpoints" {
+run "the_cell_uses_logkeeper_groups_and_regional_zone_ids" {
   command = apply
+  override_data {
+    target = data.aws_subnet.serving["keeper/0"]
+    values = { availability_zone_id = "eun1-az3" }
+  }
+  override_data {
+    target = data.aws_subnet.serving["keeper/1"]
+    values = { availability_zone_id = "eun1-az1" }
+  }
+  override_data {
+    target = data.aws_subnet.serving["keeper/2"]
+    values = { availability_zone_id = "eun1-az2" }
+  }
   assert {
     condition = alltrue([
       for upstream in [jsondecode(file("../../../contracts/topology.json")).external_contracts.logkeeper] :
@@ -1125,8 +1129,8 @@ run "the_cell_uses_logkeeper_endpoints" {
     error_message = "The cluster source and the topology and telemetry contracts must pin the same Logkeeper revision."
   }
   assert {
-    condition     = !contains(keys(yamldecode(local.pool_contract.process.deployment).deployment.cloud.keepers), "zones")
-    error_message = "Logkeeper owns placement. Pool deployment documents must omit zone hints."
+    condition     = alltrue([for doc in [local.deployment, local.pool_contract.process.deployment] : yamldecode(doc).deployment.cloud.keepers.zones == ["eun1-az1", "eun1-az2", "eun1-az3"]])
+    error_message = "Control and pool deployments must list the sorted regional AZ IDs of exactly the keeper subnets."
   }
   assert {
     condition = (
@@ -1162,17 +1166,17 @@ run "the_cell_uses_logkeeper_endpoints" {
   }
   assert {
     condition = (
-      toset(keys(output.health_outputs)) == toset(["pools", "keeper_endpoints"]) &&
+      toset(keys(output.health_outputs)) == toset(["pools", "keeper_groups"]) &&
       length(output.health_outputs.pools) == 0 &&
-      output.health_outputs.keeper_endpoints == module.keepers.keeper_endpoints &&
-      one(output.health_outputs.keeper_endpoints["00000000-0000-4000-8000-000000000001"].addresses) == "[2001:db8::1]:5448" &&
+      output.health_outputs.keeper_groups == module.keepers.keeper_groups &&
+      output.health_outputs.keeper_groups["eu-north-1a"] == "group-a" &&
       output.operator_endpoint.port == 3006 && output.operator_endpoint.identity_url == local.identity_url &&
       one([for entry in jsondecode(aws_ecs_task_definition.control.container_definitions)[0].environment :
       entry.value if entry.name == "RTDB_DEPLOYMENT"]) == local.deployment &&
       yamldecode(local.deployment).deployment.cloud.keepers.quietMs == 10000 &&
       !can(yamldecode(local.deployment).deployment.cloud.keepers.operatorKey)
     )
-    error_message = "Cell health exposes pools and Logkeeper endpoints. Control publishes the operator port and deployment document."
+    error_message = "Cell health exposes pools and Logkeeper groups. Control publishes the operator port and deployment document."
   }
 }
 
@@ -1197,8 +1201,6 @@ run "every_pool_takes_the_keepers_metrics_workspace" {
   variables {
     keepers = merge(var.keepers, { metrics = {
       workspace_arn         = "arn:aws:aps:eu-north-1:123456789012:workspace/ws-11111111"
-      image_repository_name = "prometheus"
-      image_digest          = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     } })
   }
   assert {
@@ -1219,8 +1221,6 @@ run "control_sends_its_metrics_to_the_keepers_workspace" {
   variables {
     keepers = merge(var.keepers, { metrics = {
       workspace_arn         = "arn:aws:aps:eu-north-1:123456789012:workspace/ws-11111111"
-      image_repository_name = "prometheus"
-      image_digest          = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     } })
   }
   assert {
@@ -1256,6 +1256,7 @@ run "the_cell_requires_three_distinct_keeper_subnets" {
   variables {
     keepers = {
       subnet_ids            = ["subnet-aaaaaaaa", "subnet-bbbbbbbb"]
+      client_security_group_id = "sg-abcdffff"
       ami_id                = "ami-11111111"
       image_repository_name = "logkeeper"
       image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"

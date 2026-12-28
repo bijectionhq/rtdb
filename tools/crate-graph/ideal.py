@@ -371,7 +371,7 @@ LOGKEEPER_BAND_ONE = {
     ('normal', 'rtdb-frame-evidence'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
     ('normal', 'rtdb-head-look'): {'logkeeper-proto'},
     ('normal', 'rtdb-host'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-segment-keys'},
-    ('normal', 'rtdb-iam'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto'},
+    ('normal', 'rtdb-iam'): {'logkeeper-contract', 'logkeeper-proto'},
     ('normal', 'rtdb-identity'): {'logkeeper-contract', 'logkeeper-pki'},
     ('normal', 'rtdb-keys'): {'logkeeper-primitives'},
     ('normal', 'rtdb-local-log'): {'logkeeper-contract', 'logkeeper-durable', 'logkeeper-primitives', 'logkeeper-proto'},

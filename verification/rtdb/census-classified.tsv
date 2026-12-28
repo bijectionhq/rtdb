@@ -20332,9 +20332,7 @@ rust/crates/iam/src/lib.rs	terraform_template	shell	Dispatches to the log and wi
 rust/crates/iam/src/lib.rs	typed_registers_path	shell	writes the constant pattern of the typed registers
 rust/crates/iam/src/lib.rs	wrapping	shell	gives the wrapping of a condition that has one
 rust/crates/iam/src/lib.rs	write_statements	shell	put_tag, deletes_as_it_puts and deletes_by_tag decide; makes the statements
-rust/crates/iam/src/log_clients.rs	concrete	shell	Binds deployment facts to Logkeeper's client stores and renders each role's statements.
-rust/crates/iam/src/log_clients.rs	log_scope	shell	Constructs the Logkeeper scope from the validated domain name.
-rust/crates/iam/src/log_clients.rs	terraform_template	shell	Renders Logkeeper client statements over the symbolic store names for each role.
+rust/crates/iam/src/lib.rs	log_scope	shell	Constructs the Logkeeper scope from the validated domain name.
 rust/crates/iam/src/register_access.rs	bindings	shell	Lists the two register resources used to bind a pool.
 rust/crates/iam/src/register_access.rs	break_glass	shell	Builds the domain rebind deletion grant.
 rust/crates/iam/src/register_access.rs	bucket_denials	shell	Combines the fixed bucket guards and per-family register denials.

@@ -72,7 +72,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
 | `aws_https_ca_pem` | The pinned HTTPS trust anchors for S3, KMS, CloudWatch and the issuance function's ACM PCA connection.
-| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `packages_prebaked`, `image_repository_name`, `image_digest`, `q_ms`, `max_q_ms`, `segment_expiry_secs`, `leave_max_segments`, `retained_alarm_topic_arn`, the optional `operator_key` (<<destroyed-stores>>) and the optional `metrics` (<<_keeper_metrics>>).
+| `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `client_security_group_id`, `image_repository_name`, `image_digest`, `q_ms`, `max_q_ms`, `segment_expiry_secs`, the optional `operator_key` (<<destroyed-stores>>) and the optional `metrics` (<<_keeper_metrics>>).
 | `alert_definitions` | The alert rules that the cell completes and gives back as `alert_rules`: the output of that name of RTDB's `monitoring` module, at the revision of this module (<<_keeper_metrics>>).
 | `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
 | `genesis_pools` | Map from each pool class named by `genesis_databases` to its initial data `pool` and the `namespace` of its genesis databases. Each `pool` is a key of `pools` with that class.
@@ -120,7 +120,7 @@ Remove any old `!CloudWatch` entry from the engine settings when upgrading the i
 | `ca_bundle` | The PEM trust anchors that clients and operators verify the cell with.
 | `operator_endpoint` | Where RTDB's operator commands connect: the operator `port` of each Control replica and the issuer's `identity_url`.
 | `alert_rules` | The `rtdb` and `logkeeper` alert rules of this cell, as YAML text to load unchanged (<<_keeper_metrics>>).
-| `health_outputs` | The `pools` by full name with their state and retirement receipt position (<<retire>>) and Logkeeper's `keeper_endpoints` snapshot by UUID (<<_keepers>>).
+| `health_outputs` | The `pools` by full name with their state and retirement receipt position (<<retire>>) and Logkeeper's `keeper_groups` by AZ name (<<_keepers>>).
 | `recovery_partner_endpoint` | A text that a commissioned partner cell takes unchanged as its `recovery_source`, or null without `recovery_partners`.
 |===
 
@@ -502,105 +502,27 @@ Keep the source in link:keepers.tf[keepers.tf], the topology and telemetry contr
 The pinned keeper permissions are described by Logkeeper's `contracts/keeper-storage-rights.json`.
 Run `dev/lint-topology-contract.py` with `LOGKEEPER_OBJECTS` set to a local Logkeeper Git repository if the revision is absent from the Lake and Cargo caches.
 
-WARNING: Deployment is blocked until the cell and the pinned module agree on enrollment, storage grants, metrics and endpoint discovery.
-The following deployment requirements describe the intended cell interface.
-The format 37 module requires direct CA access and lacks the metrics, alert and endpoint outputs consumed by the cell.
-Do not grant keepers certificate issuance on the RTDB CA.
+The cluster uses the cell's short-lived AWS Private CA for mTLS and keeper evidence.
+Its EC2 role requests certificates directly with the end-entity template.
+The host checks its local AZ ID and key on issuance and renewal.
+The RTDB Lambda issuer has no keeper role or EC2 placement permission.
+Treat access to the keeper role and host as access to certificate issuance in the cell's trust domain.
+The CA template alone does not attest the requested subject or zone.
 
-The keeper role has no access to RTDB's registers.
-Logkeeper owns the keeper CA, instance enrollment, certificate renewal and zone placement.
 Supply at least three private subnets in distinct zones through `keepers.subnet_ids`.
-The cell passes those subnets to Logkeeper and omits zone hints from the RTDB deployment.
-After launch, `health_outputs.keeper_endpoints` maps each certified UUID to its `zone` and `addresses` such as `[2001:db8::1]:5448`.
-The module refuses to publish a partial group.
-Refresh the snapshot after replacement and verify each peer's certificate against its UUID before reading.
-The keeper uses the log registers bucket for build admission and clock evidence.
-Before a keeper drops a segment it checks the segment key's retirement metadata in both buckets of the log's key home.
-It has no KMS permission, and a keeper that cannot read both answers keeps the segment.
-A new pool needs no change to the running fleet.
-For a launch-template change, refresh the instances of one availability zone at a time, by its zone ID:
+Control and the pools read the sorted regional AZ IDs of these subnets in `keepers.zones`.
+The group names in `health_outputs.keeper_groups` are indexed by account-local AZ name.
+Nodes discover live addresses from authenticated hints in Logkeeper's registers bucket.
+The keeper role reads and conditionally updates hints and reads retirement labels in both log key buckets.
+It has no KMS permission or access to RTDB's registers.
 
-[source,bash]
-----
-aws autoscaling start-instance-refresh --auto-scaling-group-name <name>-keepers-<zone> --preferences \
-  '{"ScaleInProtectedInstances":"Refresh","SkipMatching":false,"AlarmSpecification":{"Alarms":["<name>-keepers-refresh"]}}'
-----
-
-Start none without these preferences: they name the alarm that stops the refresh.
-Add no `AutoRollback`: a rollback starts more replacements, which wait for the same thing, and Auto Scaling has none for a group on `$Default`.
-
-A new instance is in service only once its keeper serves, not when it runs.
-The launch hook `logkeeper-serves` holds it in `Pending:Wait` until its host reads `logkeeper_up 1` from the keeper and completes the hook.
-Auto Scaling starts the replacement first and takes an old keeper out only after that, so a replacement that does not serve costs the zone nothing.
-If a new keeper of any zone has not served for 15 minutes, `<name>-keepers-<zone>-not-serving` fires, and with it `<name>-keepers-refresh`.
-Auto Scaling then fails the running refresh, and starts none while the alarm lasts.
-A retained instance of any zone does the same.
-It rolls nothing back, because more replacements would wait for the same thing.
-Find out what the keeper waits for, in its log or in `logkeeper_start_waits`, and start the refresh again once the alarm is over. A refresh replaces every keeper of its zone, also those that the last one replaced.
-For a clock wait, verify the host clock against an independent source before approving any clock evidence.
-A keeper that does not serve within two hours is given up, and the group terminates its instance and starts another one.
-If that keeper never served, its host gives no permission, and the instance can be retained as below.
-The group installs both lifecycle hooks before the first instance launches.
-
-On termination the host persists drain mode, restarts the keeper and checks its live segment count.
-`keepers.leave_max_segments` caps the count at departure, with `0` requiring an empty keeper and null imposing no cap.
-For any nonempty keeper, first verify that both other copies of every live segment are available.
-Only then may an operator set the instance tag `LogkeeperLeaveApproved` to the departing keeper's UUID.
-The host cannot grant itself that approval.
-Without a successful departure within 1800 seconds the group retains the instance (`Terminating:Retained`).
-Removing a copy consumes the one loss that a segment can survive until its writer restores replication.
-Auto Scaling still starts the replacements, and a refresh can succeed before an old keeper is retained.
-So a refresh that succeeded does not say that its old keepers are gone.
-Start the next zone only when every instance of this zone is `InService`: none in `Terminating:Wait`, which can still become retained, and none in `Terminating:Retained`.
-`aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names <name>-keepers-<zone>` lists them with their state.
-
-Set `keepers.retained_alarm_topic_arn` to an SNS topic in the cell's region that a person reads, or nobody learns of a retained instance.
-The CloudWatch alarm `<name>-keepers-<zone>-retained` of each zone, on the group metric `GroupTerminatingRetainedInstances`, then tells it, and so does `<name>-keepers-<zone>-not-serving`.
-The topic's policy, and its KMS key if it has one, must let CloudWatch publish.
-The first alarm tells the topic when the zone has a retained instance, and again when it has none left.
-It says nothing of a second instance in a zone that already has one, and nothing during the 1800 seconds before the group retains an instance.
-Without the topic, which is the default, both alarms still stop a refresh and tell nobody.
-When it fires, start no other zone, and check the instance as follows.
-
-A retained keeper goes on serving its segments, drained, and its host goes on asking.
-The host's journal (`journalctl -u logkeeper`) says `This instance stays` with the reason.
-Call `aws autoscaling terminate-instance-in-auto-scaling-group --instance-id <id> --no-should-decrement-desired-capacity` to try again.
-The instance goes as soon as the keeper has its permission, and is retained again otherwise.
-Logkeeper's operator guide, "When the next keeper may go", says how to free a segment that no writer moves.
-
-A dead host cannot answer, so its instance is retained too and never goes by a timeout.
-Its disk may be the second copy of a segment.
-First try to bring the host back, for example with a reboot, which keeps the disk.
-To give the disk up, first check that no other keeper still needs it, as Logkeeper's operator guide says under "When the next keeper may go". Only Logkeeper can tell this. A keeper that does not answer that check is unknown, and never a yes.
-Then terminate the instance with the call above, and complete the new action by hand with `aws autoscaling complete-lifecycle-action --instance-id <id> --lifecycle-hook-name logkeeper-drain --auto-scaling-group-name <name>-keepers-<zone> --lifecycle-action-result CONTINUE`.
-The same two calls end the keepers of a cell that you destroy.
-
-Two ways to lose the second copy of a segment stay open, because nothing asks the keeper in them:
-
-- Terminating an instance directly in EC2, in the console or with `aws ec2 terminate-instances`. Always use the Auto Scaling call above.
-- Completing the action of a dead host by hand without that check on every other keeper.
-
-A segment that lost two of its three copies has no quorum.
-Its database then needs a declared loss, and every acknowledged commit after its last durable point is gone for good, even if the third copy holds it.
-Databases that have not written since the first copy went are the ones at risk, so there can be many.
-
-Keepers ship container output to `/ec2/<name>/logkeeper` in CloudWatch Logs and the host monitors the loopback metrics endpoint for container health.
-A stop or restart of the `logkeeper` unit keeps the disk and does not drain, because a keeper that got its permission stays drained for good.
-Set `keepers.packages_prebaked` when the AMI already includes the host packages required by the fleet.
-The keeper role lists no bucket.
-Keepers hold no keys and store ciphertext only.
-A keeper that starts copies its last log to a new file before it replays it, because a log that reads back after a failed sync may be missing from the device.
-The copy takes up to 68 MiB of memory and of free disk, and up to 136 MiB in the buffered mode this fleet runs.
-The file `reserve` in the keeper's data directory holds that disk space.
-Do not delete it: without it a keeper on a full disk does not start until space is freed.
-A keeper process that ends with any status but 0 has failed, and the `logkeeper` unit starts it again on the same disk after 15 seconds.
-RTDB gives no status a meaning of its own: what counts is whether the unit gets ready within its start time and answers its watchdog.
-The host's journal has the status and the keeper's last words, and Logkeeper's operator guide says what they mean.
-A failed process does not show that the disk is lost: never empty or replace it for that, and name no such keeper in a declared loss.
-If the unit does not get ready again, reboot the host.
-The request memory of a keeper (`in_flight_memory_mib`) must be at least 96 MiB. The fleet does not set it, so Logkeeper's default of 256 MiB holds.
-Never start a copy of a keeper's data directory.
-Follow Logkeeper's operator guide for keeper CA rotation.
+Supply `keepers.client_security_group_id` as a dedicated security group in the serving VPC with no ingress or egress rules.
+Create it before planning the cell because Logkeeper uses the ID as a Terraform resource key.
+Only the cell's home node and follower tasks should carry it.
+A member account reaches the keepers through the trusted IPv6 prefix list.
+Follow the pinned Logkeeper operator guide for replacement and retirement.
+A reported group size alone does not establish that each keeper serves or that another copy can be lost.
+Never remove two copies of a live segment.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448.
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
@@ -641,7 +563,7 @@ No order lets two writers be live, because each segment names its window and eve
 === Before a declared loss
 
 Silence during a restart, network outage or replacement cannot establish loss.
-Check the Auto Scaling group and EC2 instance state, refresh the endpoint snapshot and rule out a failure of the registers bucket.
+Check the Auto Scaling group and EC2 instance state, check live keeper hints and rule out a failure of the registers bucket.
 Establish that the instance has terminated before naming a lost keeper.
 Logkeeper refuses a loss that names every member of the segment while no other keeper of the cell answers, and RTDB then says that keepers gave no answer.
 If all stores of a cell are really gone, start a new keeper, wait until the nodes find it, and repeat the call.
@@ -700,17 +622,16 @@ A new `operator_key` ends the effect of every word that the former key signed, a
 
 Keepers serve their metrics on `[::1]:9448` of their own host, and no security group admits that port.
 A receiver must be configured, or nobody learns that a keeper runs out of space.
-Set `keepers.metrics` to the `workspace_arn` of an Amazon Managed Service for Prometheus workspace, and to the `image_repository_name` and `image_digest` of a Prometheus v3 image in the account's private ECR registry.
-Each keeper host then runs that image as an agent under `logkeeper-metrics.service`.
-The agent scrapes the keeper on loopback and sends the samples over HTTPS with the keeper role, which may write to that workspace and read nothing in it.
+Set `keepers.metrics.workspace_arn` to an Amazon Managed Service for Prometheus workspace in the cell region.
+The pinned module installs no keeper metrics agent.
+Arrange host-local collection separately before relying on keeper alerts.
 The same workspace reaches every pool of the cell, and link:../rtdb-pool/README.adoc#metrics[each pool process] then has an agent beside it, from the RTDB image.
 The control replicas have the same agent, so what only a control process finds is alerted on too. Their task grows by 1 GiB, and Fargate must offer `control_tasks.memory` plus that at `control_tasks.cpu`.
 Without `keepers.metrics` a control process exports nothing, and its incidents stand in its log only.
-Changing `keepers.metrics` changes the launch template, so refresh the keepers one zone at a time, as for any launch-template change.
 This module creates no workspace, loads no rule and configures no alert destination.
 Set `var.logkeeper_root` in the root module to the absolute path of the link:../../../monitoring/README.adoc#_logkeeper_checkout[pinned Logkeeper checkout] on the Terraform runner.
 The monitoring module reads the keeper rules from that checkout and combines them with RTDB's rule files in `alert_definitions`.
-The cell checks the SHA-256 digest against `module.keepers.alert_rules.sha256` before passing the keeper rules through unchanged.
+The cell checks the SHA-256 digest against the pinned telemetry contract before passing the keeper rules through unchanged.
 Load both namespaces from `alert_rules` in the root that owns the workspace.
 
 [source,hcl]

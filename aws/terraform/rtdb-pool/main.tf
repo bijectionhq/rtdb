@@ -379,7 +379,10 @@ resource "aws_ecs_service" "unit" {
   deployment_maximum_percent         = local.designated && each.key == "node" ? 100 : 200
   network_configuration {
     subnets          = local.member ? values(local.member_subnets) : var.cell.network.subnet_ids
-    security_groups  = local.member ? compact([lookup(local.member_groups, each.key, null)]) : [var.cell.network.security_groups[each.key]]
+    security_groups = local.member ? compact([lookup(local.member_groups, each.key, null)]) : concat(
+      [var.cell.network.security_groups[each.key]],
+      contains(["node", "follower"], each.key) ? [var.cell.network.keeper_client_group] : [],
+    )
     assign_public_ip = false
   }
   deployment_circuit_breaker {

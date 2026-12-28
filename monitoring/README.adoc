@@ -48,19 +48,18 @@ Run `docker compose down` to stop the stack.
 
 A receiver must be configured for each cell, or nobody sees a keeper alert.
 Keepers serve their metrics on the loopback interface of their own host only, and nothing outside the host can scrape them.
-Set `keepers.metrics` of the link:../aws/terraform/rtdb-cell/README.adoc#_keeper_metrics[cell module] to an Amazon Managed Service for Prometheus workspace.
-Each keeper host then runs a Prometheus agent that scrapes its keeper as `job="logkeeper"`, with the labels `cluster` (the cell name), `zone` (the Availability Zone ID) and `instance` (the keeper's UUID), and sends the samples there over HTTPS.
-With `keepers.metrics` unset, which is the default, no keeper metric leaves its host.
+Arrange collection on the hosts independently of RTDB's process agents.
+The pinned cluster does not install a remote-write agent.
+Send samples with job `logkeeper` and the cluster, zone and instance labels expected by the pinned rules.
 
 Pass this module's `alert_definitions` output to the cell at the same RTDB revision.
-The monitoring module checks the keeper rules against the telemetry contract and the cell checks them against the cluster module's exported SHA-256 digest.
+The monitoring module checks the keeper rules against the telemetry contract and the cell checks them against the same pinned SHA-256 digest.
 The cell returns the upstream keeper YAML unchanged in `alert_rules.logkeeper` and the RTDB rules with link:rtdb-pool-alerts.yml.tftpl[pool-specific alerts] in `alert_rules.rtdb`.
 Load both namespaces in one workspace per cell and configure an alert manager destination for critical and warning alerts.
 The upstream rules count zones across the workspace.
 Consult `docs/operator-guide.md` in the same checkout for keeper incidents.
 Deleting keeper files to free space can lose acknowledged writes.
 RTDB reports the effect of lost quorum on transactions through `RtdbTransactionErrors`.
-Set `keepers.retained_alarm_topic_arn` for Auto Scaling alarms as described in the link:../aws/terraform/rtdb-cell/README.adoc#_keepers[cell guide].
 
 == Metrics of a cloud pool
 

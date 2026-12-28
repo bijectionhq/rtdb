@@ -97,12 +97,6 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
     let facts = rtdb_iam::Facts {
         registers: format!("arn:aws:s3:::{BUCKET}"),
         log_registers: format!("arn:aws:s3:::{LOG}"),
-        log: rtdb_iam::LogStores {
-            partition: "aws".into(),
-            registers: LOG.into(),
-            primary: rtdb_iam::LogKeyCopy { bucket: "log-keys".into(), key: "arn:aws:kms:eu-north-1:123456789012:key/log".into() },
-            replica: rtdb_iam::LogKeyCopy { bucket: "log-keys-replica".into(), key: "arn:aws:kms:eu-west-1:123456789012:key/log".into() },
-        },
         cell: "c1".to_owned().try_into().unwrap(),
         pool: None,
         domain: "d1".to_owned().try_into().unwrap(),
@@ -146,17 +140,35 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
     let other = head_key(&LogRef { log: LogId(2), ..log_ref.clone() });
     missing_bucket.assert_object("GET", LOG, &other);
     denied_head.assert_object("GET", LOG, &other);
-    let writer = rtdb_iam::concrete(rtdb_iam::Policy::Log, &facts).unwrap()["node"].clone();
-    let allowed = |action: &str, key: &str| writer.as_array().unwrap().iter().any(|statement| {
-        statement["Effect"] == "Allow" && statement["Action"] == serde_json::json!([action])
-            && statement["Resource"].as_array().unwrap().iter().any(|resource| {
-                format!("{}/{key}", facts.log_registers).starts_with(resource.as_str().unwrap().trim_end_matches('*'))
-            })
-    });
-    for key in [&head, &cursor] {
-        assert!(allowed("s3:GetObject", key) && allowed("s3:PutObject", key), "{key}");
+    use logkeeper::{ClientRights, ClientStores, KeyCopy, client_statements, statements_json};
+    use logkeeper_proto::locator::Part;
+
+    let scope = ScopeId::new(facts.domain.as_str()).unwrap();
+    let stores = ClientStores {
+        partition: "aws", registers: LOG, cluster: Part::Id(&log_ref.cluster), scope: Part::Id(&scope),
+        primary: KeyCopy { bucket: "log-keys", kms_key: None },
+        secondary: KeyCopy { bucket: "log-keys-replica", kms_key: None },
+    };
+    for (rights, writes) in [(ClientRights::Writer, true), (ClientRights::Reader, false)] {
+        let statements = statements_json(&client_statements(rights, &stores));
+        let policy: Vec<serde_json::Value> = serde_json::from_str(&statements).unwrap();
+        let allows = |action: &str, key: &str| policy.iter().any(|statement| {
+            statement["Effect"] == "Allow" && statement["Action"] == serde_json::json!([action])
+                && statement["Resource"].as_array().unwrap().iter().any(|resource| {
+                    format!("{}/{key}", facts.log_registers).starts_with(resource.as_str().unwrap().trim_end_matches('*'))
+                })
+        });
+        for key in [&head, &cursor] {
+            assert!(allows("s3:GetObject", key));
+            assert_eq!(allows("s3:PutObject", key), writes);
+            assert!(!allows("s3:DeleteObject", key));
+            let foreign = key.replace("/d1/", "/d12/");
+            assert!(!allows("s3:GetObject", &foreign) && !allows("s3:PutObject", &foreign));
+        }
+        assert!(allows("s3:GetObject", &hint) && !allows("s3:PutObject", &hint));
+        assert!(!allows("s3:GetObject", &zone_root("c12")));
+        assert!(!statements.contains(&facts.registers));
     }
-    assert!(allowed("s3:GetObject", &hint) && !allowed("s3:PutObject", &hint));
     let digest = EvidenceKind::Terminal.digest(b"order").bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let evidence = format!("{}{digest}", evidence_directory());
     evidence_create.assert_object("PUT", BUCKET, &evidence);

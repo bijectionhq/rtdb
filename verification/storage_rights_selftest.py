@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Plants errors in a copy of the text and asks that `storage_rights.py` names each one."""
 
+import json
 import shutil
 import sys
 import tempfile
@@ -11,6 +12,7 @@ sys.path.insert(0, str(ROOT / "verification"))
 import storage_rights  # noqa: E402
 
 CELL, POOL = "aws/terraform/rtdb-cell", "aws/terraform/rtdb-pool"
+CLUSTER = json.loads((ROOT / storage_rights.TOPOLOGY).read_text())["external_contracts"]["logkeeper"]["module_path"]
 STORE = storage_rights.OPEN
 KEYS = "key-home-policy.generated.json.tftpl"
 _KEY = '${jsonencode([for bucket in key_buckets : "${bucket}/keys/${domain}/'
@@ -37,7 +39,7 @@ PLANTED = [
     (f"{CELL}/{KEYS}", PARTNER_USE + '"kms:EncryptionContext:scope"', PARTNER_USE + '"kms:EncryptionContext:pool"', "RecoveryNode Decrypt SourceKeyHomeKey"),
     (f"{CELL}/{KEYS}", WORKER_LIST + '["s3:ListBucket"]', WORKER_LIST + '["s3:ListBucket", "s3:GetBucketLocation"]',
      "Worker s3:GetBucketLocation KeyBucketList"),
-    (f"{CELL}/log-policy.generated.json.tftpl", '{"Action":["kms:Encrypt"]', '{"Action":["kms:Decrypt"]', "Node Encrypt LogKey"),
+    (f"{CLUSTER}/clients.tf", 'Action    = ["kms:Encrypt"]', 'Action    = ["kms:Decrypt"]', "Node Encrypt LogKey"),
     (f"{CELL}/{KEYS}", LINEAGE_KEK + "domain_keys", LINEAGE_KEK + "[]", "Worker Decrypt KeyHomeKey"),
     (f"{CELL}/recovery_node.tf", 'Sid       = "MemberNode${statement.Sid}"\n        Effect    = "Allow"',
      'Sid       = "MemberNode${statement.Sid}"\n        Effect    = "Deny"', "Node CreateObject ServingRecovery"),
@@ -56,16 +58,16 @@ PLANTED = [
     (STORE, "use ", "fn planted(client: &aws_sdk_s3::Client) { client.get_object(); }\nuse ", "`get_object` is sent outside"),
     ("rust/crates/log/src/recovery_history.rs", "self.bucket.versioning()", "self.bucket.posture()", "`.versioning` stands 0 times"),
     (f"{CELL}/grants.tf", 'Action   = ["s3:GetBucketVersioning", "s3:ListBucket"]', 'Action   = "s3:ListBucket"', "Node GetBucketVersioning History"),
-    (f"{CELL}/keeper-fleet/identity.tf", 'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Deny"',
+    (f"{CLUSTER}/identity.tf", 'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Deny"',
      'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Allow"', "Keeper s3:PutObject KeeperWritesAreConditional"),
-    (f"{CELL}/keeper-fleet/identity.tf", "/log/*/seg/*", "/log/*/segment/*", "Keeper HeadObject SegmentKeys"),
-    (storage_rights.TABLE, "Place::KeeperHints, REPLACE),", "Place::KeeperHints, READ),", "Keeper s3:PutObject KeeperHints"),
+    (f"{CLUSTER}/identity.tf", "/log/*/seg/*", "/log/*/segment/*", "Keeper HeadObject SegmentKeys"),
+    (storage_rights.TABLE, "Place::KeeperHints, REPLACE),", "Place::KeeperHints, READ),", "LOGKEEPER_KEEPER differs"),
 ]
 
 
 def copy(target):
-    paths = [ROOT / storage_rights.PROVIDER, ROOT / storage_rights.TABLE, ROOT / storage_rights.ACTS, *(ROOT / name for name in storage_rights.SENDERS), *(ROOT / name for name, _ in storage_rights.OUTSIDE)]
-    for directory in (CELL, POOL, f"{CELL}/keeper-fleet"):
+    paths = [ROOT / storage_rights.TOPOLOGY, ROOT / storage_rights.PROVIDER, ROOT / storage_rights.TABLE, ROOT / storage_rights.ACTS, *(ROOT / name for name in storage_rights.SENDERS), *(ROOT / name for name, _ in storage_rights.OUTSIDE)]
+    for directory in (CELL, POOL):
         paths += [path for path in (ROOT / directory).iterdir() if path.is_file()]
     paths += [path for path in (ROOT / "rust/crates").glob("*/src/**/*.rs") if "acts::" in path.read_text()]
     paths += [ROOT / name for name, _ in storage_rights.WRAPPED]
@@ -80,19 +82,27 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rtdb-storage-rights-") as directory:
         tree = Path(directory)
         copy(tree)
-        if faults := storage_rights.check(tree):
+        sources = storage_rights.upstream(ROOT)
+        if faults := storage_rights.check(tree, sources):
             raise SystemExit("the copy has differences already:\n" + "\n".join(faults))
         for name, text, planted, expected in PLANTED:
             path = tree / name
-            original = path.read_text()
+            original = sources[name] if name in sources else path.read_text()
             if text not in original:
                 missed.append(f"{name}: the text to change is gone: {text[:80]}")
                 continue
-            path.write_text(original.replace(text, planted, 1))
+            changed = original.replace(text, planted, 1)
+            if name in sources:
+                sources[name] = changed
+            else:
+                path.write_text(changed)
             storage_rights.pool_registers.cache_clear()
-            if not any(expected in fault for fault in storage_rights.check(tree)):
+            if not any(expected in fault for fault in storage_rights.check(tree, sources)):
                 missed.append(f"{name}: no fault says `{expected}`")
-            path.write_text(original)
+            if name in sources:
+                sources[name] = original
+            else:
+                path.write_text(original)
     if missed:
         raise SystemExit("\n".join(missed))
     print(f"{len(PLANTED)} planted errors are found.")

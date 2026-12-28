@@ -71,8 +71,7 @@ variable "identity" {
     certificate and chain become every process's trust anchors. `ca_trust_pem` replaces those anchors: from a CA
     rotation on it holds only the CAs whose certificates may connect. Retired anchors belong in retired_ca_pem. When null (the default), identity.tf creates the cell's
     CA (`ca`) and issuance function (`issuer`). A supplied CA must have an EC key that signs with SHA256WITHECDSA.
-    A supplied issuer must authenticate the cell's keeper instance role, confirm the signed AZ ID against EC2 placement,
-    and issue Logkeeper's node, cluster, keeper role and zone URI SANs over the CSR's key.
+    The cluster issues keeper certificates directly through AWS Private CA with the end-entity template.
   EOT
   type = object({
     url          = string
@@ -181,18 +180,13 @@ variable "keepers" {
     The release manifest names the fleet module's upstream source and the keeper image.
     - `subnet_ids`: private IPv6-enabled subnets in `serving_network.vpc_id`, one per availability zone and at least three.
       Each regional AZ ID gets a keeper group and appears in the deployment's `keepers.zones`.
-      Each keeper obtains its identity from the RTDB issuer, which checks its AZ ID against EC2 placement.
+    - `client_security_group_id`: a pre-existing, empty security group in the serving VPC, dedicated to this cell.
+      Only home nodes and followers attach it. Logkeeper uses the ID as a plan-time key.
     - `per_zone`, `instance_type`, `ami_id`: the keeper groups' size and hosts (Logkeeper's README). The capacity tier
       gives the first two where they are null.
     - `image_repository_name`, `image_digest`: the account's private ECR repository holding the Logkeeper keeper image
       and that image's digest, which must be the one the release manifest names.
-    - `metrics`: the Prometheus workspace that receives the metrics of the keepers, the control replicas and every pool's processes, and
-      the image of the keeper hosts' agent (README, "Keeper metrics"). Null, the default, sends none, and then no
-      alert can fire.
-    - `retained_alarm_topic_arn`: the SNS topic, in the cell's region, that hears when a keeper's instance is retained
-      or a new keeper does not serve (README, "Keepers"). Null, the default, tells nobody.
-    - `leave_max_segments`: maximum live segments at departure. Zero requires an empty keeper.
-      Null sets no limit. Any nonempty departure requires operator approval (README, "Keepers").
+    - `metrics`: the Prometheus workspace for Control and pool processes. Arrange keeper scraping separately.
     - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs`. A node with a longer one than its keepers
       can start no segment.
     - `max_q_ms`: the longest `q` that the keepers admit, their `quiet_ms`. Null, the default, is `q_ms`. To raise `q_ms`,
@@ -207,21 +201,23 @@ variable "keepers" {
     per_zone              = optional(number)
     instance_type         = optional(string)
     ami_id                = string
-    packages_prebaked     = optional(bool, false)
+    client_security_group_id = string
     image_repository_name = string
     image_digest          = string
     q_ms                  = optional(number, 10000)
     max_q_ms              = optional(number)
     segment_expiry_secs   = optional(number, 21600)
     operator_key          = optional(string)
-    metrics = optional(object({
-      workspace_arn         = string
-      image_repository_name = string
-      image_digest          = string
-    }))
-    retained_alarm_topic_arn = optional(string)
-    leave_max_segments       = optional(number)
+    metrics = optional(object({ workspace_arn = string }))
   })
+  validation {
+    condition     = can(regex("^sg-[0-9a-f]+$", var.keepers.client_security_group_id))
+    error_message = "Supply the dedicated keeper client security group ID."
+  }
+  validation {
+    condition     = var.keepers.metrics == null ? true : can(regex("^arn:[a-z0-9-]+:aps:${var.region}:[0-9]{12}:workspace/ws-[a-zA-Z0-9-]+$", var.keepers.metrics.workspace_arn))
+    error_message = "Supply an AMP workspace ARN in the cell region."
+  }
   validation {
     condition     = length(distinct(var.keepers.subnet_ids)) == length(var.keepers.subnet_ids) && length(var.keepers.subnet_ids) >= 3
     error_message = "Give keepers.subnet_ids as at least three distinct subnets, one per availability zone."

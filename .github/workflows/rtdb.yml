@@ -75,7 +75,7 @@ jobs:
           python3 -B verification/vacuity_audit.py --check
 
   terraform:
-    name: Terraform and keeper identity
+    name: Terraform modules
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
@@ -83,24 +83,16 @@ jobs:
         with:
           terraform_version: 1.15.8
           terraform_wrapper: false
-      - name: Test the cell, keeper fleet, pool and member network
+      - name: Test the cell, Store endpoint, pool and member network
         shell: bash
         run: |
           set -euo pipefail
           export TF_PLUGIN_CACHE_DIR="$RUNNER_TEMP/terraform-providers"
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
-          for module in rtdb-cell rtdb-cell/keeper-fleet rtdb-pool rtdb-pool/modules/member-network; do
+          for module in rtdb-cell rtdb-cell/modules/store-endpoint rtdb-pool rtdb-pool/modules/member-network; do
             terraform -chdir="aws/terraform/$module" init -backend=false -input=false
             terraform -chdir="aws/terraform/$module" test
           done
-      - name: Test keeper certificate issuance and renewal
-        shell: bash
-        run: |
-          scratch="$(mktemp -d)"
-          trap 'rm -rf "$scratch"' EXIT
-          bash aws/terraform/rtdb-cell/keeper-fleet/tests/identity.sh "$scratch"
-          leave=$(mktemp -d)
-          bash aws/terraform/rtdb-cell/keeper-fleet/tests/leave.sh "$leave"
 
   workspace:
     name: Cargo workspace

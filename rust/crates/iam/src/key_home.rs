@@ -1,7 +1,7 @@
 //! The IAM statements of RTDB's key home: who reads, creates, replaces and unwraps which key.
 //!
 //! There are two homes, each with two buckets and a multi-Region KMS key of its own. The log's holds the segment keys and the
-//! KEKs that wrap them, and Logkeeper says who may do what there ([`super::log_clients`]). RTDB's holds every other key. Each key
+//! KEKs that wrap them, and Logkeeper says who may do what there. RTDB's holds every other key. Each key
 //! object lies under `keys/<domain>/` in both buckets of its home. Of the log's home this module says three things: what else a
 //! node and a follower ask its buckets, that no worker reads there, and that no node deletes there.
 //!

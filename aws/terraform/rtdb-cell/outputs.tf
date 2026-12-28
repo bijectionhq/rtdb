@@ -1,4 +1,4 @@
-# What a caller may know of a cell. Everything else, such as a bucket, a table, a key, a role or an Auto Scaling group, is
+# What a caller may know of a cell. Everything else, such as a bucket, a table, a key, a role or a launch template, is
 # the module's own, and a caller that needs one lacks a feature of the module.
 
 output "ingress_endpoint" {
@@ -44,7 +44,7 @@ output "alert_rules" {
     logkeeper = var.alert_definitions.keepers
   }
   precondition {
-    condition     = sha256(var.alert_definitions.keepers) == module.keepers.alert_rules.sha256
+    condition     = sha256(var.alert_definitions.keepers) == jsondecode(file("${path.module}/../../../contracts/telemetry.json")).external_contracts.logkeeper.upstream_alerts_sha256
     error_message = "Supply the unmodified alert rules from the Logkeeper revision pinned in keepers.tf."
   }
   # A rule that misses a process comes after the process.
@@ -57,14 +57,14 @@ output "health_outputs" {
     A `retired` pool has a receipt position and a `serving` pool has a null position.
     A draining pool appears as `serving` until retirement.
     Check the operator service for drain progress.
-    `keeper_endpoints` maps each keeper UUID to its zone and IPv6 addresses at the last refresh.
+    `keeper_groups` maps availability zone names to Logkeeper Auto Scaling group names.
   EOT
   value = {
     pools = merge(
       { for name in local.serving_pools : name => { state = "serving", position = tonumber(null) } },
       { for name, receipt in var.retired_pools : name => { state = "retired", position = receipt.position } },
     )
-    keeper_endpoints = module.keepers.keeper_endpoints
+    keeper_groups = module.keepers.keeper_groups
   }
 }
 

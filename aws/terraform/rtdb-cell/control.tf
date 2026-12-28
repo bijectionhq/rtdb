@@ -62,7 +62,7 @@ locals {
   })
   control_process = "${local.control_settings}    configuredAccess: ${indent(6, local.configured_access)}\n"
 
-  # RTDB states the agent's port once, for the pools, the control replicas and the keepers' hosts.
+  metrics_remote_write_url = var.keepers.metrics == null ? null : "https://aps-workspaces.${local.region}.${local.aws_suffix}/workspaces/${reverse(split("/", var.keepers.metrics.workspace_arn))[0]}/api/v1/remote_write"
   metrics_agent_port = jsondecode(file("${path.module}/../rtdb-pool/pool-classes.json")).metrics_agent.port
   # The metrics agent beside each replica, as beside each pool process (rtdb-pool, "Metrics"): what a control process alone
   # finds, such as a fork attach that nobody can finish, reaches the workspace that the alert rules read. The process keeps
@@ -71,13 +71,13 @@ locals {
     port   = local.metrics_agent_port
     cpu    = 64
     memory = 512
-    region = module.keepers.metrics.region
+    region = local.region
     config = jsonencode({
       otlp = {
         translation_strategy        = "UnderscoreEscapingWithSuffixes"
         promote_resource_attributes = ["rtdb.role", "rtdb.cell", "rtdb.pool", "rtdb.node.id"]
       }
-      remote_write = [{ url = module.keepers.metrics.remote_write_url, sigv4 = { region = module.keepers.metrics.region } }]
+      remote_write = [{ url = local.metrics_remote_write_url, sigv4 = { region = local.region } }]
     })
   }
   control_modules = local.control_metrics == null ? null : <<-YAML

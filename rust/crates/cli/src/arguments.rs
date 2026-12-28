@@ -29,7 +29,7 @@ Usage: rtdb --build-info\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
        rtdb head-look --bucket BUCKET --region REGION --cell CELL --domain DOMAIN --db-id UUID [--head-version N] [--position N]\n\
        rtdb birth-look --bucket BUCKET --region REGION --cell CELL --domain DOMAIN --db-id UUID\n\
-       rtdb iam-policy cell registers|key-home|log\n\
+       rtdb iam-policy cell registers|key-home|witness\n\
        rtdb iam-policy pool registers|key-home\n\n\
 `run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\

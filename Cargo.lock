@@ -5489,7 +5489,6 @@ dependencies = [
 name = "rtdb-iam"
 version = "0.1.0"
 dependencies = [
- "logkeeper",
  "logkeeper-contract",
  "logkeeper-proto",
  "rtdb-blob",

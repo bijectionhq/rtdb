@@ -58,6 +58,7 @@ locals {
             kmsKeyArn: ${aws_kms_key.log.arn}
             replicaKmsKeyArn: ${aws_kms_replica_key.log.arn}
         keepers:
+          zones: ${jsonencode(sort([for i, _ in var.keepers.subnet_ids : data.aws_subnet.serving["keeper/${i}"].availability_zone_id]))}
           quietMs: ${var.keepers.q_ms}
           %{if var.keepers.operator_key != null}operatorKey: ${jsonencode(var.keepers.operator_key)}
           %{endif}

@@ -389,29 +389,14 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_keeper_certified_zone_and_scoped_cas_mutants(self):
         for shell, law, original, mutant in (
-            ("keeper-certified-zones", "the ASG keys and tags use subnet AZ IDs",
-             "subnet.availability_zone_id => id", "subnet.availability_zone => id"),
-            ("keeper-certified-zones", "the cell wires its issuer URL and distinct trust bundles to the fleet",
-             "https_ca_pem = var.issuer_https_ca_pem", "https_ca_pem = local.trust"),
-            ("keeper-certified-zones", "the node reads the AZ IDs the fleet exports",
-             "sort(keys(module.keepers.keeper_groups))", "data.aws_availability_zones.current.names"),
+            ("keeper-certified-zones", "the deployment reads the regional AZ IDs of exactly the keeper subnets",
+             ".availability_zone_id", ".availability_zone"),
+            ("keeper-certified-zones", "the pinned cluster receives the same subnets and active and retired anchors",
+             "ca_certificate    = local.trust", "ca_certificate    = var.issuer_https_ca_pem"),
+            ("keeper-certified-zones", "the pinned cluster receives the same subnets and active and retired anchors",
+             "retired_ca = var.retired_ca_pem", "retired_ca = []"),
             ("keeper-certified-zones", "directory configuration refuses labels other than regional AZ IDs",
              "AvailabilityZoneId::parse(&name).map(|_| name).ok_or_else(invalid)", "Ok(name)"),
-            ("keeper-certified-zones", "issuance grants only the two function URL actions for IMDSv2 instance credentials",
-             '\"lambda:InvokedViaFunctionUrl\" = \"true\"', '\"lambda:InvokedViaFunctionUrl\" = \"false\"'),
-            ("keeper-certified-zones", "issuance grants only the two function URL actions for IMDSv2 instance credentials",
-             '\"ec2:RoleDelivery\" = \"2.0\"', '\"ec2:RoleDelivery\" = \"1.0\"'),
-            ("keeper-certified-zones", "the issuer receives a signed CSR for the IMDSv2 AZ ID",
-             "imds placement/availability-zone-id", "imds placement/availability-zone"),
-            ("keeper-certified-zones", "the issuer receives a signed CSR for the IMDSv2 AZ ID",
-             '--aws-sigv4 \"aws:amz:$region:lambda\"', ""),
-            ("keeper-certified-zones", "the received chain must certify the local key and exactly the four SANs",
-             '[[ $actual == \"$expected\" ]]', '[[ -n $actual ]]'),
-            ("keeper-certified-zones", "bootstrap persists the issuer's node only after verifying the identity",
-             'id=$(keeper_id \"$pending/certificate.pem\")', 'id=$(cat /proc/sys/kernel/random/uuid)'),
-            ("keeper-certified-zones", "renewal verifies the same key, node and local AZ ID before atomic replacement",
-             'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cluster\" \"$id\" \"$zone\"',
-             'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cluster\" \"$other\" \"$zone\"'),
             ("keeper-certified-zones", "the fault decorator preserves the member coordinate through the call",
              "self.inner.call_member(&member, request, progress)", "self.inner.call(member.keeper, request)"),
             ("keeper-certified-zones", "in-process members can be called only in their provisioned zone",
@@ -433,14 +418,6 @@ class ControlPlaneShellTests(ShellCase):
              "&name, empty, Condition::Matches(tag)", "&name, empty, Condition::Absent"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        self.check_forbidden_replacements(
-            "keeper-certified-zones", "the server configuration cannot supply a zone", "        keeper: $keeper,",
-            ("        keeper: $keeper,\n        zone: $zone,",),
-        )
-        self.check_forbidden_replacements(
-            "keeper-certified-zones", "the keeper has no direct Private CA grant", 'Action   = "lambda:InvokeFunctionUrl"',
-            ('Action   = ["lambda:InvokeFunctionUrl", "acm-pca:IssueCertificate"]',),
-        )
 
     def test_hold_due_pool_firing_mutants(self):
         """\u00a72.10-H-f (H.2.5 pool firing, H.15.8 first split, H.19 U6 wake): each law rejects its mutant."""
@@ -2585,22 +2562,13 @@ class ControlPlaneShellTests(ShellCase):
              'if !self.enters { self.entered.cancel(); }', 'self.entered.cancel();'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        self.check_rejected_replacements(
-            shell, "an unconditional put of a head, its annex or a key is denied",
-            '"Condition":{"Null":{"s3:if-match":["true"],"s3:if-none-match":["true"]}},"Effect":"Deny","Resource":["arn:${partition}:s3:::${log_registers}/head/${domain}/*"',
-            ('"Condition":{"Null":{"s3:if-match":["true"]}},"Effect":"Deny","Resource":["arn:${partition}:s3:::${log_registers}/head/${domain}/*"',
-             '"Condition":{"Null":{"s3:if-match":["true"],"s3:if-none-match":["true"]}},"Effect":"Deny","Resource":["arn:${partition}:s3:::${log_registers}/head/*"'),
-        )
         for law, original, mutant in (
             ("the log's grants are rendered for the registered domain alone",
-             "for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.log_facts, {\n      primary_key",
-             "for role, statements in jsondecode(templatefile(local.log_policy_document, merge(local.registers_facts, {\n      primary_key"),
+             "module.keepers.client_policies[local.domain].writer", "module.keepers.client_policies[var.cell].writer"),
             ("the log scope is the deployment storage domain",
              "ScopeId::new(facts.domain.as_str())", "ScopeId::new(facts.cell.as_str())"),
-            ("the log's grants are Logkeeper's own statements over the registered domain",
-             "let scope = log_scope(facts);", 'let scope = ScopeId::new("other").unwrap();'),
-            ("the log's grants are Logkeeper's own statements over the registered domain",
-             "scope: Part::Id(&scope),", 'scope: Part::Symbol("*"),'),
+            ("the scope is the registered domain with both key copies",
+             "(local.domain) = {", "(var.cell) = {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(

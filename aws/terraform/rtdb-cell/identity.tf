@@ -18,7 +18,6 @@ locals {
   own_identity        = var.identity == null
   ca_root             = var.ca.type == "ROOT"
   pca_template        = "arn:${local.partition}:acm-pca:::template"
-  issuer_ec2_endpoint = "https://ec2.${local.region}.${local.aws_suffix}"
   # The issuance function signs with SHA256WITHECDSA (identity-aws), so every cell CA, the module's own or a supplied
   # one, has an EC key and signs with it; keepers request their certificates from it with the same algorithm.
   signing_algorithm = "SHA256WITHECDSA"
@@ -100,13 +99,6 @@ resource "aws_iam_role_policy" "issuer" {
         Resource = aws_acmpca_certificate_authority.cell[0].arn
       },
       {
-        Sid       = "AttestKeeperPlacement"
-        Effect    = "Allow"
-        Action    = "ec2:DescribeInstances"
-        Resource  = "*"
-        Condition = { StringEquals = { "aws:RequestedRegion" = local.region } }
-      },
-      {
         Sid      = "WriteOwnLogs"
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -144,14 +136,11 @@ resource "aws_lambda_function" "issuer" {
       RTDB_ISSUER_CELL             = var.cell
       RTDB_ISSUER_STORAGE_DOMAIN   = local.domain
       RTDB_ISSUER_CA_ARN           = aws_acmpca_certificate_authority.cell[0].arn
-      RTDB_ISSUER_KEEPER_ROLE      = "${var.name}-keeper"
-      RTDB_ISSUER_EC2_ENDPOINT     = local.issuer_ec2_endpoint
       # The Lambda runtime supplies the function role's session; the function selects it explicitly.
       RTDB_AWS_CREDENTIALS  = "supplied"
       RTDB_AWS_HTTPS_CA_PEM = var.aws_https_ca_pem
       RTDB_AWS_HTTPS_ORIGINS = join(" ", [
         "https://acm-pca.${local.region}.${local.aws_suffix}",
-        local.issuer_ec2_endpoint,
         "https://${local.s3_primary}",
         "https://${aws_s3_bucket.registers.bucket}.${local.s3_primary}",
       ])

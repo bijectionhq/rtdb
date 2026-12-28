@@ -19,13 +19,15 @@ read again and changed here too. What Terraform makes of the text is judged by t
 import argparse
 import functools
 import json
-import os
 import subprocess
 from pathlib import Path
 import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "verification"))
+from logkeeper_sources import keeper_sources  # noqa: E402
+
 MANIFEST = "contracts/topology.json"
 SCHEMA = "topology-contract/v1"
 OWNER = "rtdb"
@@ -305,6 +307,11 @@ CELL_RULES = {
     ),
     "keeper-groups-share-a-zone": (
         only("aws_autoscaling_group", "keeper"),
+        block(KEEPERS, 'module "keepers"', "private_subnet_ids = var.keepers.subnet_ids",
+              "pki = { ca_arn = local.ca_arn signing_algorithm = local.signing_algorithm ca_certificate = local.trust }",
+              "retired_ca = var.retired_ca_pem"),
+        has(KEEPER_SCRIPT, 'zone=$(availability_zone_id) sans=$(keeper_sans "$id" "$deployment" "$zone") openssl genpkey', 'pki_verify_zone "$pending/certificate.pem" "$zone"',
+            'pki_verify_zone "$work/renewed.pem" "$zone"'),
         has(FLEET,
             "zones = { for id, subnet in data.aws_subnet.keeper : subnet.availability_zone => id }",
             "condition = length(distinct([for subnet in data.aws_subnet.keeper : subnet.availability_zone_id])) == length(var.private_subnet_ids)"),
@@ -778,25 +785,6 @@ def selftest(manifest, read, files):
         assert any(wording in problem for problem in set(found) - before), (wording, found)
 
 
-def keeper_sources(root, revision):
-    """Read the exact Git tree composed by the cell, independent of the checkout of Logkeeper."""
-    cargo = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
-    repos = [root / "verification/rtdb/.lake/packages/logkeeper", *sorted((cargo / "git/db").glob("logkeeper-*"))]
-    if os.environ.get("LOGKEEPER_OBJECTS"):
-        repos.insert(0, Path(os.environ["LOGKEEPER_OBJECTS"]))
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    for repo in repos:
-        if not repo.is_dir():
-            continue
-        tree = subprocess.run(["git", "ls-tree", "--name-only", revision, "--", CLUSTER + "/"],
-                              cwd=repo, env=env, capture_output=True, text=True)
-        if tree.returncode or not tree.stdout:
-            continue
-        return {path: subprocess.check_output(["git", "show", f"{revision}:{path}"], cwd=repo, env=env, text=True)
-                for path in tree.stdout.splitlines() if path.endswith(".tf") or path == KEEPER_SCRIPT}
-    raise ValueError(f"set LOGKEEPER_OBJECTS to a Git repository containing {revision}")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -820,7 +808,7 @@ def main():
     files = [path.as_posix() for path in files if not {"tests", ".terraform"} & set(path.parts)]
     if not list(form_problems(manifest)):
         try:
-            upstream = keeper_sources(root, manifest["external_contracts"]["logkeeper"]["revision"])
+            upstream = keeper_sources(root, manifest["external_contracts"]["logkeeper"])
         except (ValueError, subprocess.CalledProcessError) as error:
             print(f"topology-contract: {error}", file=sys.stderr)
             return 1

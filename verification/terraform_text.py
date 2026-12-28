@@ -342,16 +342,23 @@ class Resource:
 
 
 class Module:
-    def __init__(self, directory, variables, computed, functions=None):
+    def __init__(self, directory, variables, computed, functions=None, *, sources=None):
         self.directory, self.variables, self.computed = Path(directory), variables, computed
         self.functions = {**FUNCTIONS, "file": lambda path: Path(path).read_text(), **(functions or {})}
         self.locals, self.defaults, self.resources, self.memo = {}, {}, {}, {}
-        for path in sorted(self.directory.glob("*.tf")):
-            for word, labels, body in Parser(lex(path.read_text())[0]).body()[1]:
+        self.inputs, self.outputs, self.modules = {}, {}, {}
+        if sources is None:
+            sources = (path.read_text() for path in sorted(self.directory.glob("*.tf")))
+        for text in sources:
+            for word, labels, body in Parser(lex(text)[0]).body()[1]:
                 if word == "locals":
                     self.locals.update(body[0])
                 elif word == "variable":
                     self.defaults[labels[0]] = body[0].get("default")
+                elif word == "module":
+                    self.inputs[labels[0]] = body[0]
+                elif word == "output":
+                    self.outputs[labels[0]] = body[0]["value"]
                 elif word in ("resource", "data"):
                     self.resources[(word, *labels)] = body
 
@@ -406,9 +413,13 @@ class Module:
                 return str(self.directory)
             if root[0] == "data":
                 return ("root", *root, key) if len(root) < 2 else self.instances("data", root[1], key)
+            if root == ("module",) and key in self.modules:
+                return self.modules[key]
             if root[0] in ("module", "terraform", "self"):
                 raise Unknown(".".join((*root, str(key))))
             return self.instances("resource", root[0], key)
+        if isinstance(value, Module):
+            return value.evaluate(value.outputs[key], {})
         if isinstance(value, Resource):
             return value.get(key)
         if value is None or isinstance(value, dict) and key not in value:

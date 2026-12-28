@@ -6,15 +6,14 @@
 //! - `verification/storage_rights.py` reads this file and the Terraform text. An act without a grant is an error, because it
 //!   fails for ever. A grant without an act is an error too, because it is more right than the process needs. A difference
 //!   that stays has its reason in that script.
-//! - The registers buckets, RTDB's and Logkeeper's, are here for a keeper only. For every other role [`crate`] is its table, and the policies are
-//!   rendered from it.
-//! - A node's and a follower's rights in the log's key home are Logkeeper's own statements, which [`crate::iam`] renders too. Their acts are here,
+//! - RTDB renders its own register grants. Logkeeper supplies the client policies for the log's heads and hints.
+//! - A node's and a follower's rights in the log's key home are Logkeeper's own statements, exported by its cluster. Their acts are here,
 //!   so that one without a grant is still found.
 //! - S3 uses the KMS key of a bucket for every object that it writes or reads there: the log's key in the log's key buckets,
 //!   and the domain key in every other. The script derives those two rights.
 //!
-//! - What `logkeeper-server` itself sends is Logkeeper's to say, in its `server/src/storage_rights.rs`. [`LOGKEEPER_KEEPER`]
-//!   repeats those rows and nothing else does. The script compares the two at the revision that `keeper-fleet/UPSTREAM` pins.
+//! - What `logkeeper-server` itself sends is Logkeeper's to say, in its `contracts/keeper-storage-rights.json`. [`LOGKEEPER_KEEPER`]
+//!   repeats those rows and nothing else does. The script compares the two at the revision that `contracts/topology.json` pins.
 //!
 //! The script reads the text, so keep one row on one line.
 
@@ -102,6 +101,8 @@ pub enum Place {
     SourceWitnessExposures,
     /// `hint/<cell>/...` in Logkeeper's registers bucket: a keeper's own hints, its zone's directory and the cell's admission.
     KeeperHints,
+    /// A head or head annex in the storage domain of a node or follower.
+    LogHeads,
 }
 
 /// What `open_probed` asks before a process serves.
@@ -140,6 +141,9 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Node, Place::KeyBuckets, LIST),
     (Role::Node, Place::LogKeyBuckets, OPEN_KEYS),
     (Role::Node, Place::LogKeyBuckets, LIST),
+    (Role::Node, Place::LogHeads, REPLACE),
+    (Role::Node, Place::LogHeads, LIST),
+    (Role::Node, Place::KeeperHints, READ),
     (Role::Node, Place::LineageKeys, REPLACE),
     (Role::Node, Place::CustodyKeys, REPLACE),
     (Role::Node, Place::Keyrings, REPLACE),
@@ -179,6 +183,9 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::Follower, Place::KeyBuckets, LIST),
     (Role::Follower, Place::LogKeyBuckets, OPEN_KEYS),
     (Role::Follower, Place::LogKeyBuckets, LIST),
+    (Role::Follower, Place::LogHeads, READ),
+    (Role::Follower, Place::LogHeads, LIST),
+    (Role::Follower, Place::KeeperHints, READ),
     (Role::Follower, Place::LineageKeys, READ),
     (Role::Follower, Place::CustodyKeys, READ),
     (Role::Follower, Place::Keyrings, READ),

@@ -186,6 +186,7 @@ locals {
       home_zones                 = zipmap(data.aws_availability_zones.current.zone_ids, data.aws_availability_zones.current.names)
       vpc_id                     = var.vpc_id
       subnet_ids                 = var.serving_network.subnet_ids
+      keeper_client_group        = var.keepers.client_security_group_id
       security_groups            = { for role in ["node", "worker", "follower"] : role => aws_security_group.role[role].id }
       trusted_prefix_lists       = var.trusted_prefix_lists
       member_transit = var.member_transit == null ? null : {
@@ -226,8 +227,8 @@ locals {
       configured_access         = local.configured_access
       node_configuration_secret = var.node_configuration_secret
       metrics = var.keepers.metrics == null ? null : {
-        region           = module.keepers.metrics.region
-        remote_write_url = module.keepers.metrics.remote_write_url
+        region           = local.region
+        remote_write_url = local.metrics_remote_write_url
         workspace_arn    = var.keepers.metrics.workspace_arn
       }
     }

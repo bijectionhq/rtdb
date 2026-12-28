@@ -3,7 +3,7 @@ use rtdb_register_schema::register::{GrantClass, RegisterNamespace, ScopeKind, W
 use serde_json::{Value, json};
 
 use super::{
-    CLASSES, Facts, KeyHomeFacts, LogKeyCopy, LogStores, MEMBER_POOL, Policy, Principal, Reach, RegisterSelection, Root, Write, concrete, grant,
+    CLASSES, Facts, KeyHomeFacts, MEMBER_POOL, Policy, Principal, Reach, RegisterSelection, Root, Write, concrete, grant,
     register_resource, terraform_template,
 };
 
@@ -15,11 +15,6 @@ const NODE_ROLES: &str = "arn:aws:iam::1:role/rtdb.c1.*.node";
 pub(super) fn facts(pool: Option<&str>) -> Facts {
     Facts {
         registers: REGISTERS.into(), log_registers: LOG.into(),
-        log: LogStores {
-            partition: "aws".into(), registers: LOG.strip_prefix("arn:aws:s3:::").unwrap().into(),
-            primary: LogKeyCopy { bucket: "log-keys".into(), key: "arn:aws:kms:eu-west-1:1:key/log".into() },
-            replica: LogKeyCopy { bucket: "log-keys-replica".into(), key: "arn:aws:kms:eu-central-1:1:key/log".into() },
-        },
         cell: "c1".to_owned().try_into().unwrap(), domain: "d1".to_owned().try_into().unwrap(),
         pool: pool.map(|pool| pool.to_owned().try_into().unwrap()),
         node_roles: NODE_ROLES.into(), control_role: CONTROL_ROLE.into(), key_home: KeyHomeFacts::example(),
@@ -34,11 +29,6 @@ pub(super) fn facts(pool: Option<&str>) -> Facts {
 fn section(pool: Option<&str>, name: &str) -> Vec<Value> {
     let root = if pool.is_some() { Root::Pool } else { Root::Cell };
     concrete(Policy::Registers(root), &facts(pool)).unwrap()[name].as_array().unwrap_or_else(|| panic!("no section {name} in {root:?}")).clone()
-}
-
-/// What a node or a follower may do with the stores of the log.
-fn on_the_log(name: &str) -> Vec<Value> {
-    concrete(Policy::Log, &facts(None)).unwrap()[name].as_array().unwrap().clone()
 }
 
 pub(super) fn statement(statements: &[Value], sid: &str) -> Value {
@@ -240,7 +230,7 @@ fn each_bucket_denies_every_unconditional_put_of_its_registers() {
     }
     let policy = section(None, "log_bucket");
     let address = log_ref("d1");
-    for key in [logkeeper_proto::locator::head_key(&address), logkeeper::head_annex_key(&address, "retirement-after")] {
+    for key in [logkeeper_proto::locator::head_key(&address), format!("head-annex/{}/retirement-after", logkeeper_proto::locator::head_path(&address))] {
         let denied = |request: &[(&str, &str)]| !s3_decisions(&policy, "s3:PutObject", &format!("{LOG}/{key}"), request).is_empty();
         assert!(denied(&[("aws:SecureTransport", "true")]), "{key}");
         assert!(!denied(&[("aws:SecureTransport", "true"), ("s3:if-match", "etag")]), "{key}");
@@ -262,14 +252,12 @@ fn no_role_reaches_a_register_of_rtdb_in_the_logs_bucket_or_a_head_in_its_own() 
             }
             log
         }).collect::<Vec<_>>();
-        // What a node or a follower does there is Logkeeper's to say (`log_clients`).
+        // What a node or a follower does there is Logkeeper's to say.
         assert_eq!(!on_log.is_empty(), name == "control", "{name}");
         for path in on_log {
             assert!(["", "/head/*", "/head-annex/d1/destroyed-stores/*"].contains(&path.as_str()), "{name}: {path}");
         }
     }
-    let rendered = concrete(Policy::Log, &facts(None)).unwrap().to_string();
-    assert!(!rendered.contains(REGISTERS) && !rendered.contains("registers/rtdb"), "{rendered}");
 }
 
 #[test]
@@ -547,7 +535,6 @@ fn each_policy_selects_its_declared_terraform_file() {
         (Policy::Registers(Root::Pool), pool, registers),
         (Policy::KeyHome(Root::Cell), cell, keys),
         (Policy::KeyHome(Root::Pool), pool, keys),
-        (Policy::Log, cell, "log-policy.generated.json.tftpl"),
         (Policy::Witness, cell, "witness-policy.generated.json.tftpl"),
     ] {
         assert_eq!((policy.root().module(), policy.template_file()), (module, file), "{policy:?}");
@@ -563,7 +550,6 @@ fn every_section_is_rendered_in_exactly_one_root() {
         names
     };
     assert_eq!(names(Policy::Registers(Root::Cell)), ["bucket", "control", "control_break_glass", "ingress", "issuer", "log_bucket", "member_follower", "member_node", "member_worker"]);
-    assert_eq!(names(Policy::Log), ["follower", "node"]);
     assert_eq!(names(Policy::Registers(Root::Pool)), ["follower", "node", "worker"]);
     for principal in Principal::ALL {
         assert_eq!(Root::parse(Root::of(principal).as_str()), Some(Root::of(principal)));
@@ -599,22 +585,6 @@ fn concrete_register_policy_refuses_unbound_or_invalid_data_pool_slots() {
     }
     for reserved in ["control", "ingress", "keepers"] {
         assert!(PoolName::try_from(reserved.to_owned()).is_err());
-    }
-}
-
-#[test]
-fn a_node_and_a_follower_carry_logkeepers_own_statements() {
-    use logkeeper::{ClientRights, ClientStores, KeyCopy, client_statements, statements_json};
-    use logkeeper_proto::locator::Part;
-
-    let (cluster, scope) = (logkeeper_contract::ClusterId::new("c1").unwrap(), logkeeper_contract::ScopeId::new("d1").unwrap());
-    let stores = ClientStores {
-        partition: "aws", cluster: Part::Id(&cluster), scope: Part::Id(&scope), registers: "cell-log-reg",
-        primary: KeyCopy { bucket: "log-keys", kms_key: Some("arn:aws:kms:eu-west-1:1:key/log") },
-        secondary: KeyCopy { bucket: "log-keys-replica", kms_key: Some("arn:aws:kms:eu-central-1:1:key/log") },
-    };
-    for (name, rights) in [("node", ClientRights::Writer), ("follower", ClientRights::Reader)] {
-        assert_eq!(Value::Array(on_the_log(name)), serde_json::from_str::<Value>(&statements_json(&client_statements(rights, &stores))).unwrap());
     }
 }
 
@@ -724,7 +694,7 @@ fn each_terraform_template_is_its_rendered_policy() {
         );
         assert_eq!((Root::parse(root.as_str()), Policy::parse(root, policy.as_str())), (Some(root), Some(policy)));
     }
-    assert_eq!(Policy::parse(Root::Pool, Policy::Log.as_str()), None);
+    assert_eq!(Policy::parse(Root::Cell, "log"), None);
     assert_eq!(Policy::parse(Root::Pool, Policy::Witness.as_str()), None);
 }
 
@@ -797,68 +767,9 @@ fn s3_allowed(statements: &[Value], action: &str, resource: &str, request: &[(&s
 }
 
 #[test]
-fn only_a_node_writes_the_heads_of_its_domain_and_only_under_a_condition() {
-    use {logkeeper::head_annex_key, logkeeper_proto::locator::head_key};
-
-    let keys = |domain| {
-        let log = log_ref(domain);
-        [head_key(&log), head_annex_key(&log, "retirement-after")].map(|key| format!("{LOG}/{key}"))
-    };
-    let bucket = section(None, "log_bucket");
-    let effective = |statements: Vec<Value>| [statements, bucket.clone()].concat();
-    let node = effective([section(Some("p1"), "node"), on_the_log("node")].concat());
-    let follower = effective([section(Some("p1"), "follower"), on_the_log("follower")].concat());
-    let others = [section(Some("p1"), "worker"), section(None, "issuer"), section(None, "ingress"), section(None, "control")].map(effective);
-    let tls = [("aws:SecureTransport", "true")];
-    let conditional = |header| [tls[0], ("aws:PrincipalArn", "arn:aws:iam::1:role/rtdb.c1.p1.node"), header];
-    let set = conditional(("s3:if-match", "\"stale\""));
-    let absent = conditional(("s3:if-none-match", "*"));
-    for object in keys("d1") {
-        assert!(s3_allowed(&node, "s3:GetObject", &object, &tls), "{object}");
-        assert!(s3_allowed(&follower, "s3:GetObject", &object, &tls), "{object}");
-        assert!(s3_allowed(&node, "s3:PutObject", &object, &set), "{object}");
-        assert!(s3_allowed(&node, "s3:PutObject", &object, &absent), "{object}");
-        assert!(!s3_allowed(&node, "s3:PutObject", &object, &tls), "{object}");
-        assert!(!s3_allowed(&node, "s3:DeleteObject", &object, &set), "{object}");
-        for role in others.iter().chain([&follower]) {
-            for context in [&set, &absent] {
-                assert!(!s3_allowed(role, "s3:PutObject", &object, context), "{object}");
-                assert!(!s3_allowed(role, "s3:DeleteObject", &object, context), "{object}");
-            }
-        }
-    }
-    for object in keys("d12") {
-        for (role, context) in [(&node, &set), (&node, &absent), (&follower, &absent)] {
-            assert!(!s3_allowed(role, "s3:GetObject", &object, &tls), "{object}");
-            assert!(!s3_allowed(role, "s3:PutObject", &object, context), "{object}");
-        }
-    }
-    // A node reads which keeper builds its cell admits for every segment it places, and never states it.
-    let zone = logkeeper_contract::Zone::new("euw1-az1").unwrap();
-    let hints = |cell| [
-        logkeeper_proto::locator::hint_members_key(cell, &zone, logkeeper_proto::HintBucket::ROOT),
-        format!("{}_admission", logkeeper_proto::locator::hint_prefix(cell)),
-    ].map(|key| format!("{LOG}/{key}"));
-    for role in [&node, &follower] {
-        for object in hints("c1") {
-            assert!(s3_allowed(role, "s3:GetObject", &object, &tls), "{object}");
-            for context in [&set, &absent] {
-                assert!(!s3_allowed(role, "s3:PutObject", &object, context), "{object}");
-            }
-        }
-        for object in hints("c12") {
-            assert!(!s3_allowed(role, "s3:GetObject", &object, &tls), "{object}");
-        }
-    }
-}
-
-#[test]
 fn control_creates_and_reads_an_operators_word_about_a_store_and_never_replaces_or_deletes_one() {
-    use logkeeper_contract::{KeeperId, ScopeId, StoreIncarnation};
-
     let word = |domain: &str| {
-        let key = logkeeper::destroyed_store_key(&ScopeId::new(domain).unwrap(), KeeperId(1), StoreIncarnation(2));
-        format!("{LOG}/{key}")
+        format!("{LOG}/head-annex/{domain}/destroyed-stores/{:032x}-{:032x}", 1, 2)
     };
     let bucket = section(None, "log_bucket");
     let effective = |statements: Vec<Value>| [statements, bucket.clone()].concat();
@@ -878,10 +789,6 @@ fn control_creates_and_reads_an_operators_word_about_a_store_and_never_replaces_
         assert!(!s3_allowed(&role, "s3:GetObject", &word("d1"), &read), "{name}");
         assert!(!s3_allowed(&role, "s3:PutObject", &word("d1"), &absent), "{name}");
     }
-    let node = effective([section(Some("p1"), "node"), on_the_log("node")].concat());
-    let follower = effective([section(Some("p1"), "follower"), on_the_log("follower")].concat());
-    for role in [&node, &follower] { assert!(s3_allowed(role, "s3:GetObject", &word("d1"), &read)); }
-    assert!(!s3_allowed(&follower, "s3:PutObject", &word("d1"), &absent));
 }
 
 /// A node reads, writes and deletes what lies beside the heads of its domain, a follower reads it, and Control reads the

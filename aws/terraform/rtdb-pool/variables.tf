@@ -12,6 +12,7 @@ variable "cell" {
       home_zones                 = map(string)
       vpc_id                     = string
       subnet_ids                 = list(string)
+      keeper_client_group        = string
       security_groups            = object({ node = string, worker = string, follower = string })
       member_transit             = optional(object({ gateways = map(object({ gateway_id = string })) }))
       client_hostname            = string

@@ -2,11 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/iam/src/log_clients.rs"
+        "rust/crates/iam/src/lib.rs"
       ],
       "require": {
-        "the log scope is the deployment storage domain": "fn log_scope\\(facts: &Facts\\) -> ScopeId \\{\\s*ScopeId::new\\(facts\\.domain\\.as_str\\(\\)\\)\\.expect\\(\"validated domain name\"\\)\\s*\\}",
-        "the log's grants are Logkeeper's own statements over the registered domain": "fn concrete\\(facts: &Facts\\) -> Value \\{[^{}]*?let scope = log_scope\\(facts\\);\\s*let stores = ClientStores \\{[^{}]*?scope: Part::Id\\(&scope\\),[^{}]*?\\};[^;]*?client_statements\\(rights, &stores\\)"
+        "the log scope is the deployment storage domain": "fn log_scope\\(facts: &Facts\\) -> ScopeId \\{\\s*ScopeId::new\\(facts\\.domain\\.as_str\\(\\)\\)\\.expect\\(\"validated domain name\"\\)\\s*\\}"
       }
     },
     {
@@ -24,7 +23,7 @@
       "require": {
         "the cell renders member head grants in its single storage domain": "registers_facts\\s*=\\s*\\{[^}]*\\bdomain\\s*=\\s*local\\.domain\\b[^}]*\\}\\s*registers_policy\\s*=\\s*jsondecode\\(templatefile\\(local\\.registers_policy_document, local\\.registers_facts\\)\\)[\\s\\S]*?node\\s*=\\s*concat\\(local\\.registers_policy\\.member_node, local\\.member_log_grants\\.node\\)\\s*\\n[\\s\\S]*?follower\\s*=\\s*concat\\(local\\.registers_policy\\.member_follower, local\\.member_log_grants\\.follower\\)",
         "member register grants preserve action conditions and match the account scoped role": "for\\ role,\\ statements\\ in\\ local\\.member_register_grants\\ :\\ \\[[\\s\\S]*?Condition\\ =\\ try\\(statement\\.Condition,\\ \\{\\}\\)[\\s\\S]*?\\]\\ if\\ var\\.cell_accounts\\ !=\\ null[\\s\\S]*?:\\ jsonencode\\(\\[grant\\.rule,\\ grant\\.resource\\]\\)\\ =>\\ grant\\.\\.\\.[\\s\\S]*?sort\\(distinct\\(\\[for\\ grant\\ in\\ grants\\ :\\ grant\\.role\\]\\)\\)[\\s\\S]*?jsonencode\\(\\[grant\\.rule,\\ grant\\.roles\\]\\)\\ =>\\ grant\\.\\.\\.[\\s\\S]*?op\\ =>\\ merge\\(try\\(jsondecode\\(grants\\[0\\]\\.rule\\)\\.Condition\\[op\\],\\ \\{\\}\\),\\ try\\(local\\.member_conditions\\[jsondecode\\(grants\\[0\\]\\.roles\\)\\[0\\]\\]\\[op\\],\\ \\{\\}\\)\\)[\\s\\S]*?for\\ role\\ in\\ jsondecode\\(grants\\[0\\]\\.roles\\)\\ :\\ local\\.member_conditions\\[role\\]\\.ArnLike\\[\"aws:PrincipalArn\"\\]",
-        "the log's grants are rendered for the registered domain alone": "log_facts\\s*=\\s*\\{[^}]*\\bdomain\\s*=\\s*local\\.domain\\b[^}]*\\}[\\s\\S]*?\\blog_grants = \\{\\s*for role, statements in jsondecode\\(templatefile\\(local\\.log_policy_document, merge\\(local\\.log_facts, \\{[\\s\\S]*?\\bmember_log_grants = \\{\\s*for role, statements in jsondecode\\(templatefile\\(local\\.log_policy_document, merge\\(local\\.log_facts, \\{"
+        "the log's grants are rendered for the registered domain alone": "(?s)log_grants = \\{.*?node\\s*=\\s*module\\.keepers\\.client_policies\\[local\\.domain\\]\\.writer\\s*follower\\s*=\\s*module\\.keepers\\.client_policies\\[local\\.domain\\]\\.reader.*?member_log_grants = \\{\\s*for role, statements in local\\.log_grants"
       }
     },
     {
@@ -119,10 +118,10 @@
     },
     {
       "paths": [
-        "aws/terraform/rtdb-cell/log-policy.generated.json.tftpl"
+        "aws/terraform/rtdb-cell/keepers.tf"
       ],
       "require": {
-        "an unconditional put of a head, its annex or a key is denied": "\"Action\":\\[\"s3:PutObject\"\\],\"Condition\":\\{\"Null\":\\{\"s3:if-match\":\\[\"true\"\\],\"s3:if-none-match\":\\[\"true\"\\]\\}\\},\"Effect\":\"Deny\",\"Resource\":\\[\"arn:\\$\\{partition\\}:s3:::\\$\\{log_registers\\}/head/\\$\\{domain\\}/\\*\",\"arn:\\$\\{partition\\}:s3:::\\$\\{log_registers\\}/head-annex/\\$\\{domain\\}/\\*\",\"arn:\\$\\{partition\\}:s3:::\\$\\{primary_bucket\\}/keys/\\$\\{domain\\}/\\*\",\"arn:\\$\\{partition\\}:s3:::\\$\\{replica_bucket\\}/keys/\\$\\{domain\\}/\\*\"\\]"
+        "the scope is the registered domain with both key copies": "(?s)key_buckets\\s*=\\s*\\{\\s*\\(local\\.domain\\)\\s*=\\s*\\{\\s*primary\\s*=\\s*aws_s3_bucket\\.primary_log_keys\\.bucket\\s*secondary\\s*=\\s*aws_s3_bucket\\.replica_log_keys\\.bucket"
       }
     }
   ]

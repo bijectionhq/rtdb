@@ -204,7 +204,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`iso-clocks`](shells/iso-clocks.json) | 4 | 0 | - | `storage-encoding` |
 | [`judged-totals`](shells/judged-totals.json) | 4 | 0 | - | `query-operators` |
 | [`k12-refreeze-after-clear`](shells/k12-refreeze-after-clear.json) | 9 | 0 | - | `fold-core`, `writer` |
-| [`keeper-certified-zones`](shells/keeper-certified-zones.json) | 12 | 2 | - | `aws/terraform`, `deploy`, `log` |
+| [`keeper-certified-zones`](shells/keeper-certified-zones.json) | 6 | 0 | - | `aws/terraform`, `deploy`, `log` |
 | [`keeper-zone-issuance`](shells/keeper-zone-issuance.json) | 8 | 0 | - | `identity-aws`, `identity` |
 | [`keeper-zone-placement`](shells/keeper-zone-placement.json) | 3 | 0 | - | `deploy`, `log` |
 | [`kept-evidence`](shells/kept-evidence.json) | 49 | 27 | - | `adapter-services`, `cell-membership`, `cell`, `dr-recovery`, `erasure`, `fold-persisted`, `frame-evidence`, `log`, `pool-feed`, `writer`, every crate |

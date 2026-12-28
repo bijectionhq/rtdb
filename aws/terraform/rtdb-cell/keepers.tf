@@ -10,22 +10,22 @@ module "keepers" {
   keepers_per_zone      = local.keeper_hosts.per_zone
   instance_type         = local.keeper_hosts.instance_type
   ami_id                = var.keepers.ami_id
-  packages_prebaked     = var.keepers.packages_prebaked
   image_repository_name = var.keepers.image_repository_name
   image_digest          = var.keepers.image_digest
-  client_security_group_ids = {
-    node     = aws_security_group.role["node"].id
-    follower = aws_security_group.role["follower"].id
-  }
-  trusted_prefix_list_ids = toset([var.trusted_prefix_lists.ipv6])
+  # The cluster uses these IDs as for_each keys. They must be known at plan time.
+  client_security_group_ids = toset([var.keepers.client_security_group_id])
+  trusted_prefix_list_ids   = toset([var.trusted_prefix_lists.ipv6])
 
-  metrics_config           = var.keepers.metrics == null ? null : merge(var.keepers.metrics, { agent_port = local.metrics_agent_port })
-  retained_alarm_topic_arn = var.keepers.retained_alarm_topic_arn
-  leave_max_segments       = var.keepers.leave_max_segments
+  pki = {
+    ca_arn            = local.ca_arn
+    signing_algorithm = local.signing_algorithm
+    ca_certificate    = local.trust
+  }
+  retired_ca = var.retired_ca_pem
 
   # Only the client policies use the KMS keys. Keepers read retirement metadata.
   registers_bucket_name = aws_s3_bucket.log_registers.bucket
-  scope_key_buckets = {
+  key_buckets = {
     (local.domain) = {
       primary          = aws_s3_bucket.primary_log_keys.bucket
       secondary        = aws_s3_bucket.replica_log_keys.bucket
@@ -38,5 +38,4 @@ module "keepers" {
     quiet_ms            = coalesce(var.keepers.max_q_ms, var.keepers.q_ms)
     segment_expiry_secs = var.keepers.segment_expiry_secs
   }
-  depends_on = [data.aws_ec2_managed_prefix_list.trusted]
 }

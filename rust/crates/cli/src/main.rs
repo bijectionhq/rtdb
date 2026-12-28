@@ -137,7 +137,7 @@ fn run_iam_policy(arguments: &[String]) -> Result<()> {
         _ => None,
     };
     let Some(policy) = named else {
-        return Err(usage("iam-policy takes a root and one of its policies: cell with registers, key-home or log, or pool with registers or key-home".into()));
+        return Err(usage("iam-policy takes a root and one of its policies: cell with registers, key-home or witness, or pool with registers or key-home".into()));
     };
     print!("{}", terraform_template(policy));
     Ok(())

@@ -263,6 +263,7 @@
 -- Keeper advertisements use Logkeeper keeper-hint/v11 and carry one to sixteen distinct literal IPv6 endpoints in canonical order.
 -- Each zone's hint trie uses Logkeeper hint-bucket/v2: a split names the children its keepers created, and a walk descends only into named children.
 -- Every configured zone has keepers, which provision its root leaf create-only before their first walk.
+-- The hosted deployment reads the sorted regional AZ IDs of the keeper subnets for every process.
 -- Logkeeper owns the directory shared by placement and address discovery.
 -- Local discovery reads through Logkeeper's directory object store and refuses publication with a typed Put denial.
 -- Both use the deployment clock to expire hints, including addresses learned on a previous refresh.

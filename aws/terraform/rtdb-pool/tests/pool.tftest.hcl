@@ -59,6 +59,7 @@ variables {
       home_zones                 = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
       vpc_id                     = "vpc-11111111"
       subnet_ids                 = ["subnet-11111111", "subnet-22222222"]
+      keeper_client_group        = "sg-44444444"
       security_groups            = { node = "sg-11111111", worker = "sg-22222222", follower = "sg-33333333" }
       member_transit             = { gateways = { home = { gateway_id = "tgw-aaaaaaa" }, next = { gateway_id = "tgw-11111111" } } }
       client_hostname            = "cell-a.example.com"
@@ -187,7 +188,7 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
       aws_ecs_service.unit["node"].name == "app-node" &&
       aws_ecs_service.unit["node"].cluster == var.cell.process.cluster_arn &&
       one(aws_ecs_service.unit["node"].network_configuration).subnets == toset(var.cell.network.subnet_ids) &&
-      one(aws_ecs_service.unit["node"].network_configuration).security_groups == toset([var.cell.network.security_groups.node]) &&
+      one(aws_ecs_service.unit["node"].network_configuration).security_groups == toset([var.cell.network.security_groups.node, var.cell.network.keeper_client_group]) &&
       output.pool.endpoint == "app.cell-a.example.com"
     )
     error_message = "A pool's services join the cell's cluster under the task roles the issuance function maps to the pool."
