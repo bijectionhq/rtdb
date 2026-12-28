@@ -35315,6 +35315,7 @@ rust/crates/typed-engine/src/judge/bounds.rs	write_totals	shell	thin bounds judg
 rust/crates/typed-engine/src/judge/bounds.rs	write_touch	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/bounds.rs	writes	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed-engine/src/judge/stage_rights.rs	is_admitted	shell	Routes each change through the lazy label gates and the stored version judge.
+rust/crates/typed-engine/src/judge/stage_rights.rs	key	shell	Passes the staged mutation’s place and id to row_key in storage order.
 rust/crates/typed-engine/src/judge/stage_rights.rs	of	shell	Projects mutation fields into the unit write selected by the Stage gate.
 rust/crates/typed-engine/src/judge/stage_rights.rs	standing_row	shell	Finds the first valid live row at the supplied time.
 rust/crates/typed-model/src/operators/maintained.rs	admit_change	shell	group admission and publication adapter over maintained_step and checked counts
@@ -36718,6 +36719,7 @@ rust/crates/typed-engine/src/read/work.rs	returned_rows	shell	names the rows of 
 rust/crates/typed-engine/src/read/work.rs	served_exactly	shell	reason_stands decides whether the reason stays
 rust/crates/typed-engine/src/query_witness.rs	admit_membership_erasure	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	admits_dependency	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
+rust/crates/typed-engine/src/query_witness.rs	admits_series_replay	shell	Passes the requested position, the witness cut’s basis position and CHANGE_WINDOW to admits_series_replay_distance.
 rust/crates/typed-engine/src/query_witness.rs	admitted_data_rows	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	agrees	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-engine/src/query_witness.rs	agrees_series	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
@@ -36812,6 +36814,7 @@ rust/crates/typed-model/src/operators/seek.rs	needs_of	shell	thin seek shell del
 rust/crates/typed-model/src/operators/seek.rs	next_range	shell	Supplies comparisons and the strict lower bound for a negated null test to window::of.
 rust/crates/typed-model/src/operators/seek.rs	not_null_column	shell	Projects the field name from a negated field null test for next_range.
 rust/crates/typed-engine/src/seek.rs	of	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed-engine/src/seek.rs	ordered_footprint	shell	Supplies the runs, scan direction and first omitted position to end_page and wraps its ranges with the section in DerivedFootprint::ranges.
 rust/crates/typed-model/src/operators/seek.rs	ordered_constraints	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/operators/seek.rs	ordered_constraints_with	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/operators/seek.rs	ordered_indexes	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
