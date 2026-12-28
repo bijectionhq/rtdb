@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
 
@@ -40,6 +42,10 @@ mod placement_rule;
 
 #[path = "../../../rust/crates/value/src/id/table.rs"]
 mod table;
+pub mod id { pub use crate::table::TableRef; }
+
+#[path = "../../../rust/crates/storage-encoding/src/id/receipts.rs"]
+mod receipts;
 
 mod laws;
 

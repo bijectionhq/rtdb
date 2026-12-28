@@ -10,7 +10,7 @@
     "proof::placement_rule::ClassFault::text": "rust/crates/storage-encoding/src/id/placement_rule.rs",
     "proof::iid::IidFault::text": "rust/crates/storage-encoding/src/id/iid.rs",
     "proof::entity::RangeFault::text": "rust/crates/value/src/id/entity.rs",
-    "proof::table::survives_restore": "rust/crates/value/src/id/table.rs",
+    "proof::receipts::survives_restore": "rust/crates/storage-encoding/src/id/receipts.rs",
     "proof::table::is_led_by": "rust/crates/value/src/id/table.rs",
     "proof::table::TableRef::engine_schema": "rust/crates/value/src/id/table.rs",
     "proof::table::TableRef::retired_owned_schema": "rust/crates/value/src/id/table.rs",
@@ -97,14 +97,14 @@
       "defect": "The receipts name survives in another schema.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/table.rs",
+          "file": "rust/crates/storage-encoding/src/id/receipts.rs",
           "find": "table.schema.as_str() == RECEIPTS_SCHEMA && table.table.as_str() == RECEIPTS_NAME",
           "replace": "table.table.as_str() == RECEIPTS_NAME"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/table.rs",
+          "file": "rust/crates/storage-encoding/src/id/receipts.rs",
           "function": "survives_restore",
           "category": "postcondition not satisfied"
         }

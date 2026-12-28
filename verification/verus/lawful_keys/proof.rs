@@ -22,6 +22,8 @@ pub mod id { pub use crate::table::TableRef; }
 pub mod key_id;
 #[path = "../../../rust/crates/value/src/lawful_keys.rs"]
 pub mod lawful_keys;
+#[path = "../../../rust/crates/storage-encoding/src/lawful_keys.rs"]
+mod storage_keys;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]

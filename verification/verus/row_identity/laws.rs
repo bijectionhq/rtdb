@@ -5,7 +5,8 @@ use crate::handle::tag;
 use crate::iid::{Iid, IidFault};
 use crate::lex::{before_is_precedes, precedes};
 use crate::placement_class::PlacementClass;
-use crate::table::{RECEIPTS_NAME, RECEIPTS_SCHEMA, TableRef, survives_restore};
+use crate::receipts::{RECEIPTS_NAME, RECEIPTS_SCHEMA, survives_restore};
+use crate::table::TableRef;
 use vstd::prelude::*;
 
 verus! {
