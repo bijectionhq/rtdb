@@ -86828,6 +86828,7 @@
         "rtdb_reclaim::history::below_history_floor": "rust/crates/reclaim/src/history.rs",
         "rtdb_reclaim::history::certified_history_version": "rust/crates/reclaim/src/history.rs",
         "rtdb_reclaim::history::history_step::greatest_refused": "rust/crates/reclaim/src/history_step.rs",
+        "rtdb_reclaim::history::history_verdict": "rust/crates/reclaim/src/history.rs",
         "rtdb_reclaim::history::replacement_version": "rust/crates/reclaim/src/history.rs",
         "rtdb_reclaim::kernel_step::below_restorable": "rust/crates/reclaim/src/kernel_step.rs",
         "rtdb_reclaim::kernel_step::claim_collectable_step": "rust/crates/reclaim/src/kernel_step.rs",
@@ -87079,6 +87080,18 @@
           "file": "rust/crates/reclaim/src/unit_evidence.rs",
           "find": "Met::Damaged => Evidence::Aside,",
           "replace": "Met::Damaged => Evidence::Judged,"
+        },
+        "missing_map_admits_selected_tables": {
+          "function": "rtdb_reclaim::history::history_verdict",
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "FloorCheck::Unavailable { selected: true } => Err(Refusal::UnknownHistoryFloor),",
+          "replace": "FloorCheck::Unavailable { selected: true } => Ok(()),"
+        },
+        "checked_floor_loses_position": {
+          "function": "rtdb_reclaim::history::history_verdict",
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "FloorCheck::Checked(Some(floor)) => Err(Refusal::BelowFloor { floor }),",
+          "replace": "FloorCheck::Checked(Some(_)) => Err(Refusal::UnknownHistoryFloor),"
         },
         "replacement_ignores_placement": {
           "function": "rtdb_reclaim::history::replacement_version",

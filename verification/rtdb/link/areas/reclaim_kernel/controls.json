@@ -5,5 +5,12 @@
     "file": "rust/crates/reclaim/src/history.rs",
     "find": "    cut < floor || (match cap {\n        Some(time) => time < floor_time,\n        None => false,\n    })",
     "replace": "    cut < floor"
+  },
+  {
+    "name": "unavailable-map-admits-selected-tables",
+    "theorem": "link_history_verdict_spec",
+    "file": "rust/crates/reclaim/src/history.rs",
+    "find": "if selected { Err(Refusal::UnknownHistoryFloor) } else { Ok(()) }",
+    "replace": "if selected { Ok(()) } else { Err(Refusal::UnknownHistoryFloor) }"
   }
 ]

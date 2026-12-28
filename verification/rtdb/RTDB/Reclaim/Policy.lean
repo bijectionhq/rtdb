@@ -60,6 +60,31 @@ def historyFloorRefuses (floors : RTDB.Core.TableRef → Option HistoryFloor)
   ∃ table ∈ selected, ∃ floor, floors table = some floor ∧
     belowHistoryFloor cut floor.position cap floor.time
 
+inductive ReadFloorEvidence where
+  | unavailable (selected : Bool)
+  | checked (greatest : Option Position)
+
+inductive HistoryRefusal where
+  | unknown
+  | below (floor : Position)
+
+def historyVerdict : ReadFloorEvidence → Option HistoryRefusal
+  | .unavailable true => some .unknown
+  | .unavailable false => none
+  | .checked greatest => greatest.map HistoryRefusal.below
+
+theorem missing_map_admits_only_empty_selection (selected : List RTDB.Core.TableRef) :
+    historyVerdict (.unavailable (!selected.isEmpty)) = none ↔ selected = [] := by
+  cases selected <;> simp [historyVerdict]
+
+theorem checked_map_admits_iff_no_floor_refuses
+    (floors : RTDB.Core.TableRef → Option HistoryFloor) (selected : List RTDB.Core.TableRef)
+    (cut : Position) (cap : Option RTDB.Core.Time) (greatest : Option Position)
+    (complete : greatest.isSome = true ↔ historyFloorRefuses floors selected cut cap) :
+    historyVerdict (.checked greatest) = none ↔ ¬ historyFloorRefuses floors selected cut cap := by
+  rw [← complete]
+  cases greatest <;> simp [historyVerdict]
+
 theorem unselected_floors_irrelevant
     {left right : RTDB.Core.TableRef → Option HistoryFloor} {selected : List RTDB.Core.TableRef}
     (same : ∀ table ∈ selected, left table = right table) (cut : Position)

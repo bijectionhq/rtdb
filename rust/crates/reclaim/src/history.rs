@@ -17,12 +17,23 @@ use rtdb_value::{coord::HistoryFloor, id::TableRef, timestamp::Timestamp};
 mod history_step;
 
 /// Read refusal returned by [`check_history_floor`].
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: reclaim_kernel
 pub enum Refusal {
     BelowFloor { floor: u64 },
     UnknownHistoryFloor,
+}
+
+/// An unavailable map can tell us only whether the read selected any tables.
+/// A checked map supplies the greatest violated position, if any.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: reclaim_kernel
+pub(crate) enum FloorCheck {
+    Unavailable { selected: bool },
+    Checked(Option<u64>),
 }
 
 #[cfg(verus_keep_ghost)]
@@ -41,6 +52,18 @@ pub open spec fn history_floor_refuses(
 /// A hold starts at or above the floor that collection may already have reached, in position and in time.
 pub open spec fn hold_admitted(cut: u64, time: int, floor: u64, read_floor: int) -> bool {
     floor <= cut && read_floor <= time
+}
+
+// lean-link: reclaim_kernel = RTDB.Reclaim.historyVerdict
+pub(crate) open spec fn history_verdict_spec(check: FloorCheck) -> Result<(), Refusal> {
+    match check {
+        FloorCheck::Unavailable { selected } =>
+            if selected { Err(Refusal::UnknownHistoryFloor) } else { Ok(()) },
+        FloorCheck::Checked(greatest) => match greatest {
+            Some(floor) => Err(Refusal::BelowFloor { floor }),
+            None => Ok(()),
+        },
+    }
 }
 
 }
@@ -108,6 +131,17 @@ pub fn certified_history_version(
     if settled_lsn >= archive_bound && candidate > previous { Some(candidate) } else { None }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == history_verdict_spec(check),
+))]
+fn history_verdict(check: FloorCheck) -> Result<(), Refusal> {
+    match check {
+        FloorCheck::Unavailable { selected: true } => Err(Refusal::UnknownHistoryFloor),
+        FloorCheck::Checked(Some(floor)) => Err(Refusal::BelowFloor { floor }),
+        FloorCheck::Unavailable { selected: false } | FloorCheck::Checked(None) => Ok(()),
+    }
+}
+
 /// Checks every table the read can touch against its floors in the same applied database.
 /// An unavailable map returns `UnknownHistoryFloor` when the read touches tables.
 /// Within a complete map, an absent table has no floor.
@@ -123,11 +157,7 @@ pub fn check_history_floor<'a>(
 ) -> Result<(), Refusal> {
     let mut tables = tables.into_iter();
     let Some(floors) = floors else {
-        return if tables.next().is_none() {
-            Ok(())
-        } else {
-            Err(Refusal::UnknownHistoryFloor)
-        };
+        return history_verdict(FloorCheck::Unavailable { selected: tables.next().is_some() });
     };
     let retired = tables
         .filter_map(|table| floors.get(table))
@@ -135,10 +165,7 @@ pub fn check_history_floor<'a>(
             let refused = below_history_floor(cut, floor.position, cap.map(|time| time.0), floor.system_time.0);
             history_step::greatest_refused(held, refused, floor.position)
         });
-    if let Some(floor) = retired {
-        return Err(Refusal::BelowFloor { floor });
-    }
-    Ok(())
+    history_verdict(FloorCheck::Checked(retired))
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -167,6 +194,16 @@ mod tests {
         assert!(!admits_hold(49, 12, 50, 12));
         assert!(!admits_hold(50, 11, 50, 12));
         assert!(admits_hold(0, i64::MIN, 0, i64::MIN));
+    }
+
+    #[test]
+    fn a_zero_position_refusal_is_distinct_from_an_unknown_or_unrestricted_floor() {
+        let table = TableRef::new("public", "t");
+        let floors = BTreeMap::from([(table.clone(), HistoryFloor { position: 0, system_time: Timestamp(1) })]);
+        let cap = Some(Timestamp(0));
+        assert_eq!(check_history_floor(None, [&table], 0, cap), Err(Refusal::UnknownHistoryFloor));
+        assert_eq!(check_history_floor(Some(&BTreeMap::new()), [&table], 0, cap), Ok(()));
+        assert_eq!(check_history_floor(Some(&floors), [&table], 0, cap), Err(Refusal::BelowFloor { floor: 0 }));
     }
 
     #[test]

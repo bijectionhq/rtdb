@@ -20,7 +20,8 @@
     "proof::laws::replacement_covers_exactly_the_common_prefix": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::certification_is_monotone_and_idempotent": "verification/verus/reclaim_kernel/laws.rs",
     "proof::production::below_history_floor": "rust/crates/reclaim/src/history.rs",
-    "proof::laws::a_cap_below_the_floor_refuses_at_the_floor_cut": "verification/verus/reclaim_kernel/laws.rs"
+    "proof::laws::a_cap_below_the_floor_refuses_at_the_floor_cut": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::production::history_verdict": "rust/crates/reclaim/src/history.rs"
   },
   "controls": {
     "replacement_ignores_placement": {
@@ -172,6 +173,40 @@
         {
           "file": "rust/crates/reclaim/src/history.rs",
           "function": "below_history_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_map_admits_selected_tables": {
+      "defect": "Admit a read of a table whose floor map is unavailable.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "FloorCheck::Unavailable { selected: true } => Err(Refusal::UnknownHistoryFloor),",
+          "replace": "FloorCheck::Unavailable { selected: true } => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "history_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checked_floor_loses_position": {
+      "defect": "Replace a known violated position with an unknown floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "find": "FloorCheck::Checked(Some(floor)) => Err(Refusal::BelowFloor { floor }),",
+          "replace": "FloorCheck::Checked(Some(_)) => Err(Refusal::UnknownHistoryFloor),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/history.rs",
+          "function": "history_verdict",
           "category": "postcondition not satisfied"
         }
       ]
