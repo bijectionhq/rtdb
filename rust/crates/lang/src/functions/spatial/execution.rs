@@ -158,6 +158,13 @@ pub(super) fn tagged(geometry: &Geometry) -> Result<Value> {
     Ok(Value::Binary(SpatialValue::Geometry(&geometry.wkb()).encode()?))
 }
 
+/// Decoder scratch dies here. Only the admitted coordinates remain live.
+fn decode_geometry(bytes: &[u8], work: &mut GeometryWork) -> Result<Geometry> {
+    let location = work.scoped(|work| Location::decode(bytes, work))?;
+    work.allocate(location.geometry.retained_bytes()).map_err(geometry_error)?;
+    Ok(location.geometry)
+}
+
 /// Wrap interpolated vertices and give the seam a single representative.
 fn longitude(x: f64) -> f64 {
     if x >= 180.0 { x - 360.0 } else { x }
@@ -444,10 +451,8 @@ pub(super) fn eval_st_unary(
     let Value::Binary(bytes) = value else { return Err(invalid("Expected binary geometry")); };
     let _lease = ctx.budget.reserve(WORK_BYTES)?;
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    // Only the admitted geometry survives the decoder's scratch space.
-    let location = work.scoped(|work| Location::decode(bytes, work))?;
-    work.allocate(location.geometry.retained_bytes()).map_err(geometry_error)?;
-    apply(&location.geometry, &mut work)
+    let geometry = decode_geometry(bytes, &mut work)?;
+    apply(&geometry, &mut work)
 }
 
 pub(super) fn eval_st_measure(args: &[Value], ctx: &EvalContext<'_>, measurement: Measurement) -> Result<Value> {
