@@ -185,7 +185,7 @@ impl Writer<'_> {
 
     fn geometry(&mut self, geometry: &Geometry) -> Result<()> {
         self.write(&geometry.kind.name().to_ascii_uppercase())?;
-        if !geometry.space.is_ground() { self.write(" Z"); }
+        if !geometry.space.is_ground() { self.write(" Z")?; }
         let mut heights = geometry.heights.iter().flatten();
         let mut position = |writer: &mut Self, &[x, y]: &Pos| {
             writer.write(&json::number(x))?;
@@ -328,6 +328,18 @@ mod tests {
         let text = "POINT Z(1 2 3)";
         let g = decode_with_work(text, &GeometrySpace::wgs84_xyz(), &STANDARD, &mut GeometryWork::default()).unwrap();
         assert_eq!(encode_with_work(&g, &mut GeometryWork::default()).unwrap(), text);
+    }
+
+    #[test]
+    fn encoding_stops_at_the_first_unaffordable_z_marker() {
+        let point = decode_with_work(
+            "POINT Z(1 2 3)", &GeometrySpace::wgs84_xyz(), &STANDARD, &mut GeometryWork::default(),
+        ).unwrap();
+        let mut work = GeometryWork::with_limits("POINT".len() + 1, 4096);
+        let error = encode_with_work(&point, &mut work).unwrap_err();
+        assert_eq!(error.code, crate::GeometryRefusalCode::SpatialWorkLimit);
+        assert_eq!(error.bound.unwrap().kind, TierBound::WorkSteps);
+        assert_eq!(work.usage().steps, "POINT".len());
     }
 
     #[test]

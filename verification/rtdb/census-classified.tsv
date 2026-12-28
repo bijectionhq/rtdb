@@ -18682,7 +18682,7 @@ rust/crates/geometry/src/lib.rs	write_array	shell	writes a JSON array via `write
 rust/crates/geometry/src/lib.rs	write_number	shell	writes a JSON number token
 rust/crates/geometry/src/lib.rs	write_object	shell	writes a JSON object via `write_value`
 rust/crates/geometry/src/lib.rs	write_value	shell	writes one `serde_json::Value` in canonical JS JSON format
-rust/crates/geometry/src/measure.rs	add_boundary_piece	shell	adds what measure_w29_step::piece_area says of a piece
+rust/crates/geometry/src/measure.rs	add_boundary_piece	shell	adds the exact planar term or integrates the cut longitudes in the original edge plane with the direction from arc_turn
 rust/crates/geometry/src/measure.rs	arc_frame	shell	takes the frame of an arc and refuses antipodal ends
 rust/crates/geometry/src/measure.rs	arc_length	shell	integrates the line element of the ellipsoid along an arc
 rust/crates/geometry/src/measure.rs	arc_zone	shell	handles polar endpoints and integrates the sweep or polar turn selected by topology::arc_turn
@@ -19084,7 +19084,7 @@ rust/crates/geometry/src/topology.rs	area	shell	coordinates exact arc predicates
 rust/crates/geometry/src/topology.rs	area_relation	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	beside	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	boundary_parts	shell	coordinates exact arc predicates and charges the geometry work account
-rust/crates/geometry/src/topology.rs	boundary_piece	shell	coordinates exact arc predicates and charges the geometry work account
+rust/crates/geometry/src/topology.rs	boundary_piece	shell	keeps the original edge alongside the rounded cuts, their errors and the exact planar area term
 rust/crates/geometry/src/topology.rs	candidates	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	check_rings	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	collect	shell	coordinates exact arc predicates and charges the geometry work account
@@ -19255,7 +19255,7 @@ rust/crates/geometry/src/wkt.rs	deserialize	shell	directs JSON tokens to the bud
 rust/crates/geometry/src/wkt.rs	encode_with_work	shell	formats a geometry under the caller’s allocation and step limits
 rust/crates/geometry/src/wkt.rs	expecting	shell	describes the GeoJSON token domain for syntax errors
 rust/crates/geometry/src/wkt.rs	from_geojson_with_work	shell	decodes one complete JSON object and delegates to shared geometry admission
-rust/crates/geometry/src/wkt.rs	geometry	shell	checks collection depth and dimensions on input and preserves kind and heights on output
+rust/crates/geometry/src/wkt.rs	geometry	shell	checks collection depth and dimensions on input and propagates output refusals including the XYZ marker
 rust/crates/geometry/src/wkt.rs	line	shell	reads one position list for line or ring admission
 rust/crates/geometry/src/wkt.rs	list	shell	reads and writes delimited member sequences including empty members
 rust/crates/geometry/src/wkt.rs	ordinate	shell	reads one finite WKT number and requires separation between ordinates

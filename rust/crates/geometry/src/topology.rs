@@ -828,12 +828,12 @@ pub(crate) enum BoundaryDomain {
     Lines,
 }
 
-pub(crate) struct BoundaryPiece {
+pub(crate) struct BoundaryPiece<'a> {
+    /// The original plane and direction survive rounding either cut to a pole.
+    pub edge: &'a Edge,
     pub start: Pos,
     pub end: Pos,
     pub interior_left: bool,
-    /// Whether its whole edge runs along meridians, to a pole or over one.
-    pub along_meridians: bool,
     pub rounding_error_m: f64,
     pub twice_area: Rational,
 }
@@ -845,10 +845,12 @@ pub(crate) enum ArcTurn {
     Pole(f64),
 }
 
-/// The minor arc between two nonpolar directions. Even a turn that rounds
-/// to 180 degrees has an east or west side unless the plane contains the axis.
+/// A polar endpoint has zero horizontal projection and gives a meridian.
+/// Between nonpolar directions, even a turn that rounds to 180 degrees
+/// has an east or west side unless the plane contains the axis.
 pub(crate) fn arc_turn(a: Vector, b: Vector, work: &mut GeometryWork) -> Result<ArcTurn, GeometryRefusal> {
-    if a[0] == b[0] && a[1] == b[1] {
+    let (p, q) = ([a[0], a[1]], [b[0], b[1]]);
+    if p == q || p == [0.0; 2] || q == [0.0; 2] {
         return Ok(ArcTurn::Meridian);
     }
     let eastward = arcs::exact_sign(a, b, [0.0, 0.0, 1.0], work)?;
@@ -972,7 +974,7 @@ pub(crate) fn visit_boundary(
     members: &[&Geometry],
     domain: BoundaryDomain,
     work: &mut GeometryWork,
-    visit: &mut impl FnMut(BoundaryPiece, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
+    visit: &mut impl FnMut(BoundaryPiece<'_>, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
 ) -> Result<bool, GeometryRefusal> {
     visit_boundary_at(geometry, members, domain, &|_| true, work, visit)
 }
@@ -986,7 +988,7 @@ pub(crate) fn visit_boundary_at(
     domain: BoundaryDomain,
     asked: &dyn Fn((Pos, Pos)) -> bool,
     work: &mut GeometryWork,
-    visit: &mut impl FnMut(BoundaryPiece, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
+    visit: &mut impl FnMut(BoundaryPiece<'_>, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
 ) -> Result<bool, GeometryRefusal> {
     work.scoped(|work| {
         let frame = &geometry.space.frame;
@@ -1019,7 +1021,7 @@ fn boundary_parts(domain: BoundaryDomain) -> Parts {
 fn visit_edge(
     shape: &Shape, id: usize, frame: &CoordinateFrame, planar_area: bool,
     work: &mut GeometryWork,
-    visit: &mut impl FnMut(BoundaryPiece, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
+    visit: &mut impl FnMut(BoundaryPiece<'_>, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
 ) -> Result<bool, GeometryRefusal> {
     let edge = &shape.edges[id];
     let (a, b) = edge.points();
@@ -1037,7 +1039,7 @@ fn visit_edge(
         let Some(sides) = visible_sides(shape, id, is_area, middle.as_ref(), &overlapping, &normal, work)? else {
             continue;
         };
-        let piece = boundary_piece(frame, pair, sides, planar_area, shape.geographic, edge, work)?;
+        let piece = boundary_piece(frame, pair, sides, planar_area, edge, work)?;
         if visit(piece, work)? { return Ok(true); }
     }
     Ok(false)
@@ -1127,10 +1129,10 @@ fn beside(
     Ok(sides.with(exposed::Beside { drawn, inside_left }))
 }
 
-fn boundary_piece(
+fn boundary_piece<'a>(
     frame: &CoordinateFrame, pair: &[(Point, Option<Pos>)], sides: exposed::Sides, planar_area: bool,
-    geographic: bool, edge: &Edge, work: &mut GeometryWork,
-) -> Result<BoundaryPiece, GeometryRefusal> {
+    edge: &'a Edge, work: &mut GeometryWork,
+) -> Result<BoundaryPiece<'a>, GeometryRefusal> {
     let end = |point: &(Point, Option<Pos>), work: &mut GeometryWork| match point.1 {
         Some(raw) => Ok::<_, GeometryRefusal>((raw, 0.0)),
         None => arcs::snap(frame, &point.0, work),
@@ -1147,10 +1149,10 @@ fn boundary_piece(
     };
     work.allocate(crate::exact::bytes(&twice_area))?;
     Ok(BoundaryPiece {
+        edge,
         start,
         end: finish,
         interior_left: sides.left,
-        along_meridians: geographic && pole_of(edge, work)?.is_some(),
         rounding_error_m: start_error.max(end_error),
         twice_area,
     })

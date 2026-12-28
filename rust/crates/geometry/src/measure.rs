@@ -325,21 +325,37 @@ fn boundary_measure(geometry: &Geometry, measurement: Measurement, work: &mut Ge
 }
 
 fn add_boundary_piece(
-    geometry: &Geometry, work: &mut GeometryWork, piece: crate::topology::BoundaryPiece,
+    geometry: &Geometry, work: &mut GeometryWork, piece: crate::topology::BoundaryPiece<'_>,
     exact_area: &mut num_rational::BigRational, sum: &mut f64,
 ) -> Result<(), GeometryRefusal> {
-    match piece_area(matches!(geometry.space.frame, CoordinateFrame::Cartesian { .. }), piece.along_meridians) {
+    use crate::topology::{arc_turn, ArcTurn};
+
+    let frame = &geometry.space.frame;
+    let cartesian = !frame.is_geographic();
+    let (a, b) = (piece.edge.start, piece.edge.end);
+    // At a cut, snap keeps atan2(y, x) even when latitude rounds to a pole.
+    // Only the longitude interval changes. The parent fixes its sign and plane.
+    let degrees = if cartesian {
+        0.0
+    } else {
+        match arc_turn(a, b, work)? {
+            ArcTurn::East => turn(piece.start, piece.end).abs(),
+            ArcTurn::West => -turn(piece.start, piece.end).abs(),
+            ArcTurn::Meridian | ArcTurn::Pole(_) => 0.0,
+        }
+    };
+    match piece_area(cartesian, degrees == 0.0) {
         PieceArea::Exact => crate::topology::add_area(
             exact_area,
             &piece.twice_area,
             piece.interior_left,
             work,
         )?,
-        // An edge along meridians turns at a pole alone, and the poles are added below.
+        // Meridian arcs contribute only through the separate polar sectors.
         PieceArea::Nothing => {},
         PieceArea::Arc => {
-            let value = ring_area(&[piece.start, piece.end], geometry, work)?;
-            *sum += if piece.interior_left { value } else { -value };
+            let (zone, _) = swept_zone(frame, a, b, piece.start[0].to_radians(), degrees, work)?;
+            *sum += if piece.interior_left { -zone } else { zone };
         },
     }
     Ok(())
@@ -542,6 +558,33 @@ mod tests {
             let boundary = measure(&collection, Measurement::Area, &mut work)?;
             assert!((direct - expected).abs() < tolerance, "{p:?} {q:?} {direct} {expected}");
             assert!((boundary - direct).abs() < tolerance, "{p:?} {q:?} {boundary} {direct}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_cut_that_rounds_to_a_pole_keeps_the_parent_longitude_sweep() -> anyhow::Result<()> {
+        let a = [[180.0, 10.0], [-1e-20, 10.0], [-90.0, 60.0], [180.0, 10.0]];
+        let b = [[90.0, 80.0], [-90.0, 80.0], [0.0, 80.0], [90.0, 80.0]];
+        let reflect = |mut ring: [[f64; 2]; 4]| {
+            ring.reverse();
+            ring.map(|[lon, lat]| [lon, -lat])
+        };
+        let tolerance = 1e-12 * surface_area(&CoordinateFrame::Wgs84);
+        for (outer, cap) in [(a, b), (reflect(a), reflect(b))] {
+            let mut work = GeometryWork::default();
+            let outer = polygon(&outer)?;
+            let cap = polygon(&cap)?;
+            // In the limit the prime meridian bisects the cap, with its eastern half inside A.
+            let expected = measure(&outer, Measurement::Area, &mut work)?
+                + measure(&cap, Measurement::Area, &mut work)? / 2.0;
+            let union = Geometry::new(
+                crate::Kind::GeometryCollection,
+                Coords::Collection(vec![outer, cap]),
+                GeometrySpace::wgs84_xy(),
+            );
+            let area = measure(&union, Measurement::Area, &mut work)?;
+            assert!((area - expected).abs() < tolerance, "{area} {expected}");
         }
         Ok(())
     }

@@ -8,6 +8,7 @@ use "./read.allium" as read
 -- Native values, ISO WKB, ISO WKT and GeoJSON geometry objects share admission in the declared coordinate space and geometry tier.
 -- Text decoding charges input bytes and bounds each array and collection depth before admitting the complete geometry.
 -- WKT accepts both flat and parenthesized MultiPoint positions and emits parenthesized positions, uppercase geometry names and round-tripping ordinates.
+-- XYZ output charges the entire " Z" marker before writing it and stops with SpatialWorkLimit if the remaining step budget cannot cover it.
 -- Typed EMPTY members survive formatting even when all members are empty.
 -- Trailing input, unsupported dimensions and malformed topology are refused.
 -- Admission preserves kind, dimensions, typed empties and the distinction between absent geometry and unknown position accuracy.
@@ -16,6 +17,7 @@ use "./read.allium" as read
 -- Between nonpolar endpoints an edge crosses a pole only when its auxiliary directions are exactly coplanar with the polar axis and lie on opposite meridians.
 -- The initial tangent selects the crossed pole.
 -- Otherwise the exact orientation about the axis gives the direction of the longitude sweep even when its magnitude rounds to half a turn.
+-- Each exposed piece follows the original edge's plane and sweep direction between the cut longitudes, even when a cut latitude rounds to a pole.
 -- Such a sweep contributes no boundary sector at either pole.
 -- Request decoding and operand count checks report InvalidGeometry on failure.
 -- A work limit reached during evaluation preserves the bound and usage in the reply.
