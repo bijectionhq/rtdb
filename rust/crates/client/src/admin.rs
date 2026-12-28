@@ -339,7 +339,7 @@ impl AdminClient {
         self.ordered(session, || {
             let request = Request::new(message.clone());
             let mut client = self.connections.region_admin(self.connections.turn());
-            async move { client.failover_region(request).await.map(Response::into_inner).map_err(answers::failed) }
+            async move { self.in_time(client.failover_region(request)).await }
         }).await
     }
 
@@ -380,6 +380,28 @@ fn addressed<M>(session: &DatabaseSession, message: M) -> Request<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn region_order_retries_a_silent_operator_with_bounded_patience() {
+        use crate::{connections::{Effects, Origin}, test_clock::TestClock};
+        use rtdb_net::{MemoryNetwork, Network};
+        use tokio::time::{Instant, timeout};
+
+        let effects = Effects { clock: Arc::new(TestClock), entropy: rtdb_effects::system::entropy() };
+        let network = Arc::new(MemoryNetwork::new(effects.clock.clone()));
+        let address: std::net::SocketAddr = "127.0.0.1:7000".parse().unwrap();
+        let _silent = network.bind(address.into()).await.unwrap();
+        let origin = Origin::loopback(network, address).unwrap();
+        let patience = Duration::from_secs(1);
+        let admin = AdminClient::new(Arc::new(Connections::new(&origin, effects).unwrap()), AdminConfig { login: None, patience });
+        let session = DatabaseSession::new(DatabaseId([7; 16]));
+        let start = Instant::now();
+        let result = timeout(patience * 5, admin.region_order(&session, Default::default())).await.unwrap();
+        let error = result.unwrap_err();
+        assert_eq!(error.code, answers::unanswered().code);
+        assert!(error.prior_use_unknown());
+        assert!(start.elapsed() >= patience * 4);
+    }
 
     #[test]
     fn a_login_is_sent_as_basic_and_never_printed() {

@@ -12919,3 +12919,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - fix(flight-sql): re-admit metadata reads and route the origin witness (unverified)
   Run `cargo test --locked -p rtdb-flight-sql metadata::tests` and `cargo test --locked -p rtdb-host --test flight routed_metadata_carries`.
   Verify revocation before headers and between frames, attachment replacement and cancellation in the Flight delivery formal pass.
+
+- fix(client): bound each regional failover attempt by admin patience (unverified)
+  Run `cargo test --locked -p rtdb-client region_order_retries` and review retry and unknown-outcome obligations for both regional orders in the final formal pass.
