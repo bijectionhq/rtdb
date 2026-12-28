@@ -68391,6 +68391,12 @@
           "find": "    let clamped_page = if page_limit < 1 {\n        1",
           "replace": "    let clamped_page = if page_limit < 1 {\n        0"
         },
+        "scoped_head_annex_step_accepts_changed_head": {
+          "function": "rtdb_log::scoped_head::annex_step::accepts",
+          "file": "rust/crates/log/src/scoped_head/annex_step.rs",
+          "find": "        && same_head\n        && next.1 == current.1",
+          "replace": "        && next.1 == current.1"
+        },
         "scoped_head_annex_step_birth_admits_oversized_annex": {
           "function": "rtdb_log::scoped_head::annex_step::birth",
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
@@ -68402,6 +68408,18 @@
           "file": "rust/crates/log/src/scoped_head/cut.rs",
           "find": "Self { time_micros, frame_digest: Some(frame_digest), pending: None }",
           "replace": "{ let _ = frame_digest; Self { time_micros, frame_digest: None, pending: None } }"
+        },
+        "scoped_head_restore_installed_accepts_exhausted_position": {
+          "function": "rtdb_log::scoped_head::restore::installed",
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "if base.through.checked_add(1) != Some(first_or_through) || first_or_through == u64::MAX",
+          "replace": "if base.through.checked_add(1) != Some(first_or_through)"
+        },
+        "scoped_head_restore_resumes_a_different_retry": {
+          "function": "rtdb_log::scoped_head::restore::resumes",
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "if !same_retry { return false; }",
+          "replace": "if !same_retry && epoch == 0 { return false; }"
         },
         "scoped_head_restore_marked_always_true": {
           "function": "rtdb_log::scoped_head::restore::marked",
