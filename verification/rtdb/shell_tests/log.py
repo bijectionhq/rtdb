@@ -1073,7 +1073,7 @@ class LogShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, 'recovery folds from the durable root only once its object is read back and matches',
-            'if !root.matches(&bytes) { return Err(StorageRefusal::IntegrityFault.into()); }', ('',),
+            'intact(root.matches(&bytes))?;', ('',),
         )
         self.check_rejected_replacements(
             shell, "a segment roll hands over the newest root published in the segment it leaves",

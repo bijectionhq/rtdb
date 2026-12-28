@@ -1,0 +1,186 @@
+{
+  "summary": "What a recovery takes from the log when it rebuilds a projection from the installed root. The sampled tip must reach the root and the end of every admitted claim, an excluded claim owes nothing, and a frame extends the projection only at the very next position, up to the tip, in the same database and without going back a version. So a replay that ends at the tip took each position once.",
+  "caller_sources": [
+    "rust/crates/writer/src/recovery.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::replay_step::owed_tip": "rust/crates/writer/src/recovery/replay_step.rs",
+    "proof::replay_step::extends": "rust/crates/writer/src/recovery/replay_step.rs",
+    "proof::laws::a_tip_that_is_owed_covers_the_root_and_each_admitted_claim": "verification/verus/projection_replay/laws.rs",
+    "proof::laws::an_excluded_claim_owes_nothing": "verification/verus/projection_replay/laws.rs",
+    "proof::laws::a_replay_that_ends_at_the_tip_took_each_position_once": "verification/verus/projection_replay/laws.rs"
+  },
+  "controls": {
+    "an_excluded_claim_is_owed": {
+      "defect": "A claim that the log excluded raises the position that the log must hold, so a sound recovery is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "if admitted && claimed > owed { claimed } else { owed }\n",
+          "replace": "if claimed > owed { claimed } else { owed }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "function": "owed_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_claim_is_not_owed": {
+      "defect": "A tip below an admitted claim passes, and the acknowledged write is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "if admitted && claimed > owed { claimed } else { owed }\n",
+          "replace": "if admitted && claimed < owed { claimed } else { owed }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "function": "owed_tip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_is_replayed": {
+      "defect": "A frame past the next position is applied, and the positions between are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "same_database && held <= version && through < tip && at == through + 1\n",
+          "replace": "same_database && held <= version && through < tip && at > through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_of_another_database_is_replayed": {
+      "defect": "A frame of another database is applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "same_database && held <= version && through < tip && at == through + 1\n",
+          "replace": "held <= version && through < tip && at == through + 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_goes_back": {
+      "defect": "A frame below the version of the projection is applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "same_database && held <= version && through < tip && at == through + 1\n",
+          "replace": "same_database && through < tip && at == through + 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_past_the_tip_is_replayed": {
+      "defect": "A frame that the log did not hold at the sampled tip is applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "same_database && held <= version && through < tip && at == through + 1\n",
+          "replace": "same_database && held <= version && through < u64::MAX && at == through + 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_forget_an_admitted_claim": {
+      "defect": "Code and contract keep the last admitted claim and not the highest.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "if admitted && claimed > owed { claimed } else { owed }\n",
+          "replace": "if admitted { claimed } else { owed }\n"
+        },
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "out == (if admitted && owed < claimed { claimed } else { owed }),",
+          "replace": "out == (if admitted { claimed } else { owed }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/projection_replay/laws.rs",
+          "function": "a_tip_that_is_owed_covers_the_root_and_each_admitted_claim",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "code_and_contract_repeat_a_position": {
+      "defect": "Code and contract take the same position twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "same_database && held <= version && through < tip && at == through + 1\n",
+          "replace": "same_database && held <= version && through < tip && (at == through || at == through + 1)\n"
+        },
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "out == (same_database && held <= version && at == through + 1 && at <= tip),",
+          "replace": "out == (same_database && held <= version && through < tip && (at == through || at == through + 1)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/projection_replay/laws.rs",
+          "function": "a_replay_that_ends_at_the_tip_took_each_position_once",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "code_and_contract_owe_an_excluded_claim": {
+      "defect": "Code and contract let an excluded claim raise the owed position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "if admitted && claimed > owed { claimed } else { owed }\n",
+          "replace": "if claimed > owed { claimed } else { owed }\n"
+        },
+        {
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "out == (if admitted && owed < claimed { claimed } else { owed }),",
+          "replace": "out == (if owed < claimed { claimed } else { owed }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/projection_replay/laws.rs",
+          "function": "an_excluded_claim_owes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

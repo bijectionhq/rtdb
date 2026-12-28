@@ -13536,3 +13536,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the Link areas `contributor_page`, `fusion_admission`, `series_walk`, `series_window`, `served_page`, `spatial_distance`, `spatial_join`, `staged_admission`, `unchanged_guard`, `valid_selection`, `whole_answer`.
   - [ ] Run `python3 verification/rtdb/shell_gate.py --selftest`, `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/rtdb/proof_index.py` and `python3 verification/rtdb/census.py`.
   - [ ] Run `python3 -I -B tools/crate-graph/check.py`, the tests in `tools/crate-graph/tools`, `python3 -I -B tools/crate-graph/kernel_vocabulary.py` and `dev/lint-vocabulary.sh`.
+- `refactor(writer): decide under contract what a projection recovery takes from the log` (unverified, 2026-12-29):
+  `recovery.rs` had its replay and tip rules in one function without a contract. `replay_step::owed_tip` and `extends` carry them now, in the new area `projection_replay` and in place, and `recover` is split into five shells. The checks and their order did not change.
+  Twenty-one functions of the writer that no contract covered have a review. `TrimRefusal` gets its text from a table that names each case.
+  The writer does not compile at this commit, before or after the change: it still calls `recovery::check_replay_base`, `recovery::Won`, `rtdb_log::roll_bytes`, `rtdb_log::physical` and other names that the scoped log cutover (`3a5df80c88`) deleted. The reviews of `segment`, `undecided`, `into_beacon`, `read_fresh`, `facts` and `decode_entry_sections` describe bodies that name such types, so the cutover has to read them again.
+  Nothing was compiled, tested or proved. `census.tsv` and `census-units.tsv` were not regenerated, and the row in `TRACE.md` was written by hand.
+  - [ ] Run `cargo test --locked -p rtdb-writer recovery::` once the crate compiles.
+  - [ ] Run the Verus area `projection_replay` with its controls.
+  - [ ] Run `python3 verification/in_place.py rust/crates/writer --verify` and `--controls`.
+  - [ ] Run `python3 verification/rtdb/census.py`.

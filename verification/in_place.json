@@ -149324,6 +149324,8 @@
         "rtdb_writer::record_protection::record_protection_step::may_puncture": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::opening_failure_step": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::sealed_header": "rust/crates/writer/src/record_protection_step.rs",
+        "rtdb_writer::recovery::replay_step::extends": "rust/crates/writer/src/recovery/replay_step.rs",
+        "rtdb_writer::recovery::replay_step::owed_tip": "rust/crates/writer/src/recovery/replay_step.rs",
         "rtdb_writer::root_sizes::root_sizes_step::advance": "rust/crates/writer/src/root_sizes_step.rs",
         "rtdb_writer::root_sizes::root_sizes_step::complete": "rust/crates/writer/src/root_sizes_step.rs",
         "rtdb_writer::root_sizes::root_sizes_step::gauge": "rust/crates/writer/src/root_sizes_step.rs",
@@ -154231,6 +154233,24 @@
           "find": "if at < head { at } else { head }",
           "replace": "if at < head { head } else { at }",
           "defect": "Claims content from a version past the head or past the cut."
+        },
+        "projection_replay_excluded_claim_is_owed": {
+          "function": "rtdb_writer::recovery::replay_step::owed_tip",
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "if admitted && claimed > owed { claimed } else { owed }\n",
+          "replace": "if claimed > owed { claimed } else { owed }\n"
+        },
+        "projection_replay_gap_is_replayed": {
+          "function": "rtdb_writer::recovery::replay_step::extends",
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "through < tip && at == through + 1\n",
+          "replace": "through < tip && at > through\n"
+        },
+        "projection_replay_other_database_is_replayed": {
+          "function": "rtdb_writer::recovery::replay_step::extends",
+          "file": "rust/crates/writer/src/recovery/replay_step.rs",
+          "find": "    same_database && held <= version && through < tip",
+          "replace": "    held <= version && through < tip"
         }
       }
     },
