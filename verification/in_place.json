@@ -13533,6 +13533,118 @@
           "find": "Charge::OverCeiling => Err(over_ceiling()),",
           "replace": "Charge::OverCeiling => Err(exhausted()),",
           "defect": "Refuses a charge over the ceiling with the cause of a spent budget."
+        },
+        "a_charge_up_to_the_limit_is_refused": {
+          "function": "rtdb_budget::workspace::meter::judge",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "} else if next > limit {",
+          "replace": "} else if next >= limit {",
+          "defect": "Refuses the charge that fills the account."
+        },
+        "a_release_returns_more_than_is_held": {
+          "function": "rtdb_budget::workspace::meter::part",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "{ if asked < held { asked } else { held } }",
+          "replace": "{ asked }",
+          "defect": "Releases more bytes than are held."
+        },
+        "a_new_meter_has_a_peak": {
+          "function": "rtdb_budget::workspace::meter::Meter::new",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "Self { limit, held: 0, peak: 0 }",
+          "replace": "Self { limit, held: 0, peak: limit }",
+          "defect": "Starts a meter as if its limit had been reached."
+        },
+        "the_limit_is_what_is_held": {
+          "function": "rtdb_budget::workspace::meter::Meter::limit",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "pub fn limit(&self) -> u64 { self.limit }",
+          "replace": "pub fn limit(&self) -> u64 { self.held }",
+          "defect": "Tells the bytes held as the limit."
+        },
+        "the_peak_is_still_held": {
+          "function": "rtdb_budget::workspace::meter::Meter::held",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "pub fn held(&self) -> u64 { self.held }",
+          "replace": "pub fn held(&self) -> u64 { self.peak }",
+          "defect": "Tells the most ever held as what is held now."
+        },
+        "the_peak_falls_with_a_release": {
+          "function": "rtdb_budget::workspace::meter::Meter::peak",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "pub fn peak(&self) -> u64 { self.peak }",
+          "replace": "pub fn peak(&self) -> u64 { self.held }",
+          "defect": "Tells what is held now as the most ever held."
+        },
+        "the_room_forgets_what_is_held": {
+          "function": "rtdb_budget::workspace::meter::Meter::room",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "{ self.limit.saturating_sub(self.held) }",
+          "replace": "{ self.limit }",
+          "defect": "Tells the whole limit as the room of an account that holds bytes."
+        },
+        "the_room_is_told_as_the_excess": {
+          "function": "rtdb_budget::workspace::meter::Meter::excess",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "{ self.held.saturating_sub(self.limit) }",
+          "replace": "{ self.limit.saturating_sub(self.held) }",
+          "defect": "Tells the bytes that still fit as the bytes past the limit."
+        },
+        "a_lower_limit_forgets_held_bytes": {
+          "function": "rtdb_budget::workspace::meter::Meter::set_limit",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "{ self.limit = limit; }",
+          "replace": "{ if self.held > limit { self.held = limit; } self.limit = limit; }",
+          "defect": "Forgets the bytes held past a limit that falls."
+        },
+        "a_meter_judges_by_its_peak": {
+          "function": "rtdb_budget::workspace::meter::Meter::judge",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "{ judge(self.held, bytes, ceiling, self.limit) }",
+          "replace": "{ judge(self.peak, bytes, ceiling, self.limit) }",
+          "defect": "Judges a charge beside the most ever held and not beside what is held."
+        },
+        "the_greater_is_the_least": {
+          "function": "rtdb_budget::traffic_lane::lanes::least",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "{ if a < b { a } else { b } }",
+          "replace": "{ if a < b { b } else { a } }",
+          "defect": "Gives the greater of two counts."
+        },
+        "a_small_part_is_nothing": {
+          "function": "rtdb_budget::traffic_lane::lanes::part",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "    if portion == 0 { 1 } else { portion }\n}",
+          "replace": "    portion\n}",
+          "defect": "Gives a lane without a whole slot nothing."
+        },
+        "a_full_pool_blames_the_share": {
+          "function": "rtdb_budget::qos::slots::RequestSlots::take",
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "if free == 0 { Refused::Full } else { Refused::OverShare }",
+          "replace": "Refused::OverShare",
+          "defect": "Tells a database above its share that the share is spent when every slot is taken."
+        },
+        "an_empty_hold_has_a_byte": {
+          "function": "rtdb_budget::memory::held::Held::nothing",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "Self { Self { bytes: 0 } }",
+          "replace": "Self { Self { bytes: 1 } }",
+          "defect": "Starts an owner with a byte that no account shows."
+        },
+        "a_hold_shows_no_bytes": {
+          "function": "rtdb_budget::memory::held::Held::bytes",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "fn bytes(&self) -> usize { self.bytes }",
+          "replace": "fn bytes(&self) -> usize { 0 }",
+          "defect": "Tells that an owner holds nothing."
+        },
+        "one_handle_leaves_as_two": {
+          "function": "rtdb_budget::fair::shares::MemoryShares::leave",
+          "file": "rust/crates/budget/src/fair/shares.rs",
+          "find": "tally::take(&mut self.handles, database, 1);",
+          "replace": "tally::take(&mut self.handles, database, 2);",
+          "defect": "Drops two handles of a database where one is dropped."
         }
       },
       "left_out": {
@@ -60988,6 +61100,258 @@
           "find": "pub(crate) fn may_hold(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,",
           "replace": "pub(crate) fn may_hold(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor <= end,",
           "defect": "Reads a file whose last version ended at the floor."
+        },
+        "a_letter_counts_from_zero": {
+          "function": "rtdb_format_keys::key_number::count_of",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "byte - b'a' + 10 }",
+          "replace": "byte - b'a' }",
+          "defect": "Counts the letter a as zero."
+        },
+        "a_longer_numeral_counts_one_digit": {
+          "function": "rtdb_format_keys::key_number::digit_count",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "digit_count(value / 16) + 1 }",
+          "replace": "digit_count(value / 16) }",
+          "defect": "Counts one digit for every number."
+        },
+        "ten_is_written_as_k": {
+          "function": "rtdb_format_keys::key_number::digit_of",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "{ b'a' - 10 + value }",
+          "replace": "{ b'a' + value }",
+          "defect": "Writes ten as the letter k."
+        },
+        "a_nine_ends_the_digits": {
+          "function": "rtdb_format_keys::key_number::digits_end",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "while at < text.len() && count_of(text[at]) < 10 {",
+          "replace": "while at < text.len() && count_of(text[at]) < 9 {",
+          "defect": "Ends a run of digits before a nine."
+        },
+        "a_nine_starts_the_digits": {
+          "function": "rtdb_format_keys::key_number::digits_start",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "count_of(text[at - 1]) < 10 {",
+          "replace": "count_of(text[at - 1]) < 9 {",
+          "defect": "Starts a run of digits behind a nine."
+        },
+        "a_counted_number_is_decimal": {
+          "function": "rtdb_format_keys::key_number::push_counted",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "push_numeral(out, value, true);",
+          "replace": "push_numeral(out, value, false);",
+          "defect": "Writes decimal digits behind the count of the hexadecimal ones."
+        },
+        "a_numeral_loses_its_first_digit": {
+          "function": "rtdb_format_keys::key_number::push_numeral",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "if before > 0 { push_numeral",
+          "replace": "if before > 9 { push_numeral",
+          "defect": "Leaves out the first digit of a number."
+        },
+        "a_padded_number_is_a_digit_short": {
+          "function": "rtdb_format_keys::key_number::push_padded",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "    if size > 0 {\n        push_padded(",
+          "replace": "    if size > 1 {\n        push_padded(",
+          "defect": "Leaves out the first digit of the fixed width."
+        },
+        "a_number_of_sixteen_digits_is_refused": {
+          "function": "rtdb_format_keys::key_number::read_counted",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "if count >= 16 ||",
+          "replace": "if count >= 15 ||",
+          "defect": "Refuses the longest numbers that the writer gives."
+        },
+        "hexadecimal_digits_count_in_tens": {
+          "function": "rtdb_format_keys::key_number::read_numeral",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "(if hex { value as u128 * 16 } else { value as u128 * 10 })",
+          "replace": "(value as u128 * 10)",
+          "defect": "Reads hexadecimal digits as decimal places."
+        },
+        "padded_digits_are_added_up": {
+          "function": "rtdb_format_keys::key_number::read_padded",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "value = value * 10 + count_of(text[at]) as u32;",
+          "replace": "value = value + count_of(text[at]) as u32;",
+          "defect": "Adds up the digits of a fixed width and forgets their places."
+        },
+        "a_day_lasts_milliseconds": {
+          "function": "rtdb_format_keys::dated_file::date_end",
+          "file": "rust/crates/format-keys/src/dated_file.rs",
+          "find": "let micros = days as i128 * 86_400_000_000;",
+          "replace": "let micros = days as i128 * 86_400_000;",
+          "defect": "Counts the milliseconds of a day as its microseconds."
+        },
+        "the_last_operation_has_no_place": {
+          "function": "rtdb_format_keys::log_record::operation::is_placed",
+          "file": "rust/crates/format-keys/src/log_record/operation.rs",
+          "find": "| 71 | 72 | 73)\n}",
+          "replace": "| 71 | 72)\n}",
+          "defect": "Does not know the operation with the highest tag."
+        },
+        "an_operation_leaves_bytes_behind": {
+          "function": "rtdb_format_keys::log_record::operation::tag_of",
+          "file": "rust/crates/format-keys/src/log_record/operation.rs",
+          "find": "if length != rest.len() as u64 {",
+          "replace": "if length > rest.len() as u64 {",
+          "defect": "Accepts an operation with bytes behind its body."
+        },
+        "a_name_outgrows_its_length_byte": {
+          "function": "rtdb_format_keys::spatial_index_spec::frame::write",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
+          "find": "if name.len() > 255 {",
+          "replace": "if name.len() > 256 {",
+          "defect": "Writes a name of 256 bytes with a length of zero."
+        },
+        "a_declaration_has_bytes_behind_its_name": {
+          "function": "rtdb_format_keys::spatial_index_spec::frame::read",
+          "file": "rust/crates/format-keys/src/spatial_index_spec/frame.rs",
+          "find": "if bytes.len() - 2 != bytes[1] as usize {",
+          "replace": "if bytes.len() - 2 < bytes[1] as usize {",
+          "defect": "Takes bytes behind the name as a part of it."
+        },
+        "a_small_filter_is_below_the_least": {
+          "function": "rtdb_format_keys::trie::filter_frame::bits_for",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
+          "find": "if bits < LEAST_BITS { LEAST_BITS } else { bits }",
+          "replace": "bits",
+          "defect": "Gives a filter without entries no bits."
+        },
+        "a_filter_outgrows_the_most_bits": {
+          "function": "rtdb_format_keys::trie::filter_frame::read_filter",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
+          "find": "if bits == 0 || bits > MAX_BITS {",
+          "replace": "if bits == 0 {",
+          "defect": "Reads a filter with more bits than any filter may have."
+        },
+        "a_filter_repeats_its_first_word": {
+          "function": "rtdb_format_keys::trie::filter_frame::write_filter",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
+          "find": "field::put_u64(&mut out, words[at]);",
+          "replace": "field::put_u64(&mut out, words[0]);",
+          "defect": "Writes the first word of a filter in the place of each."
+        },
+        "a_missing_mark_admits": {
+          "function": "rtdb_format_keys::trie::filter_step::admits_entry",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n",
+          "defect": "Admits an IID when one of its marks is missing."
+        },
+        "an_entry_marks_one_place": {
+          "function": "rtdb_format_keys::trie::filter_step::mark_entry",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "marks.mark(place(probe, size, i));",
+          "replace": "marks.mark(place(probe, size, 0));",
+          "defect": "Marks only the first place of an IID, so the filter then denies it."
+        },
+        "a_value_is_mixed_without_its_offset": {
+          "function": "rtdb_format_keys::trie::filter_step::mix",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "proof! { reveal(mixed); }\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);",
+          "replace": "proof! { reveal(mixed); }\n    let a = value;",
+          "defect": "Leaves out the first step of the mix, so zero stays zero."
+        },
+        "places_step_by_their_start": {
+          "function": "rtdb_format_keys::trie::filter_step::place",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "let hash = probe.0.wrapping_add(i.wrapping_mul(probe.1));",
+          "replace": "let hash = probe.0.wrapping_add(i.wrapping_mul(probe.0));",
+          "defect": "Steps from place to place by the start and not by the distance."
+        },
+        "places_lie_an_even_step_apart": {
+          "function": "rtdb_format_keys::trie::filter_step::probe",
+          "file": "rust/crates/format-keys/src/trie/filter_step.rs",
+          "find": "(first, mix(first ^ high) | 1u64)\n}",
+          "replace": "(first, mix(first ^ high))\n}",
+          "defect": "Lets the distance between the places be even, or zero."
+        },
+        "parts_are_compared_with_the_first": {
+          "function": "rtdb_format_keys::trie_place::all_apart",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "if !stand_apart(parts[at - 1], parts[at]) {",
+          "replace": "if !stand_apart(parts[0], parts[at]) {",
+          "defect": "Compares each part with the first one only."
+        },
+        "an_epoch_outgrows_its_name": {
+          "function": "rtdb_format_keys::trie_place::epoch_after",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "if epoch < i64::MAX as u64 {",
+          "replace": "if epoch < u64::MAX {",
+          "defect": "Gives an epoch that a name cannot hold."
+        },
+        "the_last_step_is_left_out": {
+          "function": "rtdb_format_keys::trie_place::first_steps",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "while steps.len() < count {",
+          "replace": "while steps.len() + 1 < count {",
+          "defect": "Stops one step before the asked count."
+        },
+        "a_fifth_bucket_is_named": {
+          "function": "rtdb_format_keys::trie_place::in_buckets",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "if part[at] >= BUCKETS {",
+          "replace": "if part[at] > BUCKETS {",
+          "defect": "Accepts a step to a fifth bucket."
+        },
+        "a_merge_names_a_commit_of_no_input": {
+          "function": "rtdb_format_keys::trie_place::last_of",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "{ last = throughs[at]; }",
+          "replace": "{ last += 1; }",
+          "defect": "Names a commit that no input of the merge has."
+        },
+        "a_list_without_a_size_gets_room": {
+          "function": "rtdb_format_keys::trie_place::list_room",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "None => None }\n}",
+          "replace": "None => Some(256) }\n}",
+          "defect": "Reserves a few bytes for a list whose size no count holds."
+        },
+        "a_dated_trie_has_a_group_too_early": {
+          "function": "rtdb_format_keys::trie_place::shared_part",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "if !(level >= 3 || (level == 2 && !dated)) ||",
+          "replace": "if !(level >= 3 || level == 2) ||",
+          "defect": "Puts a historical trie of level 2 in a group."
+        },
+        "a_group_lacks_its_last_sibling": {
+          "function": "rtdb_format_keys::trie_place::siblings",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "while bucket < BUCKETS {",
+          "replace": "while bucket < BUCKETS - 1 {",
+          "defect": "Leaves the last of the four siblings out of the group."
+        },
+        "a_part_stands_apart_from_its_own_parts": {
+          "function": "rtdb_format_keys::trie_place::stand_apart",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "    false\n}",
+          "replace": "    left.len() < right.len()\n}",
+          "defect": "Says that a part stands apart from one that lies within it."
+        },
+        "a_recall_of_zero_is_valid": {
+          "function": "rtdb_format_keys::vector_index_spec::stored::valid",
+          "file": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
+          "find": "value.dimensions != 0 && value.recall_bits != 0 &&",
+          "replace": "value.dimensions != 0 &&",
+          "defect": "Accepts an index that promises no recall."
+        },
+        "an_admissible_record_is_refused": {
+          "function": "rtdb_format_keys::vector_index_spec::stored::read_checked",
+          "file": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
+          "find": "if valid(&value) { Ok(Some(value)) } else { Ok(None) }",
+          "replace": "Ok(None)",
+          "defect": "Calls the fields of every declaration inadmissible."
+        },
+        "an_admissible_declaration_is_not_written": {
+          "function": "rtdb_format_keys::vector_index_spec::stored::write_checked",
+          "file": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
+          "find": "if valid(value) { Some(image(value)) } else { None }",
+          "replace": "None",
+          "defect": "Refuses to write every declaration."
         }
       }
     },
