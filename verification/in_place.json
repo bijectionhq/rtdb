@@ -35734,6 +35734,7 @@
         "rtdb_fold_persisted::history::restore::restore_step::feed_report": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
         "rtdb_fold_persisted::history::restore::restore_step::incarnation": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
         "rtdb_fold_persisted::history::restore::restore_step::releases_all": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+        "rtdb_fold_persisted::history::restore::restore_step::resume": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
         "rtdb_fold_persisted::history::restore::restore_step::staging_release": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
         "rtdb_fold_persisted::history::restore::restore_step::undone_cap": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
         "rtdb_fold_persisted::history::retention::floor::RaisedFloor::above": "rust/crates/fold-persisted/src/history/retention/floor.rs",
@@ -40237,6 +40238,13 @@
           "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
           "find": "    edit.charged == 0 && !edit.decided && edit.released && !edit.same_ledger\n}\n\n/// What a restore",
           "replace": "    edit.charged == 0 && edit.released && !edit.same_ledger\n}\n\n/// What a restore"
+        },
+        "w17_c04_restore_resume": {
+          "function": "rtdb_fold_persisted::history::restore::restore_step::resume",
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "find": "Some(mark) => Err(mark),",
+          "replace": "Some(_) => Ok(()),",
+          "defect": "A feed resumes inside an undone interval instead of reporting its restore."
         },
         "w17_c04_restore_staging_release": {
           "function": "rtdb_fold_persisted::history::restore::restore_step::staging_release",

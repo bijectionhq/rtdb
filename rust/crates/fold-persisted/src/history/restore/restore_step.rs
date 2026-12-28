@@ -107,3 +107,26 @@ pub(super) fn undone_cap(here: Option<u64>, inherited: Option<u64>) -> Option<u6
 pub(super) fn feed_report(undone: bool, at_cap: bool) -> FeedReport {
     if undone { FeedReport::Undone } else if at_cap { FeedReport::AtCap } else { FeedReport::Nothing }
 }
+
+/// A cursor in an undone interval must rebuild from exactly the restore that undid it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> undone is None,
+    out matches Err(mark) ==> undone == Some(mark),
+))]
+pub(super) fn resume<T>(undone: Option<T>) -> Result<(), T> {
+    match undone {
+        Some(mark) => Err(mark),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resume;
+
+    #[test]
+    fn only_an_undone_cursor_returns_its_restore() {
+        assert_eq!(resume::<u64>(None), Ok(()));
+        assert_eq!(resume(Some((3, 10))), Err((3, 10)));
+    }
+}

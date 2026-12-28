@@ -94,18 +94,15 @@ impl Lineage {
 
     /// Whether a restore, of this database or of the history it was born from, undid any version.
     pub(crate) fn undid_versions(&self) -> bool {
-        lineage_step::local_restores(self.evicted_restore.len(), self.restores.len())
-            || lineage_step::inherited_restores(self.inherited_undone.len(), self.inherited_restore.is_some())
+        lineage_step::any_restore(
+            self.evicted_restore.len(), self.restores.len(), self.inherited_undone.len(), self.inherited_restore.is_some(),
+        )
     }
 
     /// Whether a file whose rows lie between `first` and `through` can hold a version that a restore undid.
     pub(crate) fn may_hold_undone(&self, first: u64, through: u64) -> bool {
         // Skip the history lookup when neither the feed nor inherited history can supply a span.
-        if !lineage_step::any_restore(
-            self.evicted_restore.len(), self.restores.len(), self.inherited_undone.len(), self.inherited_restore.is_some(),
-        ) {
-            return false;
-        }
+        if !self.undid_versions() { return false; }
         let asked = Asked::Within { first, through };
         lineage_step::may_hold(
             self.was_restored(asked), first, through, self.inherited_restore.map(|span| (span.cap, span.marker)),

@@ -32,6 +32,7 @@
     "proof::top_k_step::index_bytes": "rust/crates/typed-model/src/operators/maintained/top_k/top_k_step.rs",
     "proof::top_k_step::told_bytes": "rust/crates/typed-model/src/operators/maintained/top_k/top_k_step.rs",
     "proof::restore_step::releases_all": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+    "proof::restore_step::resume": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
     "proof::restore_step::staging_release": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
     "proof::restore_step::birth_cut": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
     "proof::restore_step::incarnation": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
@@ -96,6 +97,23 @@
     "proof::laws::no_comparison_tests_both_sides": "verification/verus/w17_c04_steps/laws.rs"
   },
   "controls": {
+    "w17_c04_restore_resume": {
+      "defect": "A feed resumes inside an undone interval instead of reporting its restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "find": "Some(mark) => Err(mark),",
+          "replace": "Some(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reject_an_exact_fit": {
       "defect": "A page exactly at the limit is reported as too large.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs", "find": "if page > bar {", "replace": "if page >= bar {"}],

@@ -15037,7 +15037,6 @@ rust/crates/fold-persisted/src/history/lineage.rs	heritable_restore	shell	Projec
 rust/crates/fold-persisted/src/history/lineage.rs	heritable_undone	shell	Collects the local restore spans followed by the inherited spans.
 rust/crates/fold-persisted/src/history/lineage.rs	materialize	shell	Clears reached caps and drops depth only at a fully materialized birth root.
 rust/crates/fold-persisted/src/history/lineage.rs	may_hold_undone	shell	Combines the restore lookup with the filtered fork interval through may_hold.
-rust/crates/fold-persisted/src/history/lineage.rs	undid_versions	shell	Projects the feed and inherited evidence for the restore decision.
 rust/crates/fold-persisted/src/history/lineage_mask.rs	check_subject	shell	looks up the issuer and checks marks against its prefix
 rust/crates/fold-persisted/src/history/lineage_mask.rs	encode	shell	validates issuer evidence and encodes the counted mask
 rust/crates/fold-persisted/src/history/lineage_mask.rs	erase_entry	shell	maps validated frame entry fields to an ancestor and position
@@ -15170,9 +15169,7 @@ rust/crates/fold-persisted/src/history/reservation.rs	try_decode	shell	names eac
 rust/crates/fold-persisted/src/history/reservation.rs	turn	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/restore.rs	check_not_undone	shell	refuses the position that `undone_restore` or else `undone_before_birth` finds
 rust/crates/fold-persisted/src/history/restore.rs	definitions_set_by	shell	keeps the definitions that `reached_by` admits
-rust/crates/fold-persisted/src/history/restore.rs	feed_bound	shell	puts the answer of `feed_page::page` into its fields
 rust/crates/fold-persisted/src/history/restore.rs	feed_restore	shell	gives the restore that `feed_report` picks
-rust/crates/fold-persisted/src/history/restore.rs	feed_restored	shell	words an error; open callees: with_context (value/src/error.rs)
 rust/crates/fold-persisted/src/history/restore.rs	floor_held	shell	hands the refusal to `floor_held`
 rust/crates/fold-persisted/src/history/restore.rs	last_restore_commit	shell	the newest commit time among the links
 rust/crates/fold-persisted/src/history/restore.rs	record_restore	shell	moves a restore into the kept ones by `chain::keep`
@@ -15881,7 +15878,6 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	carry_indexes	shell	thin DbHead
 rust/crates/fold-persisted/src/meta/fold_meta.rs	carry_into	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	census_fold_mut	shell	gives back what `index_mut`, `census_mut` answer for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	check	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
-rust/crates/fold-persisted/src/meta/fold_meta.rs	check_feed_resume	shell	gives back what `check_feed_resume` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	closed_own_erase	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	closing_names_table	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	closings_reaching	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
@@ -15906,7 +15902,6 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	dropped_tables	shell	gives back
 rust/crates/fold-persisted/src/meta/fold_meta.rs	erase_by	shell	gives back what `erase_by` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	erase_on_history	shell	gives the position of an own erase, or else the version of its first reflection; a shell rule holds the order
 rust/crates/fold-persisted/src/meta/fold_meta.rs	explain_missing_key	shell	gives back what `explain_missing_key` answers for its own arguments and fields
-rust/crates/fold-persisted/src/meta/fold_meta.rs	feed_bound	shell	gives back what `feed_bound` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	feed_restore	shell	gives back what `feed_restore` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	first_surviving_version	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	fork_edge	shell	gives back what `edge` answers for its own arguments and fields
@@ -15932,6 +15927,7 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	left_erase_since	shell	thin DbH
 rust/crates/fold-persisted/src/meta/fold_meta.rs	live_scoped_hold_floor	shell	gives back what `live_scoped_hold_floor` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	maintained_sql_indexes	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	materialized_through	shell	makes the same change on a copy: `index_mut`, `materialize` with its own arguments
+rust/crates/fold-persisted/src/meta/fold_meta.rs	may_hold_undone	shell	Passes the two version numbers to the lineage interval lookup, which combines local and inherited restore evidence.
 rust/crates/fold-persisted/src/meta/fold_meta.rs	newest_own_erase	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
 rust/crates/fold-persisted/src/meta/fold_meta.rs	oldest_scoped_hold_basis	shell	gives back what `oldest_scoped_hold_basis` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	oldest_scoped_hold_floor	shell	gives back what `oldest_scoped_hold_floor` answers for its own arguments and fields
@@ -15943,6 +15939,7 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	replace_cold_manifest	shell	giv
 rust/crates/fold-persisted/src/meta/fold_meta.rs	require_applied	shell	gives back what `require_applied` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	require_database_id	shell	gives back what `require_database_id` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	require_limits	shell	thin DbHead fold-meta wrapper delegating pure range, carried-definition, window, erase-birth, sighting, and register-limit decisions to fold_meta_step/clock/key_bounds
+rust/crates/fold-persisted/src/meta/fold_meta.rs	restore_coverage	shell	Forwards the requested floor to Lineage::restore_coverage and returns its marker selection unchanged.
 rust/crates/fold-persisted/src/meta/fold_meta.rs	same_erase_history	shell	compares the database, its ancestors and the applied erases
 rust/crates/fold-persisted/src/meta/fold_meta.rs	scope_column_at	shell	gives the builtin rule or else the one of the definition at the time
 rust/crates/fold-persisted/src/meta/fold_meta.rs	scoped_hold	shell	gives back what `scoped_hold` answers for its own arguments and fields

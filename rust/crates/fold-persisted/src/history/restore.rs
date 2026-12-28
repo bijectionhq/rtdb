@@ -343,10 +343,7 @@ impl Lineage {
     pub fn newest_incarnation(&self) -> u64 { restore_step::incarnation(self.last_restore_marker()) }
 
     pub fn check_feed_resume(&self, after: u64) -> Result<()> {
-        match self.undone_restore(after) {
-            Some(mark) => Err(feed_restored(mark)),
-            None => Ok(()),
-        }
+        restore_step::resume(self.undone_restore(after)).map_err(feed_restored)
     }
 
     /// The restore that a change feed resuming after `after` reports before any page: the newest that undid the cursor, else
