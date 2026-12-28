@@ -8,6 +8,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use crate::submission::SubmitError;
+
 /// The cut that a read asks for, by its version.
 #[derive(Clone, Copy)]
 pub(super) enum Asked {
@@ -156,6 +158,22 @@ pub(super) fn page_end(cut_commit: Option<u64>, through: u64, after: u64) -> Pag
                 PageEnd::Whole
             }
         }
+    }
+}
+
+/// The session may report non-application only for failures that exclude a decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Reserved <==> *error is Reserved,
+    out is TooLarge <==> *error is TooLarge,
+    out is Refused <==> *error is Refused,
+    undecided(out) <==> crate::submission::undecided_attempt(*error),
+))]
+pub(super) fn fault_of<R, C, L, T, E>(error: &SubmitError<R, C, L, T, E>) -> Fault {
+    match error {
+        SubmitError::Reserved => Fault::Reserved,
+        SubmitError::TooLarge => Fault::TooLarge,
+        SubmitError::Refused(_) => Fault::Refused,
+        SubmitError::Unknown(_) | SubmitError::DeclaredLoss(_) | SubmitError::Withheld { .. } | SubmitError::Storage(_) => Fault::Unsettled,
     }
 }
 

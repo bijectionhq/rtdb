@@ -10874,7 +10874,6 @@ rust/crates/embedded/src/database.rs	draw	shell	fills an array from the entropy 
 rust/crates/embedded/src/database.rs	erase_through	shell	reclaims the history up to the erase, then runs a checkpoint that is due
 rust/crates/embedded/src/database.rs	erase_work	shell	Projects each ErasureState to its matching Progress variant and passes the result to database_w47_step::erase_pending.
 rust/crates/embedded/src/database.rs	excludes	shell	Asks the log about an uncertain claim, projects the settlement for database_w40_step::excludes_append and wraps declared loss.
-rust/crates/embedded/src/database.rs	failed	shell	names what each failure says of the decision for database_w40_step
 rust/crates/embedded/src/database.rs	fmt	shell	writes one fixed text or the text of the held error for each variant
 rust/crates/embedded/src/database.rs	from	shell	turns the failure of a lower layer into its own variant; database_w33_step::is_in_use tells an error of a database in use
 rust/crates/embedded/src/database.rs	guard_cut	shell	one call of the local database
@@ -11005,7 +11004,6 @@ rust/crates/embedded/src/session.rs	database	shell	Forwards the pin store identi
 rust/crates/embedded/src/session.rs	decide	shell	submits under the lock; require_log and may_be_decided judge
 rust/crates/embedded/src/session.rs	draw	shell	draws from the entropy of the host under the lock
 rust/crates/embedded/src/session.rs	drive	shell	Reports the sweep outcome and checkpoints on request or when due, all in one turn.
-rust/crates/embedded/src/session.rs	fault_of	shell	names the fault of each failure
 rust/crates/embedded/src/session.rs	first_page	shell	reads on until page_end ends the page
 rust/crates/embedded/src/session.rs	followed	shell	takes a snapshot under the lock and looks for the first page in it
 rust/crates/embedded/src/session.rs	fresh_id	shell	Draws eight bytes under the database lock and decodes the pin ID in little-endian order.
@@ -11043,7 +11041,7 @@ rust/crates/embedded/src/session.rs	tend	shell	Sweeps on the simulated turn, pro
 rust/crates/embedded/src/session.rs	turn	shell	runs the work under the lock and then wakes every follower
 rust/crates/embedded/src/session.rs	unavailable	shell	names one refusal
 rust/crates/embedded/src/session.rs	uncertified	shell	one fixed refusal
-rust/crates/embedded/src/session.rs	undelivered	shell	words the failure of a submission; may_be_decided says whether it is unknown
+rust/crates/embedded/src/session.rs	undelivered	shell	Maps the fault from session_step::fault_of to its public code and reports uncertainty according to may_be_decided.
 rust/crates/embedded/src/session.rs	unrecorded	shell	names one refusal
 rust/crates/embedded/src/session.rs	unsettled	shell	marks that the turn can have been written
 rust/crates/embedded/src/session.rs	verified	shell	takes the witness of the cut from the log of the process

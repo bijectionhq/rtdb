@@ -13,6 +13,9 @@ mod refusal_w40_step;
 #[path = "../../../rust/crates/embedded/src/session/session_w40_step.rs"]
 mod session_w40_step;
 
+#[path = "../../../rust/crates/embedded/src/submission.rs"]
+mod submission;
+
 mod laws;
 
 fn main() {}

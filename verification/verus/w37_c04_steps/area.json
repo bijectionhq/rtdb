@@ -41,7 +41,8 @@
     "proof::laws::each_frame_that_recovers_nothing_says_why": "verification/verus/w37_c04_steps/laws.rs",
     "proof::laws::gathering_ignores_order_and_groups": "verification/verus/w37_c04_steps/laws.rs",
     "proof::laws::a_mixed_batch_stays_mixed": "verification/verus/w37_c04_steps/laws.rs",
-    "proof::session_step::read_plan": "rust/crates/embedded/src/session/session_step.rs"
+    "proof::session_step::read_plan": "rust/crates/embedded/src/session/session_step.rs",
+    "proof::session_step::fault_of": "rust/crates/embedded/src/session/session_step.rs"
   },
   "controls": {
     "w37_c04_session_exact": {
@@ -380,6 +381,23 @@
         {
           "file": "rust/crates/embedded/src/session/session_step.rs",
           "function": "read_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_uncertain_fault": {
+      "defect": "Reports a possibly durable submission as a definitive refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "find": "SubmitError::Storage(_) => Fault::Unsettled,",
+          "replace": "SubmitError::Storage(_) => Fault::Refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/session_step.rs",
+          "function": "fault_of",
           "category": "postcondition not satisfied"
         }
       ]

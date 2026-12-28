@@ -21,6 +21,24 @@ fn decide(database: &mut Standalone, request: &Submit) -> Decided {
 fn existing(config: EmbeddedConfig) -> EmbeddedConfig { EmbeddedConfig { when_absent: WhenAbsent::Refuse, ..config } }
 
 #[test]
+fn a_withheld_reply_ends_retries_but_cannot_be_reported_as_not_applied() {
+    use super::database_w40_step::{asks_again, failed, replaces_first};
+    use crate::session::undelivered;
+    use rtdb_client_api::SubmitError as ClientError;
+
+    let withheld = SubmitError::Withheld { held: None, delivery: std::io::ErrorKind::BrokenPipe.into(), interrupted: None };
+    assert!(!asks_again(failed(&withheld), true));
+    assert!(replaces_first(failed(&withheld), false));
+    assert!(matches!(undelivered(withheld), ClientError::Unknown(_)));
+
+    let storage = SubmitError::Storage(std::io::ErrorKind::BrokenPipe.into());
+    assert!(asks_again(failed(&storage), true));
+    assert!(!replaces_first(failed(&storage), false));
+    assert!(matches!(undelivered(storage), ClientError::Unknown(_)));
+    assert!(matches!(undelivered(SubmitError::TooLarge), ClientError::NotApplied(_)));
+}
+
+#[test]
 fn an_undecided_retry_can_replace_a_doubt_only_after_refusal() {
     use super::database_w40_step::{Failed, Settlement, excludes_append, replaces_first};
 

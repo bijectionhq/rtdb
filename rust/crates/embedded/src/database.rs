@@ -27,7 +27,7 @@ mod database_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_w47_step;
 use database_w33_step::Opening;
-use database_w40_step::{Failed, Settlement};
+use database_w40_step::{Settlement, failed};
 use database_w47_step::Progress;
 
 /// Separates the name that a key gives its database from every other hash of the key.
@@ -114,33 +114,7 @@ impl fmt::Display for OpenError {
 
 impl std::error::Error for OpenError {}
 
-/// Why a submission could not deliver a live reply. Keep the retry identity
-/// even when this particular attempt did not publish anything.
-#[derive(Debug)]
-pub(crate) enum SubmitError {
-    /// The submission names the table that only [`Standalone::install_page`] writes.
-    Reserved,
-    /// The checkpoint image would grow above its limit, or the decision is larger than one append. Nothing was decided, and
-    /// the database goes on. A submission that only removes is still admitted.
-    TooLarge,
-    /// The decision log definitively refused the append.
-    Refused(LogRefusal),
-    /// Nobody knows whether the decision is durable. The database was opened again in place to find out, and that failed too.
-    /// Submit the same request once more: each call opens it again first. [`Standalone::settle`] asks about the claim.
-    Unknown(Box<Claim>),
-    /// The database ended by declared loss. Coverage alone cannot settle this submission.
-    DeclaredLoss(DeclaredLoss),
-    /// A fresh barrier, if present, succeeded. A retry or a stationary
-    /// answer may have needed no new barrier. No logical reply is released.
-    Withheld {
-        held: Option<Tip>,
-        delivery: io::Error,
-        /// A separate failure of the physical work after a decided erase.
-        interrupted: Option<io::Error>,
-    },
-    /// Includes errors before admission. This alone cannot settle a retry.
-    Storage(io::Error),
-}
+pub(crate) type SubmitError = crate::submission::SubmitError<LogRefusal, Box<Claim>, DeclaredLoss, Tip, io::Error>;
 
 impl From<SubmissionFailure> for SubmitError {
     fn from(error: SubmissionFailure) -> Self {
@@ -167,16 +141,6 @@ impl fmt::Display for SubmitError {
             Self::Withheld { held: None, delivery, .. } => write!(formatter, "reply withheld without a new decision: {delivery}"),
             Self::Storage(error) => fmt::Display::fmt(error, formatter),
         }
-    }
-}
-
-/// What a failure says of the decision that was asked for.
-fn failed(error: &SubmitError) -> Failed {
-    match error {
-        SubmitError::Unknown(_) => Failed::Unknown,
-        SubmitError::Storage(_) => Failed::Storage,
-        SubmitError::Withheld { .. } | SubmitError::DeclaredLoss(_) => Failed::Settled,
-        SubmitError::Reserved | SubmitError::TooLarge | SubmitError::Refused(_) => Failed::Undecided,
     }
 }
 

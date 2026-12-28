@@ -8,6 +8,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use crate::submission::SubmitError;
+
 /// What a failed submission says of its decision.
 #[derive(Clone, Copy)]
 pub(super) enum Failed {
@@ -42,6 +44,22 @@ pub(super) open spec fn replaces(failed: Failed, excluded: bool) -> bool {
     excluded || failed is Unknown || failed is Settled
 }
 
+}
+
+/// A withheld reply and a declared loss both end the attempt, even though neither delivers a decision.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unknown <==> *error is Unknown,
+    out is Storage <==> *error is Storage,
+    out is Settled <==> (*error is Withheld || *error is DeclaredLoss),
+    out is Undecided <==> crate::submission::undecided_attempt(*error),
+))]
+pub(super) fn failed<R, C, L, T, E>(error: &SubmitError<R, C, L, T, E>) -> Failed {
+    match error {
+        SubmitError::Unknown(_) => Failed::Unknown,
+        SubmitError::Storage(_) => Failed::Storage,
+        SubmitError::Withheld { .. } | SubmitError::DeclaredLoss(_) => Failed::Settled,
+        SubmitError::Reserved | SubmitError::TooLarge | SubmitError::Refused(_) => Failed::Undecided,
+    }
 }
 
 /// Whether the submission is asked once more. `stopped` says that the engine needs to be opened again.

@@ -25,6 +25,7 @@ mod registered;
 pub mod replica;
 mod scrub;
 mod session;
+mod submission;
 mod upkeep;
 
 use database::{Decided, Standalone, SubmitError};

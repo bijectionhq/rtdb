@@ -330,19 +330,9 @@ fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD
 fn unsettled(error: io::Error) -> Anomaly { storage(error).with_prior_use_unknown() }
 
 pub(crate) fn undelivered(error: database::SubmitError) -> SubmitError {
-    let fault = fault_of(&error);
+    let fault = session_step::fault_of(&error);
     let told = Anomaly::from_code(code_of(fault), error.to_string());
     if session_step::may_be_decided(fault) { SubmitError::Unknown(told) } else { SubmitError::NotApplied(told) }
-}
-
-fn fault_of(error: &database::SubmitError) -> Fault {
-    use database::SubmitError as Failure;
-    match error {
-        Failure::Reserved => Fault::Reserved,
-        Failure::TooLarge => Fault::TooLarge,
-        Failure::Refused(_) => Fault::Refused,
-        Failure::Unknown(_) | Failure::DeclaredLoss(_) | Failure::Withheld { .. } | Failure::Storage(_) => Fault::Unsettled,
-    }
 }
 
 fn code_of(fault: Fault) -> rtdb_value::error::Code {

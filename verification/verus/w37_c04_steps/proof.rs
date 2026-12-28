@@ -13,6 +13,9 @@ mod sealed_w37_step;
 #[path = "../../../rust/crates/identity-aws/src/registers_step.rs"]
 mod registers_step;
 
+#[path = "../../../rust/crates/embedded/src/submission.rs"]
+mod submission;
+
 mod laws;
 
 fn main() {}
