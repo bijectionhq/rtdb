@@ -5447,7 +5447,7 @@ rust/crates/cell/src/control.rs	advance_operator	shell	the permit's advance deci
 rust/crates/cell/src/control.rs	answer_or_refused	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	append_routes	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	arm_birth	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	audience	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
+rust/crates/cell/src/control.rs	audience	shell	Passes the permit actor’s cell and proved key to DatabaseAudience::provision as the sole creator.
 rust/crates/cell/src/control.rs	authorize_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-registers/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
 rust/crates/cell/src/control.rs	believed	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	bind_receipt_birth	shell	data_pool, require_live_node and require_active_authority_cut decide; then the records bind the birth; open callees: require_live_node (this file)

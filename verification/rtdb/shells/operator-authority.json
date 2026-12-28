@@ -37,7 +37,7 @@
         "rust/crates/cell/src/control/administration.rs"
       ],
       "require": {
-        "each admin operation carries its typed target, write effect and exact request digest": "(?s)let effect = if request\\.mutates\\(\\) \\{ OperatorEffect::Write \\} else \\{ OperatorEffect::Read \\};.*?OperatorOperation \\{ target, effect, request: digest\\(request\\) \\}"
+        "each admin operation carries its typed target, write effect and exact request digest": "(?s)let effect = if request\\.mutates\\(\\) \\{ OperatorEffect::Write \\} else \\{ OperatorEffect::Read \\};\\s+let target = target_of\\(request\\);\\s+Ok\\(OperatorOperation \\{ target, effect, request: rtdb_trust::operator::request_digest\\(request\\)\\? \\}\\)"
       }
     },
     {
@@ -45,11 +45,11 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "Control authorizes each exact admin command under current revocations": "(?s)claim_with_terminal_revocations\\(\\&self\\.control\\.cell, \\|current\\| \\{.*?rtdb_trust::operator::authorize\\(\\&cell, actor, operation, current, self\\.wall\\.now\\(\\)\\).*?let permit = self\\.authorize_operator\\(actor, administration::operation\\(\\&request\\)\\)\\.await\\?;.*?let operator = AdminCall::admit\\(permit\\);.*?self\\.execute_admin\\(\\&operator, request, &DispatchBudget::standard\\(self\\.dialer\\.monotonic\\(\\)\\)\\)\\.await",
+        "Control authorizes each exact admin command under current revocations": "(?s)claim_with_terminal_revocations\\(\\&self\\.control\\.cell, \\|current\\| \\{.*?rtdb_trust::operator::authorize\\(\\&cell, actor, operation, current, self\\.wall\\.now\\(\\)\\).*?pub async fn execute_operator\\([^{]*\\{\\s+let permit = self\\.authorize_operator\\(actor, administration::operation\\(\\&request\\)\\?\\)\\.await\\?;.*?let operator = AdminCall::admit\\(permit\\);.*?self\\.execute_admin\\(\\&operator, request, &DispatchBudget::standard\\(self\\.dialer\\.monotonic\\(\\)\\)\\)\\.await",
         "both receipts and the lifecycle desk use the certified actor": "(?s)let caller = CallerScope::Control \\{ principal: permit\\.actor\\(\\)\\.principal\\(\\) \\};.*?principal: self\\.caller\\.principal\\(\\)\\.to_owned\\(\\).*?async fn execute_admin\\(&self, operator: &AdminCall, request: Request, budget: &DispatchBudget\\) -> Result<Reply> \\{\\s*let caller = &operator\\.caller;",
         "Move admits the certified actor before its desk can answer a no-op": "(?s)Request::Move \\{ name, to_pool \\} => \\{[^}]*self\\.require_operator\\(operator\\)\\.await\\?;[^}]*self\\.desk\\.move_named\\(caller, db_name, to_pool, now, budget\\).await",
         "admin checks current terminal membership at dispatch and release": "(?s)pub async fn advance_operator.*?claim_with_terminal_revocations\\(\\&self\\.control\\.cell, \\|current\\| \\{.*?permit\\.advance\\(current, self\\.wall\\.now\\(\\)\\).*?let answer = self\\.execute_admin.*?behind_what_stands\\(operator\\.permit\\.writes\\(\\), self\\.advance_operator\\(\\&operator\\.permit\\)\\.await\\)\\?.*?self\\.advance_operator\\(\\&operator\\.permit\\)\\.await",
-        "operator Create retains the possession-backed creator and any explicit audience": "(?s)let creator = TenantSelector::CapabilityKey \\{ cell: actor\\.cell\\(\\)\\.clone\\(\\), key_digest: actor\\.proved_key\\(\\) \\};\\s*TenantSelectors::provision\\(creator, additional\\).*?let audience = operator\\.audience\\(tenant_grants\\)\\?;"
+        "operator Create provisions the certified creator without additional grants": "(?s)let actor = self\\.permit\\.actor\\(\\);\\s+let creator = PrincipalIdentity::CapabilityKey \\{ cell: actor\\.cell\\(\\)\\.clone\\(\\), key_digest: actor\\.proved_key\\(\\) \\};\\s+DatabaseAudience::provision\\(creator, None\\).*?let audience = operator\\.audience\\(\\)\\?;\\s+let outcome = self\\.desk\\.admit_until\\(caller, &key, now, LifecycleRequest::Create \\{[^;]*?audience, ceilings: Default::default\\(\\),"
       }
     },
     {
