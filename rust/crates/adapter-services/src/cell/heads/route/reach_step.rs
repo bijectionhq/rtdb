@@ -92,7 +92,6 @@ pub(super) struct CellHeld {
     /// Whether it holds the right of the read: Read on the cell for the journal, ReadFootprint for a footprint. An envelope
     /// and what is told of one database ask for no right here.
     pub(super) right: bool,
-    /// It covers every label.
 }
 
 /// Whether the read goes on. `held` is absent for a caller without a capability, whom the grants on names admit elsewhere.
@@ -187,6 +186,18 @@ mod tests {
         for cell in [true, false] {
             let held = CellHeld { cell, cell_wide: false, right: false };
             assert_eq!(cell_reach(CellRead::Envelope, Some(held)), cell);
+        }
+    }
+
+    #[test]
+    fn a_footprint_needs_its_own_right_in_this_cell() {
+        for cell in [true, false] {
+            for cell_wide in [true, false] {
+                for right in [true, false] {
+                    let held = CellHeld { cell, cell_wide, right };
+                    assert_eq!(cell_reach(CellRead::Footprint, Some(held)), cell && right);
+                }
+            }
         }
     }
 

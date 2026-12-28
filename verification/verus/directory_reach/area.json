@@ -99,13 +99,13 @@
         }
       ]
     },
-    "a_footprint_ignores_the_labels": {
-      "defect": "A capability of some labels learns what a database retains.",
+    "a_footprint_ignores_its_right": {
+      "defect": "A caller without ReadFootprint learns what a database retains.",
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
-          "find": "CellRead::Footprint => held.every_label && held.right,",
-          "replace": "CellRead::Footprint => held.right,"
+          "find": "CellRead::Footprint => held.right,",
+          "replace": "CellRead::Footprint => true,"
         }
       ],
       "expect": [

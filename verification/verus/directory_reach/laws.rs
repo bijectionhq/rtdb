@@ -19,7 +19,7 @@ pub(crate) fn an_unjudged_right_serves_nothing(asked: bool, cell: bool, pool: bo
 }
 
 /// The envelope is the only cell read open at this gate without a capability.
-/// A capability can obtain it only in its own cell, including one restricted to a pool or label.
+/// A capability can obtain it only in its own cell, including one restricted to a pool.
 pub(crate) fn envelope_scope(read: CellRead, held: CellHeld) {
     let configured = cell_reach(read, None);
     let capacity = cell_reach(CellRead::Envelope, Some(held));
