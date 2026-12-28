@@ -17,6 +17,11 @@ pub struct AlignedFrameRef<'a> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: aligned_frame = RTDB.Read.AlignedFrame.directory
+    pub open spec fn is_empty_spec(count: nat) -> bool {
+        count == 0
+    }
+
     impl<'a> AlignedFrameRef<'a> {
         pub closed spec fn frame(self) -> (Seq<u8>, usize) { (self.bytes@, self.count) }
     }
@@ -34,7 +39,7 @@ impl<'a> AlignedFrameRef<'a> {
         self.count
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.frame().1 == 0)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_empty_spec(self.frame().1 as nat)))]
     pub fn is_empty(self) -> bool {
         self.count == 0
     }

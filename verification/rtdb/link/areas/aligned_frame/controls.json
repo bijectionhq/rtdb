@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_singleton_directory_is_empty",
+    "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "find": "        count == 0\n",
+    "replace": "        count <= 1\n",
+    "theorem": "link_is_empty_spec"
+  },
+  {
     "name": "an_aligned_field_consumes_another_word",
     "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
     "find": "(stop + 7) / 8 * 8",
