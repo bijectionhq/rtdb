@@ -1,8 +1,8 @@
 {
-  "summary": "What a leaf of a chain may do: its access keeps of the signed rights only those whose bit is signed too, a right that waits for a birth applies only where the birth extends it, and what the leaf does not cover gets nothing.",
+  "summary": "A role can use only its signed rights within its access scope and the rights extended at birth.",
   "caller_sources": [
     "rust/crates/trust/src/access.rs",
-    "rust/crates/trust/src/capability.rs",
+    "rust/crates/trust/src/acl.rs",
     "rust/crates/trust/src/session.rs"
   ],
   "flags": [
@@ -21,11 +21,10 @@
     "proof::bits::Access::admits_copy_export": "rust/crates/trust/src/access/bits.rs",
     "proof::bits::Access::database_rights": "rust/crates/trust/src/access/bits.rs",
     "proof::bits::Access::feed_rights": "rust/crates/trust/src/access/bits.rs",
-    "proof::bits::LeafRights::within_access": "rust/crates/trust/src/access/bits.rs",
-    "proof::bits::LeafRights::at_some_birth": "rust/crates/trust/src/access/bits.rs",
-    "proof::bits::LeafRights::at_birth": "rust/crates/trust/src/access/bits.rs",
-    "proof::bits::LeafRights::on": "rust/crates/trust/src/access/bits.rs",
-    "proof::bits::LeafRights::retires_pool": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::RoleRights::within_access": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::RoleRights::at_some_birth": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::RoleRights::at_birth": "rust/crates/trust/src/access/bits.rs",
+    "proof::bits::RoleRights::on": "rust/crates/trust/src/access/bits.rs",
     "proof::set::RightSet::empty": "rust/crates/trust/src/rights/set.rs",
     "proof::set::RightSet::from_bits": "rust/crates/trust/src/rights/set.rs",
     "proof::set::RightSet::intersection": "rust/crates/trust/src/rights/set.rs",
@@ -322,40 +321,6 @@
         {
           "file": "rust/crates/trust/src/access/bits.rs",
           "function": "on",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_assigned_leaf_retires_without_recover": {
-      "defect": "A leaf under the assignment root retires a pool without Recover.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/access/bits.rs",
-          "find": "Some(access) => access.0 & access_step::RECOVER != 0,",
-          "replace": "Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/access/bits.rs",
-          "function": "retires_pool",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_leaf_over_one_database_retires_a_pool": {
-      "defect": "A leaf that does not cover the cell retires a pool.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/access/bits.rs",
-          "find": "names_pool && whole_cell && signed.contains",
-          "replace": "names_pool && signed.contains"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/access/bits.rs",
-          "function": "retires_pool",
           "category": "postcondition not satisfied"
         }
       ]

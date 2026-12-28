@@ -1,8 +1,7 @@
 {
   "summary": "Production decisions in w31 c10 steps for the listed callers.",
   "caller_sources": [
-    "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
-    "rust/crates/trust/src/capability.rs"
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
   ],
   "flags": [
     "--edition",

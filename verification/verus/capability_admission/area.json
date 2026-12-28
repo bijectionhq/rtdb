@@ -14,7 +14,6 @@
     "proof::production::directory_admitted": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::authorize": "rust/crates/trust/src/authorization/decision.rs",
     "proof::production::advance": "rust/crates/trust/src/authorization/decision.rs",
-    "proof::production::root_live": "rust/crates/trust/src/authorization/decision.rs",
     "proof::laws::foreign_pool_refuses": "verification/verus/capability_admission/laws.rs",
     "proof::laws::missing_or_uncovered_birth_refuses": "verification/verus/capability_admission/laws.rs",
     "proof::laws::one_bit_of_a_compound_demand_is_insufficient": "verification/verus/capability_admission/laws.rs",
@@ -194,40 +193,6 @@
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "function": "advance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "use_superseded_root": {
-      "defect": "An otherwise live leaf uses a superseded root version.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "current == issued && expires_at > now",
-          "replace": "current >= issued && expires_at > now"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "root_live",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "use_at_expiry": {
-      "defect": "The leaf is still accepted at its exact expiry.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "find": "current == issued && expires_at > now",
-          "replace": "current == issued && expires_at >= now"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/authorization/decision.rs",
-          "function": "root_live",
           "category": "postcondition not satisfied"
         }
       ]

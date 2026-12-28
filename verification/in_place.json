@@ -102596,11 +102596,10 @@
         "rtdb_trust::access::bits::Access::from_bits": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::holds_lifecycle": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::union": "rust/crates/trust/src/access/bits.rs",
-        "rtdb_trust::access::bits::LeafRights::at_birth": "rust/crates/trust/src/access/bits.rs",
-        "rtdb_trust::access::bits::LeafRights::at_some_birth": "rust/crates/trust/src/access/bits.rs",
-        "rtdb_trust::access::bits::LeafRights::on": "rust/crates/trust/src/access/bits.rs",
-        "rtdb_trust::access::bits::LeafRights::retires_pool": "rust/crates/trust/src/access/bits.rs",
-        "rtdb_trust::access::bits::LeafRights::within_access": "rust/crates/trust/src/access/bits.rs",
+        "rtdb_trust::access::bits::RoleRights::at_birth": "rust/crates/trust/src/access/bits.rs",
+        "rtdb_trust::access::bits::RoleRights::at_some_birth": "rust/crates/trust/src/access/bits.rs",
+        "rtdb_trust::access::bits::RoleRights::on": "rust/crates/trust/src/access/bits.rs",
+        "rtdb_trust::access::bits::RoleRights::within_access": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access_step::admits": "rust/crates/trust/src/access_step.rs",
         "rtdb_trust::access_step::is_act": "rust/crates/trust/src/access_step.rs",
         "rtdb_trust::access_step::is_name_under": "rust/crates/trust/src/access_step.rs",
@@ -102616,13 +102615,12 @@
         "rtdb_trust::authorization::decision::export_admitted": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::authorization::decision::is_nonzero": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::authorization::decision::member_page_admitted": "rust/crates/trust/src/authorization/decision.rs",
-        "rtdb_trust::authorization::decision::root_live": "rust/crates/trust/src/authorization/decision.rs",
         "rtdb_trust::operator_step::OperatorEffect::is_write": "rust/crates/trust/src/operator_step.rs",
         "rtdb_trust::operator_step::is_live": "rust/crates/trust/src/operator_step.rs",
         "rtdb_trust::operator_step::permit_use": "rust/crates/trust/src/operator_step.rs",
         "rtdb_trust::principal::policy_step::deciding": "rust/crates/trust/src/principal/policy_step.rs",
         "rtdb_trust::principal::policy_step::is_root": "rust/crates/trust/src/principal/policy_step.rs",
-        "rtdb_trust::principal::principal_step::capability_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
+        "rtdb_trust::principal::principal_step::role_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::configured_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::key_range_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::label_entry_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
@@ -102632,7 +102630,6 @@
         "rtdb_trust::principal::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs",
         "rtdb_trust::principal::principal_w46_step::allows_table_read": "rust/crates/trust/src/principal/principal_w46_step.rs",
         "rtdb_trust::principal::principal_w46_step::has_table_role": "rust/crates/trust/src/principal/principal_w46_step.rs",
-        "rtdb_trust::rights::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
         "rtdb_trust::rights::set::Right::ordinal": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::bits": "rust/crates/trust/src/rights/set.rs",
         "rtdb_trust::rights::set::RightSet::contains": "rust/crates/trust/src/rights/set.rs",
@@ -102687,12 +102684,6 @@
           "find": "    !needs_export || (admits_copy_export && all_labels)\n}",
           "replace": "    !needs_export || admits_copy_export\n}"
         },
-        "grant_step_empty_needed_whole": {
-          "function": "rtdb_trust::rights::grant_step::grant",
-          "file": "rust/crates/trust/src/rights/grant_step.rs",
-          "find": "if needed != 0 && held & needed == needed {",
-          "replace": "if held & needed == needed {"
-        },
         "operator_step_expired_stands": {
           "function": "rtdb_trust::operator_step::is_live",
           "file": "rust/crates/trust/src/operator_step.rs",
@@ -102704,6 +102695,12 @@
           "file": "rust/crates/trust/src/principal/policy_step.rs",
           "find": "root_alone && matches!(str::cmp(user, root), Ordering::Equal)",
           "replace": "root_alone"
+        },
+        "rights_set_empty_needed_whole": {
+          "function": "rtdb_trust::rights::set::RightSet::grant",
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if !needed.is_empty() && needed.is_subset_of(self) {",
+          "replace": "if needed.is_subset_of(self) {"
         },
         "rights_set_duplicate_accepted": {
           "function": "rtdb_trust::rights::set::RightSet::from_distinct",

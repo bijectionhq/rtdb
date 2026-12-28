@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use vstd::prelude::*;
 
-use crate::{grant_step::Grant, policy_step::deciding, set::RightSet};
+use crate::{policy_step::deciding, set::{Grant, RightSet}};
 
 verus! {
 

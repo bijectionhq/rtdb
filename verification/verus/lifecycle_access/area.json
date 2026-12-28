@@ -2,7 +2,7 @@
   "summary": "Which access bit of an assigned chain admits which lifecycle verb. Suspend, ReadSuspension, Resume, Restore, Drop, RaiseFloor and Split each need a bit of their own, and a chain over exactly one database. No other right admits any of them, and a chain over the cell admits none. With Recover a chain over one database creates and forks it. That the Create names the id and the birth key of the chain is a source obligation of the shell lifecycle-receipts. The names that it binds begin with the id of its database, so two such chains never want one name. A chain over key ranges gets no lifecycle verb. A chain whose only right is to retire pools gets none either, whatever it covers.",
   "caller_sources": [
     "rust/crates/trust/src/access.rs",
-    "rust/crates/trust/src/capability.rs",
+    "rust/crates/trust/src/acl.rs",
     "rust/crates/trust/src/session.rs",
     "rust/crates/adapter-services/src/data/service.rs",
     "rust/crates/adapter-services/src/cell/lifecycle.rs",

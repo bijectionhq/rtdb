@@ -25,7 +25,7 @@
     "proof::auth_step::password_auth_route": "rust/crates/auth/src/auth_step.rs",
     "proof::principal_step::principal_allocation_bytes": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::principal_step::configured_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
-    "proof::principal_step::capability_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
+    "proof::principal_step::role_heap_bytes": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::auth_step::policy_digest_route": "rust/crates/auth/src/auth_step.rs",
     "proof::principal_step::key_range_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::principal_step::label_entry_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
@@ -275,8 +275,8 @@
         }
       ]
     },
-    "capability_heap_bytes_drops_overhead": {
-      "defect": "Capability heap charge drops fixed 256 overhead.",
+    "role_heap_bytes_drops_overhead": {
+      "defect": "Role heap charge drops fixed 256 overhead.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/principal/principal_step.rs",
@@ -287,7 +287,7 @@
       "expect": [
         {
           "file": "rust/crates/trust/src/principal/principal_step.rs",
-          "function": "capability_heap_bytes",
+          "function": "role_heap_bytes",
           "category": "postcondition not satisfied"
         }
       ]

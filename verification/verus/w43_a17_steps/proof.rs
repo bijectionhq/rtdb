@@ -46,14 +46,6 @@ pub mod key_bounds;
 #[path = "../../../rust/crates/value/src/key_range.rs"]
 pub mod key_range;
 
-#[path = "../../../rust/crates/trust/src/rights/grant_step.rs"]
-mod grant_step;
-#[path = "../../../rust/crates/trust/src/rights/set.rs"]
-mod set;
-#[path = "../../../rust/crates/trust/src/rights/write_step.rs"]
-mod write_step;
-mod rights { pub use crate::set::{Right, RightSet}; }
-
 
 mod laws;
 

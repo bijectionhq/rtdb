@@ -10,7 +10,6 @@
     "proof::policy_step::deciding": "rust/crates/trust/src/principal/policy_step.rs",
     "proof::policy_step::is_root": "rust/crates/trust/src/principal/policy_step.rs",
     "proof::set::RightSet::grant": "rust/crates/trust/src/rights/set.rs",
-    "proof::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
     "proof::text_lookup::under": "rust/crates/scalar/src/text_lookup.rs",
     "proof::laws::an_unnamed_database_is_refused": "verification/verus/configured_grant/laws.rs",
     "proof::laws::a_wider_default_does_not_add": "verification/verus/configured_grant/laws.rs"
@@ -71,14 +70,14 @@
       "defect": "A request that names no right is admitted, also for an account without any.",
       "mutate": [
         {
-          "file": "rust/crates/trust/src/rights/grant_step.rs",
-          "find": "    if needed != 0 && held & needed == needed {",
-          "replace": "    if held & needed == needed {"
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "if !needed.is_empty() && needed.is_subset_of(self) {",
+          "replace": "if needed.is_subset_of(self) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/trust/src/rights/grant_step.rs",
+          "file": "rust/crates/trust/src/rights/set.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }

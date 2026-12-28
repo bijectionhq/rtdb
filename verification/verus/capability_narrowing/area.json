@@ -1,7 +1,7 @@
 {
   "summary": "What a capability admits. A leaf admits no database, no key range and no target that some link above it does not admit, holds no right and no access bit that some link above it lacks, and ends no later than any of them. It ends at most five minutes after it is admitted. The leaf of a pool signer hangs on the root itself, covers one database and ends within thirty seconds. The laws are over a chain of any length. The shell keeps the signatures, the parent digest, the equal cell, root and version, and the comparison of the pools and of the label sets.",
   "caller_sources": [
-    "rust/crates/trust/src/capability.rs"
+    "rust/crates/trust/src/acl.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -336,12 +336,12 @@
       ]
     },
     "authority_kind_unhashed": {
-      "defect": "A capability and a configured grant of one id share a revocation.",
+      "defect": "A role and a configured grant of one id share a revocation.",
       "mutate": [
         {
           "file": "rust/crates/trust/src/actor/layout.rs",
-          "find": "Authority::Capability(id) => { input.tag(1); *id }",
-          "replace": "Authority::Capability(id) => { input.tag(0); *id }"
+          "find": "Authority::Role(id) => { input.tag(1); *id }",
+          "replace": "Authority::Role(id) => { input.tag(0); *id }"
         }
       ],
       "expect": [

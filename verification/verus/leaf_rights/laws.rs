@@ -1,12 +1,12 @@
 use vstd::prelude::*;
 
-use crate::bits::{Access, Asked, LeafRights};
+use crate::bits::{Access, Asked, RoleRights};
 use crate::rights::{Right, RightSet};
 
 verus! {
 
 /// What a leaf holds at any birth, and on whatever is asked without one, was signed for it, and it held it at some birth.
-fn no_question_adds_a_right(leaf: LeafRights, asked: Asked, erase: bool, export: bool, right: Right) {
+fn no_question_adds_a_right(leaf: RoleRights, asked: Asked, erase: bool, export: bool, right: Right) {
     let ever = leaf.at_some_birth().contains(right);
     let at_birth = leaf.at_birth(erase, export).contains(right);
     let on = leaf.on(asked).contains(right);
@@ -16,14 +16,14 @@ fn no_question_adds_a_right(leaf: LeafRights, asked: Asked, erase: bool, export:
 }
 
 /// A birth that extends nothing to the key of the chain gives what the chain has without naming any birth.
-fn a_birth_that_extends_nothing_is_no_birth(leaf: LeafRights, right: Right) {
+fn a_birth_that_extends_nothing_is_no_birth(leaf: RoleRights, right: Right) {
     let named = leaf.at_birth(false, false).contains(right);
     let unnamed = leaf.on(Asked::Other).contains(right);
     assert(named == unnamed);
 }
 
 /// Erase at one birth says nothing of Export there, and the other way round.
-fn the_extension_of_one_right_leaves_the_other(leaf: LeafRights)
+fn the_extension_of_one_right_leaves_the_other(leaf: RoleRights)
     requires leaf.gated.holds(Right::Erase), leaf.gated.holds(Right::Export),
 {
     let erase = leaf.at_birth(true, false).contains(Right::Export);
