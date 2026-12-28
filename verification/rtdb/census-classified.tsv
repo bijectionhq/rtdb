@@ -39243,7 +39243,6 @@ rust/crates/typed-model/src/model.rs	validate_primary_key	shell	Check the implic
 rust/crates/typed-model/src/model.rs	validate_secondary_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_total_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/model.rs	validate_vector_index	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
-rust/crates/typed-model/src/model.rs	vector_options_valid	shell	thin typed-model shell delegating validation, evolution and admission rules to model_step
 rust/crates/typed-model/src/owner_counter.rs	terms	shell	Projects a counter outcome to its delay and attempt or the byte length of its cause.
 rust/crates/typed-model/src/owner_counter.rs	valid	shell	Passes key, add or settlement fields and the configured width limit to counter admission.
 rust/crates/typed-model/src/owner_counter.rs	waits_within_bound	shell	Projects outcome terms and the current delay ceiling into wait_allowed.
@@ -39324,7 +39323,7 @@ rust/crates/typed-model/src/query.rs	check_row_projection	shell	thin query shell
 rust/crates/typed-model/src/query.rs	check_summary_or_scan	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	check_total_shape	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	check_unit_rows	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
-rust/crates/typed-model/src/query.rs	check_vector_shape	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
+rust/crates/typed-model/src/query.rs	check_vector_shape	shell	Pass the vector probe and recall bits to check_probe and answer_admission::valid_recall and check the named index and column.
 rust/crates/typed-model/src/query.rs	checked_within	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	copy	shell	thin query shell delegating pure projection/shape/group/count decisions to verified query_step
 rust/crates/typed-model/src/query.rs	count_non_null	shell	starts a running count of present values at zero

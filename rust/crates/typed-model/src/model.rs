@@ -916,7 +916,9 @@ impl TableDef {
 
     fn validate_vector_index(&self, column: &str, filter_fields: &[String], recall: Option<F64>, model: Option<&str>) -> bool {
         self.column_fits(column, is_vector_type) && self.ordered_columns_fit(filter_fields)
-            && vector_options_valid(recall, model)
+            && crate::query::answer_admission::vector_options_valid(
+                recall.map(|target| target.0.to_bits()), model.map(str::len),
+            )
     }
 
     fn validate_secondary_index(&self, kind: &IndexKind) -> bool {
@@ -1182,10 +1184,6 @@ fn is_spatial_type(ty: &ColumnType) -> bool {
     matches!(ty, ColumnType::Point | ColumnType::Geometry)
 }
 
-fn vector_options_valid(recall: Option<F64>, model: Option<&str>) -> bool {
-    recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0) && model.is_none_or(|m| !m.is_empty())
-}
-
 /// One limit covers all opaque keys attached to a version.
 pub fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
     model_step::row_unit_count_valid(units.len())
@@ -1194,6 +1192,20 @@ pub fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vector_options_require_a_nonempty_model_and_positive_recall_at_most_one() {
+        use crate::query::answer_admission::vector_options_valid;
+        assert!(vector_options_valid(None, None));
+        assert!(!vector_options_valid(None, Some(0)));
+        for recall in [f64::from_bits(1), 0.5, 1.0] {
+            assert!(vector_options_valid(Some(recall.to_bits()), Some(1)));
+            assert!(!vector_options_valid(Some(recall.to_bits()), Some(0)));
+        }
+        for recall in [-0.0, 0.0, -1.0, 1.0_f64.next_up(), f64::INFINITY, f64::NAN] {
+            assert!(!vector_options_valid(Some(recall.to_bits()), None));
+        }
+    }
 
     #[test]
     fn row_unit_limit_counts_distinct_keys_and_includes_the_last_slot() {

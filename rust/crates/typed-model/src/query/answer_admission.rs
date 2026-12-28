@@ -177,10 +177,28 @@ pub const fn admits_vector_route(
     }
 }
 
+/// The recall projection of the binary64 domain. Zero is an admissible distance for every recall.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == vector_domain_spec(recall, 0u64)))]
+pub(crate) fn valid_recall(recall: u64) -> bool {
+    recall != 0 && recall <= 0x3ff0_0000_0000_0000
+}
+
+/// A declared recall must be usable in a query and a declared model must have a name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((recall matches Some(bits) ==> vector_domain_spec(bits, 0u64)) && model_bytes != Some(0usize)),
+))]
+pub(crate) fn vector_options_valid(recall: Option<u64>, model_bytes: Option<usize>) -> bool {
+    let valid = match recall {
+        Some(bits) => valid_recall(bits),
+        None => true,
+    };
+    valid && !matches!(model_bytes, Some(0))
+}
+
 /// Recall is in (0, 1]. Cosine distance is in [0, 2], including both encodings of zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == vector_domain_spec(recall, bound)))]
 pub(super) fn vector_domain(recall: u64, bound: u64) -> bool {
-    recall != 0 && recall <= 0x3ff0_0000_0000_0000
+    valid_recall(recall)
         && (bound == 0x8000_0000_0000_0000 || bound <= 0x4000_0000_0000_0000)
 }
 

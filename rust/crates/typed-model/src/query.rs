@@ -634,7 +634,7 @@ impl Query {
             return Err(OTHER_SHAPE.into());
         };
         check_probe(vector.iter().map(|component| component.0))?;
-        if let Some(Nearness::Approximate { recall }) = near && !(recall.0 > 0.0 && recall.0 <= 1.0) {
+        if let Some(Nearness::Approximate { recall }) = near && !answer_admission::valid_recall(recall.0.to_bits()) {
             return Err("A vector recall target must lie in (0, 1]".into());
         }
         check_names(def, [(Use::Nearest(vector.len()), column.as_str())])

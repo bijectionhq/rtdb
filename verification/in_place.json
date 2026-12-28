@@ -130396,6 +130396,8 @@
         "rtdb_typed_model::query::answer_admission::valid_distance": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::vector_answers": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::vector_consistent": "rust/crates/typed-model/src/query/answer_admission.rs",
+        "rtdb_typed_model::query::answer_admission::valid_recall": "rust/crates/typed-model/src/query/answer_admission.rs",
+        "rtdb_typed_model::query::answer_admission::vector_options_valid": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::answer_admission::vector_domain": "rust/crates/typed-model/src/query/answer_admission.rs",
         "rtdb_typed_model::query::binding::a_digest_names_one_read": "rust/crates/typed-model/src/query/binding.rs",
         "rtdb_typed_model::query::binding::a_seal_names_one_page": "rust/crates/typed-model/src/query/binding.rs",
@@ -132914,6 +132916,18 @@
           "file": "rust/crates/typed-model/src/filter/valid.rs",
           "find": "Self::Present(instant) => Some(*instant),",
           "replace": "Self::Present(instant) => None,"
+        },
+        "vector_recall_rejects_full": {
+          "function": "rtdb_typed_model::query::answer_admission::valid_recall",
+          "file": "rust/crates/typed-model/src/query/answer_admission.rs",
+          "find": "recall != 0 && recall <= 0x3ff0_0000_0000_0000",
+          "replace": "recall != 0 && recall < 0x3ff0_0000_0000_0000"
+        },
+        "vector_model_allows_empty": {
+          "function": "rtdb_typed_model::query::answer_admission::vector_options_valid",
+          "file": "rust/crates/typed-model/src/query/answer_admission.rs",
+          "find": "valid && !matches!(model_bytes, Some(0))",
+          "replace": "valid"
         },
         "vector_bound_excludes_two": {
           "function": "rtdb_typed_model::query::answer_admission::vector_domain",
