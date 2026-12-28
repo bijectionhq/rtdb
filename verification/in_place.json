@@ -115876,8 +115876,6 @@
         "rtdb_unit_store::lineage::lineage_step::lost_record_confirmed": "rust/crates/unit-store/src/lineage/lineage_step.rs",
         "rtdb_unit_store::lineage::lineage_step::lost_record_probe": "rust/crates/unit-store/src/lineage/lineage_step.rs",
         "rtdb_unit_store::lineage::lineage_step::pin_edge_gate": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-        "rtdb_unit_store::lineage::lineage_step::recorded_fork_underway_visible": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-        "rtdb_unit_store::lineage::lineage_step::recorded_forks_incomplete": "rust/crates/unit-store/src/lineage/lineage_step.rs",
         "rtdb_unit_store::lineage::lineage_step::register_loss_detected": "rust/crates/unit-store/src/lineage/lineage_step.rs",
         "rtdb_unit_store::lineage::lineage_w29_step::asks_founder": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
         "rtdb_unit_store::lineage::lineage_w29_step::change_end": "rust/crates/unit-store/src/lineage/lineage_w29_step.rs",
@@ -116351,18 +116349,6 @@
           "file": "rust/crates/unit-store/src/unit_store_step.rs",
           "find": "PutSpace::UnitOrLease => PutSpaceAction::RejectInvalid,",
           "replace": "PutSpace::UnitOrLease => PutSpaceAction::PublishImmutable,"
-        },
-        "recorded_fork_underway_visible_shows_refused": {
-          "function": "rtdb_unit_store::lineage::lineage_step::recorded_fork_underway_visible",
-          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-          "find": "!already_recorded && !birth_refused\n}",
-          "replace": "!already_recorded\n}"
-        },
-        "recorded_forks_incomplete_fires_with_pending": {
-          "function": "rtdb_unit_store::lineage::lineage_step::recorded_forks_incomplete",
-          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-          "find": "!has_pending_edit && linked < live_children\n}",
-          "replace": "linked < live_children\n}"
         },
         "recovery_record_outcome_hides_error": {
           "function": "rtdb_unit_store::unit_store_step::recovery_record_outcome",

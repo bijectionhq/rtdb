@@ -431,22 +431,6 @@ pub fn closed_fork_edge_blocks(valid_uuid: bool, in_born: bool, child_unlinked: 
     !valid_uuid || (!in_born && !child_unlinked)
 }
 
-/// Whether `recorded_forks` must fail with `Busy` because listed children fell short of `live_children`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!has_pending_edit && linked < live_children),
-))]
-pub fn recorded_forks_incomplete(has_pending_edit: bool, linked: u64, live_children: u64) -> bool {
-    !has_pending_edit && linked < live_children
-}
-
-/// Whether a pending/edge child should be inserted as `None` in `recorded_forks`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!already_recorded && !birth_refused),
-))]
-pub fn recorded_fork_underway_visible(already_recorded: bool, birth_refused: bool) -> bool {
-    !already_recorded && !birth_refused
-}
-
 /// Outcome of `finish_child_edit` once `child_edit_run` returns.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

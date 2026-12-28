@@ -55,8 +55,6 @@
     "proof::lineage_step::register_loss_detected": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::lineage_step::closed_forks_gate": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::lineage_step::closed_fork_edge_blocks": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-    "proof::lineage_step::recorded_forks_incomplete": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-    "proof::lineage_step::recorded_fork_underway_visible": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::lineage_step::finish_edit_step": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::lineage_step::ended_parent_outcome": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::session_state_step::characteristics_needs_live_clock": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -865,40 +863,6 @@
         {
           "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "closed_fork_edge_blocks",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "recorded_forks_incomplete_fires_with_pending": {
-      "defect": "Recorded forks reports incomplete despite a pending child edit.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-          "find": "!has_pending_edit && linked < live_children\n}",
-          "replace": "linked < live_children\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-          "function": "recorded_forks_incomplete",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "recorded_fork_underway_visible_shows_refused": {
-      "defect": "Under-way fork list shows a child whose birth was refused.",
-      "mutate": [
-        {
-          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-          "find": "!already_recorded && !birth_refused\n}",
-          "replace": "!already_recorded\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
-          "function": "recorded_fork_underway_visible",
           "category": "postcondition not satisfied"
         }
       ]
