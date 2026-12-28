@@ -63,28 +63,28 @@ impl Frontier {
         }
     }
 
-    /// Custody can survive collection only with the same durable birth.
+    /// Retained lineage can survive collection only with the same durable birth.
     /// This decision conveys neither rows nor permission to replay a suffix.
     pub fn reconcile(
         self, prior: &SourceTip, ancestry: impl FnOnce(u64) -> Option<Digest>,
         closures: impl FnOnce() -> BTreeSet<Digest>,
     ) -> Result<BTreeSet<Digest>, ArchiveRefusal> {
-        self.admit_custody(prior, ancestry)?;
+        self.admit_lineage(prior, ancestry)?;
         Ok(Self::affected(prior, closures()))
     }
 
     /// Admit the same predecessor for a paged or full closure observation.
-    pub fn admit_custody(
+    pub fn admit_lineage(
         self, prior: &SourceTip, ancestry: impl FnOnce(u64) -> Option<Digest>,
     ) -> Result<(), ArchiveRefusal> {
         if !self.owns(prior) || !replication_w33_step::is_span(self.floor, self.head) {
             return Err(ArchiveRefusal::InvalidHistory);
         }
         let proved = ancestry(prior.position).map(|id| id == prior.ancestry);
-        match replication_w33_step::custody(proved, self.incarnation.is_some(), prior.position, self.floor) {
-            Custody::Forked => Err(ArchiveRefusal::InvalidHistory),
-            Custody::Unproved => Err(ArchiveRefusal::OutsideArchive),
-            Custody::Kept => Ok(()),
+        match replication_w33_step::retention(proved, self.incarnation.is_some(), prior.position, self.floor) {
+            Retention::Forked => Err(ArchiveRefusal::InvalidHistory),
+            Retention::Unproved => Err(ArchiveRefusal::OutsideArchive),
+            Retention::Kept => Ok(()),
         }
     }
 
@@ -111,7 +111,7 @@ impl Frontier {
     }
 }
 
-use replication_w33_step::{Advance, Custody, Stand};
+use replication_w33_step::{Advance, Retention, Stand};
 
 #[cfg(test)]
 mod tests {

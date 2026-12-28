@@ -1,7 +1,9 @@
 //! The adapter from Control's pool KEK requests to the key home that this node seals its segments with.
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
-use rtdb_keys::custody::PoolRotation;
+use rtdb_keys::custody::{LogPoolKeks, PoolRotation};
 use rtdb_cell_registers::pool_kek::{PoolKekAnswer, PoolKekRequest, PoolKeks};
 use rtdb_store::register::Pool;
 use rtdb_value::error::Result;
@@ -11,6 +13,12 @@ use rtdb_value::error::Result;
 pub trait PoolKeyGenerations: Send + Sync {
     async fn newest(&self, pool: &str) -> Result<u32>;
     async fn rotate(&self, pool: &str, from: u32) -> Result<PoolRotation>;
+}
+
+#[async_trait]
+impl PoolKeyGenerations for Arc<LogPoolKeks> {
+    async fn newest(&self, pool: &str) -> Result<u32> { LogPoolKeks::newest(self, pool).await }
+    async fn rotate(&self, pool: &str, from: u32) -> Result<PoolRotation> { LogPoolKeks::rotate(self, pool, from).await }
 }
 
 pub struct KeyHomePoolKeks<G>(pub G);

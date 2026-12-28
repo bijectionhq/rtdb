@@ -22,7 +22,6 @@ verus = [
     "rtdb-erase-ledger/verus",
     "rtdb-fold-core/verus",
     "rtdb-fold-persisted/verus",
-    "rtdb-format/verus",
     "rtdb-frame-evidence/verus",
     "rtdb-history/verus",
     "rtdb-keys/verus",
@@ -56,7 +55,6 @@ rtdb-erasure.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted = { workspace = true, features = ["parquet"] }
-rtdb-format.workspace = true
 rtdb-history.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
@@ -83,6 +81,7 @@ rtdb-adapter-feeds = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
+rtdb-format.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-writer = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }

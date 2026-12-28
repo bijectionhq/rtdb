@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Custody {
+pub(super) enum Retention {
     Kept,
     /// The history has another ancestry at the position.
     Forked,
@@ -46,11 +46,11 @@ pub(super) enum Advance {
 #[cfg(verus_keep_ghost)]
 verus! {
 /// The ancestry can be gone only below the floor, and then only a durable birth stands for it.
-pub(super) open spec fn custody_of(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {
+pub(super) open spec fn retention_of(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Retention {
     match proved {
-        Some(true) => Custody::Kept,
-        Some(false) => Custody::Forked,
-        None => if durable && position < floor { Custody::Kept } else { Custody::Unproved },
+        Some(true) => Retention::Kept,
+        Some(false) => Retention::Forked,
+        None => if durable && position < floor { Retention::Kept } else { Retention::Unproved },
     }
 }
 
@@ -98,12 +98,12 @@ pub(super) fn is_span(floor: u64, head: u64) -> bool {
 }
 
 /// Whether what was retained at `position` stays. `proved` compares the ancestry there, where the history still has it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == custody_of(proved, durable, position, floor)))]
-pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == retention_of(proved, durable, position, floor)))]
+pub(super) fn retention(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Retention {
     match proved {
-        Some(true) => Custody::Kept,
-        Some(false) => Custody::Forked,
-        None => if durable && position < floor { Custody::Kept } else { Custody::Unproved },
+        Some(true) => Retention::Kept,
+        Some(false) => Retention::Forked,
+        None => if durable && position < floor { Retention::Kept } else { Retention::Unproved },
     }
 }
 

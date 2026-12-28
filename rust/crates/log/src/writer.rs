@@ -6,16 +6,16 @@ use crate::{AppendBatch, CommitProof, LogCursor, MutationError, StorageRefusal, 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Generation {
     epoch: WriterEpoch,
-    token: [u8; 24],
+    id: [u8; 24],
 }
 
 impl Generation {
-    pub(crate) fn observed(epoch: u64, token: [u8; 24]) -> Self {
-        Self { epoch: WriterEpoch(epoch), token }
+    pub(crate) fn observed(epoch: u64, id: [u8; 24]) -> Self {
+        Self { epoch: WriterEpoch(epoch), id }
     }
 
     pub fn epoch(self) -> WriterEpoch { self.epoch }
-    pub fn bytes(self) -> [u8; 24] { self.token }
+    pub fn bytes(self) -> [u8; 24] { self.id }
 }
 
 #[derive(Clone, Debug)]

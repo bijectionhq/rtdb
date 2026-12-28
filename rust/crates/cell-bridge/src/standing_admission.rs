@@ -41,9 +41,8 @@ mod step;
 
 #[cfg(test)]
 mod tests {
-    use rtdb_cell_registers::standing::{ParkedCut, Quarantine, Service, StandingEvent, SuspensionId, SuspensionParty};
+    use rtdb_cell_registers::standing::{EvidenceDigest, ParkedCut, Quarantine, Service, StandingEvent, SuspensionId, SuspensionParty};
     use rtdb_domain::placement::{PoolId, Scope};
-    use rtdb_log::EvidenceDigest;
     use rtdb_store::register::{Cell, Pool};
     use rtdb_storage_encoding::coord::{Lsn, Version};
     use uuid::Uuid;

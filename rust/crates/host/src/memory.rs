@@ -30,7 +30,7 @@ use crate::providers::{
     Certification, ControlProviders, FollowerProviders, DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects,
     Providers, StorageMedia, WorkerProviders,
 };
-use crate::resources::{KeyHomeMedia, LogKeyMedia};
+use crate::resources::{KeyHomeMedia, NodeKeyHome};
 use crate::spec::{ControlSections, NodeSections, ProcessSpec, Role};
 
 /// The cell every process over memory media belongs to.
@@ -177,7 +177,7 @@ pub struct MemoryMedia {
     authority: Authority,
     keys: LocalKeyService,
     key_home: KeyHomeMedia,
-    log_keys: LogKeyMedia,
+    log_keys: MemoryLogKeys,
     #[cfg(feature = "sim")]
     kms_key: rtdb_keys::DataKey,
     /// RTDB's own two key buckets.
@@ -190,17 +190,66 @@ pub struct MemoryMedia {
     primary: Arc<dyn bijection_object_store::Bucket>,
 }
 
+/// In-memory log key-home assembly over the log's two key buckets and KMS.
+#[derive(Clone)]
+struct MemoryLogKeys {
+    domain: StorageDomain,
+    primary: Arc<dyn bijection_object_store::Bucket>,
+    secondary: Arc<rtdb_cell_custody::second_key_bucket::SecondKeyBucket>,
+    kms: Arc<rtdb_keys::custody::DomainKey>,
+    effects: Effects,
+    keks: Arc<tokio::sync::OnceCell<Arc<rtdb_keys::custody::LogPoolKeks>>>,
+}
+
+impl MemoryLogKeys {
+    fn new(
+        domain: StorageDomain,
+        primary: Arc<dyn bijection_object_store::Bucket>,
+        secondary: Arc<dyn bijection_object_store::Bucket>,
+        kms: Arc<rtdb_keys::custody::DomainKey>,
+        effects: &Effects,
+    ) -> Self {
+        let secondary = Arc::new(rtdb_cell_custody::second_key_bucket::SecondKeyBucket::new(
+            secondary, Arc::clone(effects.monotonic()),
+        ));
+        Self { domain, primary, secondary, kms, effects: effects.clone(), keks: Arc::default() }
+    }
+
+    async fn keks(&self) -> Result<&Arc<rtdb_keys::custody::LogPoolKeks>> {
+        self.keks.get_or_try_init(|| async {
+            let secondary = Arc::clone(&self.secondary) as Arc<dyn bijection_object_store::Bucket>;
+            rtdb_keys::custody::LogPoolKeks::open(
+                self.domain.as_str(),
+                Arc::clone(&self.primary),
+                secondary,
+                rtdb_keys::custody::SERVING_LOG,
+                self.kms.clone(),
+                rtdb_keys::keyrings::key_runtime(&self.effects),
+            ).await.map(Arc::new)
+        }).await
+    }
+
+    async fn pool_keks(&self) -> Result<Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks>> {
+        Ok(Arc::new(rtdb_cell_custody::pool_kek::key_home::KeyHomePoolKeks(Arc::clone(self.keks().await?))))
+    }
+
+    #[allow(dead_code)]
+    async fn node_home(&self) -> Result<NodeKeyHome> {
+        Ok(NodeKeyHome { repairs: self.keks().await?.repairs(), second: Arc::clone(&self.secondary) })
+    }
+}
+
 /// RTDB's key home over `own` and that of the log over `log`. No key lies in both, and one KMS key wraps for the two.
 fn key_homes(
     own: &[Arc<dyn bijection_object_store::Bucket>; 2], log: [Arc<dyn bijection_object_store::Bucket>; 2], kms_key: &rtdb_keys::DataKey, effects: &Effects,
-) -> Result<(KeyHomeMedia, LogKeyMedia)> {
+) -> Result<(KeyHomeMedia, MemoryLogKeys)> {
     let domain = StorageDomain::new(MEMORY_DOMAIN)?;
     let kms = rtdb_keys::memory::memory_kms(kms_key, effects.entropy().clone());
     let unstated = rtdb_keys::keyrings::HomeMedium::Unstated;
     let ([primary, secondary], [log_primary, log_secondary]) = (own.clone(), log);
     Ok((
-        KeyHomeMedia::new(domain.clone(), primary, secondary, unstated.clone(), kms.clone(), effects),
-        LogKeyMedia::new(domain, log_primary, log_secondary, unstated, kms, effects),
+        KeyHomeMedia::new(domain.clone(), primary, secondary, unstated, kms.clone(), effects),
+        MemoryLogKeys::new(domain, log_primary, log_secondary, kms, effects),
     ))
 }
 
@@ -517,7 +566,7 @@ impl MemoryMedia {
             due_keys,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
         };
-        let segment_keys = self.log_keys.segment_keys().await?;
+        let pool_keks = self.log_keys.pool_keks().await?;
         Ok(Providers::Node(NodeProviders {
             effects: self.effects.clone(),
             cloudwatch: None,
@@ -527,9 +576,7 @@ impl MemoryMedia {
             heads: self.heads.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
-            pool_keks: LogKeyMedia::pool_keks(Arc::clone(&segment_keys)),
-            segment_keys,
-            log_key_home: self.log_keys.node_home().await?,
+            pool_keks,
             domain,
             region_recovery: None,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
@@ -592,8 +639,6 @@ impl MemoryMedia {
             heads: self.heads.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
-            segment_keys: self.log_keys.segment_keys().await?,
-            log_key_home: self.log_keys.node_home().await?,
             storage,
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,

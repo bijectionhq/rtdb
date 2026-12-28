@@ -269,7 +269,7 @@ impl ClosurePage {
     }
 }
 
-/// A private custody request. A resumed observation targets the head by
+/// A private retention request. A resumed observation targets the head by
 /// default. A budget retry may explicitly ask for a smaller exact prefix.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -446,7 +446,7 @@ fn leads(prior: &SourceTip, tip: &SourceTip, turns: &[Turn]) -> bool {
     !turns.is_empty() && last == (tip.position, tip.timestamp_us)
 }
 
-/// A trusted installation may use the same release operation under either an
+/// A trusted site may use the same release operation under either an
 /// embedded answer guard or an authenticated hosted observation and host
 /// publication fence. Acquire current authority before invoking the callback.
 /// Keep the hold until synchronous copy-out or checkpoint publication
@@ -514,7 +514,7 @@ async fn admit_closures(db: &impl Capture, frontier: Frontier, prior: &SourceTip
     let ancestry = if step::is_retained(true, prior.position, frontier.floor) {
         db.ancestry(prior.position).await?
     } else { None };
-    frontier.admit_custody(prior, |_| ancestry)
+    frontier.admit_lineage(prior, |_| ancestry)
 }
 
 async fn reconciled(db: &impl Capture, frontier: Frontier, prior: &SourceTip) -> Result<Observation, Refusal> {

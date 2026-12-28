@@ -11,28 +11,33 @@ publish.workspace = true
 verify = true
 
 [features]
-founder = ["rtdb-cell-registers/founder"]
-writer = ["dep:rtdb-writer"]
+founder = ["dep:rtdb-cell-registers", "rtdb-cell-registers/founder"]
+writer = [
+    "dep:async-trait",
+    "dep:rtdb-cell-registers",
+    "dep:rtdb-domain",
+    "dep:rtdb-storage-encoding",
+    "dep:rtdb-tx-contract",
+    "dep:rtdb-writer",
+]
 verus = [
-    "rtdb-cell-registers/verus",
-    "rtdb-domain/verus",
-    "rtdb-log/verus",
+    "rtdb-cell-registers?/verus",
+    "rtdb-domain?/verus",
     "rtdb-store/verus",
-    "rtdb-tx-contract/verus",
-    "rtdb-storage-encoding/verus",
+    "rtdb-tx-contract?/verus",
+    "rtdb-storage-encoding?/verus",
     "rtdb-value/verus",
     "rtdb-writer?/verus",
 ]
 
 [dependencies]
-async-trait.workspace = true
-rtdb-cell-registers.workspace = true
-rtdb-domain.workspace = true
-rtdb-log.workspace = true
+async-trait = { workspace = true, optional = true }
+rtdb-cell-registers = { workspace = true, optional = true }
+rtdb-domain = { workspace = true, optional = true }
 rtdb-store.workspace = true
-rtdb-tx-contract.workspace = true
+rtdb-tx-contract = { workspace = true, optional = true }
 rtdb-unit-store.workspace = true
-rtdb-storage-encoding.workspace = true
+rtdb-storage-encoding = { workspace = true, optional = true }
 rtdb-value.workspace = true
 rtdb-writer = { workspace = true, optional = true }
 

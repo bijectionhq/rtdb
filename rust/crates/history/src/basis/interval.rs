@@ -297,7 +297,7 @@ impl RestoreLink {
         Some(time)
     }
 
-    /// Both online installation and checkpoint reopening check this edge. A floor at or above this marker stands above the one
+    /// Both online application and checkpoint reopening check this edge. A floor at or above this marker stands above the one
     /// before it too, so a reader going back over the chain may stop at the first marker below the floor.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures

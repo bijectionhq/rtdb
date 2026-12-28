@@ -78,11 +78,6 @@
       "expr": "rtdb_served_log_failing_seconds{job=\"rtdb\"} > 60"
     },
     {
-      "name": "RtdbWriterKeyStolen",
-      "group": "rtdb-node",
-      "expr": "increase(rtdb_writer_key_rival_batches_total{job=\"rtdb\"}[1h]) > 0"
-    },
-    {
       "name": "RtdbHostClockOff",
       "group": "rtdb-node",
       "expr": "max by (instance) (rtdb_host_wall_behind_seconds{job=\"rtdb\"}) > 0.5 or max by (instance) (rtdb_host_wall_ahead_seconds{job=\"rtdb\"}) > 0.5"
@@ -2119,10 +2114,10 @@
       "emitted": "rtdb_served_log_failing_seconds",
       "otlp_unit": "",
       "labels": {
-        "segment": []
+        "epoch": []
       },
       "sources": [
-        "rust/crates/cell-custody/src/logkeeper_logs/served_watch.rs"
+        "rust/crates/cell-custody/src/pools/served_watch.rs"
       ]
     },
     {
@@ -2327,16 +2322,6 @@
       },
       "sources": [
         "rust/crates/writer/src/incidents.rs"
-      ]
-    },
-    {
-      "name": "rtdb_writer_key_rival_batches_total",
-      "kind": "counter",
-      "emitted": "rtdb_writer_key_rival_batches_total",
-      "otlp_unit": "",
-      "labels": {},
-      "sources": [
-        "rust/crates/cell-custody/src/logkeeper_logs/writer_key.rs"
       ]
     },
     {

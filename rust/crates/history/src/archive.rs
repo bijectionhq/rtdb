@@ -119,7 +119,7 @@ pub enum Refusal {
     /// Fresh release authority could not be established. Retain the prior
     /// checkpoint. This carries no evidence of collection or invalidation.
     AuthorityUnavailable,
-    /// The installation revoked or does not admit the selected disclosure.
+    /// The site revoked or does not admit the selected disclosure.
     GrantRevoked,
     /// Writer tenure, selected head or erasure coverage changed.
     SourceChanged,
@@ -128,7 +128,7 @@ pub enum Refusal {
     /// Retired erasure pages are being looked up. Retry this same
     /// selection without advancing or discarding its predecessor.
     ClosurePending,
-    /// Reconcile the exact transfer before retrying. It may have left custody.
+    /// Reconcile the exact transfer before retrying. It may have left the source.
     PublicationUnknown,
     InvalidHistory,
     OutsideArchive,
@@ -430,7 +430,7 @@ pub struct SourceTip {
     pub incarnation: Option<[u8; 16]>,
     pub ancestry: Digest,
     /// Units that contributed to this derivation, including removed images.
-    /// Always private to the custody owner.
+    /// Always private to the retention owner.
     pub dependencies: std::collections::BTreeSet<Digest>,
     pub relations: Vec<Relation>,
     pub position: u64,

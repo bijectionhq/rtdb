@@ -3,7 +3,7 @@
 use crate::gate_step::{Lease, may_stand};
 use crate::head_evidence_w33_step::bound_as;
 use crate::merge_w33_step::{parts_erases, predecessors};
-use crate::replication_w33_step::{Advance, advanced, custody_of, requested, stands};
+use crate::replication_w33_step::{Advance, advanced, requested, retention_of, stands};
 use crate::routes_w33_step::rests_at;
 use crate::simulation_step::published;
 use vstd::prelude::*;
@@ -35,17 +35,17 @@ proof fn a_sound_request_goes_on(position: u64, through: u64, head: u64, floor: 
 {
 }
 
-/// A predecessor whose rows can still be opened keeps custody by its ancestry alone, never by its birth.
+/// A predecessor whose rows can still be opened keeps retention by its ancestry alone, never by its birth.
 proof fn a_held_predecessor_needs_its_ancestry(durable: bool, position: u64, floor: u64)
     requires stands(true, true, position, floor) is Held,
-    ensures custody_of(None, durable, position, floor) is Unproved,
+    ensures retention_of(None, durable, position, floor) is Unproved,
 {
 }
 
-/// A durable reader whose prefix was collected keeps custody, although he gets no rows.
+/// A durable reader whose prefix was collected keeps retention, although he gets no rows.
 proof fn custody_outlives_the_rows(position: u64, floor: u64)
     requires stands(true, true, position, floor) is Collected,
-    ensures custody_of(None, true, position, floor) is Kept,
+    ensures retention_of(None, true, position, floor) is Kept,
 {
 }
 

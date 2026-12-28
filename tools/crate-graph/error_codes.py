@@ -57,6 +57,8 @@ VOCABULARY = {
         'the custody of keys'),
     'rtdb-lang': (('rtdb-eval', 'rtdb-plan', 'rtdb-query', 'rtdb-query-operators', 'rtdb-sql', 'rtdb-xtql'),
         'the functions, casts and types of the query languages'),
+    'rtdb-log': (('rtdb-reclaim-ledger', 'rtdb-served'),
+        'the log-busy and declared-loss refusals of the scoped log boundary'),
     'rtdb-net': (('rtdb-identity',),
         'the dial that a member handshake makes'),
     'rtdb-plan': (('rtdb-eval', 'rtdb-query', 'rtdb-sql', 'rtdb-xtql'),
@@ -75,8 +77,6 @@ VOCABULARY = {
         'the values, names and encodings that every crate above holds'),
     'rtdb-writer-index': (('rtdb-writer',),
         'the staging stock whose exhaustion suspends publication'),
-    'rtdb-writer-retention': (('rtdb-writer',),
-        'the missing root that recovery classifies when following a genesis'),
 }
 
 READ = re.compile(r'(?<![A-Za-z0-9_:])(?:::\s*)?(rtdb_[a-z0-9_]+)\s*::\s*(?:[a-z][a-z0-9_]*\s*::\s*)*(errors\b|\{)')

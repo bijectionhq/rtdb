@@ -61,7 +61,7 @@ WRAPPED = {
     (OPEN, ".versioning"): (1, "OPEN_STORE"),
     ("rust/crates/deploy/src/providers/key_home.rs", "S3Objects::new"): (1, "History and the buckets of both key homes"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", "S3Objects::new"): (1, "the key buckets, for BucketKeyService"),
-    ("rust/crates/deploy/src/providers/registers.rs", "S3Objects::new"): (1, "RTDB's and Logkeeper's registers buckets, whose table is iam.rs"),
+    ("rust/crates/deploy/src/providers/keepers.rs", "S3Objects::new"): (1, "Logkeeper's registers bucket, whose table is iam.rs"),
     ("rust/crates/deploy/src/providers/head_look.rs", "S3Objects::new"): (1, "Logkeeper's registers bucket, whose table is iam.rs"),
     ("rust/crates/deploy/src/providers/key_home.rs", ".versioning"): (1, "OPEN_HOME"),
     ("rust/crates/deploy/src/providers/key_home/companion.rs", ".versioning"): (1, "OPEN_KEYS"),

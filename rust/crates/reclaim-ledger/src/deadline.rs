@@ -56,7 +56,7 @@ impl Deadline {
     pub const fn as_micros(self) -> i64 { self.0.0 }
 
     fn overflow() -> Anomaly {
-        Anomaly::from_code(rtdb_log::errors::DEADLINE_OVERFLOW, "The lease exceeds the timestamp range")
+        Anomaly::from_code(crate::errors::DEADLINE_OVERFLOW, "The lease exceeds the timestamp range")
     }
 
     pub fn after_key_lease(now: Observation) -> Result<Self> {

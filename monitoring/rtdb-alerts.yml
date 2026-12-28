@@ -86,13 +86,7 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: The served log of node {{ $labels.rtdb_node_id }} (served segment {{ $labels.segment }}) takes no record, so reads of an open segment fail on every database that this node writes, and a write there can answer that its outcome is unknown. If no other node reports it, the node hands its databases over and ends itself within minutes. If it does not, stop the ECS task whose ID is the node ID. If several do, bring their keepers or the head register back and stop none. See monitoring/README.adoc
-      - alert: RtdbWriterKeyStolen
-        expr: increase(rtdb_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
-        labels:
-          severity: critical
-        annotations:
-          summary: Two different batches of one segment carry the signature of the same writer key, so the key is in other hands
+          summary: The served log of node {{ $labels.rtdb_node_id }} (served epoch {{ $labels.epoch }}) takes no record, so reads of an open epoch fail on every database that this node writes, and a write there can answer that its outcome is unknown. If no other node reports it, the node hands its databases over and ends itself within minutes. If it does not, stop the ECS task whose ID is the node ID. If several do, bring their keepers or the head register back and stop none. See monitoring/README.adoc
       - alert: RtdbHostClockOff
         # 0.5 s is the bound that every host relies on when it ends a certificate (HOST_WALL_BEHIND). The measure holds only
         # what no slow round and no allowed keeper error explains, so any value above the bound is a wrong clock.

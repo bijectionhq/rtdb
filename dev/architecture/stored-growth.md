@@ -90,7 +90,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/erase-retirement-head` | overwritten | Highest certified retirement position | One per issuer | Advances as entries retire and survives their removal |
 | `register/erase-unproven` | stays | Final evidence that an ended issuer’s erase cannot be proved | One per issuer and erase position after giving up the receipt | Never |
 | `register/masking-mark` | overwritten | Acknowledged erase position and entry count | One per database in a domain | Closed at the end of the database and retained to distinguish a lost ledger from an empty one |
-| `register/terminal` | deleted | Historical decision ending a log | One per ended database | After proven disposal |
+| `register/database-standing` | overwritten | Per-database lifecycle decisions (service, suspension, quarantine, retirement) | One per database | Never; transitions to ended standing on disposal |
 | `register/terminal-seal` | deleted | Evidence of a terminal seal | Decision to end a database | At disposal. The selected one stays. |
 | `register/ended-database` | stays | End of a database | One per disposed database | Never, so that an owner who asks years later learns it |
 | `register/unborn-birth` | stays | A birth that ended before its database was born | One per such birth | Never |
@@ -115,7 +115,6 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/terminal-principal-revocation` | stays | Final revocation of a principal | One per revoked principal | Never |
 | `register/restore-time-fence` | deleted | Lower bound of a census read | One per database | At disposal |
 | `register/parked-seal` | deleted | Newest parked end | One per database, written at each park | At disposal |
-| `register/pool-segment-hold` | deleted | Segments that a moved database left behind | Move between pools | `PoolHolds` in the pool that the database left, every 30 seconds, once Logkeeper has no segment of the database on record that this pool wrote |
 | `register/grant-roots` | overwritten | Grant roots | One per cell | Never |
 | `register/authority-cut` | overwritten | Authority cut and its closure | One per cell | Never |
 | `register/founder-authority` | overwritten | Authority of a founder family | One per family | Never |

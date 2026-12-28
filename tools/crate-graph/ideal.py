@@ -344,48 +344,8 @@ LOGKEEPER_PORTS = {
 }
 # Band 1 edges outside the designated ports, frozen by dependency kind. Remove each as its owner cuts over.
 LOGKEEPER_BAND_ONE = {
-    ('dev', 'rtdb-adapter-services'): {
-        'logkeeper', 'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto',
-        'logkeeper-testkit',
-    },
-    ('dev', 'rtdb-cell'): {'logkeeper', 'logkeeper-testkit'},
-    ('dev', 'rtdb-cell-custody'): {'logkeeper-segment-keys', 'logkeeper-testkit'},
-    ('dev', 'rtdb-dr-recovery'): {'logkeeper-proto', 'logkeeper-testkit'},
-    ('dev', 'rtdb-embedded'): {'logkeeper-contract', 'logkeeper-proto'},
-    ('dev', 'rtdb-erasure'): {'logkeeper-contract', 'logkeeper-proto', 'logkeeper-testkit'},
-    ('dev', 'rtdb-fold-persisted'): {'logkeeper-contract', 'logkeeper-proto', 'logkeeper-testkit'},
-    ('dev', 'rtdb-host'): {'logkeeper-law', 'logkeeper-primitives', 'logkeeper-testkit'},
-    ('dev', 'rtdb-identity'): {'logkeeper-net'},
-    ('dev', 'rtdb-log'): {
-        'logkeeper-keeper', 'logkeeper-net', 'logkeeper-objects', 'logkeeper-objects-fs',
-        'logkeeper-testkit',
-    },
-    ('dev', 'rtdb-record-payload'): {'logkeeper-contract', 'logkeeper-proto'},
-    ('dev', 'rtdb-served'): {'logkeeper-testkit'},
-    ('dev', 'rtdb-tx'): {'logkeeper-contract', 'logkeeper-proto'},
-    ('dev', 'rtdb-writer'): {'logkeeper', 'logkeeper-primitives', 'logkeeper-testkit'},
-    ('normal', 'rtdb-cell'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
-    ('normal', 'rtdb-cell-custody'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto'},
-    ('normal', 'rtdb-cell-registers'): {'logkeeper-contract'},
-    ('normal', 'rtdb-deploy'): {'logkeeper', 'logkeeper-contract', 'logkeeper-net', 'logkeeper-pki', 'logkeeper-proto'},
-    ('normal', 'rtdb-domain'): {'logkeeper-law'},
-    ('normal', 'rtdb-dr-recovery'): {'logkeeper-contract'},
-    ('normal', 'rtdb-engine-memory'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-segment-keys'},
-    ('normal', 'rtdb-frame-evidence'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
-    ('normal', 'rtdb-head-look'): {'logkeeper-proto'},
-    ('normal', 'rtdb-host'): {'logkeeper', 'logkeeper-contract', 'logkeeper-proto', 'logkeeper-segment-keys'},
-    ('normal', 'rtdb-iam'): {'logkeeper-contract', 'logkeeper-proto'},
-    ('normal', 'rtdb-identity'): {'logkeeper-contract', 'logkeeper-pki'},
-    ('normal', 'rtdb-keys'): {'logkeeper-primitives'},
-    ('normal', 'rtdb-local-log'): {'logkeeper-contract', 'logkeeper-durable', 'logkeeper-primitives', 'logkeeper-proto'},
-    ('normal', 'rtdb-log'): {
-        'logkeeper-contract', 'logkeeper-keeper', 'logkeeper-law', 'logkeeper-net',
-        'logkeeper-objects', 'logkeeper-objects-fs', 'logkeeper-primitives', 'logkeeper-proto',
-        'logkeeper-testkit',
-    },
-    ('normal', 'rtdb-reclaim-ledger'): {'logkeeper-contract', 'logkeeper-primitives', 'logkeeper-proto'},
-    ('normal', 'rtdb-seal-history'): {'logkeeper-contract'},
-    ('normal', 'rtdb-served'): {'logkeeper-contract', 'logkeeper-law', 'logkeeper-proto'},
+    ('dev', 'rtdb-writer'): {'logkeeper', 'logkeeper-testkit'},
+    ('normal', 'rtdb-deploy'): {'logkeeper'},
 }
 # The documented list concerns the log contract. Key custody has one owner across all bands.
 LOG_CONTRACT_QUARANTINE = {

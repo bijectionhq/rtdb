@@ -37132,7 +37132,7 @@ rust/crates/typed-model/src/query_witness.rs	open	shell	thin recorded-answer she
 rust/crates/typed-model/src/query_witness.rs	reads	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified query_witness_step
 rust/crates/typed-model/src/query_witness.rs	recordable_page	shell	forwards query membership and aggregate pagination to holds
 rust/crates/typed-model/src/query_witness.rs	recorded_erasure	shell	Returns the cut and erasure evidence from the same decoded answer, propagating decoding errors.
-rust/crates/history/src/replication.rs	admit_custody	shell	obtains ancestry for an owned span and maps the custody verdict to the archive refusal
+rust/crates/history/src/replication.rs	admit_lineage	shell	obtains ancestry for an owned span and maps the retention verdict to the archive refusal
 rust/crates/history/src/replication.rs	advanced	shell	maps the answer of replication_w33_step::advance
 rust/crates/history/src/replication.rs	affected	shell	intersects the closed units with those of the predecessor
 rust/crates/history/src/replication.rs	owns	shell	compares the names; replication_w33_step::owns decides
@@ -37140,7 +37140,7 @@ rust/crates/history/src/replication.rs	plan	shell	opens the predecessor between 
 rust/crates/history/src/replication.rs	reconcile	shell	asks for the ancestry; owns, is_span and custody decide
 rust/crates/history/src/replication.rs	stand	shell	compares neighbouring relations; is_request, names_relations and stand decide
 rust/crates/history/src/replication/observation.rs	admit	shell	sorts the relations; within and names_relations decide
-rust/crates/history/src/replication/observation.rs	admit_closures	shell	is_retained decides whether the ancestry is read; Frontier::admit_custody decides over it
+rust/crates/history/src/replication/observation.rs	admit_closures	shell	is_retained decides whether the ancestry is read; Frontier::admit_lineage decides over it
 rust/crates/history/src/replication/observation.rs	answers	shell	hands each plan to is_at, is_collected, is_short_of or changes
 rust/crates/history/src/replication/observation.rs	answers_page	shell	is_reached decides over the basis; compares the commitment and the units
 rust/crates/history/src/replication/observation.rs	baseline_tracking	shell	reads the catalog and each relation at the head, and refuses a unit that is closed

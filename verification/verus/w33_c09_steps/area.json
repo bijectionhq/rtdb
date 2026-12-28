@@ -18,7 +18,7 @@
     "proof::simulation_step::is_published": "rust/crates/local-log/src/simulation/simulation_step.rs",
     "proof::replication_w33_step::owns": "rust/crates/history/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::is_span": "rust/crates/history/src/replication/replication_w33_step.rs",
-    "proof::replication_w33_step::custody": "rust/crates/history/src/replication/replication_w33_step.rs",
+    "proof::replication_w33_step::retention": "rust/crates/history/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::is_request": "rust/crates/history/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::names_relations": "rust/crates/history/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::stand": "rust/crates/history/src/replication/replication_w33_step.rs",
@@ -101,18 +101,18 @@
       ]
     },
     "w33_c09_replication_custody": {
-      "defect": "Keeps custody without an ancestry that the retained history should have.",
+      "defect": "Keeps retention without an ancestry that the retained history should have.",
       "mutate": [
         {
           "file": "rust/crates/history/src/replication/replication_w33_step.rs",
-          "find": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable && position < floor {",
-          "replace": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable {"
+          "find": "pub(super) fn retention(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Retention {\n    match proved {\n        Some(true) => Retention::Kept,\n        Some(false) => Retention::Forked,\n        None => if durable && position < floor {",
+          "replace": "pub(super) fn retention(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Retention {\n    match proved {\n        Some(true) => Retention::Kept,\n        Some(false) => Retention::Forked,\n        None => if durable {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/history/src/replication/replication_w33_step.rs",
-          "function": "custody",
+          "function": "retention",
           "category": "postcondition not satisfied"
         }
       ]

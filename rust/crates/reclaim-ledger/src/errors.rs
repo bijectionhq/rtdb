@@ -2,6 +2,8 @@ use rtdb_value::error::public;
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, Kind, UnsupportedKind};
 
 pub const COLLECTION_KEY: Code = Code::new("rtdb/collection-key", Kind::Fault(FaultKind::Internal));
+/// A lease deadline exceeds the timestamp range.
+pub const DEADLINE_OVERFLOW: Code = Code::new("rtdb/lease-deadline-overflow", Kind::Fault(FaultKind::Internal));
 pub const DISPOSAL_TOMBSTONE: Code = Code::new("rtdb/disposal-tombstone", Kind::Fault(FaultKind::Internal));
 pub const RETIREMENT_FORMAT: Code = Code::new("rtdb/retirement-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const RETIREMENT_RECORD: Code = Code::new("rtdb/retirement-record", Kind::Fault(FaultKind::Internal));

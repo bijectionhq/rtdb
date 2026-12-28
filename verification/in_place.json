@@ -65027,7 +65027,7 @@
         "rtdb_history::replication::observation::observation_w40_step::is_page": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
         "rtdb_history::replication::observation::observation_w40_step::is_reached": "rust/crates/history/src/replication/observation/observation_w40_step.rs",
         "rtdb_history::replication::replication_w33_step::advance": "rust/crates/history/src/replication/replication_w33_step.rs",
-        "rtdb_history::replication::replication_w33_step::custody": "rust/crates/history/src/replication/replication_w33_step.rs",
+        "rtdb_history::replication::replication_w33_step::retention": "rust/crates/history/src/replication/replication_w33_step.rs",
         "rtdb_history::replication::replication_w33_step::is_request": "rust/crates/history/src/replication/replication_w33_step.rs",
         "rtdb_history::replication::replication_w33_step::is_span": "rust/crates/history/src/replication/replication_w33_step.rs",
         "rtdb_history::replication::replication_w33_step::names_relations": "rust/crates/history/src/replication/replication_w33_step.rs",
@@ -66556,11 +66556,11 @@
           "defect": "Calls a reader below the head current."
         },
         "w33_c09_replication_custody": {
-          "function": "rtdb_history::replication::replication_w33_step::custody",
+          "function": "rtdb_history::replication::replication_w33_step::retention",
           "file": "rust/crates/history/src/replication/replication_w33_step.rs",
-          "find": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable && position < floor {",
-          "replace": "pub(super) fn custody(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Custody {\n    match proved {\n        Some(true) => Custody::Kept,\n        Some(false) => Custody::Forked,\n        None => if durable {",
-          "defect": "Keeps custody without an ancestry that the retained history should have."
+          "find": "pub(super) fn retention(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Retention {\n    match proved {\n        Some(true) => Retention::Kept,\n        Some(false) => Retention::Forked,\n        None => if durable && position < floor {",
+          "replace": "pub(super) fn retention(proved: Option<bool>, durable: bool, position: u64, floor: u64) -> Retention {\n    match proved {\n        Some(true) => Retention::Kept,\n        Some(false) => Retention::Forked,\n        None => if durable {",
+          "defect": "Keeps retention without an ancestry that the retained history should have."
         },
         "w33_c09_replication_is_request": {
           "function": "rtdb_history::replication::replication_w33_step::is_request",

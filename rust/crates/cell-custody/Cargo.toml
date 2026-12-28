@@ -15,7 +15,6 @@ keeper = ["dep:rtdb-identity"]
 verus = ["bijection-object-store/verus",
     "rtdb-pool-feed/verus",
     "bijection-effects/verus",
-    "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-membership/verus",
     "rtdb-cell-registers/verus",
@@ -24,7 +23,6 @@ verus = ["bijection-object-store/verus",
     "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-fold-persisted/verus",
-    "rtdb-frame-evidence/verus",
     "rtdb-identity?/verus",
     "rtdb-log/verus",
     "rtdb-store/verus",
@@ -41,7 +39,6 @@ bytes.workspace = true
 futures.workspace = true
 bijection-effects.workspace = true
 parking_lot.workspace = true
-rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-catalog.workspace = true
 rtdb-cell-membership.workspace = true
@@ -51,7 +48,6 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-erase-ledger.workspace = true
 rtdb-erasure.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-frame-evidence.workspace = true
 rtdb-identity = { workspace = true, optional = true, features = ["issuance"] }
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-log.workspace = true

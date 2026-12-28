@@ -394,7 +394,10 @@ impl StagedIndex {
         use sha2::{Digest, Sha256};
 
         let encoded = serde_json::to_vec(&(table, self)).map_err(|error| {
-            rtdb_value::error::Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, error.to_string())
+            rtdb_value::error::Anomaly::from_code(
+                rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal).code(),
+                error.to_string(),
+            )
         })?;
         let stamp = Sha256::new_with_prefix(b"rtdb.index-activation/v1\0").chain_update(encoded).finalize().into();
         Ok(IndexActivation {

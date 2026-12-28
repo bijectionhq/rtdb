@@ -631,7 +631,9 @@ impl Cell {
         if let Some(lifetime) = options.segment_lifetime { config.segment_lifetime = lifetime; }
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let kept_keys = self.log_keys().await?;
-        let pool_keks = rtdb_host::LogKeyMedia::pool_keks(Arc::clone(&kept_keys));
+        let pool_keks: Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks> = Arc::new(
+            rtdb_cell_custody::pool_kek::key_home::KeyHomePoolKeks(SegmentKeyGenerations(Arc::clone(&kept_keys))),
+        );
         let segment_keys = Arc::new(CreatedKeys {
             home: kept_keys,
             created: Arc::clone(&self.created_keys),
@@ -985,10 +987,11 @@ impl Cell {
     }
 
     async fn log_keys(&self) -> Result<Arc<logkeeper_segment_keys::SegmentKeys>> {
-        rtdb_host::LogKeyMedia::new(
-            rtdb_domain::storage_domain::StorageDomain::new(DOMAIN)?, self.bucket("primary"), self.bucket("secondary"),
-            rtdb_keys::keyrings::HomeMedium::LocalFiles, self.kms()?, &rtdb_effects::system::effects(),
-        ).segment_keys().await
+        let home = logkeeper_segment_keys::SegmentKeyHome::open(
+            DOMAIN, self.bucket("primary"), self.bucket("secondary"),
+            rtdb_keys::custody::SERVING_LOG, rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects()),
+        ).await.map_err(|error| rtdb_keys::keyrings::custody_error("log key home", error))?;
+        Ok(Arc::new(logkeeper_segment_keys::SegmentKeys::new(home, self.kms()?)))
     }
 
     async fn key_home(&self) -> Result<(Arc<rtdb_keys::keyrings::PublicationKeyHome>, Arc<rtdb_keys::custody::DomainKey>)> {
@@ -1065,6 +1068,19 @@ type SegmentKeyCreation = (SegmentId, [u8; 32]);
 struct CreatedKeys {
     home: Arc<logkeeper_segment_keys::SegmentKeys>,
     created: Arc<std::sync::Mutex<Vec<SegmentKeyCreation>>>,
+}
+
+struct SegmentKeyGenerations(Arc<logkeeper_segment_keys::SegmentKeys>);
+
+#[async_trait::async_trait]
+impl rtdb_cell_custody::pool_kek::key_home::PoolKeyGenerations for SegmentKeyGenerations {
+    async fn newest(&self, pool: &str) -> Result<u32> {
+        self.0.group_kek_generation(pool).await.map_err(|error| rtdb_keys::keyrings::custody_error(pool, error))
+    }
+
+    async fn rotate(&self, pool: &str, from: u32) -> Result<rtdb_keys::custody::PoolRotation> {
+        self.0.rotate_group_kek(pool, from).await.map(Into::into).map_err(|error| rtdb_keys::keyrings::custody_error(pool, error))
+    }
 }
 
 impl SegmentKeys for CreatedKeys {

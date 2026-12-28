@@ -71,6 +71,51 @@ pub const SERVING_LOG: keyhome::ReplicaPolicy = keyhome::ReplicaPolicy::Deferred
 #[cfg(feature = "test-support")]
 pub const MIRRORED_LOG: keyhome::ReplicaPolicy = keyhome::ReplicaPolicy::Synchronous;
 
+struct LogKekNames;
+
+impl keyhome::KeyNames for LogKekNames {
+    const CONTEXT: &'static [u8] = b"rtdb/keyhome/log-pool-kek/v1\0";
+    const LEASE: std::time::Duration = crate::keyrings::L_KEY;
+    const WATCH: std::time::Duration = crate::keyrings::KEY_WATCH;
+    type Id = ();
+
+    fn path(&self, (): ()) -> String { String::new() }
+    fn binding(&self, (): ()) -> Vec<u8> { Vec::new() }
+}
+
+/// The pool KEK generations kept in a storage domain's log key home.
+pub struct LogPoolKeks {
+    keys: keyhome::GroupKeys<LogKekNames>,
+}
+
+impl LogPoolKeks {
+    pub async fn open(
+        domain: &str,
+        primary: Arc<dyn bijection_object_store::Bucket>,
+        secondary: Arc<dyn bijection_object_store::Bucket>,
+        policy: keyhome::ReplicaPolicy,
+        kms: Arc<DomainKey>,
+        runtime: keyhome::KeyRuntime,
+    ) -> Result<Self> {
+        let reserved = keyhome::KeyHome::open_reserving(domain, primary, secondary, policy, runtime, "log")
+            .await
+            .map_err(|error| custody_error("log key home", error))?;
+        Ok(Self { keys: keyhome::GroupKeys::new(reserved, kms, LogKekNames) })
+    }
+
+    pub fn repairs(&self) -> Arc<dyn RepairStats> {
+        self.keys.home().clone()
+    }
+
+    pub async fn newest(&self, pool: &str) -> Result<u32> {
+        self.keys.group_kek_generation(pool).await.map_err(|error| custody_error(pool, error))
+    }
+
+    pub async fn rotate(&self, pool: &str, from: u32) -> Result<PoolRotation> {
+        self.keys.rotate_group_kek(pool, from).await.map(Into::into).map_err(|error| custody_error(pool, error))
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum PoolRotation {
     Replaced { by: u32 },
