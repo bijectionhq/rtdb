@@ -13073,3 +13073,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - tidy(read): remove reverse dependencies on submission decoding (unverified)
   Exercise recorded-answer guards in conformance and hosted versus embedded reads.
   Confirm the Arrow answer charge paths and remaining w26_c12_steps controls.
+
+- `refactor(storage-encoding): move request_limit and shown_sum out of typed-model` (unverified — implementation-only session):
+  `cargo test --locked -p rtdb-storage-encoding -p rtdb-typed-model -p rtdb-query -p rtdb-adapter-api -p rtdb-adapter-services`
+  and Verus areas `request_limit` and `shown_sum`, plus `python3 tools/crate-graph/check.py`.

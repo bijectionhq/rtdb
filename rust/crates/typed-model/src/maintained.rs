@@ -19,7 +19,7 @@ pub use top_k::RankedIndexVersion;
 
 use maintained_w45_step::Live;
 use rtdb_schema::model::{F64, Value};
-use crate::shown_sum::{self, Exact, Shown};
+use rtdb_storage_encoding::shown_sum::{self, Exact, Shown};
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

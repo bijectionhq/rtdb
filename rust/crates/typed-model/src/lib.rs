@@ -34,8 +34,6 @@ pub mod query;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod seek;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod shown_sum;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod total_rule;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -51,8 +49,6 @@ pub mod submit;
 pub mod summary_witness;
 pub mod interest;
 pub mod instant;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod request_limit;
 pub mod workspace;
 
 pub mod changes;

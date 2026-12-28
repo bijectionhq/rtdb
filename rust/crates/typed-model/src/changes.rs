@@ -9,7 +9,8 @@ use rtdb_value::timestamp::Timestamp;
 
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_index::derive::{Edit, Timeline};
-use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}};
+use rtdb_storage_encoding::request_limit::request_limit;
+use crate::{filter::ValidSelect, interest::{ChangeProjection, Selection}};
 use rtdb_schema::model::{Row, TableDef, TableName, ValidTime, Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

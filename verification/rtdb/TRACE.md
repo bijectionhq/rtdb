@@ -1562,7 +1562,7 @@ The table says what is registered. A run record says what passed.
 | [`replica_turn`](../verus/replica_turn/area.json) | 6 | 5 | `rust/crates/database/src/replica/follow_step.rs` |
 | [`reply_inputs`](../verus/reply_inputs/area.json) | 24 | 20 | `rust/crates/domain/src/retry_identity/ledger.rs`, `rust/crates/domain/src/retry_identity/receipt.rs`, `rust/crates/domain/src/tenant/layout.rs`, `rust/crates/frame-evidence/src/frame_header/plain_commitment.rs`, `rust/crates/history/src/identity/audience/layout.rs`, `rust/crates/storage-encoding/src/domain_hash.rs`, `rust/crates/trust/src/actor/layout.rs`, `rust/crates/value/src/framing.rs` |
 | [`request_charge`](../verus/request_charge/area.json) | 4 | 2 | `rust/crates/adapter-services/src/protocol/charge/size_step.rs` |
-| [`request_limit`](../verus/request_limit/area.json) | 17 | 10 | `rust/crates/typed-model/src/request_limit.rs` |
+| [`request_limit`](../verus/request_limit/area.json) | 17 | 10 | `rust/crates/storage-encoding/src/request_limit.rs` |
 | [`requirement_step`](../verus/requirement_step/area.json) | 5 | 3 | `rust/crates/adapter-services/src/protocol/requirement_step.rs` |
 | [`reservation_book`](../verus/reservation_book/area.json) | 37 | 48 | `rust/crates/tx/src/reservation/book.rs` |
 | [`reservation_grants`](../verus/reservation_grants/area.json) | 11 | 5 | `rust/crates/fold-persisted/src/history/reservation/grants.rs` |
@@ -1707,7 +1707,7 @@ The table says what is registered. A run record says what passed.
 | [`shown_fragments`](../verus/shown_fragments/area.json) | 13 | 14 | `rust/crates/fold-core/src/temporal/shown_step.rs` |
 | [`shown_rows`](../verus/shown_rows/area.json) | 10 | 9 | `rust/crates/typed-model/src/maintained/shown.rs` |
 | [`shown_run`](../verus/shown_run/area.json) | 5 | 10 | `rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs` |
-| [`shown_sum`](../verus/shown_sum/area.json) | 5 | 6 | `rust/crates/typed-model/src/shown_sum.rs` |
+| [`shown_sum`](../verus/shown_sum/area.json) | 5 | 6 | `rust/crates/storage-encoding/src/shown_sum.rs` |
 | [`signed_envelope`](../verus/signed_envelope/area.json) | 10 | 7 | `rust/crates/crypto/src/envelope_step.rs` |
 | [`signed_header`](../verus/signed_header/area.json) | 72 | 69 | `rust/crates/frame-evidence/src/frame_header/coordinates.rs`, `rust/crates/frame-evidence/src/frame_header/decision_kind.rs`, `rust/crates/frame-evidence/src/frame_header/header.rs`, `rust/crates/frame-evidence/src/frame_header/line_place.rs`, `rust/crates/frame-evidence/src/frame_header/local.rs`, `rust/crates/history/src/identity/birth.rs` |
 | [`sim_values`](../verus/sim_values/area.json) | 36 | 54 | `rust/crates/sim/src/clock/step.rs`, `rust/crates/sim/src/faults.rs`, `rust/crates/sim/src/link.rs`, `rust/crates/sim/src/trace.rs` |

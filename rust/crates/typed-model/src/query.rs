@@ -6,7 +6,8 @@
 use rtdb_schema::model::ColumnRules;
 use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use rtdb_storage_encoding::exact_sum::{ExactSum, LinearSum, Total};
-use crate::{ordered_merge::position::Ties, shown_sum::{self, Exact, Shown}, summary_witness::SummaryWitness, workspace};
+use rtdb_storage_encoding::shown_sum::{self, Exact, Shown};
+use crate::{ordered_merge::position::Ties, summary_witness::SummaryWitness, workspace};
 use rtdb_budget::admission::Admission;
 
 use rtdb_index::total::TotalFrame;
@@ -378,7 +379,7 @@ pub fn beyond_ceiling(distance: F64, within: Option<F64>) -> bool {
 }
 
 /// The row limit a zero or oversized request selects.
-pub fn effective_limit(limit: u32) -> usize { crate::request_limit::request_limit(limit, ANSWER_ROWS) }
+pub fn effective_limit(limit: u32) -> usize { rtdb_storage_encoding::request_limit::request_limit(limit, ANSWER_ROWS) }
 
 const ANSWER_ROWS: usize = MAX_ANSWER_ROWS as usize;
 

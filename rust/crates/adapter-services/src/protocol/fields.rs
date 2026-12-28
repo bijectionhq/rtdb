@@ -50,11 +50,11 @@ pub(crate) fn require_pair(first: bool, bound: Bound, second: bool, message: &'s
     require(shape_step::pair(first, bound, second), message)
 }
 
-/// A request's page size, admitted by the verified `rtdb_typed_model::request_limit::admitted_limit` (Lean
+/// A request's page size, admitted by the verified `rtdb_storage_encoding::request_limit::admitted_limit` (Lean
 /// `RTDB.Read.Changes.admittedLimit`): zero takes `fallback`, a size within `most` is exact, and a size past `most`
 /// is refused with a page-size limit refusal.
 pub(crate) fn admit_page_limit(requested: u32, fallback: usize, most: u32, message: &'static str) -> Result<usize, Status> {
-    rtdb_typed_model::request_limit::admitted_limit(requested, fallback, most as usize)
+    rtdb_storage_encoding::request_limit::admitted_limit(requested, fallback, most as usize)
         .ok_or_else(|| limit_exceeded_status(proto::refusal::LimitKind::PageSize, Some(u64::from(most)), message))
 }
 

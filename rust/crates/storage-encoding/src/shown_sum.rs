@@ -22,7 +22,7 @@ pub enum Exact {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Shown {
+pub enum Shown {
     Null,
     Integer(i64),
     Double(u64),
@@ -31,7 +31,7 @@ pub(crate) enum Shown {
 #[cfg(verus_keep_ghost)]
 verus! {
 /// Whether the answer's type holds the sum.
-pub(crate) open spec fn holds(sum: Exact) -> bool {
+pub open spec fn holds(sum: Exact) -> bool {
     match sum {
         Exact::Empty => true,
         Exact::Integer(total) => i64::MIN <= total && total <= i64::MAX,
@@ -39,7 +39,7 @@ pub(crate) open spec fn holds(sum: Exact) -> bool {
     }
 }
 
-pub(crate) open spec fn fresh_of(sum: Exact) -> Shown {
+pub open spec fn fresh_of(sum: Exact) -> Shown {
     match sum {
         Exact::Empty => Shown::Null,
         Exact::Integer(total) => if holds(sum) { Shown::Integer(total as i64) } else { Shown::Null },
@@ -62,7 +62,7 @@ fn held(sum: Exact) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh_of(sum)))]
-pub(crate) fn fresh(sum: Exact) -> Shown {
+pub fn fresh(sum: Exact) -> Shown {
     match sum {
         Exact::Empty => Shown::Null,
         Exact::Integer(total) => if held(sum) { Shown::Integer(total as i64) } else { Shown::Null },
@@ -76,4 +76,4 @@ pub(crate) fn fresh(sum: Exact) -> Shown {
         out is Some <==> holds(sum),
         out is Some ==> out->0 == fresh_of(sum),
 ))]
-pub(crate) fn live(sum: Exact) -> Option<Shown> { if held(sum) { Some(fresh(sum)) } else { None } }
+pub fn live(sum: Exact) -> Option<Shown> { if held(sum) { Some(fresh(sum)) } else { None } }

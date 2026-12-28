@@ -359,7 +359,7 @@ impl RankOrder {
         let most = ranked_step::ranked_order_max_hits(
             matches!(self, Self::Spatial), MAX_ANSWER_ROWS as usize, MAX_RANKED_HITS,
         );
-        crate::request_limit::request_limit(requested, most)
+        rtdb_storage_encoding::request_limit::request_limit(requested, most)
     }
 
     pub fn compare_positions(self, left: &RankedPosition, right: &RankedPosition) -> Ordering {

@@ -1438,7 +1438,7 @@ fn nearest_right_page(
         return Err(invalid_predicate("A correlated nearest read's right side answers a ranked page"));
     };
     let exceeded = || rtdb_typed_model::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes));
-    if !rtdb_typed_model::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), per) {
+    if !rtdb_storage_encoding::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), per) {
         return Err(exceeded());
     }
     bytes.ranked_page(&page);

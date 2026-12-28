@@ -5674,7 +5674,7 @@ rust/crates/typed-model/src/read/series_step.rs	rust/crates/typed-model	kernel+t
 rust/crates/history/src/replication/observation/observation_step.rs	rust/crates/typed-model	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w34_c03_steps
 rust/crates/history/src/replication/observation/observation_w40_step.rs	rust/crates/typed-model	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	w40_c05_steps
 rust/crates/history/src/replication/replication_w33_step.rs	rust/crates/typed-model	kernel	13	9	0	0	0	0	0	0	0	4	9	0	w33_c09_steps
-rust/crates/typed-model/src/request_limit.rs	rust/crates/typed-model	kernel+test	8	4	0	0	0	0	0	0	4	0	4	0	request_limit
+rust/crates/storage-encoding/src/request_limit.rs	rust/crates/typed-model	kernel+test	8	4	0	0	0	0	0	0	4	0	4	0	request_limit
 rust/crates/tx/src/reservation.rs	rust/crates/tx	kernel+test	34	0	0	3	0	1	0	14	14	2	0	0	-
 rust/crates/tx/src/reservation/book.rs	rust/crates/tx	kernel	37	34	0	1	0	0	0	0	0	2	34	0	reservation_book
 rust/crates/tx/src/reservation/named.rs	rust/crates/tx	kernel	1	1	0	0	0	0	0	0	0	0	1	0	widened_turn
@@ -5693,7 +5693,7 @@ rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs	rust/crates
 rust/crates/typed-model/src/series_query/series_query_w40_step.rs	rust/crates/typed-model	kernel	12	10	0	0	0	0	0	0	0	2	10	0	w39_c07_steps;w40_c02_steps
 rust/crates/typed-model/src/series_resample.rs	rust/crates/typed-model	kernel+test	28	0	0	2	0	0	0	11	15	0	0	0	-
 rust/crates/typed-model/src/series_resample_step.rs	rust/crates/typed-model	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w24_c19_steps
-rust/crates/typed-model/src/shown_sum.rs	rust/crates/typed-model	kernel	5	0	3	0	0	0	0	0	0	2	3	0	-
+rust/crates/storage-encoding/src/shown_sum.rs	rust/crates/typed-model	kernel	5	0	3	0	0	0	0	0	0	2	3	0	-
 rust/crates/typed-model/src/submit/columnar.rs	rust/crates/typed-model	kernel+test	58	0	0	3	0	0	0	51	4	0	0	0	-
 rust/crates/typed-model/src/submit/columnar/columnar_step.rs	rust/crates/typed-model	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w15_c08_steps
 rust/crates/typed-model/src/submit/columnar/live_items.rs	rust/crates/typed-model	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
