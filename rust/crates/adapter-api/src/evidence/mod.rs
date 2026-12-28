@@ -28,6 +28,7 @@ pub mod read_selection;
 pub mod reply;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_step;
+pub(crate) use reply_step::same_database;
 pub mod request;
 pub mod recovery_certificate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

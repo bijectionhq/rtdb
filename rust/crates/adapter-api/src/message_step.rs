@@ -16,6 +16,12 @@ pub(crate) open spec fn capped(count: int) -> u64 {
 }
 }
 
+/// The wire count covers exactly the guards that accompany the submission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == guards@.len()))]
+pub(crate) fn guard_count<G>(guards: &[G]) -> u64 {
+    guards.len() as u64
+}
+
 /// The entries of a message after one more of its lists.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == capped(entries + list), out >= entries,

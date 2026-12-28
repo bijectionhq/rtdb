@@ -50,7 +50,7 @@ pub mod v1 {
 
         impl SubmitRequest {
             /// The sender states this count after adding the last guard.
-            pub fn held_conditions(&self) -> u64 { self.guards.len() as u64 }
+            pub fn held_conditions(&self) -> u64 { crate::message_step::guard_count(&self.guards) }
         }
 
         impl HistoryWindow {

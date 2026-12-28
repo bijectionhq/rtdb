@@ -5,7 +5,7 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (named@ == database@)))]
-pub(super) fn same_database(named: &[u8], database: &[u8; 16]) -> bool {
+pub(crate) fn same_database(named: &[u8], database: &[u8; 16]) -> bool {
     let same = named == database.as_slice();
     #[cfg(verus_keep_ghost)]
     proof! { if same { assert(named@ =~= database@); } }

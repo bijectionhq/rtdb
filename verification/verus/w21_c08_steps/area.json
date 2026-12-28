@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/reply.rs",
     "rust/crates/adapter-api/src/evidence/cut.rs",
+    "rust/crates/adapter-api/src/typed/submit_stream.rs",
     "rust/crates/adapter-feeds/src/scope_filter.rs",
     "rust/crates/index-witness/src/footprint.rs",
     "rust/crates/typed-engine/src/ordered_merge.rs",

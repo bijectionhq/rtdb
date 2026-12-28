@@ -7,6 +7,7 @@ use rtdb_typed_model::submit::decision::RefusalClass;
 use rtdb_value::coord::{DatabaseId, SpeculativeGeneration};
 use rtdb_wire::status::Status;
 
+use crate::evidence::same_database;
 use super::{proto, recorded_refusal_class, speculative_generation, submit_stream_step as step};
 use proto::{Reason, submit_reply::Outcome};
 
@@ -42,13 +43,11 @@ pub struct Exchange {
 impl Exchange {
     pub fn new(request: &proto::SubmitRequest, floor: Option<u64>) -> Result<Self, Status> {
         let database = DatabaseId(request.database_id.as_ref().try_into().map_err(|_| super::invalid("invalid submit database"))?);
-        if database.0 == [0; 16] { return Err(super::invalid("missing submit database")); }
+        if same_database(&database.0, &[0; 16]) { return Err(super::invalid("missing submit database")); }
         let generation = request.basis_generation.as_ref().map(speculative_generation).transpose()?;
         let (not_before, before) = proto::HistoryWindow::limits(request.within.as_ref()).map_err(crate::status::field_refused)?;
         Ok(Self { database, floor, generation, not_before, before })
     }
-
-    fn is_own(&self, database: &[u8]) -> bool { database == self.database.0.as_slice() }
 
     /// The position and the generation that a progress notice announces, if it may come now.
     fn notice(
@@ -67,7 +66,7 @@ impl Exchange {
     pub fn receipt(self, receipt: crate::v1::BatchReceipt, mut progress: impl FnMut(u64, SpeculativeGeneration)) -> Result<Terminal, Failure> {
         let publication = receipt.publication.as_ref().map(|notice| self.notice(None, false, notice)).transpose()?;
         let reply = receipt.terminal.ok_or(Failure::Malformed)?;
-        if !self.is_own(&reply.database_id) { return Err(Failure::Malformed); }
+        if !same_database(&reply.database_id, &self.database.0) { return Err(Failure::Malformed); }
         let outcome = reply.outcome.as_ref().ok_or(Failure::Malformed)?;
         if !fits::fields_fit(reply.refusal_evidence.is_some(), matches!(outcome, Outcome::Refusal(_))) {
             return Err(Failure::Malformed);
@@ -83,7 +82,9 @@ impl Exchange {
         if let Outcome::Refusal(refusal) = outcome { return self.refusal(refusal, announced, evidence); }
         let cut = settled_cut(outcome, announced).ok_or(Failure::Malformed)?;
         let position = cut.position.ok_or(Failure::Malformed)?;
-        if !self.is_own(&cut.database_id) || !step::terminal_consistent(announced, Some(position)) { return Err(Failure::Malformed); }
+        if !same_database(&cut.database_id, &self.database.0) || !step::terminal_consistent(announced, Some(position)) {
+            return Err(Failure::Malformed);
+        }
         // A no-op fence reports the head, which may be genesis. A real decision
         // has a positive position and a time. An unsigned erased answer omits time.
         if !fits::cut_fits(is_decision(outcome), position, cut.time_micros.is_some()) { return Err(Failure::Malformed); }
@@ -108,7 +109,7 @@ impl Exchange {
         let class = recorded_refusal_class(reason).ok_or(Failure::Malformed)?;
         let bound = fits::is_bound(refusal.appended_nothing, self.class_fits(class, cut.time_micros), is_complete(proof));
         let position = cut.position.ok_or(Failure::Malformed)?;
-        if !step::recorded_cut(self.is_own(&cut.database_id), position, cut.time_micros.is_some(), definite, bound) {
+        if !step::recorded_cut(same_database(&cut.database_id, &self.database.0), position, cut.time_micros.is_some(), definite, bound) {
             return Err(Failure::Malformed);
         }
         Ok(())
@@ -212,7 +213,10 @@ mod tests {
         }));
         let missing = SubmitReply { refusal_evidence: None, ..late(8) };
         let other = SubmitReply { database_id: vec![9; 16].into(), ..late(8) };
-        for terminal in [None, Some(missing), Some(validation), Some(late(9)), Some(other)] {
+        let mut short_cut = late(8);
+        let Some(Outcome::Refusal(detail)) = &mut short_cut.outcome else { panic!("expected a refusal") };
+        detail.recorded_cut.as_mut().unwrap().database_id = vec![3; 15].into();
+        for terminal in [None, Some(missing), Some(validation), Some(late(9)), Some(other), Some(short_cut)] {
             let (noticed, result) = read(Some(progress(8)), terminal);
             assert!(noticed.is_empty());
             assert!(matches!(result, Err(Failure::Malformed)));

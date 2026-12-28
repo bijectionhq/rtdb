@@ -6,6 +6,8 @@
     "rust/crates/sql-syntax/src/lexer.rs",
     "rust/crates/adapter-api/src/lib.rs",
     "rust/crates/adapter-api/src/status.rs",
+    "rust/crates/adapter-api/src/typed/submit.rs",
+    "rust/crates/adapter-api/src/typed/submit_stream.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/fold-persisted/src/census.rs",
     "rust/crates/query-operators/src/keys/equality.rs",
@@ -58,6 +60,7 @@
     "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::message_step::guard_count": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::effect_tag": "rust/crates/adapter-api/src/message_step.rs",
@@ -767,6 +770,23 @@
         {
           "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
           "function": "unread_effect_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w17_c05_guard_count": {
+      "defect": "Counts only the first guard of a submission.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "guards.len() as u64",
+          "replace": "if guards.is_empty() { 0 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "function": "guard_count",
           "category": "postcondition not satisfied"
         }
       ]

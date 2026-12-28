@@ -437,6 +437,14 @@ mod tests {
     }
 
     #[test]
+    fn held_conditions_counts_every_guard_independently_of_the_declared_count() {
+        let mut request = proto::SubmitRequest { conditions: 1, ..Default::default() };
+        assert_eq!(request.held_conditions(), 0);
+        request.guards = vec![proto::Guard::default(); 2];
+        assert_eq!(request.held_conditions(), 2);
+    }
+
+    #[test]
     fn a_submit_recipe_leaves_its_framing_on_the_larger_envelope() {
         let request = proto::SubmitRequest {
             guards: vec![proto::Guard {

@@ -314,7 +314,6 @@ rust/crates/adapter-api/src/founder.rs	founder	shell	Reads the requested founder
 rust/crates/adapter-api/src/lib.rs	counted	shell	states what `entries` answers
 rust/crates/adapter-api/src/lib.rs	entries	shell	folds the length of each list by `with_list`
 rust/crates/adapter-api/src/lib.rs	from	shell	one variant for each variant of its argument, by its own name
-rust/crates/adapter-api/src/lib.rs	held_conditions	shell	hands the lengths of its three lists to `conditions`
 rust/crates/adapter-api/src/lib.rs	limits	shell	Requires the window and passes each named end from carried::window to limit_of in wire order.
 rust/crates/adapter-api/src/lib.rs	named_database	shell	gives the id of the one variant that holds one
 rust/crates/adapter-api/src/lib.rs	new	shell	a refusal without a recorded cut
@@ -890,7 +889,7 @@ rust/crates/adapter-api/src/typed/submit.rs	row_id	shell	copies the address of a
 rust/crates/adapter-api/src/typed/submit.rs	row_op	shell	maps each row operation to its wire kind
 rust/crates/adapter-api/src/typed/submit.rs	struct_type_of	shell	asks column_type_of about each member; declared_identifier decides each name
 rust/crates/adapter-api/src/typed/submit.rs	submit_for_incarnation	shell	puts the incarnation in its field
-rust/crates/adapter-api/src/typed/submit.rs	submit_to_wire	shell	certified: same_log decides; assembles the parts of the request
+rust/crates/adapter-api/src/typed/submit.rs	submit_to_wire	shell	Assembles the request after binding and same_log check the log and lineage, and states guard_count for the encoded guards.
 rust/crates/adapter-api/src/typed/submit.rs	table_op	shell	maps each definition operation to its wire kind
 rust/crates/adapter-api/src/typed/submit.rs	unique_to_wire	shell	copies a unique condition to the wire
 rust/crates/adapter-api/src/typed/submit.rs	unsent	shell	words why a mutation has no wire form; mutation_to_wire says which have none
@@ -924,13 +923,12 @@ rust/crates/adapter-api/src/typed/submit_stream.rs	class_fits	shell	is_early and
 rust/crates/adapter-api/src/typed/submit_stream.rs	erased_cut	shell	erased_fits decides over the parts of an erased answer
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_complete	shell	proves_refusal decides over the evidence
 rust/crates/adapter-api/src/typed/submit_stream.rs	is_decision	shell	says for each outcome whether it is a decision, by its digest for an applied one
-rust/crates/adapter-api/src/typed/submit_stream.rs	is_own	shell	compares the bytes of a database id
-rust/crates/adapter-api/src/typed/submit_stream.rs	new	shell	reads the database, the generation and the window of a request, and refuses the database zero
+rust/crates/adapter-api/src/typed/submit_stream.rs	new	shell	Reads the database, generation and window, rejecting the zero database with same_database.
 rust/crates/adapter-api/src/typed/submit_stream.rs	notice	shell	reads the generation; progress_decision decides
-rust/crates/adapter-api/src/typed/submit_stream.rs	receipt	shell	Feeds the publication to notice and the database and outcome to is_own, fields_fit and terminal before delivering progress.
+rust/crates/adapter-api/src/typed/submit_stream.rs	receipt	shell	Passes the publication to notice and the reply to same_database, fields_fit and terminal before delivering progress.
 rust/crates/adapter-api/src/typed/submit_stream.rs	refusal	shell	Decodes the reason and status_effect, projects publication and cut into refusal_follows and passes the evidence to is_bound and recorded_cut.
 rust/crates/adapter-api/src/typed/submit_stream.rs	settled_cut	shell	can_validate and applied_fits decide which answer has a cut; hands an erased one on
-rust/crates/adapter-api/src/typed/submit_stream.rs	terminal	shell	hands a refusal on; terminal_consistent and cut_fits decide over the cut
+rust/crates/adapter-api/src/typed/submit_stream.rs	terminal	shell	Routes refusals separately and checks other cuts with same_database, terminal_consistent and cut_fits.
 rust/crates/adapter-api/src/typed/table_versions.rs	cut_from_wire	shell	told reads the named cut and cut_time validates its timestamp, then maps the typed refusal to tonic
 rust/crates/adapter-api/src/typed/table_versions.rs	cut_to_wire	shell	Copies the database and explicit position and delegates presence of the timestamp to write_cut_time
 rust/crates/adapter-api/src/typed/table_versions.rs	entry_refused	shell	words the two refusals of table_versions_w41_step
