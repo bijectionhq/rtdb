@@ -80,7 +80,7 @@ fn a_cloud_document_names_its_media_and_its_node() {
     let ProcessSpec { role: Role::Node(sections), .. } = node.spec(&config.deployment, UNIX_EPOCH).unwrap() else {
         panic!("expected Role::Node");
     };
-    assert_eq!(sections.limits, CellLimits::from_quiet_ms(10_000, 1 << 30, 1 << 20), "q is the keepers' own");
+    assert_eq!(sections.limits, LogLimits { quota_bytes: 1 << 30, max_record_bytes: 1 << 20 });
     assert_eq!(sections.drain_within, Duration::from_secs(80));
     assert!(sections.configuration.grpc.as_ref().unwrap().flight_sql.is_some());
     assert_eq!(sections.peer, "[::]:3001".parse().unwrap());
@@ -434,25 +434,6 @@ fn a_cell_process_configuration_refuses_ipv4_listeners_and_advertisements() {
     ] {
         assert_eq!(ResolvedConfig::decode(&local(process)).unwrap_err().code, code);
     }
-}
-
-#[test]
-fn a_node_reads_logkeepers_scale_unless_its_section_names_another() {
-    let node = |extra: &str| {
-        let config = ResolvedConfig::decode(&local(&LOCAL_NODE.replace("maxRecordBytes: 64", &format!("maxRecordBytes: 64{extra}")))).unwrap();
-        let Process::Node(node) = config.process else { panic!("a node") };
-        node.scale()
-    };
-    assert_eq!(node("").unwrap(), Scale::default());
-    assert_eq!(
-        node(", nodeBuckets: 2, pipelineDepth: 64").unwrap(),
-        Scale { node_buckets: NonZeroUsize::new(2).unwrap(), pipeline_depth: NonZeroUsize::new(64), ..Scale::default() },
-    );
-    assert_eq!(node(", nodeBuckets: 0").unwrap_err().code, crate::errors::INVALID_CONFIG, "a node reads at least one leaf per zone");
-    assert_eq!(node(", pipelineDepth: 0").unwrap_err().code, crate::errors::INVALID_CONFIG, "a writer keeps at least one append in flight");
-    assert_eq!(node("").unwrap().burst_capacity.get(), 64);
-    assert_eq!(node(", burstCapacity: 192").unwrap().burst_capacity.get(), 192);
-    assert_eq!(node(", burstCapacity: 0").unwrap_err().code, crate::errors::INVALID_CONFIG);
 }
 
 #[test]

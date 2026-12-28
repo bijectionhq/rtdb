@@ -202,11 +202,12 @@ impl ControlFamily {
             | Self::TerminalPrincipalRevocation | Self::AuthorityCut | Self::FounderTrust | Self::PoolSigner
             | Self::StoreAdmission | Self::EndedDatabase | Self::UnbornBirth
             | Self::PoolKekOrder | Self::PoolClockPolicy | Self::ServedLog | Self::ServedExit
-            | Self::ServedLogGivenUp | Self::DatabaseStanding => 1,
+            | Self::ServedLogGivenUp => 1,
             Self::RoutePoolClosure | Self::RoutePoolReference | Self::Name | Self::TerminalSealEvidence
-            | Self::QuarantineEvidence | Self::MembershipSummary | Self::Receipt | Self::ParkedSeal
-            | Self::ReservationLimits | Self::RegionImport => 2,
-            Self::GenesisDatabase | Self::Member | Self::ReceiptSweep | Self::FounderAuthority => 3,
+            | Self::QuarantineEvidence | Self::MembershipSummary | Self::Receipt
+            | Self::ReservationLimits | Self::RegionImport | Self::DatabaseStanding => 2,
+            Self::GenesisDatabase | Self::Member | Self::ReceiptSweep | Self::FounderAuthority
+            | Self::ParkedSeal => 3,
             Self::RouteJournal | Self::PrincipalReceiptBirthFloor => 4,
             Self::LifecycleRetry => 5,
             Self::Route | Self::RouteJournalBounds | Self::PrincipalReceiptBirth => 6,
@@ -399,7 +400,7 @@ impl ControlFamily {
                 GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "receipt-sweep", 3,
             ),
             Self::RestoreTimeFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "restore-time-fence", 1),
-            Self::DatabaseStanding => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "database-standing", 1),
+            Self::DatabaseStanding => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "database-standing", 2),
             Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 3),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),

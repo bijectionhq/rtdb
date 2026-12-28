@@ -65,17 +65,6 @@ pub(super) fn chosen<T>(given: Option<T>, standing: T) -> T {
     }
 }
 
-/// Whether the document sets a count to zero, which it may not. An absent count is not zero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (count == Some(0usize)),
-))]
-pub(super) fn names_zero(count: Option<usize>) -> bool {
-    match count {
-        Some(count) => count == 0,
-        None => false,
-    }
-}
-
 /// Whether a process may listen at an address.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == stays_local(local, loopback),

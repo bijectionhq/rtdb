@@ -189,7 +189,6 @@ fn sim_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) ->
             allocation_limit_bytes: NODE_ALLOCATION,
             memory,
             limits: cell.limits(),
-            scale: rtdb_log::keeper::Scale::default(),
             peer: "127.0.0.1:0".parse().unwrap(),
             client: "127.0.0.1:0".parse().unwrap(),
             local: None,

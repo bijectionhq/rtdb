@@ -35937,7 +35937,6 @@
         "rtdb_deploy::config::config_step::local_stand": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::may_advertise": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::may_listen": "rust/crates/deploy/src/config/config_step.rs",
-        "rtdb_deploy::config::config_step::names_zero": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::part_names_probe": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::pgwire_stand": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::short_drain": "rust/crates/deploy/src/config/config_step.rs",
@@ -36220,12 +36219,6 @@
           "file": "rust/crates/deploy/src/config/config_step.rs",
           "find": "    !local || loopback",
           "replace": "    local || loopback"
-        },
-        "w16_c06_config_names_zero": {
-          "function": "rtdb_deploy::config::config_step::names_zero",
-          "file": "rust/crates/deploy/src/config/config_step.rs",
-          "find": "Some(count) => count == 0,",
-          "replace": "Some(count) => count == 1,"
         },
         "w16_c06_config_part_names_probe": {
           "function": "rtdb_deploy::config::config_step::part_names_probe",
@@ -73715,10 +73708,7 @@
         "rtdb_host::meters::keeper_premises::keeper_premises_step::direction": "rust/crates/host/src/meters/keeper_premises_step.rs",
         "rtdb_host::meters::keeper_premises::keeper_premises_step::gauge": "rust/crates/host/src/meters/keeper_premises_step.rs",
         "rtdb_host::meters::keeper_premises::keeper_premises_step::gauge_budget": "rust/crates/host/src/meters/keeper_premises_step.rs",
-        "rtdb_host::meters::keeper_premises::keeper_premises_step::incident_totals": "rust/crates/host/src/meters/keeper_premises_step.rs",
         "rtdb_host::meters::keeper_premises::keeper_premises_step::micros_per_second": "rust/crates/host/src/meters/keeper_premises_step.rs",
-        "rtdb_host::meters::keeper_premises::keeper_premises_step::pair": "rust/crates/host/src/meters/keeper_premises_step.rs",
-        "rtdb_host::meters::keeper_premises::keeper_premises_step::single": "rust/crates/host/src/meters/keeper_premises_step.rs",
         "rtdb_host::meters::keeper_premises::keeper_premises_step::wall_gauges": "rust/crates/host/src/meters/keeper_premises_step.rs",
         "rtdb_host::meters::key_home::key_home_step::counter_name": "rust/crates/host/src/meters/key_home_step.rs",
         "rtdb_host::meters::key_home::key_home_step::failure_counter": "rust/crates/host/src/meters/key_home_step.rs",
@@ -74899,29 +74889,11 @@
           "find": "    1_024\n",
           "replace": "    512\n"
         },
-        "w26_c20_keeper_premises_incident_totals": {
-          "function": "rtdb_host::meters::keeper_premises::keeper_premises_step::incident_totals",
-          "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
-          "find": "    pair(beyond, behind)\n",
-          "replace": "    pair(behind, beyond)\n"
-        },
         "w26_c20_keeper_premises_micros_per_second": {
           "function": "rtdb_host::meters::keeper_premises::keeper_premises_step::micros_per_second",
           "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
           "find": "    1_000_000\n",
           "replace": "    1_000\n"
-        },
-        "w26_c20_keeper_premises_pair": {
-          "function": "rtdb_host::meters::keeper_premises::keeper_premises_step::pair",
-          "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
-          "find": "    rows.push(first);\n    rows.push(second);",
-          "replace": "    rows.push(second);\n    rows.push(first);"
-        },
-        "w26_c20_keeper_premises_single": {
-          "function": "rtdb_host::meters::keeper_premises::keeper_premises_step::single",
-          "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
-          "find": "    row\n}",
-          "replace": "    Vec::new()\n}"
         },
         "w26_c20_keeper_premises_wall_gauges": {
           "function": "rtdb_host::meters::keeper_premises::keeper_premises_step::wall_gauges",

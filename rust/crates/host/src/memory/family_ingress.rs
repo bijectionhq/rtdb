@@ -22,7 +22,6 @@ pub(super) fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> Process
     ProcessSpec { probe: None, role: Role::Node(NodeSections {
         configuration, allocation_limit_bytes, memory,
         limits: media.limits(),
-        scale: rtdb_log::keeper::Scale::default(),
         peer: "127.0.0.1:0".parse().unwrap(),
         client: "127.0.0.1:0".parse().unwrap(),
         local: None,

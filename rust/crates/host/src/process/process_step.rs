@@ -63,6 +63,14 @@ pub(super) fn view_cache_bytes(bytes: u64) -> usize {
     if bytes <= usize::MAX as u64 { bytes as usize } else { usize::MAX }
 }
 
+/// Whether a database stays within the retained bytes that its pool publishes, whatever it holds unpublished.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> unpublished <= quota,
+))]
+pub(super) fn covers_unpublished(quota: u64, unpublished: u64) -> bool {
+    unpublished <= quota
+}
+
 /// A node whose pool has workers compacts nothing itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if local { configured } else { 0 },

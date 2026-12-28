@@ -33,9 +33,6 @@
     "proof::incidents_step::same_key": "rust/crates/telemetry/src/metrics/incidents_step.rs",
     "proof::incidents_step::registered": "rust/crates/telemetry/src/metrics/incidents_step.rs",
     "proof::incidents_step::code_tag": "rust/crates/telemetry/src/metrics/incidents_step.rs",
-    "proof::keeper_premises_step::single": "rust/crates/host/src/meters/keeper_premises_step.rs",
-    "proof::keeper_premises_step::pair": "rust/crates/host/src/meters/keeper_premises_step.rs",
-    "proof::keeper_premises_step::incident_totals": "rust/crates/host/src/meters/keeper_premises_step.rs",
     "proof::keeper_premises_step::gauge_budget": "rust/crates/host/src/meters/keeper_premises_step.rs",
     "proof::keeper_premises_step::micros_per_second": "rust/crates/host/src/meters/keeper_premises_step.rs",
     "proof::keeper_premises_step::direction": "rust/crates/host/src/meters/keeper_premises_step.rs",
@@ -338,57 +335,6 @@
         {
           "file": "rust/crates/telemetry/src/metrics/incidents_step.rs",
           "function": "code_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_keeper_premises_single": {
-      "defect": "Omits the destroyed-store counter.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
-          "find": "    row\n}",
-          "replace": "    Vec::new()\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
-          "function": "single",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_keeper_premises_pair": {
-      "defect": "Reverses the two samples.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
-          "find": "    rows.push(first);\n    rows.push(second);",
-          "replace": "    rows.push(second);\n    rows.push(first);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
-          "function": "pair",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_keeper_premises_incident_totals": {
-      "defect": "Reports clock lag under the beyond-reach counter.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
-          "find": "    pair(beyond, behind)\n",
-          "replace": "    pair(behind, beyond)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/meters/keeper_premises_step.rs",
-          "function": "incident_totals",
           "category": "postcondition not satisfied"
         }
       ]

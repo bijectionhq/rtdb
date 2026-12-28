@@ -1,4 +1,4 @@
-//! Keeper premise counter order and paired wall-clock observations.
+//! Paired wall-clock observations.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -8,10 +8,6 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn ordered<T>(one: T, two: T) -> Seq<T> {
-    seq![one, two]
-}
-
 pub open spec fn component<T>(behind: bool, pair: (T, T)) -> T {
     if !behind { pair.1 } else { pair.0 }
 }
@@ -19,32 +15,6 @@ pub open spec fn component<T>(behind: bool, pair: (T, T)) -> T {
 pub open spec fn reading<T>(behind: bool, names: (T, T), gap: (i64, i64)) -> (T, i64) {
     (component(behind, names), component(behind, gap))
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == seq![value],
-))]
-pub(crate) fn single<T>(value: T) -> Vec<T> {
-    let mut row = Vec::with_capacity(1);
-    row.push(value);
-    row
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == ordered(first, second),
-))]
-pub(crate) fn pair<T>(first: T, second: T) -> Vec<T> {
-    let mut rows = Vec::with_capacity(2);
-    rows.push(first);
-    rows.push(second);
-    rows
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == ordered(beyond, behind),
-))]
-pub(crate) fn incident_totals(beyond: u64, behind: u64) -> Vec<u64> {
-    pair(beyond, behind)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

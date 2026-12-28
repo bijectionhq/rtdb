@@ -22,6 +22,7 @@ use crate::database_runtime::{self, Installation};
 #[cfg(feature = "servers")]
 use crate::spec::IngressSections;
 use crate::spec::NodeSections;
+use crate::keeper_time::KeeperTime;
 use rtdb_cell_custody::pools::{NodeClaims, PoolCustody, ServedLogWatch};
 #[cfg(feature = "servers")]
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
@@ -84,7 +85,6 @@ pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 /// A node's place in its pool, which its storage domain's databases report to and read from: the pool's registers,
 /// the pool, the node, and the cell whose terminal decisions retain roots.
 pub struct PoolSeat<'a> {
-    pub replication: logkeeper_contract::Replication,
     pub registers: &'a DueStore,
     pub pool: &'a rtdb_store::register::Pool,
     pub node: &'a rtdb_store::register::NodeId,
@@ -185,7 +185,6 @@ pub fn node_domain(
     // A serving node's writer records an equivocation before it answers the refused writes.
     ports.equivocations = Some(equivocations);
     let opener = DatabaseOpener::new(OpenerParts {
-        replication: seat.replication,
         interpreters: runtime.interpreters(),
         domain: domain.clone(),
         units: opened.units.clone(),
@@ -275,7 +274,6 @@ pub(crate) fn follower_opener(
     opened.units = seat.checking_statements(opened.units);
     let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     DatabaseOpener::new(OpenerParts {
-        replication: seat.replication,
         interpreters: runtime.interpreters(),
         domain,
         units: opened.units,
@@ -310,7 +308,6 @@ pub(crate) fn analytical_reader_opener(
     opened.units = seat.checking_statements(opened.units);
     let ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     DatabaseOpener::new(OpenerParts {
-        replication: seat.replication,
         interpreters: runtime.interpreters(),
         domain,
         units: opened.units,
@@ -427,6 +424,8 @@ struct NodeSettings {
     keeper_probe: Option<Arc<rtdb_cell_registers::probe::NodeProbe>>,
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_cell_registers::pool_logs::ScopedLog,
+    /// Every node role keeps observing the store admission through it, which keeps its last round recent.
+    keeper_time: Arc<KeeperTime>,
     pool_keks: Arc<dyn rtdb_cell_registers::pool_kek::PoolKeks>,
     recovery_coverage: Option<Arc<dyn rtdb_recovery_proof::cell::CellCoverageRead>>,
     /// A source Cell's recovery shipping on every node: its held images, and on the Cell's one designated recovery
@@ -738,11 +737,18 @@ async fn open_claims(
     logs.open_served(&node).await.map(Some)
 }
 
+fn covers_unpublished(quota: u64, unpublished: u64) -> Result<()> {
+    if step::covers_unpublished(quota, unpublished) { return Ok(()); }
+    Err(Anomaly::from_code(rtdb_log::errors::QUOTA_BELOW_UNPUBLISHED, format!(
+        "The per-database quota of {quota} bytes is below the bound of {unpublished} bytes on what a database holds unpublished",
+    )))
+}
+
 /// Observes the store admission of the cell once, and refuses a node that would write with a build that it does not admit.
 async fn admit_store(
-    admission: &rtdb_cell::store_admission::StoreAdmission, log: &dyn rtdb_log::RtdbLog, stateless_analytical: bool,
+    admission: &rtdb_cell::store_admission::StoreAdmission, time: &KeeperTime, stateless_analytical: bool,
 ) -> Result<watch::Receiver<bool>> {
-    if let Err(error) = admission.observe(log).await {
+    if let Err(error) = admission.observe(time).await {
         tracing::warn!(code = %error.code.name, "The store admission could not be observed at startup; the node writes nothing until it is");
     }
     let store_admitted = admission.admitted();
@@ -775,12 +781,12 @@ async fn start_role(
 /// Runs what a node of every role watches until it ends.
 fn watch_node(
     driver: &mut HostDriver, admission: Arc<rtdb_cell::store_admission::StoreAdmission>,
-    admission_time: Arc<dyn rtdb_log::RtdbLog>,
+    keeper_time: Arc<KeeperTime>,
     region: Option<Arc<rtdb_cell::lifecycle::region_recovery::CellWriterEnrollment>>, served_watch: Option<Arc<ServedLogWatch>>,
 ) {
     let cancellation = driver.cancellation();
     let admission_cancellation = cancellation.clone();
-    driver.watch(async move { admission.run(admission_time, admission_cancellation).await });
+    driver.watch(async move { admission.run(keeper_time, admission_cancellation).await });
     // Every node role answers reads, so each one keeps asking whether another region replaced its cell.
     if let Some(region) = region {
         let cancellation = cancellation.clone();
@@ -802,7 +808,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let client_tls = Arc::new(identity.client_listener_config()?);
     let standing = certification.standing();
     let NodeSections {
-        configuration, allocation_limit_bytes, memory, limits, scale, peer, client, local, advertise_host, cache_dir,
+        configuration, allocation_limit_bytes, memory, limits, peer, client, local, advertise_host, cache_dir,
         local_compaction, drain_within, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
     let configuration = configuration.with_cloudwatch(cloudwatch);
@@ -835,8 +841,8 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         Dialer::new(network.clone(), identity.clone(), rtdb_cell_registers::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
     );
     let registers = registers.with_peers(Arc::new(other_pools));
-    let admission_time = Arc::clone(&own_log.log);
-    let store_admitted = admit_store(&admission, admission_time.as_ref(), stateless_analytical).await?;
+    let keeper_time = Arc::new(KeeperTime::new(Arc::clone(&own_log.log), Arc::clone(effects.wall())));
+    let store_admitted = admit_store(&admission, &keeper_time, stateless_analytical).await?;
     let access = rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         cell,
@@ -849,14 +855,14 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, node_logs: logs.clone(), served_watch: served_watch.clone(), keeper_probe, access, own_log, pool_keks, runtime, standing, store_admitted, configuration, damaged_receipts, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, node_logs: logs.clone(), served_watch: served_watch.clone(), keeper_probe, access, own_log, keeper_time: Arc::clone(&keeper_time), pool_keks, runtime, standing, store_admitted, configuration, damaged_receipts, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
     let (handle, mut driver) = start_role(stateless_analytical, settings, domain, supervision).await?;
-    watch_node(&mut driver, admission, admission_time, region, served_watch);
+    watch_node(&mut driver, admission, keeper_time, region, served_watch);
     driver.hold(certification);
     Ok((handle, driver))
 }
@@ -946,9 +952,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         Arc::clone(effects.wall()),
     ));
     #[cfg(feature = "servers")]
-    let lifecycle = Arc::new(PoolLifecycle::with_replication(
+    let lifecycle = Arc::new(PoolLifecycle::new(
         desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.frame_facts(),
-        settings.own_log.verifier.now().replication(),
     ));
     #[cfg(feature = "servers")]
     {
@@ -972,7 +977,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
                 let grants = rtdb_cell_registers::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
                 let roots = rtdb_auth::policy_cache::signer_watch::SignerWatch::with_proof_clock(
-                    crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
+                    crate::proof_clock::of(effects.monotonic(), &settings.keeper_time), grants, due_keys,
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
                 let incidents = crate::resources::reclaim_incidents(metrics)?;
@@ -980,7 +985,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let NodeDomain { opener, collection, jobs, units, families, cold_tier_policy } = node_domain(
                     &storage_configuration, storage, &settings.memory, cache, &effects,
                     PoolSeat {
-                        replication: own_log.verifier.now().replication(),
                         registers: &settings.registers, pool: &pool, node: &node_id,
                         cell: rtdb_store::register::Cell::new(own_log.scope.cell.as_str()),
                     },
@@ -996,9 +1000,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     )),
                 )?;
                 let opener = opener.with_reports(reports);
-                // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
-                // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
-                rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
+                // The pool publishes the quota, so a database opened under a larger bound would hold more than it says.
+                covers_unpublished(settings.pool_limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
                 #[cfg(feature = "servers")]
                 let read_demand = register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?;
                 #[cfg(not(feature = "servers"))]
@@ -1007,7 +1010,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     read_demand,
                     settings.served_watch.as_ref().map(|watch| watch.register(metrics, Arc::clone(metrics.memory()))).transpose()?,
                     crate::meters::register_root_sizes(metrics, Arc::clone(opener.root_sizes()))?,
-                    own_log.wall_gap().map(|gap| crate::meters::register_wall_gap(metrics, Arc::clone(gap))).transpose()?,
+                    crate::meters::register_wall_gap(metrics, Arc::clone(&settings.keeper_time))?,
                 );
                 #[cfg(feature = "servers")]
                 let seal_history = rtdb_cell::seal_history::StoredSealHistory::new(
@@ -1634,7 +1637,7 @@ async fn stateless_analytical_node(
                     settings.registers.directory().shared().clone(), cell.clone(), pool.clone(),
                 );
                 let roots = rtdb_auth::policy_cache::signer_watch::SignerWatch::with_proof_clock(
-                    crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
+                    crate::proof_clock::of(effects.monotonic(), &settings.keeper_time), grants, due_keys,
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
                 let pool_name = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?;
@@ -1642,7 +1645,7 @@ async fn stateless_analytical_node(
                 rtdb_cell::damaged_receipts::tell(incidents.as_ref(), &settings.damaged_receipts);
                 let opener = analytical_reader_opener(
                     &storage_configuration, storage, &analytical_memory, cache, &effects,
-                    PoolSeat { replication: own_log.verifier.now().replication(), registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },
+                    PoolSeat { registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },
                     parent_roots,
                     Arc::clone(&incidents),
                     &settings.runtime,
@@ -1965,7 +1968,6 @@ mod tests {
                 allocation_limit_bytes,
                 memory,
                 limits: media.limits(),
-                scale: rtdb_log::keeper::Scale::default(),
                 peer: "127.0.0.1:0".parse().unwrap(),
                 client: "127.0.0.1:0".parse().unwrap(),
                 local: None,

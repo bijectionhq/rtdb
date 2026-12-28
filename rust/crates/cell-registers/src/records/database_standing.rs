@@ -11,7 +11,7 @@ use rtdb_domain::time::TimeWindow;
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::timestamp::Timestamp;
 
-use super::{ControlRecords, retained_history::{RecordedFloor, RetainedHistory}};
+use super::{ControlRecords, last_restore::{CommittedRestore, LastRestore}, retained_history::{RecordedFloor, RetainedHistory}};
 use crate::standing::{Standing, StandingEvent, StandingRefusal, TerminalDecision};
 
 #[path = "database_standing_step.rs"]
@@ -73,6 +73,7 @@ pub struct StandingRecord {
     #[serde(with = "crate::byte_text")]
     birth: Option<Vec<u8>>,
     retained: RetainedHistory,
+    restore: LastRestore,
     /// `None` until a writer opens, and once it parked.
     seat: Option<SeatedWriter>,
     #[serde(with = "crate::byte_text")]
@@ -88,7 +89,7 @@ pub enum RetentionEdit {
     Stamp { namespace: [u8; 32] },
 }
 
-/// What an edit of the retained history or of the seat did.
+/// What an edit of the retained history, the last restore or the seat did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Recorded {
     /// The record stated it before.
@@ -102,6 +103,7 @@ impl StandingRecord {
     pub fn revision(&self) -> u64 { self.revision }
     pub fn standing(&self) -> Result<Standing> { Standing::decode(&self.body) }
     pub fn retained(&self) -> &RetainedHistory { &self.retained }
+    pub fn last_restore(&self) -> &LastRestore { &self.restore }
 
     /// The writer of the log generation that was read, where this record names it.
     pub fn writer_of(&self, generation: Generation) -> Option<&SeatedWriter> {
@@ -148,6 +150,13 @@ impl StandingRecord {
         Ok(Some(Self { retained, revision: self.following()?, ..self.clone() }))
     }
 
+    /// The record with the section `restore`, or `None` where nothing changed.
+    fn with_restore(&self, restore: Option<LastRestore>) -> Result<Option<Self>> {
+        let Some(restore) = restore else { return Ok(None) };
+        if self.loss.is_some() { return Err(pending_loss()); }
+        Ok(Some(Self { restore, revision: self.following()?, ..self.clone() }))
+    }
+
     fn next(&self, event: StandingEvent) -> Result<Self> {
         let names = self.loss.as_ref().is_some_and(|intent| event == intent.end());
         let declares_loss = matches!(&event, StandingEvent::End(TerminalDecision::Lost { .. }));
@@ -173,7 +182,7 @@ impl ControlRecords {
 
     pub async fn create_standing(&self, cell: &Cell, db: Db, birth: Option<Vec<u8>>, initial: &Standing) -> Result<CasOutcome> {
         let record = StandingRecord {
-            database: db, loss: None, birth, retained: RetainedHistory::default(), seat: None, revision: 1, body: initial.encode()?.to_vec(),
+            database: db, loss: None, birth, retained: RetainedHistory::default(), restore: LastRestore::default(), seat: None, revision: 1, body: initial.encode()?.to_vec(),
         };
         self.standings().create(&key(cell, db)?, &record).await
     }
@@ -218,6 +227,18 @@ impl ControlRecords {
     /// Records what the log of the database or a finished collection pass decided about its history.
     pub async fn retain(&self, cell: &Cell, prior: &Tagged<StandingRecord>, edit: RetentionEdit) -> Result<Recorded> {
         self.record(cell, prior, prior.value.retaining(edit)?).await
+    }
+
+    /// Records a restore whose frame the log holds. A later one stands.
+    pub async fn record_restore(&self, cell: &Cell, prior: &Tagged<StandingRecord>, restore: CommittedRestore) -> Result<Recorded> {
+        let next = prior.value.restore.projected(restore, prior.value.standing()?.is_ended())?;
+        self.record(cell, prior, prior.value.with_restore(next)?).await
+    }
+
+    /// Records that nobody commits the restore of `retry` any more.
+    pub async fn give_up_restore(&self, cell: &Cell, prior: &Tagged<StandingRecord>, retry: [u8; 32]) -> Result<Recorded> {
+        let next = prior.value.restore.without(retry, prior.value.standing()?.is_ended())?;
+        self.record(cell, prior, prior.value.with_restore(next)?).await
     }
 
     /// Records the writer that opened. Only its holder may call this.

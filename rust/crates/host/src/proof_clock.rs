@@ -2,21 +2,10 @@
 use std::sync::Arc;
 
 use bijection_effects::Monotonic;
-use rtdb_log::wall_gap::WallGap;
-use rtdb_auth::policy_cache::{CredentialClock, WitnessedFloor};
-use rtdb_value::timestamp::Timestamp;
+use rtdb_auth::policy_cache::CredentialClock;
 
-/// The last keeper round of any log of this process.
-struct LastRound(Arc<WallGap>);
+use crate::keeper_time::KeeperTime;
 
-impl WitnessedFloor for LastRound {
-    fn passed(&self) -> Option<Timestamp> { self.0.passed() }
-}
-
-pub(crate) fn of(monotonic: &Arc<dyn Monotonic>, gap: Option<&Arc<WallGap>>) -> Arc<CredentialClock> {
-    let monotonic = Arc::clone(monotonic);
-    Arc::new(match gap {
-        Some(gap) => CredentialClock::witnessed(monotonic, Arc::new(LastRound(Arc::clone(gap)))),
-        None => CredentialClock::new(monotonic),
-    })
+pub(crate) fn of(monotonic: &Arc<dyn Monotonic>, time: &Arc<KeeperTime>) -> Arc<CredentialClock> {
+    Arc::new(CredentialClock::witnessed(Arc::clone(monotonic), Arc::clone(time) as _))
 }

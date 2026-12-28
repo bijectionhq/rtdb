@@ -100,16 +100,6 @@ pub struct NodeProcess<T: Fields> {
     /// A local deployment node's loopback developer listener; refused in any other deployment.
     #[serde(default)]
     pub local: Option<LocalListener>,
-    /// How many hint leaves the node reads per keeper zone; Logkeeper's default when absent.
-    #[serde(default)]
-    pub node_buckets: Option<usize>,
-    /// How many appends each of the node's writers keeps in flight (Logkeeper API-v1 §5.4), from 1 to 1024;
-    /// Logkeeper's default (16) when absent.
-    #[serde(default)]
-    pub pipeline_depth: Option<usize>,
-    /// How many writes a single-owner writer can hold in a burst. Defaults to 64.
-    #[serde(default)]
-    pub burst_capacity: Option<usize>,
     #[serde(default)]
     pub member_ttl_secs: Option<u64>,
     #[serde(default)]
@@ -193,9 +183,6 @@ pub struct FollowerProcess {
     pub zone: Option<String>,
     /// The follower's disk cache directory.
     pub cache: PathBuf,
-    /// How many hint leaves the follower reads per keeper zone; Logkeeper's default when absent.
-    #[serde(default)]
-    pub node_buckets: Option<usize>,
     #[serde(default)]
     pub member_ttl_secs: Option<u64>,
     /// How many databases the follower follows at once; sized from its memory when absent.

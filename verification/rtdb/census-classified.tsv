@@ -10040,7 +10040,6 @@ rust/crates/deploy/src/config.rs	invalid	shell	one refusal
 rust/crates/deploy/src/config.rs	is_local	shell	one match of the deployment
 rust/crates/deploy/src/config.rs	local_listener	shell	acts as config_step::local_stand decides
 rust/crates/deploy/src/config.rs	options	shell	copies settings over the defaults; config_step::chosen decides
-rust/crates/deploy/src/config.rs	positive	shell	one refusal; config_step::names_zero decides
 rust/crates/deploy/src/config.rs	probe	shell	one projection of the process
 rust/crates/deploy/src/config.rs	probe_address	shell	one refusal; config_step::part_names_probe decides
 rust/crates/deploy/src/config.rs	resolve_secrets	shell	passes two sections to the resolver

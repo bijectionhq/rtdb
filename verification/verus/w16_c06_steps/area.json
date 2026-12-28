@@ -52,7 +52,6 @@
     "proof::session_info_step::relation": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
     "proof::session_info_step::visible": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
     "proof::config_step::chosen": "rust/crates/deploy/src/config/config_step.rs",
-    "proof::config_step::names_zero": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::may_listen": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::may_advertise": "rust/crates/deploy/src/config/config_step.rs",
     "proof::config_step::collide": "rust/crates/deploy/src/config/config_step.rs",
@@ -769,23 +768,6 @@
         {
           "file": "rust/crates/deploy/src/config/config_step.rs",
           "function": "chosen",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w16_c06_config_names_zero": {
-      "defect": "a count of zero is admitted",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/config/config_step.rs",
-          "find": "Some(count) => count == 0,",
-          "replace": "Some(count) => count == 1,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/config/config_step.rs",
-          "function": "names_zero",
           "category": "postcondition not satisfied"
         }
       ]

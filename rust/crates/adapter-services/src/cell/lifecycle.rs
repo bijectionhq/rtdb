@@ -147,15 +147,7 @@ impl PoolLifecycle {
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
         frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
     ) -> Self {
-        Self::with_replication(desk, pool, wall, placement, frame_facts, rtdb_log::physical::Replication::Standard)
-    }
-
-    pub fn with_replication(
-        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
-        frame_facts: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-        replication: rtdb_log::physical::Replication,
-    ) -> Self {
-        Self { api: LifecycleApi::with_replication(desk, pool.clone(), Arc::clone(&wall), placement, frame_facts, replication), pool, wall }
+        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall), placement, frame_facts), pool, wall }
     }
 }
 

@@ -12,8 +12,6 @@ use rtdb_cell::agent::AgentOptions;
 use rtdb_cell_registers::records::HistoryPolicy;
 use rtdb_cell_ingress::ingress::IngressOptions;
 pub(crate) use rtdb_cell_ingress::ingress::IngressTopology;
-use rtdb_log::CellLimits;
-use rtdb_log::keeper::Scale;
 use rtdb_store::register::Cell;
 
 use crate::config::NodeConfiguration;
@@ -88,6 +86,14 @@ impl LocalListener {
     pub fn grpc(&self) -> Option<SocketAddr> { self.grpc }
 }
 
+/// What the log of each database of the cell may hold, as every node of its pools is configured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LogLimits {
+    /// The retained bytes of one database.
+    pub quota_bytes: u64,
+    pub max_record_bytes: usize,
+}
+
 /// A node's sections.
 pub struct NodeSections {
     /// The serving engine's and storage domain's settings.
@@ -96,10 +102,7 @@ pub struct NodeSections {
     pub allocation_limit_bytes: usize,
     /// The node's execution memory, shared by the serving engine and the storage domain's databases.
     pub memory: Arc<MemoryBudget>,
-    /// The cell's log limits; `limits.quiet_ms()` is the keepers' own `q`.
-    pub limits: CellLimits,
-    /// The log tier's sizing.
-    pub scale: Scale,
+    pub limits: LogLimits,
     /// Where the node accepts verified peers.
     pub peer: SocketAddr,
     /// Where the node accepts client TLS from the edge.
@@ -147,10 +150,6 @@ pub struct FollowerSections {
     pub allocation_limit_bytes: usize,
     /// The follower's execution memory, shared by the serving engine and its followed databases.
     pub memory: Arc<MemoryBudget>,
-    /// The cell's log limits; `limits.quiet_ms()` is the keepers' own `q`.
-    pub limits: CellLimits,
-    /// The log tier's sizing.
-    pub scale: Scale,
     /// Where the follower accepts its pool's nodes' relayed reads.
     pub peer: SocketAddr,
     /// The address peers use when the listener binds on all interfaces.

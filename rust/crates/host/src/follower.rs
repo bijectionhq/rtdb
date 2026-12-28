@@ -21,16 +21,18 @@ use std::time::Duration;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
 use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
-use rtdb_cell_registers::records::{ControlRecords, MemberRole};
+use rtdb_cell_registers::{passes::{Spaced, run_job}, records::{ControlRecords, MemberRole}};
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_cell::peer::node::{AdapterIngress, FollowerHandler, FollowerRelays, PoolNodes};
 use rtdb_identity_records::Certified;
+use rtdb_domain::time::TimeOracle;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::database_runtime;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
+use crate::keeper_time::KeeperTime;
 use crate::process::{PoolGrpc, PoolSeat, followed_attachment, follower_opener, served_by_pool, staged_session_state_keyring};
 use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
@@ -136,7 +138,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         storage, due_keys, session_state, network,
     } = providers;
     let FollowerSections {
-        mut configuration, allocation_limit_bytes, memory, limits, scale, peer, advertise_host, zone, cache_dir,
+        mut configuration, allocation_limit_bytes, memory, peer, advertise_host, zone, cache_dir,
         member_ttl, max_followed,
     } = sections;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
@@ -153,9 +155,12 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let opened_media = storage.opened.clone();
     let logs = crate::process::connect_pool(&cell, &pool, &storage.domain, directory, records, &effects).await?;
     claims.open().await?;
+    let lifecycle = logs.lifecycle_logs();
+    let own_log = lifecycle.pools.of(&pool).await?;
+    let keeper_time = Arc::new(KeeperTime::new(Arc::clone(&own_log.log), Arc::clone(effects.wall())));
     let grants = rtdb_cell_registers::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());
     let roots = rtdb_auth::policy_cache::signer_watch::SignerWatch::with_proof_clock(
-        crate::proof_clock::of(effects.monotonic(), Some(logs.wall_gap())), grants, due_keys,
+        crate::proof_clock::of(effects.monotonic(), &keeper_time), grants, due_keys,
     );
     let heads = NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),
@@ -190,19 +195,17 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         |_, _, _, _| Ok((placed, ())),
     )).await?;
     let opened = async {
-        let lifecycle = logs.lifecycle_logs();
-        let own_log = lifecycle.pools.of(&pool).await?;
         let parent_roots = crate::process::root_resolver(&lifecycle)?;
         let opener = follower_opener(
             &storage_configuration, storage, &memory, server.disk_cache(), &effects,
-            PoolSeat { replication: own_log.verifier.now().replication(), registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
+            PoolSeat { registers: &registers, pool: &pool, node: &node, cell: cell.clone() },
             parent_roots,
             crate::resources::reclaim_incidents(server.metric_registry())?,
             &runtime,
         )?;
-        Ok::<_, Anomaly>((own_log, opener))
+        Ok::<_, Anomaly>(opener)
     }.await;
-    let (own_log, opener) = match opened {
+    let opener = match opened {
         Ok(opened) => opened,
         Err(error) => {
             server.shutdown();
@@ -239,6 +242,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         let clock = Arc::clone(effects.monotonic());
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
+    }
+    {
+        let (monotonic, cancellation) = (Arc::clone(effects.monotonic()), cancellation.clone());
+        driver.watch(async move { keep_time(&keeper_time, monotonic.as_ref(), cancellation).await });
     }
     driver.watch(server_driver.export());
     driver.spawn(server_driver.run());
@@ -304,6 +311,17 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     Ok((HostHandle::new(commands, lifecycle, None), driver))
 }
+
+/// A follower observes no store admission, so it asks for the time itself. Its capability clock is as recent as the last answer.
+async fn keep_time(time: &KeeperTime, monotonic: &dyn rtdb_effects::Monotonic, cancellation: CancellationToken) {
+    run_job(Spaced::from_now(monotonic, KEEPER_TIME_EVERY, || async move {
+        if let Err(error) = time.time_window().await {
+            tracing::warn!(code = %error.code.name, "The follower could not read the keepers' time; its clock stays at the last answer");
+        }
+    }), cancellation.cancelled()).await;
+}
+
+const KEEPER_TIME_EVERY: Duration = Duration::from_secs(10);
 
 /// How long a displaced follower may take to stop admitting reads before it exits.
 const MEMBER_DISPLACED_PARK: Duration = Duration::from_secs(5);

@@ -6,41 +6,32 @@ use keeper_premises_step as step;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_log::wall_gap::WallGap;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::error::Result;
 
+use crate::keeper_time::KeeperTime;
+
 const WALL_BEHIND_SECONDS: &str = "rtdb_host_wall_behind_seconds";
 const WALL_AHEAD_SECONDS: &str = "rtdb_host_wall_ahead_seconds";
-const TIME_BEYOND_REACH_TOTAL: &str = "rtdb_keeper_time_beyond_reach_total";
-const NODE_CLOCK_BEHIND_TOTAL: &str = "rtdb_node_clock_behind_total";
 
 struct WallGapMetrics {
-    gap: Arc<WallGap>,
+    time: Arc<KeeperTime>,
     memory: Arc<MemoryBudget>,
 }
 
-/// Exports the two incidents of time, a time beyond reach and a node clock far behind, and how far this host's wall clock is certainly from the keepers' time (premise X-19). Nothing is exported before
-/// the first round.
+/// Exports how far this host's wall clock is certainly from the keepers' time (premise X-19). Nothing is exported before the
+/// first round.
 pub(crate) fn register_wall_gap(
-    metrics: &rtdb_telemetry::metrics::Registry, gap: Arc<WallGap>,
-) -> Result<[rtdb_observe::registry::MetricRegistration; 2]> {
+    metrics: &rtdb_telemetry::metrics::Registry, time: Arc<KeeperTime>,
+) -> Result<rtdb_observe::registry::MetricRegistration> {
     let memory = Arc::clone(metrics.memory());
-    let counted = Arc::clone(&gap);
-    let incidents = metrics.register_observed_counters(
-        [TIME_BEYOND_REACH_TOTAL, NODE_CLOCK_BEHIND_TOTAL]
-            .map(|name| rtdb_observe::registry::ObservedSeries { name, tags: Default::default() }).into(),
-        Arc::new(move || step::incident_totals(counted.beyond_reach(), counted.clock_behind())),
-        rtdb_observe::registry::MetricScope::Process,
-    )?;
-    let gauges = metrics.register_provider(Arc::new(WallGapMetrics { gap, memory }), rtdb_observe::registry::MetricScope::Process)?;
-    Ok([gauges, incidents])
+    metrics.register_provider(Arc::new(WallGapMetrics { time, memory }), rtdb_observe::registry::MetricScope::Process)
 }
 
 impl CatalogMetrics for WallGapMetrics {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
         let reservation = self.memory.reserve(step::gauge_budget())?;
-        let sample = self.gap.reading().map(|error| (error.behind_us, error.ahead_us));
+        let sample = self.time.wall_error().map(|error| (error.behind_us, error.ahead_us));
         let gauges = step::wall_gauges((WALL_BEHIND_SECONDS, WALL_AHEAD_SECONDS), sample);
         let gauge = |(name, micros): (&str, i64)| CatalogMetric::Gauge {
             name: name.into(), tags: BTreeMap::new(), unit: None,

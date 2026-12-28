@@ -18,7 +18,6 @@ use rtdb_identity::{NodeIdentity, Policy, Renewal};
 use rtdb_identity_records::{CONTROL_POOL, ClientDomain, NodeSubject, PoolAddress, PoolRole};
 use rtdb_identity::local::LocalAuthority;
 use rtdb_keys::{memory::LocalKeyService};
-use rtdb_log::CellLimits;
 use rtdb_identity::UrnSubjectCodec;
 use rtdb_log::memory::{KeeperPorts, KeeperSet};
 use rtdb_net::{MemoryNetwork, Network};
@@ -31,7 +30,7 @@ use crate::providers::{
     Providers, StorageMedia, WorkerProviders,
 };
 use crate::resources::{KeyHomeMedia, NodeKeyHome};
-use crate::spec::{ControlSections, NodeSections, ProcessSpec, Role};
+use crate::spec::{ControlSections, LogLimits, NodeSections, ProcessSpec, Role};
 
 /// The cell every process over memory media belongs to.
 pub const MEMORY_CELL: &str = "memory";
@@ -43,8 +42,8 @@ const MEMORY_DOMAIN: &str = "memory";
 const KEEPERS: usize = 6;
 const ZONES: usize = 3;
 
-/// The log limits memory media's keepers run under; a process over them takes these as its `CellLimits`.
-const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
+/// What a process over memory media takes as its log limits.
+const LIMITS: LogLimits = LogLimits { quota_bytes: 1 << 30, max_record_bytes: 1 << 20 };
 
 /// How long a certificate the memory authority issues stays valid; each process renews at a third of it.
 const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
@@ -386,8 +385,8 @@ impl MemoryMedia {
         })
     }
 
-    /// The log limits the keepers run under, which every process over these media takes as its `CellLimits`.
-    pub fn limits(&self) -> CellLimits {
+    /// The log limits of every process over these media.
+    pub fn limits(&self) -> LogLimits {
         LIMITS
     }
 
@@ -428,7 +427,6 @@ impl MemoryMedia {
                 allocation_limit_bytes,
                 memory,
                 limits: self.limits(),
-                scale: rtdb_log::keeper::Scale::default(),
                 peer: loopback,
                 client: loopback,
                 local: None,

@@ -5,7 +5,6 @@
 //! `NodeConfiguration::from_engine`.
 
 use std::net::SocketAddr;
-use std::num::NonZeroUsize;
 #[cfg(test)]
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -17,9 +16,7 @@ use rtdb_telemetry::settings::ModuleSettings;
 use rtdb_host::config::NodeConfiguration;
 #[cfg(test)]
 use serde_yaml::Value as Yaml;
-use rtdb_host::spec::{ControlSections, FollowerSections, IngressSections, NodeSections, ProcessSpec, Role, WorkerSections};
-use rtdb_log::CellLimits;
-use rtdb_log::keeper::Scale;
+use rtdb_host::spec::{ControlSections, FollowerSections, IngressSections, LogLimits, NodeSections, ProcessSpec, Role, WorkerSections};
 use rtdb_store::register::Cell;
 use rtdb_trust::access::AssignmentRoot;
 use rtdb_value::error::{Anomaly, Result};
@@ -147,14 +144,6 @@ fn validate_listener(listen: SocketAddr, advertise_host: Option<&str>, local: bo
     Ok(())
 }
 
-/// The count that the document sets, which is positive. `None` leaves it to the default.
-fn positive(name: &str, count: Option<usize>) -> Result<Option<NonZeroUsize>> {
-    if config_step::names_zero(count) {
-        return Err(invalid(format!("{name} must be positive")));
-    }
-    Ok(count.and_then(NonZeroUsize::new))
-}
-
 pub trait LocalSpec {
     fn validate_listeners(&self, local: bool) -> Result<()>;
     fn probe_address(&self) -> Result<Option<SocketAddr>>;
@@ -193,7 +182,6 @@ impl LocalSpec for LocalProcess<Runtime> {
 }
 
 pub(crate) trait NodeSpec {
-    fn scale(&self) -> Result<Scale>;
     fn settle_pgwire(&self, configuration: &mut NodeConfiguration) -> Result<()>;
     fn local_listener(&self, local: bool) -> Result<Option<rtdb_host::spec::LocalListener>>;
     fn agent(&self, memory: u64, job_every: Duration) -> AgentOptions;
@@ -201,19 +189,6 @@ pub(crate) trait NodeSpec {
 }
 
 impl NodeSpec for NodeProcess<Runtime> {
-    /// The keepers' sizing this node reads hints at.
-    fn scale(&self) -> Result<Scale> {
-        let defaults = Scale::default();
-        let node_buckets = positive("nodeBuckets", self.node_buckets)?;
-        let pipeline_depth = positive("pipelineDepth", self.pipeline_depth)?;
-        let burst_capacity = positive("burstCapacity", self.burst_capacity)?;
-        Ok(Scale {
-            node_buckets: chosen(node_buckets, defaults.node_buckets),
-            pipeline_depth: pipeline_depth.or(defaults.pipeline_depth),
-            burst_capacity: chosen(burst_capacity, defaults.burst_capacity),
-        })
-    }
-
     /// Refuses engine settings for a pgwire service that is off, and drops the default ones then.
     fn settle_pgwire(&self, configuration: &mut NodeConfiguration) -> Result<()> {
         match config_step::pgwire_stand(self.pgwire == Pgwire::Served, self.engine.get("pgwire").is_some()) {
@@ -263,13 +238,10 @@ impl NodeSpec for NodeProcess<Runtime> {
         let allocation_limit_bytes = chosen(self.memory_limit_bytes, usize::MAX);
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let agent = self.agent(memory.limit_bytes() as u64, configuration.domain_storage.job_interval);
-        let clock_bounds = deployment.keepers().resolved_clock_bounds()?;
         let peer = self.peer;
         Ok(ProcessSpec { probe: self.probe, role: Role::Node(NodeSections {
             configuration, allocation_limit_bytes, memory,
-            limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, self.quota_bytes, self.max_record_bytes)
-                .with_clock_bounds(clock_bounds).with_operator_key(deployment.keepers().resolved_operator_key()?),
-            scale: self.scale()?,
+            limits: LogLimits { quota_bytes: self.quota_bytes, max_record_bytes: self.max_record_bytes },
             peer,
             client: SocketAddr::new(peer.ip(), chosen(self.client_port, NODE_CLIENT_PORT)),
             local: local_listener,
@@ -295,23 +267,11 @@ fn configure_metrics(configuration: &mut NodeConfiguration, deployment: &Deploym
 }
 
 pub(crate) trait FollowerSpec {
-    fn scale(&self) -> Result<Scale>;
     fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec>;
 }
 
 impl FollowerSpec for FollowerProcess {
-    /// The keepers' sizing this follower reads hints at.
-    fn scale(&self) -> Result<Scale> {
-        let defaults = Scale::default();
-        Ok(Scale {
-            node_buckets: chosen(positive("nodeBuckets", self.node_buckets)?, defaults.node_buckets),
-            pipeline_depth: defaults.pipeline_depth,
-            burst_capacity: defaults.burst_capacity,
-        })
-    }
-
-    /// The follower's process spec, under `deployment`'s keepers. It writes nothing, so its log limits bound no quota
-    /// of its own.
+    /// The follower's process spec, under `deployment`.
     fn spec(&self, deployment: &Deployment, wall: SystemTime) -> Result<ProcessSpec> {
         let mut configuration = NodeConfiguration::from_engine(self.engine.clone(), wall)?;
         configure_metrics(&mut configuration, deployment);
@@ -319,12 +279,8 @@ impl FollowerSpec for FollowerProcess {
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let defaults = AgentOptions::default();
         let admission = AdmissionOptions::for_memory(memory.limit_bytes() as u64);
-        let clock_bounds = deployment.keepers().resolved_clock_bounds()?;
         Ok(ProcessSpec { probe: self.probe, role: Role::Follower(FollowerSections {
             configuration, allocation_limit_bytes, memory,
-            limits: CellLimits::from_quiet_ms(deployment.keepers().quiet_ms, 0, 0)
-                .with_clock_bounds(clock_bounds).with_operator_key(deployment.keepers().resolved_operator_key()?),
-            scale: self.scale()?,
             peer: self.peer,
             advertise_host: self.advertise_host.clone(),
             zone: chosen(self.zone.clone(), defaults.zone.clone()),

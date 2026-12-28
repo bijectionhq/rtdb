@@ -83,16 +83,6 @@
       "expr": "max by (instance) (rtdb_host_wall_behind_seconds{job=\"rtdb\"}) > 0.5 or max by (instance) (rtdb_host_wall_ahead_seconds{job=\"rtdb\"}) > 0.5"
     },
     {
-      "name": "RtdbKeeperTimeBeyondReach",
-      "group": "rtdb-node",
-      "expr": "increase(rtdb_keeper_time_beyond_reach_total{job=\"rtdb\"}[15m]) > 0"
-    },
-    {
-      "name": "RtdbNodeClockBehind",
-      "group": "rtdb-node",
-      "expr": "increase(rtdb_node_clock_behind_total{job=\"rtdb\"}[15m]) > 0"
-    },
-    {
       "name": "RtdbWriterEquivocated",
       "group": "rtdb-node",
       "expr": "increase(rtdb_writer_equivocated_total{job=\"rtdb\"}[1h]) > 0"
@@ -1457,16 +1447,6 @@
       ]
     },
     {
-      "name": "rtdb_keeper_time_beyond_reach_total",
-      "kind": "counter",
-      "emitted": "rtdb_keeper_time_beyond_reach_total",
-      "otlp_unit": "",
-      "labels": {},
-      "sources": [
-        "rust/crates/host/src/meters/keeper_premises.rs"
-      ]
-    },
-    {
       "name": "rtdb_kept_count_lost_total",
       "kind": "counter",
       "emitted": "rtdb_kept_count_lost_total",
@@ -1755,16 +1735,6 @@
         "rust/crates/host/src/process.rs",
         "rust/crates/host/src/worker.rs",
         "rust/crates/telemetry/src/metrics/accept.rs"
-      ]
-    },
-    {
-      "name": "rtdb_node_clock_behind_total",
-      "kind": "counter",
-      "emitted": "rtdb_node_clock_behind_total",
-      "otlp_unit": "",
-      "labels": {},
-      "sources": [
-        "rust/crates/host/src/meters/keeper_premises.rs"
       ]
     },
     {
