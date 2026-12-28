@@ -8,7 +8,7 @@
  },
  {
   "name": "a_first_erase_needs_a_prior_cut",
-  "file": "rust/crates/value/src/keyed_step.rs",
+  "file": "rust/crates/storage-encoding/src/keyed_step.rs",
   "find": "out == (crossed != Some(true))",
   "replace": "out == (crossed == Some(false))",
   "theorem": "link_leaves_room"

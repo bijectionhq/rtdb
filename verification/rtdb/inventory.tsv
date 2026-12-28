@@ -11333,7 +11333,7 @@ rust/crates/storage-encoding/src/hll/registers.rs	sketch_bytes	verus	keep	r-w1-c
 rust/crates/value/src/id.rs	entity_handle	verus	keep	r-w1-core	The bytes of a typed identity	inferred	active
 rust/crates/value/src/id.rs	ordered_selection	verus	keep	r-w4-query	RTDB.Repr.Heap for the ordered page: comparator-decided ties, canonical order and conserved heads	inferred	active
 rust/crates/value/src/id.rs	placement_intervals	verus	keep	r-w1-core	Entry points for stated row addresses (placement_intervals)	design	active
-rust/crates/value/src/id.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/storage-encoding/src/id.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/id.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/value/src/id.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	inferred	active
 rust/crates/value/src/id.rs	row_placing	verus	keep	r-w1-core	RTDB.Writer.PlacedKeys.{rowIid, keyPlaced}: the decision and staging take a row's place from one value, and a write by _id alone of a table placed by another column is refused (row_placing)	inferred	active

@@ -1,7 +1,7 @@
 [
   {
     "name": "unescaped_zero",
-    "file": "rust/crates/value/src/index_key/ordered.rs",
+    "file": "rust/crates/storage-encoding/src/index_key/ordered.rs",
     "find": "seq![0u8, 255u8]",
     "replace": "seq![0u8, 1u8]",
     "theorem": "link_ordered_spec"
@@ -36,9 +36,9 @@
   },
   {
     "name": "the_id_selects_the_place",
-    "file": "rust/crates/value/src/place/key.rs",
-    "find": "exists|id: Seq<u8>| key == #[trigger] row_key_spec(place, id)",
-    "replace": "exists|id: Seq<u8>| key == #[trigger] row_key_spec(id, place)",
+    "file": "rust/crates/storage-encoding/src/row_key/key.rs",
+    "find": "exists|id: Seq<u8>| key == #[trigger] row_key_spec(prefix, id)",
+    "replace": "exists|id: Seq<u8>| key == #[trigger] row_key_spec(id, prefix)",
     "theorem": "link_is_at"
   },
   {
@@ -50,9 +50,9 @@
   },
   {
     "name": "row_key_loses_its_terminator",
-    "file": "rust/crates/value/src/place/key.rs",
-    "find": "ordered_spec(place) + id",
-    "replace": "place + id",
+    "file": "rust/crates/storage-encoding/src/row_key/key.rs",
+    "find": "ordered_spec(prefix) + id",
+    "replace": "prefix + id",
     "theorem": "link_row_key_spec"
   }
 ]

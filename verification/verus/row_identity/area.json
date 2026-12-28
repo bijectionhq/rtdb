@@ -573,7 +573,7 @@
       "defect": "The rule lets a restore drop a table that survives it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/table.rs",
+          "file": "rust/crates/storage-encoding/src/id/receipts.rs",
           "find": "ensures out == is_receipts(*table)",
           "replace": "ensures out ==> is_receipts(*table)"
         }
