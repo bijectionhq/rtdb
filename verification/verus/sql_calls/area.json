@@ -38,7 +38,9 @@
     "proof::call_step::temporal_syntax_step": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::series_step": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::concat_step": "rust/crates/sql/src/expression/call_step.rs",
-    "proof::call_step::mod_step": "rust/crates/sql/src/expression/call_step.rs"
+    "proof::call_step::mod_step": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::string_unit_step": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::overlay_arguments_step": "rust/crates/sql/src/expression/call_step.rs"
   },
   "controls": {
     "user_ignores_matching_column": {
@@ -281,6 +283,40 @@
         {
           "file": "rust/crates/sql/src/expression/call_step.rs",
           "function": "mod_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "length_uses_characters_for_octets": {
+      "defect": "LENGTH counts characters even when the caller requests octets.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "StringMeasure::Length(unit) => (unit, B::Length, B::OctetLength),",
+          "replace": "StringMeasure::Length(unit) => (unit, B::Length, B::Length),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "function": "string_unit_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overlay_swaps_start_and_length": {
+      "defect": "OVERLAY uses the starting offset as the length and the length as the offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "args.push(start);\n    args.push(count);",
+          "replace": "args.push(count);\n    args.push(start);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "function": "overlay_arguments_step",
           "category": "postcondition not satisfied"
         }
       ]
