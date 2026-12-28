@@ -21,7 +21,7 @@ pub(super) fn db(bytes: Vec<u8>) -> Option<Db> { uuid(bytes).map(Db) }
 fn id(db: Db) -> Vec<u8> { db.0.as_bytes().to_vec() }
 pub(super) fn pool(name: String) -> Pool { Pool::new(name) }
 pub(super) fn state(open: bool) -> CellAccountState {
-    if open { CellAccountState::Open } else { CellAccountState::Closed }
+    step::account_state(open, CellAccountState::Open, CellAccountState::Closed)
 }
 
 pub(super) fn restore(request: p::RestoreRequest) -> Option<Request> {
@@ -39,83 +39,93 @@ pub(super) fn restore(request: p::RestoreRequest) -> Option<Request> {
     })
 }
 
-pub(super) async fn send(client: &mut OperatorClient<Channel>, request: Request) -> Result<Reply, Status> {
+fn restore_basis(basis: RestoreBasis) -> p::restore_request::Basis {
     use p::restore_request::Basis;
-    let answer = match request {
+    match basis {
+        RestoreBasis::Standalone { last_commit } => Basis::LastCommit(last_commit),
+        RestoreBasis::Suspension { writer_epoch, retry_key, fence } => Basis::Suspension(p::Suspension {
+            writer_epoch, retry_key, position: fence.position, time_micros: fence.time_micros,
+        }),
+    }
+}
+
+/// Each route sends one typed unary request and checks the corresponding reply envelope.
+macro_rules! operator_calls {
+    ($client:ident, $request:ident, $( $variant:pat => $method:ident($body:expr) ),+ $(,)?) => {
+        match $request {
+            $( $variant => $client.$method($body).await?.into_inner().decode_reply(), )+
+        }.ok_or_else(|| Status::data_loss("Malformed operator reply"))
+    };
+}
+
+pub(super) async fn send(client: &mut OperatorClient<Channel>, request: Request) -> Result<Reply, Status> {
+    operator_calls!(client, request,
         Request::Create { name, pool, statement, window_secs, stale_work_bound_micros } =>
-            client.create(p::CreateRequest {
+            create(p::CreateRequest {
                 name, pool: pool.0, birth_statement: statement.bytes().to_vec(), window_secs, stale_work_bound_micros,
-            }).await?.into_inner().decode_reply(),
+            }),
         Request::Drop { name, database_id, expected_version, quarantine_digest, owed_counters_abandoned } =>
-            client.drop_database(p::DropRequest {
+            drop_database(p::DropRequest {
                 name, database_id: id(database_id), expected_version: Some(expected_version),
                 quarantine_digest: quarantine_digest.map(|v| v.to_vec()), owed_counters_abandoned,
-            }).await?.into_inner().decode_reply(),
-        Request::Fork { parent, child, as_of_micros, valid_time_micros, window_secs } => {
-            if valid_time_micros.is_some() { return Err(invalid_request_status("A fork takes system time")); }
-            client.fork(p::ForkRequest { parent, child, as_of_micros, window_secs }).await?.into_inner().decode_reply()
-        }
-        Request::Restore { name, as_of_micros, statement } => {
-            let basis = match statement.basis {
-                RestoreBasis::Standalone { last_commit } => Basis::LastCommit(last_commit),
-                RestoreBasis::Suspension { writer_epoch, retry_key, fence } => Basis::Suspension(p::Suspension {
-                    writer_epoch, retry_key, position: fence.position, time_micros: fence.time_micros,
-                }),
-            };
-            client.restore(p::RestoreRequest {
-                name, as_of_micros, database_id: id(statement.restored), basis: Some(basis),
-            }).await?.into_inner().decode_reply()
-        }
+            }),
+        Request::Fork { parent, child, as_of_micros, valid_time_micros, window_secs } => fork(p::ForkRequest {
+            parent, child, window_secs,
+            as_of_micros: step::fork_time(as_of_micros, valid_time_micros)
+                .ok_or_else(|| invalid_request_status("A fork takes system time"))?,
+        }),
+        Request::Restore { name, as_of_micros, statement } => restore(p::RestoreRequest {
+            name, as_of_micros, database_id: id(statement.restored), basis: Some(restore_basis(statement.basis)),
+        }),
         Request::Move { name, to_pool } =>
-            client.move_pool(p::MovePoolRequest { name, to_pool: to_pool.0 }).await?.into_inner().decode_reply(),
+            move_pool(p::MovePoolRequest { name, to_pool: to_pool.0 }),
         Request::DeclareLoss { name, keepers, replaced, terminated, statement, confirmed, retry_key } =>
-            client.declare_loss(p::DeclareLossRequest {
+            declare_loss(p::DeclareLossRequest {
                 name, loss: Some(p::LostKeepers { keepers, terminated, statement, confirmed }),
                 replaced, retry_key: retry_key.to_vec(),
-            }).await?.into_inner().decode_reply(),
+            }),
         Request::Route { name, pool } =>
-            client.route(p::RouteRequest { name, pool: pool.0 }).await?.into_inner().decode_reply(),
+            route(p::RouteRequest { name, pool: pool.0 }),
         Request::SetHistoryWindow { name, window_secs } =>
-            client.set_history_window(p::SetHistoryWindowRequest { name, window_secs }).await?.into_inner().decode_reply(),
-        Request::RestorePoints { name } => client.restore_points(p::NameRequest { name }).await?.into_inner().decode_reply(),
-        Request::Resolve { name } => client.resolve(p::NameRequest { name }).await?.into_inner().decode_reply(),
+            set_history_window(p::SetHistoryWindowRequest { name, window_secs }),
+        Request::RestorePoints { name } => restore_points(p::NameRequest { name }),
+        Request::Resolve { name } => resolve(p::NameRequest { name }),
         Request::ReadStaleWorkBound { founder } =>
-            client.read_stale_work_bound(p::FounderRequest { founder: id(founder) }).await?.into_inner().decode_reply(),
+            read_stale_work_bound(p::FounderRequest { founder: id(founder) }),
         Request::RaiseStaleWorkBound { founder, expected_revision, bound_micros, retry_key } =>
-            client.raise_stale_work_bound(p::RaiseBoundRequest {
+            raise_stale_work_bound(p::RaiseBoundRequest {
                 founder: id(founder), expected_revision: expected_revision.get(), bound_micros, retry_key: retry_key.to_vec(),
-            }).await?.into_inner().decode_reply(),
+            }),
         Request::RotateFounderTrust { expected_revision, roots_der } =>
-            client.rotate_founder_trust(p::RotateTrustRequest {
+            rotate_founder_trust(p::RotateTrustRequest {
                 expected_revision: expected_revision.get(), roots_der,
-            }).await?.into_inner().decode_reply(),
-        Request::ReadQuarantine { name } => client.read_quarantine(p::NameRequest { name }).await?.into_inner().decode_reply(),
-        Request::ReadLostErases { name } => client.read_lost_erases(p::NameRequest { name }).await?.into_inner().decode_reply(),
+            }),
+        Request::ReadQuarantine { name } => read_quarantine(p::NameRequest { name }),
+        Request::ReadLostErases { name } => read_lost_erases(p::NameRequest { name }),
         Request::AcceptQuarantine { name, db, seal } =>
-            client.accept_quarantine(p::AcceptQuarantineRequest { name, database_id: id(db), seal }).await?.into_inner().decode_reply(),
+            accept_quarantine(p::AcceptQuarantineRequest { name, database_id: id(db), seal }),
         Request::PoolSigner { name, pool } =>
-            client.pool_signer(p::PoolSignerRequest { name, pool: pool.0 }).await?.into_inner().decode_reply(),
-        Request::Members { pool } => client.members(p::MembersRequest { pool: pool.map(|v| v.0) }).await?.into_inner().decode_reply(),
+            pool_signer(p::PoolSignerRequest { name, pool: pool.0 }),
+        Request::Members { pool } => members(p::MembersRequest { pool: pool.map(|v| v.0) }),
         Request::SettleMember { pool, node, instance, because } =>
-            client.settle_member(p::SettleMemberRequest {
+            settle_member(p::SettleMemberRequest {
                 pool: pool.0, node: node.0, instance: instance.as_bytes().to_vec(), because,
-            }).await?.into_inner().decode_reply(),
-        Request::ReadPoolKek { pool } => client.read_pool_kek(p::PoolRequest { pool: pool.0 }).await?.into_inner().decode_reply(),
+            }),
+        Request::ReadPoolKek { pool } => read_pool_kek(p::PoolRequest { pool: pool.0 }),
         Request::RotatePoolKek { pool, replaces } =>
-            client.rotate_pool_kek(p::RotatePoolKekRequest { pool: pool.0, replaces }).await?.into_inner().decode_reply(),
+            rotate_pool_kek(p::RotatePoolKekRequest { pool: pool.0, replaces }),
         Request::SetAccount { account, expected_revision, state } =>
-            client.set_account(p::SetAccountRequest {
+            set_account(p::SetAccountRequest {
                 account, expected_revision, open: Some(state == CellAccountState::Open),
-            }).await?.into_inner().decode_reply(),
+            }),
         Request::ListAccounts { after, limit } =>
-            client.list_accounts(p::ListAccountsRequest { after, limit }).await?.into_inner().decode_reply(),
-        Request::ReadStoreAdmission {} => client.read_store_admission(p::Empty {}).await?.into_inner().decode_reply(),
+            list_accounts(p::ListAccountsRequest { after, limit }),
+        Request::ReadStoreAdmission {} => read_store_admission(p::Empty {}),
         Request::SetStoreAdmission { expected_generation, revisions } =>
-            client.set_store_admission(p::SetStoreAdmissionRequest {
+            set_store_admission(p::SetStoreAdmissionRequest {
                 expected_generation, revisions: revisions.iter().map(str::to_owned).collect(),
-            }).await?.into_inner().decode_reply(),
-    };
-    answer.ok_or_else(|| Status::data_loss("Malformed operator reply"))
+            }),
+    )
 }
 
 pub(super) trait Answer: Sized {
@@ -228,9 +238,11 @@ impl Answer for p::AccountEdit {
     }
     fn decode_reply(self) -> Option<Reply> {
         let account = self.account;
-        if self.current.as_ref().is_some_and(|v| v.account != account) { return None }
-        let current = optional(self.current, cell_account)?;
-        Some(if self.moved { Reply::AccountMoved { account, current } } else { Reply::AccountRecorded { account, record: current? } })
+        let current = optional(self.current, |v| Some((v.account == account, cell_account(v)?)))?;
+        Some(match step::account_edit(self.moved, current)? {
+            Ok(record) => Reply::AccountRecorded { account, record },
+            Err(current) => Reply::AccountMoved { account, current },
+        })
     }
 }
 
@@ -242,7 +254,8 @@ impl Answer for p::Accounts {
     fn decode_reply(self) -> Option<Reply> {
         let mut accounts = std::collections::BTreeMap::new();
         for v in self.accounts {
-            if accounts.insert(v.account.clone(), cell_account(v)?).is_some() { return None }
+            let previous = accounts.insert(v.account.clone(), cell_account(v)?);
+            step::first_account(previous)?;
         }
         Some(Reply::Accounts { accounts, next_after: self.next_after })
     }
@@ -272,6 +285,26 @@ impl Answer for p::StoreAdmission {
 #[cfg(test)]
 mod tests {
     use super::{Answer, Db, Reply, Uuid, p};
+
+    #[test]
+    fn a_fork_cannot_drop_a_valid_time_even_at_zero() {
+        assert_eq!(super::step::fork_time(None, None), Some(None));
+        assert_eq!(super::step::fork_time(Some(-1), None), Some(Some(-1)));
+        assert_eq!(super::step::fork_time(Some(4), Some(0)), None);
+    }
+
+    #[test]
+    fn recorded_accounts_require_the_named_record_and_pages_reject_duplicates() {
+        let record = p::Account { account: "alpha".into(), revision: 1, open: Some(false) };
+        let edit = p::AccountEdit { account: "alpha".into(), moved: false, current: Some(record.clone()) };
+        assert!(matches!(edit.clone().decode_reply(), Some(Reply::AccountRecorded { .. })));
+        assert!(p::AccountEdit { account: "beta".into(), ..edit.clone() }.decode_reply().is_none());
+        assert!(p::AccountEdit { current: None, ..edit.clone() }.decode_reply().is_none());
+        let moved = p::AccountEdit { current: None, moved: true, ..edit };
+        assert!(matches!(moved.decode_reply(), Some(Reply::AccountMoved { current: None, .. })));
+        let duplicate = p::Accounts { accounts: vec![record.clone(), record], next_after: None };
+        assert!(duplicate.decode_reply().is_none());
+    }
 
     #[test]
     fn absent_and_invalid_optional_ids_are_distinct() {

@@ -1658,10 +1658,18 @@ rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensi
 rust/crates/adapter-server/src/lib.rs	register	shell	registers the five admitted services on the shared router
 rust/crates/adapter-services/src/admin/cell_operator.rs	not_applied	shell	words the status of an anomaly whose effect was not applied
 rust/crates/adapter-services/src/admin/cell_operator.rs	told	shell	runs the read of a request and marks its refusal
+rust/crates/adapter-services/src/admin/commands.rs	account	shell	Copies account name, revision and state into the wire record.
+rust/crates/adapter-services/src/admin/commands.rs	cell_account	shell	Reads the nonzero revision and explicit state bit into a domain account.
 rust/crates/adapter-services/src/admin/commands.rs	db	shell	Wraps the validated UUID as a database.
+rust/crates/adapter-services/src/admin/commands.rs	decode_reply	shell	Decodes required fields and outcome variants using optional, account_edit and first_account for account records and pages.
+rust/crates/adapter-services/src/admin/commands.rs	encode_reply	shell	Maps each typed operator result to its matching envelope, including Gone and moved alternatives.
 rust/crates/adapter-services/src/admin/commands.rs	id	shell	Copies the database UUID bytes.
 rust/crates/adapter-services/src/admin/commands.rs	optional	shell	Passes presence and the nested decode result to optional_field.
 rust/crates/adapter-services/src/admin/commands.rs	pool	shell	Wraps the supplied pool name.
+rust/crates/adapter-services/src/admin/commands.rs	restore	shell	Reads the required restore basis and decodes the target with db.
+rust/crates/adapter-services/src/admin/commands.rs	restore_basis	shell	Encodes the standalone commit or the suspension epoch, key and fence.
+rust/crates/adapter-services/src/admin/commands.rs	send	shell	Routes each request to its unary method with the same checked reply decoding, using fork_time to validate the cut.
+rust/crates/adapter-services/src/admin/commands.rs	state	shell	Projects the wire bit through account_state.
 rust/crates/adapter-services/src/admin/commands.rs	uuid	shell	Builds the UUID from the exact nonzero bytes admitted by named_database.
 rust/crates/adapter-services/src/admin/commands/evidence.rs	bytes	shell	Copies the UUID bytes into the wire field.
 rust/crates/adapter-services/src/admin/commands/evidence.rs	decode_reply	shell	Decodes the tagged quarantine or lost erase reply through db, optional and the nested evidence codecs.

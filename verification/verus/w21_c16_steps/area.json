@@ -20,6 +20,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::operator_step::account_state": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::operator_step::account_edit": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::operator_step::first_account": "rust/crates/adapter-services/src/admin/operator_step.rs",
+    "proof::operator_step::fork_time": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::optional_field": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::creation_scope": "rust/crates/adapter-services/src/admin/operator_step.rs",
     "proof::operator_step::member_role": "rust/crates/adapter-services/src/admin/operator_step.rs",
@@ -88,6 +92,26 @@
     "proof::laws::one_more_row_costs_one_cell": "verification/verus/w21_c16_steps/laws.rs"
   },
   "controls": {
+    "operator_account_state_defect": {
+      "defect": "An explicitly closed account opens.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "if open_bit { opened } else { closed_state }", "replace": "if open_bit { closed_state } else { opened }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "account_state", "category": "postcondition not satisfied"}]
+    },
+    "operator_account_edit_defect": {
+      "defect": "An edit records the current state of another account.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "Some((false, _)) => None,", "replace": "Some((false, other)) => Some(Ok(other)),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "account_edit", "category": "postcondition not satisfied"}]
+    },
+    "operator_first_account_defect": {
+      "defect": "The page admits a repeated account.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "match previous {\n        Some(_) => None,", "replace": "match previous {\n        Some(_) => Some(()),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "first_account", "category": "postcondition not satisfied"}]
+    },
+    "operator_fork_time_defect": {
+      "defect": "The wire silently drops a valid-time fork constraint.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "match valid_time {\n        None => Some(system_time),\n        Some(_) => None,", "replace": "match valid_time {\n        None => Some(system_time),\n        Some(_) => Some(system_time),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "function": "fork_time", "category": "postcondition not satisfied"}]
+    },
     "operator_optional_field_defect": {
       "defect": "An invalid optional field is treated as absent.",
       "mutate": [{"file": "rust/crates/adapter-services/src/admin/operator_step.rs", "find": "Some(None) => None,", "replace": "Some(None) => Some(None),"}],

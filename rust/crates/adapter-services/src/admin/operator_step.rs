@@ -188,3 +188,52 @@ pub(crate) fn member_standing<T>(tag: i32, current: T, draining: T, lapsed: T, e
         _ => None,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    open_bit ==> out == opened,
+    !open_bit ==> out == closed_state,
+))]
+pub(crate) fn account_state<T>(open_bit: bool, opened: T, closed_state: T) -> T {
+    if open_bit { opened } else { closed_state }
+}
+
+/// A conflict may have no current record. A successful edit always has one.
+/// Any record must name the account in the envelope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    current is None ==> out == (if moved { Some(Err(None)) } else { None }),
+    current matches Some((same, record)) ==> (
+        (!same ==> out is None)
+        && (same && moved ==> out == Some(Err(Some(record))))
+        && (same && !moved ==> out == Some(Ok(record)))
+    ),
+))]
+pub(crate) fn account_edit<T>(moved: bool, current: Option<(bool, T)>) -> Option<Result<T, Option<T>>> {
+    match current {
+        Some((false, _)) => None,
+        Some((true, record)) if moved => Some(Err(Some(record))),
+        Some((true, record)) => Some(Ok(record)),
+        None if moved => Some(Err(None)),
+        None => None,
+    }
+}
+
+/// A page is malformed even when a repeated account carries an identical record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Some <==> previous is None))]
+pub(crate) fn first_account<T>(previous: Option<T>) -> Option<()> {
+    match previous {
+        Some(_) => None,
+        None => Some(()),
+    }
+}
+
+/// Only a system-time cut can be represented in a fork RPC.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    valid_time is Some ==> out is None,
+    valid_time is None ==> out == Some(system_time),
+))]
+pub(crate) fn fork_time(system_time: Option<i64>, valid_time: Option<i64>) -> Option<Option<i64>> {
+    match valid_time {
+        None => Some(system_time),
+        Some(_) => None,
+    }
+}
