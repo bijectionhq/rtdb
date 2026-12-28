@@ -56,6 +56,19 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("route-journal", law, original, (mutant,))
 
+    def test_standing_reader_scope(self):
+        admission = "the head supplies the suspension scope and original fence for narrowed admission"
+        reader = "the reader checks quarantine and resumption before comparing the requested epoch with the head"
+        for law, original, mutant in (
+            (admission, "writer_epoch: identity.writer_epoch", "writer_epoch: self.retired_through()"),
+            (admission, "step::admission(self.retired_through(), closing)", "step::admission(0, closing)"),
+            (admission, "(scope, cut.fence())", "(scope, SuspensionFence { time_micros: None, ..cut.fence() })"),
+            (reader, "self.require_unquarantined(Db(db.db))?;", ""),
+            (reader, "self.require_not_resuming()?;", ""),
+            (reader, "require_scope(db, current_epoch.0, writer_epoch)", "require_scope(db, current_epoch.0, current_epoch.0)"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (mutant,))
+
     def test_reservation_basis(self):
         for law, original, mutant in (
             ("the birth order grants reservation limits to dedicated FIFO databases alone",

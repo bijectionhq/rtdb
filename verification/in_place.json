@@ -19640,6 +19640,12 @@
         "rtdb_cell_bridge::standing_admission::step::admission": "rust/crates/cell-bridge/src/standing_admission/step.rs"
       },
       "controls": {
+        "bridge_forgets_retirement_after_resume": {
+          "function": "rtdb_cell_bridge::standing_admission::step::admission",
+          "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",
+          "find": "None => WriterAdmission::Serving { retired_through },",
+          "replace": "None => WriterAdmission::Serving { retired_through: 0 },"
+        },
         "bridge_loses_suspension_fence": {
           "function": "rtdb_cell_bridge::standing_admission::step::admission",
           "file": "rust/crates/cell-bridge/src/standing_admission/step.rs",

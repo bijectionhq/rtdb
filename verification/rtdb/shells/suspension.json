@@ -135,7 +135,8 @@
         "rust/crates/cell-bridge/src/standing_admission.rs"
       ],
       "require": {
-        "the head supplies the suspension scope and original fence for narrowed admission": "let closing = self\\.closing\\(\\)\\.map\\(\\|\\(identity, cut\\)\\| \\{\\s*let scope = ScopeRef \\{ database_id: Db\\(identity\\.database_id\\), writer_epoch: identity\\.writer_epoch \\};\\s*\\(scope, cut\\.fence\\(\\)\\)\\s*\\}\\);\\s*step::admission\\(self\\.retired_through\\(\\), closing\\)"
+        "the head supplies the suspension scope and original fence for narrowed admission": "fn writer_admission\\(&self\\) -> WriterAdmission \\{\\s*let closing = self\\.closing\\(\\)\\.map\\(\\|\\(identity, cut\\)\\| \\{\\s*let scope = ScopeRef \\{ database_id: Db\\(identity\\.database_id\\), writer_epoch: identity\\.writer_epoch \\};\\s*\\(scope, cut\\.fence\\(\\)\\)\\s*\\}\\);\\s*step::admission\\(self\\.retired_through\\(\\), closing\\)\\s*\\}",
+        "the reader checks quarantine and resumption before comparing the requested epoch with the head": "fn require_reader_scope\\(&self, db: &DbRef, current_epoch: WriterEpoch, writer_epoch: u64\\) -> Result<\\(\\)> \\{\\s*self\\.require_unquarantined\\(Db\\(db\\.db\\)\\)\\?;\\s*self\\.require_not_resuming\\(\\)\\?;\\s*self\\.writer_admission\\(\\)\\.require_scope\\(db, current_epoch\\.0, writer_epoch\\)\\s*\\}"
       }
     },
     {

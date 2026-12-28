@@ -13,6 +13,7 @@
   ],
   "required_functions": {
     "proof::standing_step::admission": "rust/crates/cell-bridge/src/standing_admission/step.rs",
+    "proof::laws::standing_reader_verdict": "verification/verus/scope_verdict/laws.rs",
     "proof::scope_step::pool_allowed": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "proof::scope_step::seat_live": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "proof::scope_step::snapshot_epoch": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
@@ -47,6 +48,19 @@
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
         "function": "erasure_candidate",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "bridge_reader_uses_the_head_epoch_twice": {
+      "defect": "The reader replaces the caller's stale epoch with the current one.",
+      "mutate": [{
+        "file": "verification/verus/scope_verdict/laws.rs",
+        "find": "scope_verdict(named, current, admission.retired_through(), admission.is_suspended(), false)",
+        "replace": "scope_verdict(current, current, admission.retired_through(), admission.is_suspended(), false)"
+      }],
+      "expect": [{
+        "file": "verification/verus/scope_verdict/laws.rs",
+        "function": "standing_reader_verdict",
         "category": "postcondition not satisfied"
       }]
     },

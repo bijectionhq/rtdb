@@ -64,6 +64,22 @@ theorem link_judged (record : Suspension.Record) (epoch : Nat) (live : 0 < epoch
     simp [gone, some_retired, verdictOf]
   · cases blocks : record.blocksCommits <;> simp [gone, set, clears, verdictOf]
 
+/-- The bridge checks the caller's epoch after rejecting quarantine and resumption.
+Even an exact match cannot authorize a read when the head has no writer. -/
+theorem standing_reader_verdict (record : Suspension.Record) (named current : Nat) :
+    judged named current record.retiredThrough record.blocksCommits false = .Admitted ↔
+      named = current ∧ Suspension.scopeDecision record (some current) = .allowed := by
+  by_cases same : named = current
+  · subst named
+    by_cases live : 0 < current
+    · rw [link_judged record current live]
+      cases Suspension.scopeDecision record (some current) <;> simp [verdictOf]
+    · have zero : current = 0 := by omega
+      by_cases retired : record.retiredThrough = 0 <;>
+        simp [zero, judged, Suspension.scopeDecision, retired]
+  · by_cases gone : named ≤ record.retiredThrough <;>
+      by_cases zero : record.retiredThrough = 0 <;> simp [judged, same, gone, zero]
+
 theorem link_pool_applies (namedPool : Option Bool) :
     pool_applies namedPool ↔ Suspension.PoolAllowed namedPool := by
   cases namedPool with
@@ -114,5 +130,6 @@ theorem link_reads_all (read ending : Nat) :
 #print axioms SuspensionKind.a_router_retry_preserves_admission
 #print axioms link_covered
 #print axioms link_judged
+#print axioms standing_reader_verdict
 
 end RTDB.Link.scope_verdict

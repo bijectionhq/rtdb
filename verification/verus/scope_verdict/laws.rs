@@ -6,6 +6,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// After quarantine and resumption checks, the reader uses the standing's retirement
+/// frontier and closing cut, even when the caller names a different epoch.
+fn standing_reader_verdict(
+    retired: u64, closing: Option<(ScopeRef, SuspensionFence)>, current: u64, named: u64,
+) -> (out: ScopeVerdict)
+    ensures out == judged(named, current, retired, closing.is_some(), false),
+{
+    let admission = crate::standing_step::admission(retired, closing);
+    scope_verdict(named, current, admission.retired_through(), admission.is_suspended(), false)
+}
+
 /// Narrowing an ordinary seat names that seat until a fence is decided.
 /// A pre-existing suspension keeps its own scope and optional fence even across a reseat.
 fn a_narrowed_refusal_keeps_its_evidence(grant: SeatGrant, database_id: Db, writer_epoch: u64)

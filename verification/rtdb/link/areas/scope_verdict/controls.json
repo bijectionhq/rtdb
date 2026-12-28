@@ -63,6 +63,13 @@
     "theorem": "link_clears"
   },
   {
+    "name": "a_bridge_reader_accepts_epoch_zero",
+    "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "find": "} else if named != current || current == 0 {",
+    "replace": "} else if named != current {",
+    "theorem": "standing_reader_verdict"
+  },
+  {
     "name": "a_retired_epoch_is_suspended",
     "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "find": "        ScopeVerdict::Retired\n    } else if",
