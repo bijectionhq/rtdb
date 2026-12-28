@@ -4,11 +4,11 @@ use super::{Answer, RankedPage, ReadFootprint};
 impl<D> ReadFootprint<D> {
     pub fn carry_derived<E>(self, derived: impl FnMut(D) -> E) -> ReadFootprint<E> {
         let Self {
-            table, places, families, derived: witness, text_statistics_partition_limit, text_scores_may_be_sampled,
+            table, partition_in, partition_prefixes, derived: witness, text_statistics_partition_limit, text_scores_may_be_sampled,
             count_contributor_digest, aggregate_contributor_digest,
         } = self;
         ReadFootprint {
-            table, partition_in: places, partition_prefixes: families, derived: witness.map(derived), text_statistics_partition_limit, text_scores_may_be_sampled,
+            table, partition_in, partition_prefixes, derived: witness.map(derived), text_statistics_partition_limit, text_scores_may_be_sampled,
             count_contributor_digest, aggregate_contributor_digest,
         }
     }

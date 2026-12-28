@@ -28,7 +28,7 @@ impl KeyedSelection {
     pub fn rows(&self) -> &Selection { &self.rows }
 
     #[allow(clippy::expect_used, reason = "Only `new` makes a keyed selection, with exactly one place.")]
-    pub fn place(&self) -> &[u8] { self.rows.places.first().expect("a keyed feed names one place") }
+    pub fn place(&self) -> &[u8] { self.rows.partition_in.first().expect("a keyed feed names one place") }
 
     pub fn range(&self) -> KeyHashRange { self.range }
 }
