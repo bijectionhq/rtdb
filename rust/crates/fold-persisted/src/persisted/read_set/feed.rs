@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_value::{id::{Place, RowIids}, place::{place_key_range, split_key}};
+use rtdb_storage_encoding::{id::{Place, RowIids}, row_key::{row_prefix_range, split_key}};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -17,7 +17,7 @@ impl FeedWindow {
     const ALL: Self = Self { since: 0, through: u64::MAX };
 
     /// Whether a commit of the window may have written a version at `position`.
-    pub(super) fn tells(self, position: Option<rtdb_value::time::EventPosition>) -> bool {
+    pub(super) fn tells(self, position: Option<rtdb_storage_encoding::time::EventPosition>) -> bool {
         self.part(position.and_then(|position| u64::try_from(position.transaction.0).ok()), false) == Part::Told
     }
 }
@@ -70,7 +70,7 @@ fn is_put(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperati
 /// The position of the commit that wrote a version, where the version records one.
 fn recorded_at(event: &StoredEvent) -> Option<u64> {
     step::position_of(
-        rtdb_format::event::written_basis(event).map(rtdb_value::coord::Cut::position),
+        rtdb_format::event::written_basis(event).map(rtdb_storage_encoding::coord::Cut::position),
         event.position.and_then(|position| u64::try_from(position.transaction.0).ok()),
     )
 }
@@ -239,7 +239,7 @@ impl<'a> FeedReader<'a> {
             .saturating_add(manifests.saturating_mul(256));
         let mut scratch = self.reader.memory.reserve(bytes)?;
         let cold = crate::persisted::cold_manifests::matching_cold_tries(
-            snapshot, self.reader.storage, &self.reader.memory, self.table, self.reader.effective_cold_window(), rtdb_value::coord::Version(0),
+            snapshot, self.reader.storage, &self.reader.memory, self.table, self.reader.effective_cold_window(), rtdb_storage_encoding::coord::Version(0),
             |entry| {
                 let (lo, hi) = rtdb_format::metadata::iid_path::path_range(entry.trie_key.part())?;
                 if !selected.meets(lo, hi) || entry.iids.is_some_and(|range| {
@@ -546,7 +546,7 @@ fn owned_iids(owner: Option<rtdb_domain::cell::CellRange>) -> Result<(Iid, Iid)>
 
 /// The ids within `owned` that a row with a key in `[lo, hi)` can have. An empty `hi` is no end.
 fn route(row_iids: &RowIids, owned: (Iid, Iid), lo: &[u8], hi: &[u8]) -> Option<(Iid, Iid)> {
-    if !rtdb_value::index_key::KeySpan::new(lo, hi).is_open() { return None; }
+    if !rtdb_storage_encoding::index_key::KeySpan::new(lo, hi).is_open() { return None; }
     let route = feed_iid_bounds(row_iids, lo, Some(hi));
     spans::common(owned, (*route.start(), *route.end()))
 }
@@ -618,7 +618,7 @@ fn named_row(row_iids: &RowIids, lo: &[u8], hi: &[u8], place: Option<&[u8]>) -> 
 /// The ids of a place that holds every key up to `hi`, where the table places a row by its key.
 fn place_bounds(row_iids: &RowIids, place: &[u8], hi: &[u8]) -> Option<std::ops::RangeInclusive<Iid>> {
     if row_iids.class().placed_by_key_place()
-        && let Some((_, end)) = place_key_range(place)
+        && let Some((_, end)) = row_prefix_range(place)
         && spans::ends_within(hi, end.as_deref())
         && let Place::At(prefix) = row_iids.place(&EntityId::Binary(place.to_vec()))
     {
@@ -729,10 +729,14 @@ mod tests {
     };
     use rtdb_ipc::write_file;
     use rtdb_unit_store::unit_name::UnitName;
-    use rtdb_value::{
-        calendar::CivilDate, coord::{Cut as Basis, SpaceId, Version}, id::StatsSeed,
-        object::PhysicalObjectName, position::{TransactionKey, TxId}, time::{EventPosition, Interval},
+    use rtdb_storage_encoding::{
+        coord::{Cut as Basis, SpaceId, Version},
+        id::StatsSeed,
+        object::PhysicalObjectName,
+        position::{TransactionKey, TxId},
+        time::EventPosition,
     };
+    use rtdb_value::{calendar::CivilDate, time::Interval};
 
     /// The versions that `window` leaves of `events`, given to the row in this order, and the most that was charged for them.
     fn within(window: FeedWindow, events: Vec<StoredEvent>) -> (Vec<StoredEvent>, usize) {
@@ -1193,7 +1197,7 @@ mod tests {
         let iids = head.snapshot().iids(&table);
         for (bucket, prefix) in [(0usize, b'a'), (1, b'm'), (3, b'z')] {
             let (key, iid) = (0..4096u32).find_map(|suffix| {
-                let key = rtdb_value::place::row_key(b"home", &[&[prefix][..], &suffix.to_be_bytes()].concat());
+                let key = rtdb_storage_encoding::row_key::row_key(b"home", &[&[prefix][..], &suffix.to_be_bytes()].concat());
                 let iid = iids.of(&EntityId::Binary(key.clone()));
                 (usize::from(iid.0[0] >> 6) == bucket).then_some((key, iid))
             }).unwrap();

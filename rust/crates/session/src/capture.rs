@@ -200,7 +200,7 @@ impl<A> QueryCapture<A> {
     }
 
     /// Whether the read answers a session that must see `floor`.
-    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> rtdb_domain::cut_selection::FloorHeld<Anomaly> {
+    pub fn floor_held(&self, floor: rtdb_storage_encoding::coord::Cut) -> rtdb_domain::cut_selection::FloorHeld<Anomaly> {
         match self {
             Self::Log(log) => log.read.floor_held(floor),
             Self::Transaction(tx) => tx.capture.read().floor_held(floor),

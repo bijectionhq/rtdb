@@ -6,12 +6,8 @@ mod pg_catalog_step;
 use pg_catalog_step as step;
 
 use rtdb_budget::allocation::AllocationScope;
-use rtdb_value::{
-    error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
-    hash::ValueHash,
-    id::TableRef,
-};
+use rtdb_storage_encoding::hash::ValueHash;
+use rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR, id::TableRef};
 
 use crate::{CatalogNamePort, SchemaName};
 

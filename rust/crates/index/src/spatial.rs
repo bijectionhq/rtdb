@@ -8,7 +8,8 @@ use rtdb_geometry::{
     spatial_read::{Location, WORK_BYTES, WORK_STEPS, geometry_error, invalid},
     wkb::decode_with_work,
 };
-use rtdb_value::{error::Result, index_key::{KeyRange, ordered_instant}};
+use rtdb_storage_encoding::index_key::KeyRange;
+use rtdb_value::{error::Result, signed_word::ordered_instant};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

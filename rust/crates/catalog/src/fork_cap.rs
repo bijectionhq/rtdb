@@ -1,7 +1,7 @@
 //! The cut a fork or a restore puts on the files it inherits, and what the caps of one file say together.
 //!
 //! A file can lie under the caps of several births. [`ForkCap::tightest`] answers one cap that admits exactly the rows
-//! every one of them admits. The tables that a restore leaves as they are (`rtdb_value::id::survives_restore`) take
+//! every one of them admits. The tables that a restore leaves as they are (`rtdb_storage_encoding::id::survives_restore`) take
 //! [`ForkCap::surviving`] instead: a birth hides one of their rows only where its source had not recorded it at the cut.
 //! [`ForkCap::of_file`] is the one choice between the two.
 //! `verification/verus/decided_once` mounts this file.
@@ -270,7 +270,7 @@ impl ForkCap {
 
     /// The cap of a file admitted at `capped_at`, where `caps` are all the caps of its database, of restores and births, and
     /// `births` those of the births. `survives` says that a restore leaves the rows of the file's table as they are
-    /// (`rtdb_value::id::survives_restore`): then no cap of a restore has a say.
+    /// (`rtdb_storage_encoding::id::survives_restore`): then no cap of a restore has a say.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         survives ==> (out matches Some(cap) ==> cap.valid_time is None),
         survives ==> forall|time: Timestamp, position: u64|

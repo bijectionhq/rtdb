@@ -5,13 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use prost::Message;
 use rtdb_index::{projection::VersionId, section::SectionKey};
 use rtdb_text_epochs::epochs::{ErasePartition, SourceErase, TextLabel};
-use rtdb_value::{
-    coord::{Cut, TimedCut},
-    error::{Anomaly, Result},
-    id::TableRef,
-    schema::{Schema, SchemaId},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{Cut, TimedCut}, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use super::ordered_codec;
 use crate::{proto, schemas::{TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_NAME}};

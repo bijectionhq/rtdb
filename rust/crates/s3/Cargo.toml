@@ -14,6 +14,7 @@ verus = [
     "bijection-object-store/verus",
     "bijection-effects/verus",
     "rtdb-blob/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -23,6 +24,7 @@ bijection-object-store = { workspace = true, features = ["s3"] }
 bijection-effects.workspace = true
 rtdb-blob = { workspace = true, features = ["s3"] }
 rtdb-outbound = { workspace = true, features = ["aws"] }
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 url.workspace = true

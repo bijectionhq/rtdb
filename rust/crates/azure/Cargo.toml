@@ -13,6 +13,7 @@ bijection-object-store = { workspace = true, features = ["azure"] }
 bijection-effects.workspace = true
 rtdb-outbound.workspace = true
 rtdb-blob = { workspace = true, features = ["azure"] }
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 url.workspace = true

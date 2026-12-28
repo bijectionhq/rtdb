@@ -16,7 +16,7 @@ use crate::persisted::{
     visible::{BelievedHistory, Window},
 };
 use rtdb_format::{page_ids, page_walk::leaves_out};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod believed_step;
@@ -90,7 +90,7 @@ struct Rows<'i> {
 impl Rows<'_> {
     /// The rows that a file in `part` whose last position is `last` may still add to.
     fn open_to(&self, part: &[u8], last: Option<u64>) -> Vec<Iid> {
-        rtdb_value::rows::gather(self.iids.len(), |at| {
+        rtdb_storage_encoding::rows::gather(self.iids.len(), |at| {
             let (iid, history) = (self.iids.get(at)?, self.histories.get(at)?);
             believed_step::is_open(path_contains(part, *iid), history.takes_file(last)).then_some(*iid)
         })
@@ -378,7 +378,8 @@ pub(super) mod tests {
     };
     use rtdb_ipc::write_file;
     use rtdb_unit_store::unit_name::UnitName;
-    use rtdb_value::{calendar::CivilDate, id::StatsSeed, object::PhysicalObjectName, position::TxId, time::{EventPosition, Interval}};
+    use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition};
+    use rtdb_value::{calendar::CivilDate, time::Interval};
 
     use super::*;
     use crate::live::LiveIndex;
@@ -620,7 +621,7 @@ pub(super) mod tests {
         ];
         for at in [10, 11] {
             let mut reader = Reader::whole(store.snapshot(files.clone()), &store.storage, Arc::clone(&store.memory));
-            reader.cut = Cut { basis: rtdb_value::coord::Cut::new([0; 16], at as u64), system_time: Timestamp(1_000) };
+            reader.cut = Cut { basis: rtdb_storage_encoding::coord::Cut::new([0; 16], at as u64), system_time: Timestamp(1_000) };
             let events = reader.believed_histories(&store.table, &[(ROW, Timestamp::MIN)], &mut |_| Ok(())).await.unwrap().remove(0);
             assert_eq!(events.iter().map(|event| event.operation.clone()).collect::<Vec<_>>(), [put(at)]);
         }

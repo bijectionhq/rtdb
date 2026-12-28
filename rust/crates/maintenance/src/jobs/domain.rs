@@ -13,7 +13,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use futures::TryStreamExt;
 use bijection_effects::{Monotonic, Tick};
-use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
+use {rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, PageCache, roots::SuccessorSource};
 use rtdb_erase_ledger::coverage::ErasureCoverage;
@@ -37,7 +37,8 @@ use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, position::{TransactionKey, TxId}};
+use rtdb_storage_encoding::{coord::DatabaseId, id::Iid, position::{TransactionKey, TxId}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -366,9 +367,9 @@ impl DerivedPublisher for Planned<'_> {
 #[derive(Default)]
 struct Picked {
     runs: Vec<rtdb_catalog::ColdRunEntry>,
-    inputs: Vec<rtdb_value::object::ObjectName>,
+    inputs: Vec<rtdb_storage_encoding::object::ObjectName>,
     /// The admission of the oldest input that predates the table's latest erase.
-    oldest: Option<rtdb_value::coord::Version>,
+    oldest: Option<rtdb_storage_encoding::coord::Version>,
     /// The proof that every erase since `oldest` was asked about the inputs.
     asked: Option<rtdb_catalog::ColdEraseSettlement>,
 }
@@ -376,7 +377,7 @@ struct Picked {
 impl Picked {
     fn take(&mut self, file: &CatalogFile, run: rtdb_catalog::ColdRunEntry) {
         self.oldest = cold_offload_oldest_admitted(self.oldest.is_some(), self.oldest.map_or(0, |v| v.0), file.admitted.0, file.tainted)
-            .map(rtdb_value::coord::Version);
+            .map(rtdb_storage_encoding::coord::Version);
         self.inputs.push(file.meta.object.name);
         self.runs.push(run);
     }
@@ -393,9 +394,9 @@ struct OffloadView<'a> {
     head: &'a HeadState,
     table: &'a TableRef,
     hits: &'a UnitHits,
-    answered: Option<(rtdb_value::coord::Version, rtdb_value::coord::Version)>,
-    erase_settled_through: rtdb_value::coord::Version,
-    hidden: Option<rtdb_value::coord::Version>,
+    answered: Option<(rtdb_storage_encoding::coord::Version, rtdb_storage_encoding::coord::Version)>,
+    erase_settled_through: rtdb_storage_encoding::coord::Version,
+    hidden: Option<rtdb_storage_encoding::coord::Version>,
     /// The time below which the database was told to keep no history.
     raised: Option<rtdb_value::timestamp::Timestamp>,
     /// The runs that still owe a section.
@@ -405,10 +406,10 @@ struct OffloadView<'a> {
 impl<'a> OffloadView<'a> {
     fn of(
         head: &'a HeadState, table: &'a TableRef, hits: &'a UnitHits,
-        answered: Option<(rtdb_value::coord::Version, rtdb_value::coord::Version)>,
-        last_erase: Option<rtdb_value::coord::Version>, owing: BTreeSet<String>,
+        answered: Option<(rtdb_storage_encoding::coord::Version, rtdb_storage_encoding::coord::Version)>,
+        last_erase: Option<rtdb_storage_encoding::coord::Version>, owing: BTreeSet<String>,
     ) -> Self {
-        let erase_settled_through = last_erase.unwrap_or(rtdb_value::coord::Version(0));
+        let erase_settled_through = last_erase.unwrap_or(rtdb_storage_encoding::coord::Version(0));
         // No rewrite reaches an archived run, so a file with rows that a drop hides, or will hide, stays where one does.
         let hidden = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
         // An archived run keeps the versions that ended before a raised floor, and then the raise is never certified.
@@ -457,9 +458,9 @@ impl<'a> OffloadView<'a> {
 struct ColdPacking {
     policy: ColdTierPolicy,
     now: rtdb_value::timestamp::Timestamp,
-    erase_settled_through: rtdb_value::coord::Version,
-    units: BTreeMap<rtdb_format::table_keys::TrieKey, rtdb_value::key_id::KeyId>,
-    room: rtdb_value::budget::ByteBudget,
+    erase_settled_through: rtdb_storage_encoding::coord::Version,
+    units: BTreeMap<rtdb_format::table_keys::TrieKey, rtdb_storage_encoding::key_id::KeyId>,
+    room: rtdb_storage_encoding::budget::ByteBudget,
 }
 
 /// The file of a section job, for its report. Other jobs name none.
@@ -968,8 +969,8 @@ impl DomainJobs {
         &self, db_id: Uuid, head: &HeadState, table: &TableRef, policy: ColdTierPolicy, now: rtdb_value::timestamp::Timestamp,
         hits: &UnitHits, turn: u64,
     ) -> Result<Option<Picked>> {
-        let last = head.catalog().last_erase(table).unwrap_or(rtdb_value::coord::Version(0));
-        let supposed = Some((rtdb_value::coord::Version(0), last));
+        let last = head.catalog().last_erase(table).unwrap_or(rtdb_storage_encoding::coord::Version(0));
+        let supposed = Some((rtdb_storage_encoding::coord::Version(0), last));
         let Some(mut picked) = self.pick_cold_offload(head, table, policy, now, hits, turn, supposed).await? else { return Ok(None) };
         let Some(oldest) = picked.oldest else { return Ok(Some(picked)) };
         let lines = self.coverage.lines(self.store.as_ref(), self.domain.as_str(), db_id, table, oldest, last).await;
@@ -1031,7 +1032,7 @@ impl DomainJobs {
         table: &TableRef,
         policy: ColdTierPolicy,
         now: rtdb_value::timestamp::Timestamp,
-        hits: &UnitHits, turn: u64, answered: Option<(rtdb_value::coord::Version, rtdb_value::coord::Version)>,
+        hits: &UnitHits, turn: u64, answered: Option<(rtdb_storage_encoding::coord::Version, rtdb_storage_encoding::coord::Version)>,
     ) -> Result<Option<Picked>> {
         let catalog = head.catalog();
         // A run carries its sections into the archive on its descriptor, where every section read finds them (S1 in
@@ -1042,7 +1043,7 @@ impl DomainJobs {
         let view = OffloadView::of(head, table, hits, answered, tries.last_erase(), owing);
         let mut packing = ColdPacking {
             policy, now, erase_settled_through: view.erase_settled_through, units: BTreeMap::new(),
-            room: rtdb_value::budget::ByteBudget::new(512 * 1024),
+            room: rtdb_storage_encoding::budget::ByteBudget::new(512 * 1024),
         };
         let (mut picked, mut failed) = (Picked::default(), None);
         for file in crate::job::planning_order(tries.files(), turn / 2) {
@@ -1163,7 +1164,7 @@ impl DomainJobs {
             manifest_key,
         ).await?;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let publication = PublishRecord::offload(entry.oid, rtdb_value::coord::Lsn(catalog.at().0), &inputs, ColdPlan {
+        let publication = PublishRecord::offload(entry.oid, rtdb_storage_encoding::coord::Lsn(catalog.at().0), &inputs, ColdPlan {
             database: request.database_id, table, root: request.root.planned(),
             manifest_key: &outcome.summary.manifest_key, manifest: &outcome.manifest,
         }, planned_mark(&request.ledger), asked.as_ref())?;
@@ -1176,9 +1177,9 @@ impl DomainJobs {
         let tag = rtdb_unit_store::publication::UploadTag::writer_leased(
             Arc::clone(&self.store),
             db_id,
-            rtdb_value::coord::WriterEpoch(root.epoch),
+            rtdb_storage_encoding::coord::WriterEpoch(root.epoch),
             root.upload_expires,
-        ).projected_at(rtdb_value::coord::Version(root.frontier())).under(uploads);
+        ).projected_at(rtdb_storage_encoding::coord::Version(root.frontier())).under(uploads);
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 
@@ -1396,7 +1397,7 @@ impl<T> std::ops::Deref for Charged<T> {
 
 /// Retires what `table` of `head` no longer covers, and answers whether it retired something or was `cancelled` before it looked.
 async fn retire_table(
-    head: &HeadState, publisher: &Planned<'_>, table: &TableRef, base: rtdb_value::coord::Version, frontier: u64,
+    head: &HeadState, publisher: &Planned<'_>, table: &TableRef, base: rtdb_storage_encoding::coord::Version, frontier: u64,
     cancellation: &CancellationToken,
 ) -> Result<bool> {
     if cancellation.is_cancelled() { return Ok(true); }
@@ -1548,11 +1549,15 @@ mod tests {
         };
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
-        use rtdb_value::{
-            coord::{Lsn, SpaceId, Version}, id::Iid,
-            object::{ObjectName, PhysicalObjectName, published_object_key}, ordered::StructFields,
-            position::TxId, time::{EventOrigin, EventPosition, Interval}, key_id::{UNITS, KeyId}, value::Value,
+        use rtdb_storage_encoding::{
+            coord::{Lsn, SpaceId, Version},
+            id::Iid,
+            object::{ObjectName, PhysicalObjectName, published_object_key},
+            position::TxId,
+            time::{EventOrigin, EventPosition},
+            key_id::{UNITS, KeyId},
         };
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
         use sha2::{Digest, Sha256};
 
         let store = rtdb_unit_store::memory::writer();
@@ -1598,7 +1603,7 @@ mod tests {
             let data = write_file(pages[0].schema_ref(), pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, data.into()).await?;
-            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_value::page_layout::FIXED, metadata.into()).await?;
+            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_storage_encoding::page_layout::FIXED, metadata.into()).await?;
             let file = publication::File {
                 data: Some(object(name(sequence), data)), metadata: Some(object(name(sequence + 1), meta)),
                 trie_key: Some(TrieKey::l0(tail.1)?.to_string()),
@@ -1705,8 +1710,13 @@ mod tests {
         };
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
-        use rtdb_value::{coord::{Lsn, SpaceId, Version}, id::Iid, object::{ObjectName, PhysicalObjectName, published_object_key},
-            ordered::StructFields, time::Interval, key_id::{UNITS, KeyId}, value::Value};
+        use rtdb_storage_encoding::{
+            coord::{Lsn, SpaceId, Version},
+            id::Iid,
+            object::{ObjectName, PhysicalObjectName, published_object_key},
+            key_id::{UNITS, KeyId},
+        };
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
         let store = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(64 << 20);
@@ -1755,7 +1765,7 @@ mod tests {
             let data = write_file(page.schema_ref(), &[page.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, data.into()).await?;
-            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_value::page_layout::FIXED, metadata.into()).await?;
+            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_storage_encoding::page_layout::FIXED, metadata.into()).await?;
             let unit_set = if lost {
                 Some(publication::PhysicalObject { name: Some(name(sequence + 2).history_name().into()), sha256: Some(vec![7; 32]),
                     length: Some(9), ..Default::default() })
@@ -1869,7 +1879,7 @@ mod tests {
     #[async_trait::async_trait]
     impl ErasureCoverage for ErasureNotCovered {
         async fn lines(
-            &self, _: &UnitStore, _: &str, _: Uuid, _: &TableRef, _: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
+            &self, _: &UnitStore, _: &str, _: Uuid, _: &TableRef, _: rtdb_storage_encoding::coord::Version, through: rtdb_storage_encoding::coord::Version,
         ) -> Result<Vec<(u64, Option<rtdb_value::timestamp::Timestamp>)>> {
             Ok(vec![(through.0, None)])
         }
@@ -1893,7 +1903,7 @@ mod tests {
     }
 
     async fn exercise_cold_ownership(mixed: bool) -> Result<()> {
-        use rtdb_value::key_id::{UNITS, KeyId};
+        use rtdb_storage_encoding::key_id::{UNITS, KeyId};
         use std::collections::BTreeMap;
         use std::io::BufWriter;
         use rtdb_blob::key::ObjectKey;
@@ -1917,12 +1927,10 @@ mod tests {
         use rtdb_ipc::write_file;
         use rtdb_store::ObjectRead;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
+        use rtdb_storage_encoding::{coord::{Lsn, Version}, id::Iid, object::{ObjectName, PhysicalObjectName, published_object_key}};
         use rtdb_value::{
             calendar::CivilDate,
-            coord::{Lsn, Version},
-            id::Iid,
             logical::{LogicalType, RunEndWidth, ScalarType},
-            object::{ObjectName, PhysicalObjectName, published_object_key},
             ordered::StructFields,
             time::Interval,
             value::Value,
@@ -1973,7 +1981,7 @@ mod tests {
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), ..Default::default()
         };
         let stored_data = store.put_unit(&unit(name(1))?, &ARROW_FILE, arrow_bytes.into()).await?;
-        let stored_meta = store.put_unit(&unit(name(2))?, &rtdb_value::page_layout::FIXED, meta_bytes.into()).await?;
+        let stored_meta = store.put_unit(&unit(name(2))?, &rtdb_storage_encoding::page_layout::FIXED, meta_bytes.into()).await?;
         let warm_key = TrieKey::new(1, Some(old_day), Vec::new(), Version(1))?;
         let warm_file = publication::File {
             data: Some(object(name(1), stored_data)),
@@ -2081,7 +2089,7 @@ mod tests {
 
         // Its rows start at 50. It stays hot under a floor above that, and leaves under one that it starts at.
         for (time, leaves) in [(60, false), (51, false), (50, true)] {
-            let raise = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised { position: Version(2), time })?;
+            let raise = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised { position: Version(2), time })?;
             let raised_meta = head_meta.fold_control(&raise, 3)?;
             let raised = catalog2.with_head_image_with(&raised_meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
             let raised = jobs.root_head(database, &raised).await?;
@@ -2110,7 +2118,7 @@ mod tests {
         assert_eq!(manifest.entries[0].compartment_unit, owner);
 
         use rtdb_fold_persisted::sections::CatalogPublish;
-        use rtdb_value::schema::Schema as _;
+        use rtdb_storage_encoding::schema::Schema as _;
         let bytes = CatalogPublish(offloaded.publication.clone()).encode()?;
         let decoded = CatalogPublish::try_decode(&bytes)?.0;
         assert_eq!(decoded, offloaded.publication);

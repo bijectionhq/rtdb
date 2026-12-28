@@ -16,8 +16,8 @@ use rtdb_tx::{decide::{DecisionContext, Dispatched, WriteContext, dispatch_reque
     Window}};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_unit_store::{cache::BufferPool, memory::units_of, unit_store::UnitStore};
-use rtdb_value::schema::Schema;
-use {rtdb_value::{coord::{DatabaseId, Lsn, SpaceId, Version}, error::Result, id::{EntityId, Iid, TableRef}, ordered::StructFields, time::{Interval, TemporalBounds}, timestamp::Timestamp, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
+use rtdb_storage_encoding::schema::Schema;
+use {rtdb_storage_encoding::{coord::{DatabaseId, Lsn, SpaceId, Version}, id::Iid}, rtdb_value::{error::Result, id::{EntityId, TableRef}, ordered::StructFields, time::{Interval, TemporalBounds}, timestamp::Timestamp, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest, Sha256};
 
 const KEYS: usize = 8;
@@ -119,7 +119,7 @@ impl Branch {
         let parent = self.state.cut().basis;
         let at = parent.position();
         let edge =
-            ForkEdge { predecessor: head.catalog().database_id(), through: Lsn(at), frontier: rtdb_value::coord::Version(at), evidence: [child; 32] };
+            ForkEdge { predecessor: head.catalog().database_id(), through: Lsn(at), frontier: rtdb_storage_encoding::coord::Version(at), evidence: [child; 32] };
         let meta = DbHead::fork_child(
             &head.meta,
             parent.database_id(),
@@ -165,7 +165,7 @@ impl Branch {
         assert_eq!(before.row_count(), after.row_count());
         for i in 0..before.row_count() {
             let header = before.header(i).unwrap();
-            if header.op != rtdb_value::time::EventOp::Put {
+            if header.op != rtdb_storage_encoding::time::EventOp::Put {
                 continue;
             }
             let key = media.iids.iter().position(|iid| *iid == header.iid).unwrap();

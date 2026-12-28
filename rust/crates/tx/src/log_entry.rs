@@ -1,17 +1,18 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_value::coord::{Cut as Basis, HOME_OWNER};
+use rtdb_storage_encoding::coord::{Cut as Basis, HOME_OWNER};
 use rtdb_format::log_record::{AlignedRecordFacts, Record as Operation, RecordFacts, RecordProjection, ContinuingRecord as Record, record_projection, reservation::{ReservationEvent, ReservationRecord}};
-use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
+use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, CapturedFrame, PreparedFrame, commitment::StoredFrame}};
 use rtdb_log::physical::Lsn;
 use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
-use rtdb_value::schema::Schema;
+use rtdb_storage_encoding::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkCatalog, ForkGenesis}};
 use crate::log_entry_step::{self, HoldMask, WalCompactRoute};
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
 use rtdb_fold_persisted::history::{StagingRootEdit};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_value::walks;
 
 use rtdb_unit_store::{lineage::fork_fence::FrameClass, lineage::fork_fence::GatedFrame, lineage::fork_fence::FencedWrites};
@@ -46,7 +47,7 @@ impl FrameClass for HoldFrame<'_> {
 
 fn transaction_holds(tx: &crate::transact::ResolvedTransact) -> FencedWrites {
     let mut holds = hold_writes(tx.effects());
-    holds.units.extend(tx.metadata().instant_units().map(|unit| rtdb_value::key_id::KeyId::of(unit).0));
+    holds.units.extend(tx.metadata().instant_units().map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0));
     holds
 }
 
@@ -636,7 +637,7 @@ pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec
         ) => sections.encode(),
         Record::Reservation(edit) if sections.section(Operation::NAME).is_none() => {
             require_reservation_sections(edit, sections)?;
-            let edit = rtdb_value::schema::Framed::encode(edit)?;
+            let edit = rtdb_storage_encoding::schema::Framed::encode(edit)?;
             HistoryEntry::new(sections.sections().iter().cloned().chain([edit]).collect())?.encode()
         }
         Record::Extension(operation) if sections.is_empty() => HistoryEntry::single(operation)?.encode(),
@@ -890,7 +891,7 @@ mod tests {
     }
 
     use rtdb_fold_persisted::sections::BATCH_SEAL_BYTES;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     use super::*;
 
@@ -898,7 +899,7 @@ mod tests {
     fn hold_gate_resolves_exact_erase_units_only_from_its_own_family_erase_batch() {
         let erase = Effect::EraseVersions {
             table: rtdb_value::id::TableRef::new("app", "rows"),
-            id: rtdb_value::id::EntityId::Binary(vec![4]), iid: rtdb_value::id::Iid([3; 16]),
+            id: rtdb_value::id::EntityId::Binary(vec![4]), iid: rtdb_storage_encoding::id::Iid([3; 16]),
             versions: Vec::new(), ends_visible: true, kept_counts: Default::default(),
         };
         assert!(hold_writes(&[erase.clone()]).touches_all);
@@ -928,7 +929,8 @@ mod tests {
         use rtdb_fold_persisted::router_rows::{generation_cells, router_row_id};
         use rtdb_index::generation::{router_generations_table, router_models_table};
         use rtdb_index::generation::{RouterGeneration, RouterScope};
-        use rtdb_value::{id::{EntityId, Iid, TableRef}, time::Interval};
+        use rtdb_storage_encoding::id::Iid;
+        use rtdb_value::{id::{EntityId, TableRef}, time::Interval};
 
         let staged = RouterGeneration::staged(RouterScope {
             table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 1, place: b"alpha".to_vec(),
@@ -958,7 +960,7 @@ mod tests {
         };
         assert!(matches!(decode_body(&[], &header, Lsn(1)).unwrap(), OpenedBody::Created(sections) if sections.is_empty()));
         let extra = HistoryEntry::new(vec![
-            rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap(),
+            rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap(),
         ]).unwrap().encode().unwrap();
         assert_eq!(decode_body(&extra, &header, Lsn(1)).unwrap_err().code.name, "rtdb.log/plain-commitment");
         assert!(created_header_matches(database, Lsn(1), epoch, &header).unwrap());
@@ -969,13 +971,14 @@ mod tests {
     #[test]
     fn a_fork_genesis_keeps_its_inherited_admission_with_its_signed_origin() -> Result<()> {
         use rtdb_history::{admission::AdmittedSchemas, lineage::{ForkOrigin, ForkPoint, ForkedBirth}};
-        use rtdb_value::{coord::{Cut, TimedCut}, schema::Framed, timestamp::Timestamp};
+        use rtdb_storage_encoding::{coord::{Cut, TimedCut}, schema::Framed};
+        use rtdb_value::timestamp::Timestamp;
 
         let database = uuid::Uuid::from_u128(1);
         let birth = ForkedBirth::new(database.into(), ForkOrigin::Branch {
             from: ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) } },
         }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
-        let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
+        let catalog = ForkCatalog { through: rtdb_storage_encoding::coord::Lsn(4), root: [6; 32], cap_time: None };
         let (expected, base) = ForkGenesis::encode(birth, catalog)?;
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let empty = AdmittedSchemas::default();
@@ -1027,7 +1030,8 @@ mod tests {
     #[tokio::test]
     async fn a_replacements_imported_genesis_sits_above_its_certified_cut() -> Result<()> {
         use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
-        use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
+        use rtdb_value::timestamp::Timestamp;
 
         let database = uuid::Uuid::from_u128(1);
         let source = uuid::Uuid::from_bytes([2; 16]);
@@ -1043,7 +1047,7 @@ mod tests {
         let unaligned = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
         assert!(!agrees_with_header(database, 1, WriterEpoch(2), &body, &unaligned, read, |_| unreachable!())?);
 
-        let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
+        let catalog = ForkCatalog { through: rtdb_storage_encoding::coord::Lsn(4), root: [6; 32], cap_time: None };
         assert!(ForkGenesis::encode(birth, catalog).is_err());
         let ordinary = ForkedBirth::new(database.into(), birth.origin(), rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
         let (_, fork) = ForkGenesis::encode(ordinary, catalog)?;
@@ -1086,12 +1090,13 @@ mod tests {
     #[tokio::test]
     async fn a_lost_homes_successor_seals_its_genesis_at_its_aligned_offset() {
         use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
-        use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
+        use rtdb_value::timestamp::Timestamp;
 
         let database = uuid::Uuid::from_u128(1);
         let point = ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) } };
         let successor = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss { lost: uuid::Uuid::from_bytes([2; 16]).into(), start: LossStart::At(point) }, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();
-        let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
+        let catalog = ForkCatalog { through: rtdb_storage_encoding::coord::Lsn(4), root: [6; 32], cap_time: None };
         let mut log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
         log.set_fork_birth(successor);
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
@@ -1124,7 +1129,7 @@ mod tests {
         let id = EntityId::Integer(1);
 
         assert!(Effect::is_erase(&Effect::Erase { table: table.clone(), id: id.clone() }));
-        assert!(!Effect::is_erase(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_value::id::Iid([7; 16]), valid: Interval::ALL, units: Default::default() }),
+        assert!(!Effect::is_erase(&Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: rtdb_storage_encoding::id::Iid([7; 16]), valid: Interval::ALL, units: Default::default() }),
             "a placed delete is a row write, as a delete is");
         assert!(!Effect::is_erase(&Effect::Delete { table, id, valid: Interval::ALL, units: Default::default() }));
 
@@ -1139,7 +1144,7 @@ mod tests {
         assert!(!sections_masking(&window_entry.sections).unwrap());
         assert!(commits_beyond_erasure(&window_entry.record, &window_entry.sections, &AlignedRecordFacts).unwrap());
         let punctured_entry = section_entry(&rtdb_fold_persisted::sections::Punctured {
-            issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: Version(3),
+            issuer: rtdb_storage_encoding::coord::DatabaseId([1; 16]), erase: Version(3),
         });
         assert!(sections_masking(&punctured_entry.sections).unwrap(), "a puncture is masking");
         let lineage_mask = Entry {
@@ -1148,12 +1153,12 @@ mod tests {
             witnessed: Vec::new(),
             fork: None,
             sections: HistoryEntry::new(vec![
-                rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::history::lineage_mask::LineageMask {
-                    erases: vec![(rtdb_value::coord::DatabaseId([1; 16]), Version(4))],
+                rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::history::lineage_mask::LineageMask {
+                    erases: vec![(rtdb_storage_encoding::coord::DatabaseId([1; 16]), Version(4))],
                     rows: Vec::new(),
                     subjects: Default::default(),
                 }).unwrap(),
-                rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
+                rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
                     entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
                         shard: HOME_OWNER, digest: [1; 32],
                     }],
@@ -1182,7 +1187,7 @@ mod tests {
         })));
 
         let page = |sequence| rtdb_cow_tree::cow_page::RootRef::try_from(rtdb_cow_tree::cow_page::RootParts {
-            address: rtdb_value::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence },
+            address: rtdb_storage_encoding::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence },
             digest: rtdb_cow_tree::cow_page::PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         }).unwrap();
         let root = |directory: Option<u64>, charged, ledger: Option<u64>| {
@@ -1215,7 +1220,7 @@ mod tests {
             record: Record::Beacon,
             witnessed: Vec::new(),
             fork: None,
-            sections: HistoryEntry::new(vec![rtdb_value::schema::Framed::encode(section).unwrap()]).unwrap(),
+            sections: HistoryEntry::new(vec![rtdb_storage_encoding::schema::Framed::encode(section).unwrap()]).unwrap(),
             coordinates: FrameCoordinates::default(),
         }
     }
@@ -1256,7 +1261,7 @@ mod tests {
         let tail = [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
             section_entry(&rtdb_history::lineage::Restored {
-                cap: 4, marker_commit_micros: 40, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], scope_change: None,
+                cap: 4, marker_commit_micros: 40, position: rtdb_storage_encoding::coord::Version(3), at: rtdb_storage_encoding::coord::Lsn(10), root: [1; 32], scope_change: None,
                 previous_marker: None,
             }),
         ];
@@ -1266,7 +1271,7 @@ mod tests {
     #[test]
     fn the_restored_header_binds_physical_position_cap_and_version() {
         let entry = section_entry(&rtdb_history::lineage::Restored {
-            cap: 4, marker_commit_micros: 40, position: Version(30), at: rtdb_value::coord::Lsn(46), root: [1; 32], scope_change: None,
+            cap: 4, marker_commit_micros: 40, position: Version(30), at: rtdb_storage_encoding::coord::Lsn(46), root: [1; 32], scope_change: None,
             previous_marker: None,
         });
         let fields = restored_control_fields(Lsn(47), FrameCoordinates::aligned(3), &entry.sections).unwrap().unwrap();
@@ -1282,7 +1287,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(7);
         for entry in [
             section_entry(&FlushCut::Own { through_tx: Version(1), seal: [0; BATCH_SEAL_BYTES] }),
-            section_entry(&FlushCut::Boundary { end: rtdb_value::coord::Lsn(9), through_tx: None }),
+            section_entry(&FlushCut::Boundary { end: rtdb_storage_encoding::coord::Lsn(9), through_tx: None }),
             section_entry(&root_publish()),
             section_entry(&RootCovered { publication: 3, through: 1, root: [1; 32] }),
         ] {
@@ -1303,7 +1308,7 @@ mod tests {
 
     fn root_publish() -> rtdb_fold_persisted::sections::RootPublish {
         rtdb_fold_persisted::sections::RootPublish(rtdb_catalog::publish::RootPublish {
-            frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1), root: [1; 32], chain: [2; 32], fold: [3; 32],
+            frontier: rtdb_storage_encoding::coord::Version(1), through: rtdb_storage_encoding::coord::Lsn(1), root: [1; 32], chain: [2; 32], fold: [3; 32],
             t_through: rtdb_value::timestamp::Timestamp(4),
             reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,
@@ -1708,7 +1713,8 @@ mod idle_witness_tests {
     use rtdb_log::segment_log::{
         SegmentLog, commitment::OpeningPurpose, unframe_frame_payload,
     };
-    use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::WriterEpoch;
+    use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
     use super::{

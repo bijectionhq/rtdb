@@ -2,7 +2,8 @@
 //!
 //! An answer about another database, or one without what the schema requires, settles nothing.
 use rtdb_domain::names::{CellName, PoolName};
-use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_wire::disposal::v1 as disposal;
 
 use super::{

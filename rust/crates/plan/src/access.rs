@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
 use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
-use {rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion}, rtdb_value::{error::Result, id::{EntityId, Iid, Place, RowKeying}, value::Value}};
+use {rtdb_domain::claim::footprint::{ClaimFootprint, ClaimRegion}, rtdb_storage_encoding::id::{Iid, Place, RowKeying}, rtdb_value::{error::Result, id::EntityId, value::Value}};
 
 use crate::access_step::{
     self, ClaimScope, Coverage, IdentityRead, IdentityTag, ParameterArray, PointClause, PointRead, Restriction, ScanRoute, UuidCell,
@@ -485,7 +485,7 @@ fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::id::RowIids;
+    use rtdb_storage_encoding::id::RowIids;
     use super::*;
 
     impl IdentityParameters for [Value] {
@@ -696,11 +696,11 @@ mod tests {
             .table(&table.name.table);
         let placed = RowIids::new(
             iids.clone(),
-            rtdb_value::id::PlacementClass::PartitionBy {
+            rtdb_storage_encoding::id::PlacementClass::PartitionBy {
                 column: "tenant".into(),
             },
         );
-        let home = RowIids::new(iids, rtdb_value::id::PlacementClass::Home);
+        let home = RowIids::new(iids, rtdb_storage_encoding::id::PlacementClass::Home);
         let scan = |predicates: Vec<Expr>| Scan {
             table: table.clone(),
             columns: vec![tenant.clone()],
@@ -833,7 +833,7 @@ mod tests {
 
     #[test]
     fn plan_access_iids_match_row_iids() {
-        use rtdb_value::id::PlacementClass;
+        use rtdb_storage_encoding::id::PlacementClass;
         let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
         let table = crate::TableBinding::new(
             QualifiedTable {
@@ -974,7 +974,7 @@ mod tests {
         let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
         let rows = RowIids::new(
             keys.table(&table.name.table),
-            rtdb_value::id::PlacementClass::PartitionBy {
+            rtdb_storage_encoding::id::PlacementClass::PartitionBy {
                 column: "tenant".into(),
             },
         );

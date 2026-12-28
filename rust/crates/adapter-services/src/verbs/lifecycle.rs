@@ -10,7 +10,7 @@ use prost::Message;
 use rtdb_cell_registers::records::{Db, ScopeRef};
 use rtdb_frame_evidence::frame_facts::FrameFacts;
 use rtdb_log::writer_seal::WriterSeal;
-use rtdb_value::coord::{TerminalCut, Version};
+use rtdb_storage_encoding::coord::{TerminalCut, Version};
 use rtdb_value::error::Anomaly;
 use tonic::Status;
 

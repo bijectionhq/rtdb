@@ -138,7 +138,7 @@ mod tests {
         GuardedWrite {
             key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), require: Vec::new(), window, guards: Vec::new(), then: Effects::default(),
             otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, 
-            anchor: rtdb_value::id::Place::Home,
+            anchor: rtdb_storage_encoding::id::Place::Home,
         }
     }
 

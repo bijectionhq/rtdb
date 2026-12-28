@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_index::kept_total::KeptTotalIdentity;
-use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
+use rtdb_storage_encoding::{id::Iid, coord::Version};
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 
 use super::CatalogEvent;
 
@@ -33,7 +34,7 @@ pub struct ErasedRows {
     erased: Vec<(TableRef, Iid, u64)>,
     /// The versions an erase by unit erased exactly, each by its system time and event ordinal.
     versions: Vec<(TableRef, Iid, EraseMark)>,
-    /// The units an erase by unit closed, each by its digest (`rtdb_value::key_id::KeyId`): what every database
+    /// The units an erase by unit closed, each by its digest (`rtdb_storage_encoding::key_id::KeyId`): what every database
     /// of its fork family refuses a later write of.
     units: Vec<[u8; 32]>,
     /// The family erases a fork family member's resolution resolves, each by its issuer and position.

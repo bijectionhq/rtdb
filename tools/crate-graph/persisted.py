@@ -531,14 +531,14 @@ def current_id_only(root):
             return ''.join(cg.blank(f.read()).split())
 
     admission = read('history/src/admission.rs')
-    framing = read('value/src/schema.rs')
+    framing = read('storage-encoding/src/schema.rs')
     inventory = rust_body(admission, 'impl SchemaInventory')
     admitted = rust_body(admission, 'impl AdmittedSchemas')
     snapshots = rust_body(admission, 'impl Register<SchemaInventory> for AdmittedSchemas')
     frames = rust_body(framing, 'impl Framed')
-    frame = read('value/src/schema/frame.rs')
+    frame = read('storage-encoding/src/schema/frame.rs')
     refusal = rust_body(framing, 'pub fn behind_schema(family: &str, schema: SchemaId) -> Anomaly')
-    if not refusal.startswith('Anomaly::from_code(crate::errors::BEHIND_SCHEMA,'):
+    if not refusal.startswith('Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,'):
         return False
     # Only the recognized current-ID-only path can confer the schema exception.
     checks = (
@@ -579,7 +579,7 @@ def current_id_only(root):
             use frame::Mismatch;
             match self.open_as(T::NAME, T::ID) {
                 Ok(bytes) => T::try_decode(bytes),
-                Err(Mismatch::Family) => Err(Anomaly::from_code(crate::errors::WRONG_FAMILY, format!("", T::NAME, self.family(),))),
+                Err(Mismatch::Family) => Err(Anomaly::from_code(rtdb_value::errors::WRONG_FAMILY, format!("", T::NAME, self.family(),))),
                 Err(Mismatch::Schema) => Err(behind_schema(self.family(), self.schema())),
             }
         '''),

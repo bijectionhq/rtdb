@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 /// A database's placement on this node: the tenure its writer holds, named by the database and its writer epoch.
 /// The epoch is the version of the seal that began the tenure, so every other head CAS places afresh: a wake, a

@@ -1,5 +1,5 @@
 use rtdb_tx_contract::receipt::Receipt;
-use {rtdb_domain::scope::{DecisionScope, ScopeGrant, ScopeFilter}, rtdb_value::{error::Result, id::Place, timestamp::Timestamp}};
+use {rtdb_domain::scope::{DecisionScope, ScopeGrant, ScopeFilter}, rtdb_storage_encoding::id::Place, rtdb_value::{error::Result, timestamp::Timestamp}};
 
 use super::DatabaseHandle;
 use super::transaction::{OrderedTransaction, ScopedVisibility, anchor_place, local_admission, scoped_visibility};

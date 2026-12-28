@@ -5,13 +5,8 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 
 use async_trait::async_trait;
 use rtdb_crypto::{PublicKey, Signer, signed::Signed};
-use rtdb_value::{
-    coord::Version,
-    counter::follows,
-    error::{Anomaly, ConflictKind, Kind, Result},
-    object::path::below,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::Version, counter::follows, object::path::below};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

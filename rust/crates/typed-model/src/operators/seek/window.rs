@@ -13,13 +13,13 @@
 #![allow(unexpected_cfgs)]
 
 use crate::key_walk::narrow;
-use rtdb_value::index_key::{KeyRange, RangeCut, Scalar, append_scalar, lower_cut, successor, upper_cut};
+use rtdb_storage_encoding::index_key::{KeyRange, RangeCut, Scalar, append_scalar, lower_cut, successor, upper_cut};
 use rtdb_value::truth::Relation;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::key_walk::{bytes, holds as spans};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::index_key::{
+use rtdb_storage_encoding::index_key::{
     Key, below_successor, code, cuts_answer, extends, extension_is_not_before, has_successor, key, key_before, placed,
     successor_spec, tag,
 };
@@ -216,7 +216,7 @@ pub(super) fn under(prefix: &[u8], range: &KeyRange) -> KeyRange {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::index_key::KeySpan;
+    use rtdb_storage_encoding::index_key::KeySpan;
 
     use super::*;
 

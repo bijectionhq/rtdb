@@ -9,7 +9,7 @@
 use rtdb_format::page_walk::leaves_out;
 #[cfg(all(verus_keep_ghost, fold_area))]
 use rtdb_format::page_walk::{holds_bounds, selects};
-use rtdb_value::id::Iid;
+use rtdb_storage_encoding::id::Iid;
 #[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 

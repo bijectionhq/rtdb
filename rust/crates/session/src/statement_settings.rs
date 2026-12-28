@@ -149,13 +149,8 @@ mod tests {
     use rtdb_columnar::read_value;
     use rtdb_query::{CatalogSnapshot, PreparedQuery, QueryOptions};
     use rtdb_sql::PrepareOptions;
-    use rtdb_value::{
-        id::TableRef,
-        logical::TimeUnit,
-        ordered::StructFields,
-        position::{TransactionKey, TxId},
-        time::Interval,
-    };
+    use rtdb_storage_encoding::position::{TransactionKey, TxId};
+    use rtdb_value::{id::TableRef, logical::TimeUnit, ordered::StructFields, time::Interval};
     use tokio_util::sync::CancellationToken;
 
     fn timestamp(value: i64) -> Value {

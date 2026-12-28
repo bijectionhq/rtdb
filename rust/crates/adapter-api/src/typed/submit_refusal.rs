@@ -1,7 +1,8 @@
 use bytes::Bytes;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{model::TableName, submit as tx};
-use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_wire::status::Status;
 
 use crate::v1::tables::{self as proto, Empty, Reason, refusal};
@@ -450,7 +451,7 @@ mod tests {
 
     #[test]
     fn an_ended_answer_names_its_guard_and_the_position_from_which_answers_are_held() {
-        for answer_floor in [None, Some(rtdb_value::coord::Version(40))] {
+        for answer_floor in [None, Some(rtdb_storage_encoding::coord::Version(40))] {
             assert_eq!(
                 submit_refusal(DatabaseId([1; 16]), &tx::Refusal::InvalidReadWitness { guard: 2, answer_floor }),
                 proto::Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {

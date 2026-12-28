@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::counts::{Refusal, counted};
-use rtdb_value::exact_sum::DecimalSum;
+use rtdb_storage_encoding::exact_sum::DecimalSum;
 use crate::model::MAX_DECIMAL_PRECISION;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::tens::tens;

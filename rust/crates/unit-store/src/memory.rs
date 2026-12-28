@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_blob::error::Result;
-use rtdb_value::page_layout::Paging;
+use rtdb_storage_encoding::page_layout::Paging;
 
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_blob::{BlobStore, RetirementHandle};
@@ -20,7 +20,7 @@ use rtdb_dr_recovery::family_head::recovery::image::CertifiedImage;
 use rtdb_keys::names::LineageId;
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_keys::keyrings::UnitKeyrings;
-use rtdb_value::coord::WriterEpoch;
+use rtdb_storage_encoding::coord::WriterEpoch;
 
 #[cfg(any(test, feature = "test-support"))]
 use crate::{retirement::ObjectRetirement, unit_name::KeyFamily};
@@ -77,7 +77,7 @@ pub async fn stage_recovery_image(destination: &UnitStore, image: &CertifiedImag
         let unit = &units[at];
         let key = ObjectKey::new(unit.name.as_str())?;
         let name = UnitName::new(key.clone())?;
-        let stored = writer.put_unit(&name, &rtdb_value::page_layout::FIXED, Bytes::from(memory_step::image_bytes(&unit.bytes))).await?;
+        let stored = writer.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, Bytes::from(memory_step::image_bytes(&unit.bytes))).await?;
         let (source, staged) = memory_step::recovery_seals(unit.sealed_digest, stored.sha256);
         digests.insert(key, RecoveryDigest { source, staged });
         next = memory_step::following_unit(at, units.len());
@@ -167,7 +167,7 @@ fn publisher_for(units: &UnitStore, lineage: LineageId, database: Option<uuid::U
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::page_layout::FIXED;
+    use rtdb_storage_encoding::page_layout::FIXED;
     use rtdb_store::ObjectRead;
 
     use super::*;

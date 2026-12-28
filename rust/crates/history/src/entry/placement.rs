@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::schema::Framed;
+use rtdb_storage_encoding::schema::Framed;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 

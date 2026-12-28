@@ -12,7 +12,7 @@ use rtdb_domain::scope::ScopeFilter;
 use rtdb_value::logical::{LogicalType, ScalarType};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_domain::scope::ScopeGrant, rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value}};
+use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::position::{TransactionKey, TxId}, rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value}};
 use tokio_util::sync::CancellationToken;
 
 const SYSTEM: Timestamp = Timestamp(3);
@@ -84,7 +84,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
 }
 
 async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &str, publish: bool) -> Result<(rtdb_query::QueryCursor, Option<rtdb_query::TextStatisticsFootprint>)> {
-    use rtdb_value::coord::{Cut, SpaceId, TimedCut};
+    use rtdb_storage_encoding::coord::{Cut, SpaceId, TimedCut};
 
     let memory = MemoryBudget::new(1 << 24);
     let scope = ScopeGrant {

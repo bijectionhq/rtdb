@@ -11,7 +11,7 @@ use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::{Db, Pool};
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, bijection_effects::Monotonic};
+use {rtdb_storage_encoding::coord::DatabaseId, rtdb_value::error::{Anomaly, Kind, Result, UnsupportedKind}, bijection_effects::Monotonic};
 use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::occupancy;
 use crate::residency::held_step::{Asking, AskingAct, AskingNews};
@@ -1401,7 +1401,7 @@ impl NodeServing {
 
     fn needs_job_report(&self, db_id: DatabaseId, serving: &Arc<Seat>, seated_epoch: u64, inputs: &JobInputs, immediate: bool) -> bool {
         let writer_epoch = match serving.writer().status().role {
-            rtdb_writer::Role::Writer(rtdb_value::coord::WriterEpoch(epoch)) => Some(epoch),
+            rtdb_writer::Role::Writer(rtdb_storage_encoding::coord::WriterEpoch(epoch)) => Some(epoch),
             _ => None,
         };
         let holdings = self.residency.holdings.lock();
@@ -1724,7 +1724,7 @@ async fn lru_idle_victims_orders_oldest_idle_first_and_skips_active_and_parking_
 #[tokio::test]
 async fn owned_segment_tenure_rejects_same_node_reincarnation_and_isolates_replacement_callbacks() {
     use logkeeper_proto::{Next, SealEnvelope, Sealed};
-    use rtdb_value::coord::WriterEpoch;
+    use rtdb_storage_encoding::coord::WriterEpoch;
 
     let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
     let db = DatabaseId::from_log_number(19);

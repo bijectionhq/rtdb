@@ -9,7 +9,7 @@ use rtdb_format::{metadata::iid_path::path_contains, table_keys::TableSlug};
 use rtdb_fold_persisted::live::RowSource;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use {rtdb_value::{error::{Anomaly, Result}, id::Iid, time::EventHeader}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {rtdb_storage_encoding::{id::Iid, time::EventHeader}, rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use super::{LocatedHistoryEvent, PointRowLocation, ResolvedPointRow, ScanRequest, primary_point_events};
 
@@ -139,14 +139,14 @@ impl Gathered {
         if !same_identity(&mut self.identities, header.iid, key.map(<[u8]>::to_vec)) { return Ok(false); }
         let origin = batch.origin(source.row)?;
         let event = LocatedHistoryEvent { header, origin, witness: None, location: PointRowLocation::Live(source) };
-        rtdb_value::rows::push_under(&mut self.histories, header.iid, event);
+        rtdb_storage_encoding::rows::push_under(&mut self.histories, header.iid, event);
         Ok(true)
     }
 
     /// Holds a version of a file. False where its row stands for two entities.
     fn take(&mut self, (event, key): KeyedEvent) -> bool {
         let same = same_identity(&mut self.identities, event.header.iid, key);
-        if same { rtdb_value::rows::push_under(&mut self.histories, event.header.iid, event); }
+        if same { rtdb_storage_encoding::rows::push_under(&mut self.histories, event.header.iid, event); }
         same
     }
 

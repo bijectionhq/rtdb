@@ -9,7 +9,8 @@ use rtdb_format::zone_map::ZoneMapQuery;
 use rtdb_typed_model::{
     instant::{Edit, Op, Reduction, Sample}, model::TableName, read::series::Seek, workspace::Workspace,
 };
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Result;
 use std::collections::BTreeMap;
 
 const SERIES: [u8; 2] = [2, 3];

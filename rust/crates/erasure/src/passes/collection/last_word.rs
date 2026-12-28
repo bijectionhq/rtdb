@@ -11,7 +11,8 @@ use rtdb_erase_ledger::{failed_read::FailedRead, purge_archive::GaveUp};
 use rtdb_log::{DatabaseLog, DeadlineVerdict};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd};
 use rtdb_typed_model::purge::MissingLine;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use rtdb_gc::{last_word::{self as word, Asked, Needs, Word, waits, word}, last_word_step as step};

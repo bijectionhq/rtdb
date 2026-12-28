@@ -5,11 +5,12 @@ use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::{router::{CommittedRouter, RouterCalibration}, section::{SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed_model::{changes::{surviving_slices, ErasedEdit}, model::ValidTime};
-use rtdb_value::index_key::{KeyRange, KeyRanges};
+use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges};
 use rtdb_format::{event::{StoredEvent, StoredOperation}, zone_map::ZoneMapQuery};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, time::NewestEvent, timestamp::Timestamp, coord::Cut as Basis}, rtdb_domain::scope::RowAccess,
-    rtdb_value::coord::{TimedCut as Cut, Version},
+    rtdb_storage_encoding::{id::Iid, time::NewestEvent, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess,
+    rtdb_storage_encoding::coord::{TimedCut as Cut, Version},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -402,7 +403,7 @@ mod tests {
 
     #[test]
     fn an_erase_does_not_cover_a_later_commit_at_the_same_time() {
-        use rtdb_value::{position::TxId, time::EventPosition};
+        use rtdb_storage_encoding::{position::TxId, time::EventPosition};
 
         let at = |version, ordinal, operation| StoredEvent {
             position: Some(EventPosition { transaction: TxId(version), ordinal }),

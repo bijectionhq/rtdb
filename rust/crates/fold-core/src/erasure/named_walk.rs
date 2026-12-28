@@ -4,12 +4,13 @@
 //! of the map between the lowest and the highest place of that row. [`first_named`] asks it and [`all_named`] lists the part. A
 //! version that they passed over would count as never erased.
 //!
-//! Verus area `named_versions`. That the map is a map is its premise, as [`rtdb_value::keyed`] says.
+//! Verus area `named_versions`. That the map is a map is its premise, as [`rtdb_storage_encoding::keyed`] says.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{id::Iid, keyed::Ascending, timestamp::Timestamp};
+use rtdb_storage_encoding::{id::Iid, keyed::Ascending};
+use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{byte_order_keys::{byte_order, two_byte_strings}, keyed::{Ordered, Shown, between}};
+use {rtdb_storage_encoding::keyed::{Ordered, Shown, between}, rtdb_value::byte_order_keys::{byte_order, two_byte_strings}};
 #[cfg(verus_keep_ghost)]
 use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]

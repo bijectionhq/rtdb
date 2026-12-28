@@ -1,6 +1,6 @@
 //! Commitments for authenticated placement-control frames.
 
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 use super::hash;
 

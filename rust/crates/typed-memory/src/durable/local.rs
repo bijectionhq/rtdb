@@ -10,7 +10,7 @@ use rtdb_typed_model::{
     changes::ChangeCursor, query::Query, submit::{Evidence, Head, Refusal, Submit},
 };
 use rtdb_typed_engine::read::{ReadRefusal, WorkClock};
-use {rtdb_value::{codec::read_image, coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, lapse::WitnessedLower}};
+use {rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest}, rtdb_value::{codec::read_image, error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, lapse::WitnessedLower}};
 
 use super::{
     DecisionOutcome, DurableSession, ExpiryPage, LocalSubmission, Opening, Projection, Recovery, Restored,
@@ -774,7 +774,7 @@ mod tests {
     use super::*;
     use rtdb_typed_engine::read::AnswerWitness;
     use rtdb_typed_model::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation};
-    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
+    use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
 
     const ID: [u8; 16] = [1; 16];
     const KEY: [u8; 32] = [9; 32];

@@ -5,9 +5,9 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
+use {rtdb_storage_encoding::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
 use rtdb_adapter_feeds::{read_capture::CapturedHead, read_files::DatabaseFiles};
-use rtdb_value::object::published_object_key;
+use rtdb_storage_encoding::object::published_object_key;
 use rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, PageCache}, history::{Restore, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::Read};
 use rtdb_catalog::{CatalogEvent, TableCatalog};
 use rtdb_domain::scope::ScopeTagColumn;
@@ -18,11 +18,10 @@ use rtdb_format::{
 use rtdb_query::DatabaseSnapshot;
 use rtdb_tx::transact::Declaration;
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_storage_encoding::{coord::{Cut as Basis, TimedCut as Cut, Version}, position::{TransactionKey, TxId}};
 use rtdb_value::{
-    coord::{Cut as Basis, TimedCut as Cut, Version},
     id::{EntityId, TableRef},
     ordered::StructFields,
-    position::{TransactionKey, TxId},
     time::Interval,
     timestamp::Timestamp,
     value::Value,
@@ -111,10 +110,10 @@ impl FlushedDocs {
         };
         let mut catalog = BoundedCatalog::empty(SpaceId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stores = |_: &TableRef| Arc::clone(&store);
-        for (at, (record, _)) in (3..).zip(rtdb_flush_cut::flush_cut(rtdb_value::coord::DatabaseId([1; 16]), &frozen(None, [1, 2]), Version(2), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap()) {
+        for (at, (record, _)) in (3..).zip(rtdb_flush_cut::flush_cut(rtdb_storage_encoding::coord::DatabaseId([1; 16]), &frozen(None, [1, 2]), Version(2), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap()) {
             catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();
         }
-        let later = rtdb_flush_cut::flush_cut(rtdb_value::coord::DatabaseId([1; 16]), &frozen(Some(key(2)), [5, 6]), Version(6), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap();
+        let later = rtdb_flush_cut::flush_cut(rtdb_storage_encoding::coord::DatabaseId([1; 16]), &frozen(Some(key(2)), [5, 6]), Version(6), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap();
         let data = later.iter().find(|(record, _)| catalog.published_table(record).unwrap() == &docs()).unwrap().0.publication().outputs[0].name;
         for (at, (record, _)) in (7..).zip(later) {
             catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();

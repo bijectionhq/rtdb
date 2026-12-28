@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::projection::RouterScheme;
 use rtdb_domain::scope::ScopeTagColumn;
-use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict};
 use rtdb_tx_contract::proto;
@@ -20,7 +21,7 @@ use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::window as history_window;
 use rtdb_tx_contract::proto::{typed_index_def::total::Limit, typed_table_def::{Partition, VisibleBy}, write::delete::Valid};
-use rtdb_value::reach::{limit_of, reach, Reach};
+use rtdb_storage_encoding::reach::{limit_of, reach, Reach};
 use rtdb_typed_model::submit::{ExpiredEvent, UniqueCondition};
 use rtdb_typed_model::submit::{
     AddResult, Blinding, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Instant, Lineage,
@@ -30,7 +31,6 @@ use rtdb_typed_model::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
     KeySource, KeyInputs,
 };
-use rtdb_value::place::Selector;
 use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value},
@@ -1021,7 +1021,7 @@ pub(crate) fn kept_group(group: &rtdb_index::kept_total::KeptGroup) -> proto::fo
 
 pub(crate) fn kept_group_of(group: proto::folded_expiry::Group, place: &[u8]) -> Result<rtdb_index::kept_total::KeptGroup> {
     let ordered_group = required(group.ordered_group, "a kept carry's ordered group")?;
-    let place_matches = rtdb_value::index_key::split_ordered_place(&ordered_group).is_some_and(|(name, _)| name == place);
+    let place_matches = rtdb_storage_encoding::index_key::split_ordered_component(&ordered_group).is_some_and(|(name, _)| name == place);
     if !typed_step::kept_group_valid(place_matches, group.sums_i128.len(), rtdb_typed_model::model::MAX_COLUMNS) {
         return Err(invalid("A kept carry must match its event's place and have a bounded measure width"));
     }
@@ -1046,7 +1046,7 @@ fn decode_expired_event(
     event: proto::folded_expiry::Event, place: &[u8], prior_key: Option<&[u8]>,
 ) -> Result<ExpiredEvent> {
     let key = required(event.key, "an expired event's key")?;
-    let (place_matches, id_len) = rtdb_value::place::split_key(&key).map_or((false, 0), |(name, id)| (name == place, id.len()));
+    let (place_matches, id_len) = rtdb_storage_encoding::row_key::split_key(&key).map_or((false, 0), |(name, id)| (name == place, id.len()));
     let strictly_ascending = prior_key.is_none_or(|prior| prior < key.as_slice());
     if !typed_step::folded_expiry_key_valid(place_matches, id_len, rtdb_typed_model::model::MAX_KEY_BYTES, strictly_ascending) {
         return Err(invalid("An expiry fold's keys must be distinct, ordered and at its place"));
@@ -1482,7 +1482,7 @@ mod tests {
     #[test]
     fn a_sweep_and_the_entries_it_ends_round_trip_and_ended_instants_travel_ascending() {
         let sweep = Submit::sweep([3; 32], rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(7), [2; 16]).unwrap(), vec![rtdb_typed_model::submit::ExpiryEntry {
-            table: notes(), key: rtdb_value::place::row_key(b"place", b"key"), expires: -5,
+            table: notes(), key: rtdb_storage_encoding::row_key::row_key(b"place", b"key"), expires: -5,
         }]);
         let bytes = submit(&sweep).encode_to_vec();
         assert_eq!(submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap(), sweep);
@@ -1498,13 +1498,13 @@ mod tests {
     #[test]
     fn grouped_expiry_wire_keeps_only_the_ordered_key_and_exact_coefficients() {
         use rtdb_index::{kept_total::KeptGroup, projection::VersionId};
-        use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place};
+        use rtdb_storage_encoding::index_key::{FieldValue, ordered_field, ordered_component};
 
         let place = b"one";
-        let mut key = ordered_place(place);
+        let mut key = ordered_component(place);
         assert!(ordered_field(&FieldValue::Int64(8), &mut key));
         let event = ExpiredEvent {
-            key: rtdb_value::place::row_key(place, b"event"),
+            key: rtdb_storage_encoding::row_key::row_key(place, b"event"),
             version: VersionId { iid: [1; 16], system_from: 7, version: 0, ordinal: 3 },
             deadline: 9,
             group: KeptGroup::new(key, vec![i128::MIN, 17]),
@@ -1513,7 +1513,7 @@ mod tests {
         let folded = folded_expiry(&notes(), place, &[11; 32], &events);
         assert_eq!(folded_expiry_of(folded.clone()).unwrap().3, events);
         let mut mismatched = folded.clone();
-        mismatched.events[0].group.as_mut().unwrap().ordered_group = Some(ordered_place(b"two"));
+        mismatched.events[0].group.as_mut().unwrap().ordered_group = Some(ordered_component(b"two"));
         let mut short = folded;
         short.events[0].group.as_mut().unwrap().sums_i128[0].pop();
         assert!(folded_expiry_of(mismatched).is_err());
@@ -1523,7 +1523,7 @@ mod tests {
     #[test]
     fn folded_expiry_round_trips_exact_ordered_row_versions() {
         let event = |name, ordinal| ExpiredEvent {
-            key: rtdb_value::place::row_key(b"one", name),
+            key: rtdb_storage_encoding::row_key::row_key(b"one", name),
             version: rtdb_index::projection::VersionId { iid: [2; 16], system_from: 7, version: 0, ordinal },
             deadline: 9,
             group: None,

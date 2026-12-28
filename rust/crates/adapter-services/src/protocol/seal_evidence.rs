@@ -6,7 +6,7 @@
 use bytes::Bytes;
 use rtdb_frame_evidence::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_history::lineage::{Birth, ForkedBirth};
-use rtdb_value::coord::{DatabaseId, WriterEpoch};
+use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
 use rtdb_log::physical::{BatchSeal, Checkpoint, DurablePoint, EvidenceVerifier, Lsn, SegmentGenesis, SegmentId};
 use rtdb_frame_evidence::fence_evidence::{FenceClaim, FencedCheckpoint, durable_point_bytes};
 use rtdb_frame_evidence::writer_evidence::{SealVerificationError, VerifiedSeal};
@@ -289,7 +289,7 @@ fn frame_fact_error(error: rtdb_value::error::Anomaly, invalid: SealRefused) -> 
 
 /// Opens the frame that binds the requested version, using the signed batch and the path to locate its LSN.
 pub fn exact_version_frame(
-    database: &[u8], version: rtdb_value::coord::Version,
+    database: &[u8], version: rtdb_storage_encoding::coord::Version,
     sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, facts: &dyn FrameFacts,
 ) -> Result<VerifiedOpening, SealRefused> {
     let (genesis, batch) = decode(sealed)?;
@@ -448,7 +448,7 @@ fn expected_restored_opening(
     opening: &proto::RestoredRecordOpening,
 ) -> Result<(rtdb_frame_evidence::frame_header::RestoredControlFields, [u8; 32]), SealRefused> {
     use rtdb_frame_evidence::frame_header::RestoredControlFields;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let cap = opening.cap.as_ref().ok_or(SealRefused::Malformed)?
         .told().map_err(|_| SealRefused::Malformed)?;
@@ -649,6 +649,6 @@ pub fn verify_restorable_floor(
 pub fn exact_floor_frame(
     database: &[u8], version: u64, sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, facts: &dyn FrameFacts,
 ) -> Result<Lsn, SealRefused> {
-    let frame = exact_version_frame(database, rtdb_value::coord::Version(version), sealed, frame, facts)?;
+    let frame = exact_version_frame(database, rtdb_storage_encoding::coord::Version(version), sealed, frame, facts)?;
     Ok(frame.at())
 }

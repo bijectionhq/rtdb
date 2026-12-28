@@ -15,7 +15,8 @@ use rtdb_cell_membership::pool_envelope::{PoolEnvelope, PoolEnvelopeSource};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use {rtdb_frame_evidence::frame_header::FrameCoordinates};
 use rtdb_writer::DatabaseOpener;
-use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use rtdb_cell_registers::pool_logs::PoolLogs;

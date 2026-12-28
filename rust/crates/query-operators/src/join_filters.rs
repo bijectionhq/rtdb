@@ -10,7 +10,8 @@ use rtdb_format::{SelectionWalk, bloom::BloomFilter, selection_meets};
 use rtdb_value::ordered::StructFields;
 use rtdb_plan::{ColumnId, Expr, Field, Relation, Schema, pushdown::{FilterCarry, join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
-use rtdb_value::{id::{Iid, StatsSeed, TableIids}, logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use rtdb_storage_encoding::id::{Iid, StatsSeed, TableIids};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 use {rtdb_columnar::{Column, ColumnBatch}, crate::{keys::{BloomKey, direct_bloom_hashes}}, crate::invalid};
 use rtdb_columnar::nonnull;
 use {rtdb_columnar::BatchWork, crate::ScalarKey};
@@ -559,7 +560,8 @@ mod tests {
         SelectionWalk, StatsSeed, Value, iid_candidate_limit};
     use rtdb_format::metadata::LeafColumns;
     use rtdb_columnar::gather::{GatherCustody, gather_rows};
-    use rtdb_value::{id::{EntityId, TableIids}, ordered::StructFields};
+    use rtdb_storage_encoding::id::TableIids;
+    use rtdb_value::{id::EntityId, ordered::StructFields};
 
     fn seed() -> StatsSeed { rtdb_keys::memory::stats_seed() }
     fn seeded() -> SeededBloom { SeededBloom { seed: seed(), filter: BloomFilter::default() } }

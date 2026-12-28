@@ -303,7 +303,8 @@ pub fn birth_evidence(
     child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>,
 ) -> proto::ForkBirthEvidence {
     use rtdb_history::lineage::{ForkOrigin, ForkPoint};
-    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_value::timestamp::Timestamp;
     use rtdb_frame_evidence::frame_header::{FrameHeader, FrameOpening};
     use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
@@ -345,7 +346,7 @@ fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain
 fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome() {
     use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
     use rtdb_typed_model::submit::{self as tx, decision};
-    use {rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
+    use {rtdb_storage_encoding::coord::{Cut, DatabaseId, LogCut, LogId}, rtdb_value::timestamp::Timestamp, rtdb_domain::retry_identity::RetryIdentity};
 
     let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, empty());
@@ -502,7 +503,7 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     use proto::{Reason, refusal::{self, outside_window::Side}};
     use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
     use rtdb_typed_model::submit::{self as tx, decision};
-    use {rtdb_value::coord::DatabaseId, rtdb_domain::retry_identity::RetryIdentity};
+    use {rtdb_storage_encoding::coord::DatabaseId, rtdb_domain::retry_identity::RetryIdentity};
 
     let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let segment = genesis(&signer, 1, empty());
@@ -682,7 +683,7 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
     use rtdb_adapter_api::evidence::{cut::CutStanding, reply::ReplyVerifier};
     use rtdb_log::{sealed_frame::CommittedTip, writer_seal::WriterSeal};
     let signed_cut = |seal: &WriterSeal| {
-        super::signed_cut(&CommittedTip { seal: seal.clone(), frame: None, through: rtdb_value::coord::Version(0) }).unwrap()
+        super::signed_cut(&CommittedTip { seal: seal.clone(), frame: None, through: rtdb_storage_encoding::coord::Version(0) }).unwrap()
     };
 
     let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
@@ -837,16 +838,16 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
 
     let fields_a = RestoredControlFields {
         marker_position: Lsn(5),
-        marker_version: rtdb_value::coord::Version(5),
-        cap_position: rtdb_value::coord::Version(2),
+        marker_version: rtdb_storage_encoding::coord::Version(5),
+        cap_position: rtdb_storage_encoding::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(502),
     };
     let fields_b = RestoredControlFields {
         marker_position: Lsn(9),
-        marker_version: rtdb_value::coord::Version(9),
-        cap_position: rtdb_value::coord::Version(6),
+        marker_version: rtdb_storage_encoding::coord::Version(9),
+        cap_position: rtdb_storage_encoding::coord::Version(6),
         cap_time_micros: Some(6),
         previous_marker: None,
         restore_time_micros: Some(506),
@@ -903,7 +904,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
 fn a_lineage_shows_no_restore_without_the_ones_between() {
     use rtdb_adapter_api::evidence::{lineage::LineageEvidence, reply::ReplyVerifier};
     use rtdb_frame_evidence::frame_header::RestoredControlFields;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let seg = genesis(&writer, 1, empty());
@@ -925,7 +926,7 @@ fn a_lineage_shows_no_restore_without_the_ones_between() {
 
     let whole = read(born("cell"), &[newest, middle, oldest], None).unwrap();
     assert_eq!(whole.restores, [newest, middle, oldest]);
-    assert_eq!((whole.birth.created().unwrap().0, whole.born_at), (rtdb_value::coord::DatabaseId(id), Version(1)));
+    assert_eq!((whole.birth.created().unwrap().0, whole.born_at), (rtdb_storage_encoding::coord::DatabaseId(id), Version(1)));
     assert!(read(born("cell"), &[], None).unwrap().restores.is_empty());
     assert_eq!(read(born("cell"), &[newest, middle], Some(8)).unwrap().restores, [newest, middle]);
 
@@ -950,7 +951,7 @@ fn birth_without_entries() -> proto::RestoreChainPage {
 fn reverse_pages_remember_nonadjacent_caps_and_commit_order() {
     use proto::restore_chain_page::End;
     use rtdb_frame_evidence::{frame_facts::AlignedFacts, frame_header::RestoredControlFields};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let writer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
     let seg = genesis(&writer, 1, empty());
@@ -1025,18 +1026,18 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
 
     let first_fields = RestoredControlFields {
         marker_position: Lsn(4),
-        marker_version: rtdb_value::coord::Version(4),
-        cap_position: rtdb_value::coord::Version(2),
+        marker_version: rtdb_storage_encoding::coord::Version(4),
+        cap_position: rtdb_storage_encoding::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(502),
     };
     let second_fields = RestoredControlFields {
         marker_position: Lsn(7),
-        marker_version: rtdb_value::coord::Version(7),
-        cap_position: rtdb_value::coord::Version(1),
+        marker_version: rtdb_storage_encoding::coord::Version(7),
+        cap_position: rtdb_storage_encoding::coord::Version(1),
         cap_time_micros: Some(1),
-        previous_marker: Some(rtdb_value::coord::Version(4)),
+        previous_marker: Some(rtdb_storage_encoding::coord::Version(4)),
         restore_time_micros: Some(505),
     };
     let first_entry = sealed_aligned_restore_entry(&writer, &seg, first_fields, [0xc1; 32]);
@@ -1190,7 +1191,8 @@ mod birth_cut {
     use rtdb_frame_evidence::certificate::{ReadKind, Selection, Verdict};
     use rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameHeader, FrameOpening};
     use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, BirthTerms, ForkOrigin, ForkPoint, LossStart};
-    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_value::timestamp::Timestamp;
     use super::*;
 
     const SOURCE: [u8; 16] = [8; 16];
@@ -1675,7 +1677,7 @@ mod single_log_recovery {
         segment.log_ref.cluster = ClusterId::new(cell).unwrap();
         let segment = logkeeper_testkit::bind_writer(segment);
         let header = LocalHeader::new(
-            segment.id(), Lsn(1), rtdb_value::coord::Version(1), ordinal, LocalPlace::Decision(kind), [8; 32],
+            segment.id(), Lsn(1), rtdb_storage_encoding::coord::Version(1), ordinal, LocalPlace::Decision(kind), [8; 32],
         ).unwrap();
         let opening = FrameOpening { header: FrameHeader::Local(header), record_leaf: [1; 32] };
         let root = logkeeper_contract::plain_root(Lsn(1), std::iter::once(opening.commitment().unwrap())).unwrap();

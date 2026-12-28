@@ -5,13 +5,8 @@ use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
 use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext};
 use rtdb_index::{projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix}, router::{CommittedRouter, FLAT_POPULATION, invalid_record}, section::SignedEntry};
 use rtdb_index::{projection::vector_flat_range, router::FirstPageRecall};
-use rtdb_value::{
-    error::{Anomaly, Result},
-    id::Iid,
-    index_key::prefix_range,
-    order::{Direction, OrderKey, OwnedOrderKey, TotalF64},
-    value::Value,
-};
+use rtdb_storage_encoding::{id::Iid, index_key::prefix_range};
+use rtdb_value::{error::{Anomaly, Result}, order::{Direction, OrderKey, OwnedOrderKey, TotalF64}, value::Value};
 
 use crate::common::{OrderedCandidates, capture, check_cancellation, entries};
 

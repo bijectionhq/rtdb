@@ -1,7 +1,7 @@
 //! One passive selection for delivery and validation. Every recorded page witnesses the
 //! entire answer, including an unseen successor and currently vacant ids.
 use std::{cmp::Ordering, collections::BTreeMap};
-use {rtdb_value::{coord::Version, error::Result, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::RowAccess};
+use {rtdb_storage_encoding::{coord::Version, key_id::KeyId}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 use sha2::{Digest, Sha256};
 use crate::{
     filter::{Keyset, ValidSelect},
@@ -764,7 +764,8 @@ mod tests {
     use crate::{filter::Predicate, instant::{Edit, Op}, model::{TableName, ValidTime}, workspace::Workspace};
     use crate::{series_query::{Input, Operator, Reduction as Plan, encode_fields_with_attachment, encode_frame},
         series_buckets::SeriesMeasure, series_frames::Spacing, series_resample::Method};
-    use rtdb_value::{coord::{Cut, TimedCut}, error::LimitKind};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_value::error::LimitKind;
 
     #[test]
     fn a_resident_scan_refuses_a_page_that_is_not_ready() {

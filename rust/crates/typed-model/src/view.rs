@@ -7,6 +7,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod view_step;
 
+use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +15,7 @@ use view_step::{Fault, Misread};
 use crate::{
     errors::INVALID_PREDICATE,
     filter::{Column, Compare, Filter, OrderKey, Predicate},
-    model::{IndexDef, IndexKind, MAX_ANSWER_ROWS, TableDef, Value},
+    model::{IndexDef, IndexKind, TableDef, Value},
     query::{Answer, Group, Measure, Projection, Query, Shape},
 };
 

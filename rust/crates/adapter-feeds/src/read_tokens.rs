@@ -14,7 +14,7 @@ use rtdb_typed_engine::recorded_answer::RecordedAnswer;
 use rtdb_token_issuer::{self as tokens, TokenIssuer};
 use rtdb_unit_store::ephemeral::EphemeralCustody;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
-use {rtdb_value::{coord::{Cut as Basis, PageToken, Version}, error::Result, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+use {rtdb_storage_encoding::coord::{Cut as Basis, PageToken, Version}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 use uuid::Uuid;
 
 mod custody;

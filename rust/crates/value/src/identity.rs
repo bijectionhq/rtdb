@@ -11,10 +11,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{canonical::is_encoding, framing::Framing, held::Held, index_key::signed_order, logical::TimeUnit};
+use crate::{canonical::is_encoding, framing::Framing, held::Held, signed_word::signed_order, logical::TimeUnit};
 #[cfg(verus_keep_ghost)]
 use crate::{
-    big_endian, framing::{count_layout, framed_ends, framed_layout, word}, held::{Shown, shown}, index_key::{signed_spec, signed_words},
+    big_endian, framing::{count_layout, framed_ends, framed_layout, word}, held::{Shown, shown}, signed_word::{signed_spec, signed_words},
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

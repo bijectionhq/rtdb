@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_format::log_record::RecordFacts;
 use rtdb_log::physical::{BatchSeal, Lsn, SegmentRef};
-use rtdb_value::{schema::Schema};
+use rtdb_storage_encoding::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
 use rtdb_unit_store::birth_records;
 use rtdb_record_payload::{RecordKeys, RecordPayload};
@@ -205,7 +205,7 @@ mod tests {
     use rtdb_keys::names::LineageId;
     use rtdb_format::log_record::{AlignedRecordFacts, ContinuingRecord as Record};
     use rtdb_frame_evidence::frame_header::{FrameCoordinates, RestoredControlFields};
-    use rtdb_value::coord::{Lsn as PosLsn, Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Lsn as PosLsn, Version, WriterEpoch};
     use std::sync::Arc;
     use uuid::Uuid;
 
@@ -241,7 +241,7 @@ mod tests {
         });
         let log = SegmentLog::aligned(db, rtdb_log::physical::Replication::Standard).with_record_protection(protection.clone());
         let sections = rtdb_history::Entry::new(vec![
-            rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
+            rtdb_storage_encoding::schema::Framed::encode(&rtdb_history::lineage::Restored {
                 cap: 200,
                 marker_commit_micros: 500,
                 position: Version(2),
@@ -270,7 +270,7 @@ mod tests {
         );
 
         // A mismatched header.restore_digest (re-committed with wrong fields) faults the writer on open.
-        let wrong_fields = RestoredControlFields { cap_position: rtdb_value::coord::Version(1), ..fields };
+        let wrong_fields = RestoredControlFields { cap_position: rtdb_storage_encoding::coord::Version(1), ..fields };
         let (wrong_opening, wrong_sealed, _) = restore_frame(&log, Lsn(5), wrong_fields, &encoded_record).await;
         let wrong_commit = wrong_opening.commitment().unwrap();
         assert!(matches!(
@@ -306,8 +306,8 @@ mod tests {
 
         let claimed = RestoredControlFields {
             marker_position: Lsn(1),
-            marker_version: rtdb_value::coord::Version(1),
-            cap_position: rtdb_value::coord::Version(0),
+            marker_version: rtdb_storage_encoding::coord::Version(1),
+            cap_position: rtdb_storage_encoding::coord::Version(0),
             cap_time_micros: None,
             previous_marker: None,
             restore_time_micros: Some(500),
@@ -379,8 +379,8 @@ mod tests {
 
         let direct_claimed = RestoredControlFields {
             marker_position: Lsn(2),
-            marker_version: rtdb_value::coord::Version(2),
-            cap_position: rtdb_value::coord::Version(0),
+            marker_version: rtdb_storage_encoding::coord::Version(2),
+            cap_position: rtdb_storage_encoding::coord::Version(0),
             cap_time_micros: None,
             previous_marker: None,
             restore_time_micros: Some(500),

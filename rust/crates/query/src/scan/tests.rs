@@ -18,7 +18,8 @@ use rtdb_format::{
 };
 use rtdb_query_scan::basis::bounds;
 use rtdb_query_scan::{Head, IidScope, MetadataVisit, Page, PageRange, PageSource, PointRead as PointEventRead, ScanObservation, ScanTaskPlan, file_iid_range, visit_buffered_pages};
-use rtdb_value::time::{EventHeader, EventOp, Interval};
+use rtdb_storage_encoding::time::{EventHeader, EventOp};
+use rtdb_value::time::Interval;
 
 use crate::point_read::{PointOutcome, PointRead, gather::PointGatherer, primary_point_events};
 
@@ -46,7 +47,7 @@ async fn trie_row_count_up_to(
 fn a_point_read_selects_files_by_the_iid_prefixes_their_summaries_record() {
     use rtdb_format::IidPrefixRange;
     use rtdb_format::trie::select_point_pages;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let iid = |prefix: [u8; 4], rest: u8| {
         let mut bytes = [rest; 16];
@@ -110,7 +111,8 @@ use rtdb_store::ObjectRead;
 use rtdb_blob::probe::Probe;
 use rtdb_unit_store::{memory::MemoryUnits, unit_store::UnitStore};
 use rtdb_format::trie::TrieConfig;
-use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, position::{TransactionKey, TxId}};
+use rtdb_storage_encoding::position::{TransactionKey, TxId};
+use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}};
 use tokio_util::sync::CancellationToken;
 
 
@@ -146,7 +148,7 @@ fn a_partition_read_binds_its_scan_policy_from_the_capture() {
 
 fn fixture_l0(live: &rtdb_fold_persisted::live::LiveIndex) -> TrieKey {
     let committed = live.latest_completed_tx().expect("the fixture has a committed cut");
-    TrieKey::l0(rtdb_value::coord::Version(u64::try_from(committed.tx_id.0).unwrap())).unwrap()
+    TrieKey::l0(rtdb_storage_encoding::coord::Version(u64::try_from(committed.tx_id.0).unwrap())).unwrap()
 }
 
 pub(super) fn live_table() -> (PartitionState, TableRef, Vec<StoredEvent>) {
@@ -321,7 +323,7 @@ async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
 #[tokio::test]
 async fn a_point_read_at_an_exact_cut_leaves_out_a_later_commit_of_the_same_time_as_the_scan_does() {
     use rtdb_fold_persisted::read::{over_bare_snapshot, read};
-    use rtdb_value::coord::{Cut, TimedCut};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let table = TableRef::new("public", "docs");
@@ -360,7 +362,7 @@ async fn a_point_read_at_an_exact_cut_leaves_out_a_later_commit_of_the_same_time
     use rtdb_catalog::{derived::entity_history::DESCRIPTOR, proto::publication::DerivedFile};
     use rtdb_fold_persisted::read::{over_bare_snapshot, read};
     use rtdb_format::{batch::EventBatch, entity_history::{HistoryWriter, owner}, trie::proto::ArtefactRecord};
-    use rtdb_value::{coord::{Cut, TimedCut}, time::EventPosition};
+    use rtdb_storage_encoding::{coord::{Cut, TimedCut}, time::EventPosition};
 
     let cut = |version| TimedCut { basis: Cut::new([0; 16], version), system_time: Timestamp(100) };
     let wide = || MemoryBudget::new(1 << 24);
@@ -414,7 +416,7 @@ async fn a_point_read_at_an_exact_cut_leaves_out_a_later_commit_of_the_same_time
         rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
         rtdb_unit_store::memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write(&wide()).unwrap().into()).await.unwrap();
         if let Some((_, object)) = addition.intrinsic_artefact(DESCRIPTOR) {
-            rtdb_unit_store::memory::put(&store, &object.key, &rtdb_value::page_layout::FIXED, headers.into()).await.unwrap();
+            rtdb_unit_store::memory::put(&store, &object.key, &rtdb_storage_encoding::page_layout::FIXED, headers.into()).await.unwrap();
         }
         state.replace_live_tries(table.clone(), [addition]).unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
@@ -835,7 +837,7 @@ fn published_fixture_trie(key: &TrieKey, data_size: usize, first_object: u64) ->
 
 fn fixture_descriptor(key: &TrieKey, data_size: usize, first_object: u64) -> rtdb_catalog::proto::publication::File {
     use rtdb_catalog::proto::publication;
-    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
 
     let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
     let object = |sequence, length| Some(publication::PhysicalObject {
@@ -1030,7 +1032,7 @@ async fn persisted_pages_on(units: &MemoryUnits, misplaced: bool, publish_direct
         addition.metadata_file_size = Some(meta.len() as u64);
         addition.run_index = run_index;
     }
-    let metadata_paging: &dyn rtdb_value::page_layout::Paging = if publish_directory { &rtdb_value::page_layout::FIXED } else { &ARROW_FILE };
+    let metadata_paging: &dyn rtdb_storage_encoding::page_layout::Paging = if publish_directory { &rtdb_storage_encoding::page_layout::FIXED } else { &ARROW_FILE };
     let stored_meta = rtdb_unit_store::memory::put(&store, &addition.metadata_key(), metadata_paging, meta.into()).await.unwrap();
     let stored_data = rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
     if publish_directory {
@@ -1120,7 +1122,7 @@ async fn page_reads(units: &UnitStore, probe: &Probe, key: &ObjectKey) -> Vec<Ra
 async fn replace_damaged(units: &MemoryUnits, key: &ObjectKey, bytes: Vec<u8>) {
     units.retire(key).await.unwrap();
     let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
-    units.writer().put_unit(&name, &rtdb_value::page_layout::FIXED, bytes.into()).await.unwrap();
+    units.writer().put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes.into()).await.unwrap();
 }
 
 #[tokio::test]
@@ -1276,7 +1278,7 @@ async fn run_index_point_reads_only_the_prefix_and_routed_block_and_reuses_the_p
         "the decoded prefix is kept");
 
     let mut closed = rtdb_fold_core::erasure::LineageErasures::default();
-    closed.close_units([rtdb_value::key_id::KeyId::of(b"closed").0], Timestamp(100));
+    closed.close_units([rtdb_storage_encoding::key_id::KeyId::of(b"closed").0], Timestamp(100));
     let masked = snapshot.clone().with_lineage_erasures(Arc::new(closed));
     let masked = crate::point_read::ScanRequest { snapshot: &masked, ..request };
     assert!(crate::point_read::entity_history::table_point_rows(&masked, &keys).await.unwrap().is_none());
@@ -1487,7 +1489,7 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
     let value = state.value();
     let entry = value.table_catalog().entry(&table).unwrap();
     let trie = fixture_l0(value.live());
-    let origins = [0, 1, 2].map(|row| rtdb_value::time::EventOrigin::at([1; 16], row, trie.through()));
+    let origins = [0, 1, 2].map(|row| rtdb_storage_encoding::time::EventOrigin::at([1; 16], row, trie.through()));
     let mut first = events[0].clone();
     first.entity_key = Some(vec![1].into());
     first.origin = Some(origins[0]);
@@ -1557,7 +1559,7 @@ async fn indexed_file(
     file.metadata = Some(statistics);
     file.metadata_file_size = Some(meta.len() as u64);
     file.run_index = Some(run_index);
-    let meta = rtdb_unit_store::memory::put(store, &file.metadata_key(), &rtdb_value::page_layout::FIXED, meta.into()).await.unwrap();
+    let meta = rtdb_unit_store::memory::put(store, &file.metadata_key(), &rtdb_storage_encoding::page_layout::FIXED, meta.into()).await.unwrap();
     let data = rtdb_unit_store::memory::put(store, &file.data_key(), &ARROW_FILE, data.into()).await.unwrap();
     file.metadata_file.expected = Some(rtdb_blob::ExpectedObject { sha256: meta.sha256, length: Some(meta.length) });
     file.data.expected = Some(rtdb_blob::ExpectedObject { sha256: data.sha256, length: Some(data.length) });
@@ -1567,7 +1569,7 @@ async fn indexed_file(
 #[tokio::test]
 async fn a_point_read_of_128_rows_opens_one_page_of_the_row_with_ten_thousand_versions_and_answers_as_the_scan() {
     use rtdb_format::batch::build_event_batch_with_recency;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let units = MemoryUnits::new();
     let (state, table, events) = live_table();
@@ -1667,7 +1669,7 @@ async fn a_fork_point_read_clips_entity_history_after_the_inclusive_valid_cut() 
     }));
     let store = rtdb_unit_store::memory::writer();
     let (_, object) = addition.intrinsic_artefact(DESCRIPTOR).unwrap();
-    rtdb_unit_store::memory::put(&store, &object.key, &rtdb_value::page_layout::FIXED, bytes.into()).await.unwrap();
+    rtdb_unit_store::memory::put(&store, &object.key, &rtdb_storage_encoding::page_layout::FIXED, bytes.into()).await.unwrap();
     state.replace_live_tries(table.clone(), [addition]).unwrap();
     let snapshot = absorbed_fixture_snapshot(&state);
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));

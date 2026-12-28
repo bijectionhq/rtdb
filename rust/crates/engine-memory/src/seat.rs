@@ -9,7 +9,8 @@ use rtdb_history::attachment::{placement::AttachmentGeneration, access::Attachme
 use rtdb_fold_persisted::{durable_roots::{self, ColdImage}, meta::DEFAULT_HISTORY_WINDOW};
 use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement};
 use rtdb_session::node_runtime::Node;
-use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::{Role, Roll, SeatGrant, WriterHandle, recovery::{ResealRefused, Won}};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;

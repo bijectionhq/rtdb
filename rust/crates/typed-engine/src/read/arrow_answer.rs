@@ -63,7 +63,7 @@ pub fn validate_column(ty: &ColumnType, array: &dyn Array) -> Result<(), &'stati
 
 fn validate_address(column: &BinaryArray, row: usize) -> Result<(), &'static str> {
     let (prefix, suffix) = column.is_valid(row).then(|| column.value(row))
-        .and_then(rtdb_value::place::split_key).ok_or("invalid Arrow row key")?;
+        .and_then(rtdb_storage_encoding::row_key::split_key).ok_or("invalid Arrow row key")?;
     for length in [prefix.len(), suffix.len()] {
         if !arrow_answer_step::address(Some(length), MAX_KEY_BYTES) { return Err("invalid Arrow row address"); }
     }

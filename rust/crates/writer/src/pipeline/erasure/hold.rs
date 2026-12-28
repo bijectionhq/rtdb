@@ -1,7 +1,7 @@
 //! Family mask admission and restore fences.
 
 use rtdb_value::error::public;
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_log::physical::{Head, Cause, Lsn};
@@ -20,11 +20,8 @@ use rtdb_tx::{
 use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_unit_store::{lineage, lineage::fork_fence, lineage::fork_fence::Closes, lineage::fork_fence::FenceInstance, lineage::fork_fence::ForkFence, lineage::fork_fence::FenceGate, lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState, lineage::fork_fence::FenceMarks, lineage::fork_fence::RestoreParty, lineage::fork_fence::SlotRecord, birth_records::lineage_of};
 use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
-use rtdb_value::{
-    coord::WriterEpoch,
-    error::{Kind, NotFoundKind, Result},
-    key_id::KeyId,
-};
+use rtdb_storage_encoding::{coord::WriterEpoch, key_id::KeyId};
+use rtdb_value::error::{Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
 use crate::erasure::hold::hold_step::CutPair;

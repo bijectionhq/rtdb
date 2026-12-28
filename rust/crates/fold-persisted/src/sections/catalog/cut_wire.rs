@@ -4,7 +4,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{coord::{Lsn, Version}, varint};
+use rtdb_storage_encoding::coord::{Lsn, Version};
+use rtdb_value::varint;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

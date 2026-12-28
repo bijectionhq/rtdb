@@ -79,7 +79,7 @@ impl Append {
     /// and the flush that trims the log need, so it is admitted under the client ceiling.
     /// Ending or lapsing a turn and releasing a pin settle earlier commands and keep their classes.
     fn records_client_command(&self) -> bool {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         let turn = matches!(self.entry.record, Record::Reservation(ReservationRecord {
             event: ReservationEvent::Reserved { .. } | ReservationEvent::Redeemed { .. }, ..
         }));
@@ -314,7 +314,7 @@ impl Authority {
         let before_next = self.next;
         let result = self.prepare_inner(writes).await;
         if result.is_err() && let Some(seat) = self.db_log.seat() {
-            seat.witnessed.discard_carried_above(Lsn(rtdb_value::counter::previous_or_first(before_next.0)));
+            seat.witnessed.discard_carried_above(Lsn(rtdb_storage_encoding::counter::previous_or_first(before_next.0)));
         }
         result
     }
@@ -406,7 +406,7 @@ impl Authority {
 
     async fn inspect_member(&self, offset: usize, write: &Append) -> std::result::Result<bool, AttemptError> {
         use rtdb_fold_persisted::sections::TxBatch;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         self.check_member_order(offset, write)?;
         let is_deferred = write.decision.as_ref().is_some_and(crate::speculation::HeadDecision::is_deferred);
@@ -482,7 +482,7 @@ impl Authority {
                 // A fork's genesis opens it too: its birth root is the basis at the end of the sealed segment.
                 let fork = matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked { .. }));
                 let cut = first.entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>().map_err(AttemptError::Local)?;
-                if !rtdb_tx::replay::SegmentStart::of(&segment.genesis).admits(rtdb_value::coord::Lsn(self.next.0), fork, cut) {
+                if !rtdb_tx::replay::SegmentStart::of(&segment.genesis).admits(rtdb_storage_encoding::coord::Lsn(self.next.0), fork, cut) {
                     return Err(AttemptError::BeforeAppend(order_error(
                         "A segment that continues a sealed one must open with its boundary cut",
                     )));
@@ -1818,7 +1818,7 @@ mod tests {
         let folded = writer.state().transactions.head().clone();
         let version = writer.state().stream.version(through).unwrap().0;
         let section = rtdb_history::Section::from_parts(
-            "rtdb.test.NotAControl".to_owned(), rtdb_value::schema::SchemaId([0; 32]), Vec::new(),
+            "rtdb.test.NotAControl".to_owned(), rtdb_storage_encoding::schema::SchemaId([0; 32]), Vec::new(),
         );
         let anchors = vec![Anchor::Witnessed(Timestamp(i64::MAX)), Anchor::Control { section, version }];
         let change = Publication::Anchored { anchors, folded };

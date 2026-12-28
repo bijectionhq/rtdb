@@ -15,7 +15,8 @@ use rtdb_frame_evidence::{
     decision_log::{Decision, DecisionLog as _, ReplayLog as _, Settled, Tip},
     frame_header::DecisionKind,
 };
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};
 
 use crate::{

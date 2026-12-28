@@ -336,7 +336,7 @@ pub enum ConfirmedKind {
 
 pub struct ConfirmedHead {
     pub version: u64,
-    pub writer_epoch: rtdb_value::coord::WriterEpoch,
+    pub writer_epoch: rtdb_storage_encoding::coord::WriterEpoch,
     pub position: u64,
     pub time_micros: Option<i64>,
     pub frame_digest: Option<[u8; 32]>,

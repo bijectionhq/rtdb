@@ -1,10 +1,9 @@
+use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use crate::summary_witness::SummaryWitness;
 use std::{cmp::Ordering, collections::BTreeSet};
 
-use rtdb_value::{
-    coord::{Cut, Version},
-    error::{Anomaly, ConflictKind, Kind, Result},
-};
+use rtdb_storage_encoding::coord::{Cut, Version};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -18,7 +17,7 @@ use super::answer_admission as admission;
 use super::{binding::{self, at_cut, same_digest, Taken}, Projection};
 use crate::{
     filter::{Keyset, Predicate}, maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
-    model::{ColumnDef, F64, IndexDef, MAX_ANSWER_ROWS, Row, TableName}, read::{Described, DescribedStage},
+    model::{ColumnDef, F64, IndexDef, Row, TableName}, read::{Described, DescribedStage},
 };
 
 /// The most hits a text, vector or fused page holds. A spatial page holds up to the answer limit.

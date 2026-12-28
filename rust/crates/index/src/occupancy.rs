@@ -4,7 +4,8 @@ use std::{collections::BTreeMap, num::NonZeroUsize, ops::ControlFlow};
 
 use sha2::{Digest, Sha256};
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, index_key::{KeyRange, ordered_place, split_ordered_place, successor}, key_id::KeyId};
+use rtdb_storage_encoding::{index_key::{KeyRange, ordered_component, split_ordered_component, successor}, key_id::KeyId};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use crate::{projection::VersionId, section::{IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary}};
 
@@ -29,7 +30,7 @@ pub fn posting(
 ) -> SignedEntry {
     let payload = valid_from.to_be_bytes().into_iter().chain(units.into_iter().flat_map(|unit| unit.0)).collect();
     SignedEntry {
-        key: ordered_place(place), version, at, time: version.system_from, sign: Sign::Plus, payload,
+        key: ordered_component(place), version, at, time: version.system_from, sign: Sign::Plus, payload,
         summary: Summary::default(),
     }
 }
@@ -52,7 +53,7 @@ pub fn closed(entry: &SignedEntry, mut closes: impl FnMut(&[u8; 32]) -> bool) ->
 
 /// A resumable range of complete place keys.
 pub fn after(place: Option<&[u8]>) -> KeyRange {
-    (place.map_or_else(Vec::new, |place| successor(&ordered_place(place))), Vec::new())
+    (place.map_or_else(Vec::new, |place| successor(&ordered_component(place))), Vec::new())
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -125,7 +126,7 @@ impl Frontier {
 }
 
 fn extent(key: &[u8], first: u64, last: u64) -> Result<Extent> {
-    match split_ordered_place(key) {
+    match split_ordered_component(key) {
         Some((place, rest)) if occupancy_step::ends_key(rest.len()) => Ok(Extent { place, first, last }),
         _ => Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Invalid retained occupancy key")),
     }
@@ -198,7 +199,7 @@ mod tests {
         let unit = KeyId::of(b"closed unit");
         let version = VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 3 };
         let posting = posting(b"tenant\0branch", version, 6, -7, [unit]);
-        assert_eq!(posting.key, ordered_place(b"tenant\0branch"));
+        assert_eq!(posting.key, ordered_component(b"tenant\0branch"));
         assert_eq!(posting.version, version);
         assert_eq!(posting.at, 6);
         assert_eq!(valid_from(&posting).unwrap(), -7);

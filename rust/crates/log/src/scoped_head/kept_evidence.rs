@@ -14,7 +14,7 @@ mod kept_evidence_step;
 
 use rtdb_blob::{ObjectKey, RegisterSpace};
 use rtdb_domain::placement::DbRef;
-use rtdb_value::format_tag;
+use rtdb_storage_encoding::format_tag;
 use sha2::{Digest, Sha256};
 
 use super::seal_preparations::{same_bytes, tagged_record};

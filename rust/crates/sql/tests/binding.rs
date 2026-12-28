@@ -300,7 +300,7 @@ fn derived_keys_supply_identity_and_determine_placement() {
 
 #[test]
 fn create_table_places_a_table_by_a_column_or_in_a_locality_group() {
-    use rtdb_value::id::PlacementClass;
+    use rtdb_storage_encoding::id::PlacementClass;
     let placement = |sql: &str| {
         let Statement::Ddl(rtdb_plan::Ddl::CreateTable { placement, .. }) = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap().statement
         else { panic!("Expected a table declaration: {sql}") };

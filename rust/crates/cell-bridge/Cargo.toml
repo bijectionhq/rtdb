@@ -17,6 +17,7 @@ verus = [
     "rtdb-log/verus",
     "rtdb-store/verus",
     "rtdb-typed-model/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-writer/verus",
 ]
@@ -29,6 +30,7 @@ rtdb-log.workspace = true
 rtdb-store.workspace = true
 rtdb-typed-model.workspace = true
 rtdb-unit-store.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 rtdb-writer.workspace = true
 

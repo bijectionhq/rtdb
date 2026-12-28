@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, ops::Range, sync::Arc};
 use async_trait::async_trait;
 use bijection_object_store::{VersionCursor, VersionDeletion, VersionedObjects};
 use bytes::Bytes;
-use rtdb_value::position::{ObjectNamespace, PhysicalObjectVersion};
+use rtdb_storage_encoding::position::{ObjectNamespace, PhysicalObjectVersion};
 use versions_w51_step::{Placement, after_deletion, deletion_order, fresh_cursor};
 
 use super::{Driver, Provider, failure};

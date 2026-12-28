@@ -1,6 +1,6 @@
 //! What a restore can land on and what it leaves behind: a database's restore points and a restore's marker.
 
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use serde::{Deserialize, Serialize};
 
 /// The answer to a restore-points request (O7, SPEC §5.9): how far back an as-of read reaches, and the system times

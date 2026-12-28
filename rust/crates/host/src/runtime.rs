@@ -95,7 +95,7 @@ impl LiveAnalyticalRouter {
 
 #[cfg(feature = "flight-sql")]
 impl rtdb_flight_sql::AnalyticalEndpointRouter for LiveAnalyticalRouter {
-    fn assign_slice_uris(&self, database_id: rtdb_value::coord::DatabaseId, slice_count: u32) -> Vec<String> {
+    fn assign_slice_uris(&self, database_id: rtdb_storage_encoding::coord::DatabaseId, slice_count: u32) -> Vec<String> {
         if !step::has_slices(slice_count) {
             return Vec::new();
         }
@@ -861,7 +861,7 @@ mod tests {
 
         // Dynamic live router reflects directory updates after startup without restarting the server.
         let router = handle.analytical_router().expect("live analytical endpoint router");
-        let db = rtdb_value::coord::DatabaseId([0x77; 16]);
+        let db = rtdb_storage_encoding::coord::DatabaseId([0x77; 16]);
         assert_eq!(router.eligible_count(), 3);
         let initial_uris = router.assign_slice_uris(db, 3);
         assert!(initial_uris.contains(&"grpc+tls://reader-1.internal:50051".to_owned()));

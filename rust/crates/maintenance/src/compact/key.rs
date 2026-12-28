@@ -1,5 +1,6 @@
 use rtdb_format::event::PageEvent;
-use rtdb_value::{time::EventHeader, id::Iid, timestamp::Timestamp};
+use rtdb_storage_encoding::{time::EventHeader, id::Iid};
+use rtdb_value::timestamp::Timestamp;
 
 use crate::merge::row_heap;
 

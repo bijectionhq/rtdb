@@ -22,7 +22,7 @@ use rtdb_typed_model::{
 use rtdb_fold_persisted::sections::{TextEraseCorrections, TextWriteUpdates};
 use rtdb_history::admission::SchemaAdmitted;
 use rtdb_index::section::SectionKey;
-use rtdb_value::{place::row_key, schema::Schema};
+use rtdb_storage_encoding::{row_key::row_key, schema::Schema};
 
 /// What a test runs after `batch`, over the state that only `batch` makes.
 fn followers(batch: Batch) -> &'static [Batch] {
@@ -85,7 +85,7 @@ impl Pairs {
         let holds = ops.iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()));
         let submit = Submit {
             fence_lineage: Batches::fence_lineage(&ops), blinding: None,
-            database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(), retry_key: test_key(&[self.requests; 16]),
+            database_id: rtdb_storage_encoding::coord::LogId::of(BoundedSeats::DATABASE).bytes(), retry_key: test_key(&[self.requests; 16]),
             guards: Vec::new(), ops, within: None,
         };
         let request = GuardedWrite::adapter_admitted([8; 32], submit, DecisionScope::unrestricted()).with_fence_actor(Some(ACTOR));
@@ -95,7 +95,7 @@ impl Pairs {
 
     fn page(&mut self, page: impl FnOnce([u8; 32], RetryIdentity) -> Submit) -> GuardedWrite {
         self.requests += 1;
-        let submit = page(rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(), test_key(&[self.requests; 16]));
+        let submit = page(rtdb_storage_encoding::coord::LogId::of(BoundedSeats::DATABASE).bytes(), test_key(&[self.requests; 16]));
         GuardedWrite::adapter_admitted(SWEEP_PRINCIPAL, submit, DecisionScope::unrestricted())
     }
 
@@ -427,7 +427,7 @@ async fn each_part_of_an_inherited_erase_folds_the_expired_rows_that_it_ends() -
     ] {
         let mut pairs = Pairs::opened("an inherited erase".into(), BTreeSet::from([Feature::Units, Feature::Folds])).await?;
         let erase = rtdb_fold_core::erasure::FamilyErase {
-            issuer: [1; 16], position: 9, units: [rtdb_value::key_id::KeyId::of(batches::UNIT).0].into(),
+            issuer: [1; 16], position: 9, units: [rtdb_storage_encoding::key_id::KeyId::of(batches::UNIT).0].into(),
         };
         let first = pairs.position + 1;
         let mut folded = Vec::new();

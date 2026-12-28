@@ -2,7 +2,8 @@ use crate::summary_witness::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
-use rtdb_value::{coord::TimedCut, error::Result, hash::Digest, id::TableRef, key_id::KeyId, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::TimedCut, hash::Digest, key_id::KeyId};
+use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 use rtdb_domain::scope::ScopeFilter;
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
@@ -202,7 +203,7 @@ mod tests {
     use super::*;
     use crate::{filter::{Column, Compare, Filter}, model::Value};
     use crate::{filter::{OrderKey, Predicate}, query::Projection};
-    use rtdb_value::coord::Cut;
+    use rtdb_storage_encoding::coord::Cut;
 
     #[test]
     fn purge_refuses_malformed_recognized_answer_bodies() {
@@ -226,7 +227,7 @@ mod tests {
         };
         let position = |start: Option<i64>| Answer::<()>::Rows {
             rows: Vec::new(),
-            resume: Some(Keyset([Value::Binary(rtdb_value::place::row_key(b"p", b"k"))].into_iter()
+            resume: Some(Keyset([Value::Binary(rtdb_storage_encoding::row_key::row_key(b"p", b"k"))].into_iter()
                 .chain(start.map(Value::Timestamp)).collect())),
         };
         let bound = |op| Filter::Compare { column: Column::Id, op, value: Value::Id(b"k".to_vec()) };

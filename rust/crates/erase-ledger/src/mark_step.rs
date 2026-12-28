@@ -1,9 +1,9 @@
 //! The one transition of a masking mark.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::algebra::join;
+use rtdb_storage_encoding::algebra::join;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::join::{higher_mark, mark_covers};
+use rtdb_storage_encoding::algebra::join::{higher_mark, mark_covers};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -5,7 +5,8 @@
 
 use super::admitted_cut::AdmittedCut;
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Result;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod masks_step;

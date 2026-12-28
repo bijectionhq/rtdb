@@ -155,7 +155,7 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         cell.create(db).await;
         let writer = cell.writer(db, 1).await;
         let epoch = writer.adapter_writer().await.unwrap().epoch;
-        let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+        let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
         let submit = |retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>| adapter::Submit {
             fence_lineage: None, blinding: None,
             database_id, retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(), guards, ops, within: None,
@@ -208,7 +208,7 @@ async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor(
     cell.create(db).await;
     let writer = cell.writer(db, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes();
     let write = async |time: i64, guards: Vec<Guard>, op: adapter::Mutation| {
         let time = time * TICK;
         clock.store(time, Ordering::SeqCst);

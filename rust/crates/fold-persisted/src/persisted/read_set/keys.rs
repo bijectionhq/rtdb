@@ -33,7 +33,7 @@ pub enum ReadKey {
     /// How many visible rows a count constraint sees: an aggregate, not rows.
     Count { table: TableRef, range: CountRange },
     /// The receipt row of `(namespace, key)` at `anchor`, `Home` unless its request named an anchor place.
-    Receipt { anchor: rtdb_value::id::Place, namespace: Option<[u8; 32]>, key: Vec<u8> },
+    Receipt { anchor: rtdb_storage_encoding::id::Place, namespace: Option<[u8; 32]>, key: Vec<u8> },
     /// The system time of the last batch at or below `pos`.
     BatchTime { pos: u64 },
     /// Whether the owner's signed sections cover the index of projection `identity` of `table` under `generation` at the

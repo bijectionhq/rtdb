@@ -79,7 +79,7 @@ async fn disjoint_iid_partitions_with_pushdowns_retry_sequentially_on_memory_pre
 }
 
 async fn check_parallel_scan(refuse_parallel_once: bool) {
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     let (state, table, events) = live_table();
     let captured = state.value();
     let put_fields = captured.live().tables()[&table].column_types().clone();

@@ -21,7 +21,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx_contract::receipt::Receipt;
-use {rtdb_value::{coord::{Cut as Basis, TimedCut as Cut, Version}, error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use rtdb_domain::{
     tenant::TenantMember,
 };
@@ -91,7 +91,7 @@ fn withheld(why: delivery_step::Withheld<Anomaly>) -> Anomaly {
 /// Rechecks the speculative answer's admitted generation, floor and committed mask.
 pub(crate) struct SpeculativeReadRelease {
     database: Arc<crate::DatabaseHandle>,
-    generation: rtdb_value::coord::SpeculativeGeneration,
+    generation: rtdb_storage_encoding::coord::SpeculativeGeneration,
     position: u64,
     epoch: Option<u64>,
     pool: Option<String>,
@@ -291,7 +291,7 @@ impl HostedDatabase {
         self.handle.transact(request).await
     }
 
-    pub async fn tx_status_at(&self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, place: rtdb_value::id::Place) -> Result<Receipt> {
+    pub async fn tx_status_at(&self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: Option<[u8; 32]>, place: rtdb_storage_encoding::id::Place) -> Result<Receipt> {
         self.handle.tx_status_at(key, namespace, place).await
     }
 
@@ -412,13 +412,13 @@ pub enum EraseStatusAnswer {
     Recorded(EraseStatusRead),
     /// The position lies in history that the database began with, so another database issued every erase there. Nothing that is
     /// kept speaks for one at the position, or the ancestry can not be proved. The id is absent where nothing kept names it.
-    IssuedByAncestor(Option<rtdb_value::coord::DatabaseId>),
+    IssuedByAncestor(Option<rtdb_storage_encoding::coord::DatabaseId>),
 }
 
 /// The state of one erase and the head it was read at.
 pub struct EraseStatusRead {
     pub state: rtdb_typed_model::purge::ErasureState,
-    pub read_at: rtdb_value::coord::TimedCut,
+    pub read_at: rtdb_storage_encoding::coord::TimedCut,
     /// The signed births that lead from the database that was asked to the one that issued the erase, the nearest first. Empty
     /// where it issued the erase itself.
     pub births: Vec<rtdb_log::sealed_frame::SealedBirth>,
@@ -633,7 +633,7 @@ impl HostedDatabase {
     pub async fn adapter_read_speculative(
         &self, queries: Vec<rtdb_typed_model::query::Query>, epoch: Option<u64>, pool: Option<&str>,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
-    ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
+    ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, rtdb_storage_encoding::coord::SpeculativeGeneration, u64)> {
         self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), false, None).await
     }
 
@@ -642,7 +642,7 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed_model::query::Query>, epoch: Option<u64>, pool: Option<&str>,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
         max_page_bytes: Option<u64>,
-    ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
+    ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, rtdb_storage_encoding::coord::SpeculativeGeneration, u64)> {
         self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), true, max_page_bytes).await
     }
 
@@ -673,7 +673,7 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed_model::query::Query>, epoch: Option<u64>, pool: Option<&str>,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed_engine::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
-    ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
+    ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, rtdb_storage_encoding::coord::SpeculativeGeneration, u64)> {
         let (work, queries) = (&work, &queries);
         cancellation.run_until_cancelled(read_past_erase(Some(work), || async {
             self.check_speculative_read_gate(queries)?;
@@ -764,7 +764,7 @@ impl HostedDatabase {
             }
             CutOpening::Birth(birth) => {
                 if !matches!(serving_step::judge_cut_opening(false, false, true, strict_scan), serving_step::CutOpeningAction::AttachBirth) {
-                    return Err(inherited_cut(position, rtdb_value::coord::Version(position)));
+                    return Err(inherited_cut(position, rtdb_storage_encoding::coord::Version(position)));
                 }
                 rows.birth = Some(birth);
             }
@@ -878,7 +878,7 @@ impl HostedDatabase {
     /// Certifies a pool reader at the current home, retaining the single-log read index for a Never database.
     pub async fn adapter_read_index(
         &self, scope: Option<rtdb_typed_engine::read::ReadIndexScope>,
-    ) -> Result<rtdb_value::coord::Cut> {
+    ) -> Result<rtdb_storage_encoding::coord::Cut> {
         self.handle.certify_read_index(scope).await
     }
 
@@ -1280,7 +1280,7 @@ impl HostedDatabase {
         if let Some(state) = retired {
             return Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, read_at: current, births: Vec::new() }));
         }
-        let erased = rtdb_value::coord::Cut::new(current.basis.database_id(), position);
+        let erased = rtdb_storage_encoding::coord::Cut::new(current.basis.database_id(), position);
         let state = self.handle.erase_status(erased, &head).await?;
         Ok(EraseStatusAnswer::Recorded(EraseStatusRead { state, read_at: current, births: Vec::new() }))
     }
@@ -1288,7 +1288,7 @@ impl HostedDatabase {
     /// The answer for an erase of the ancestor `issuer`, which can have ended. A pending answer has the same form
     /// whether a retention hold, a fork or only time stands in the way.
     async fn inherited_erase_status(
-        &self, issuer: Option<rtdb_value::coord::DatabaseId>, position: u64, ordinal: u32, read_at: rtdb_value::coord::TimedCut,
+        &self, issuer: Option<rtdb_storage_encoding::coord::DatabaseId>, position: u64, ordinal: u32, read_at: rtdb_storage_encoding::coord::TimedCut,
     ) -> Result<EraseStatusAnswer> {
         let inherited = match issuer {
             Some(issuer) => self.handle.inherited_erase(issuer, position, Some(ordinal)).await?,

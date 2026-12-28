@@ -5,7 +5,8 @@ use rtdb_typed_model::query::{ScanCertificateOpening, ScanPredecessor};
 use prost::Message as _;
 use sha2::{Digest as _, Sha256};
 use rtdb_frame_evidence::certificate::{self as core, ClientState as HistoryState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, Verdict, Verified};
-use rtdb_value::{coord::Lsn, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
+use rtdb_storage_encoding::coord::Lsn;
+use rtdb_value::error::{Anomaly, Code, Kind, Result, UnsupportedKind};
 use rtdb_domain::{cell::CellRange};
 
 use crate::{v1::tables::{self as proto, cut_certificate::Opening}, told::cut::Named};
@@ -271,7 +272,7 @@ impl super::reply::ReplyVerifier<'_> {
             next.map(|cursor| (cursor.cut.as_ref() == Some(cut), cursor.token.as_ref())),
         ).ok_or_else(invalid)?;
         let request = core::ScanRequest {
-            cut: rtdb_value::coord::Cut::new(at.database, at.position),
+            cut: rtdb_storage_encoding::coord::Cut::new(at.database, at.position),
             time_micros: at.time_micros,
             query: super::read_selection::query_digest(&[original]),
             selection: binding.selection().clone(),
@@ -446,7 +447,7 @@ impl BirthCut {
     /// is only the server's word and carries no certificate. The successor's writer signed both in this birth. A client
     /// that takes the refusal's word must compare the lost database and the cut with it. No client does so yet: outside
     /// tests nothing calls this function.
-    pub fn succeeds_loss(&self) -> Result<rtdb_value::coord::DatabaseId> {
+    pub fn succeeds_loss(&self) -> Result<rtdb_storage_encoding::coord::DatabaseId> {
         match self.birth.origin() {
             rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } => Ok(lost),
             rtdb_history::lineage::ForkOrigin::Branch { .. } => Err(Invalid::Loss.anomaly()),
@@ -967,8 +968,8 @@ mod tests {
 
     #[test]
     fn the_embedded_database_judges_through_the_same_verifier() {
-        let cut = rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new([1; 16], 7), system_time: rtdb_value::timestamp::Timestamp(17),
+        let cut = rtdb_storage_encoding::coord::TimedCut {
+            basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 7), system_time: rtdb_value::timestamp::Timestamp(17),
         };
         let check = |database, position| judge(&CutEvidence::Embedded { cut }, database, position,
             &Selection::default(), &ReadKind::Head, &mut HistoryState::default());

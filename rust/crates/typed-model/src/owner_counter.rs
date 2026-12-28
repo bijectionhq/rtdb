@@ -1,6 +1,6 @@
 //! Commit-local metering for a deciding Store owner.
 
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use serde::Serialize;
 
 use crate::model::MAX_KEY_BYTES;
@@ -83,7 +83,7 @@ impl Settlement {
 mod tests {
     use super::*;
     use crate::fence::FenceActor;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     #[test]
     fn add_requires_a_nonempty_scope_and_time_after_the_window() {

@@ -62,7 +62,7 @@ mod tests {
                 let prefix = ordered_tuple_key(b"home", [wanted]).unwrap();
                 for held in &values {
                     let mut entry = ordered_tuple_key(b"home", [held]).unwrap();
-                    rtdb_value::index_key::ordered_bytes(&[1], &mut entry);
+                    rtdb_storage_encoding::index_key::ordered_bytes(&[1], &mut entry);
                     assert_eq!(compare_values(held, wanted).is_eq(), entry.starts_with(&prefix), "{held:?} {wanted:?}");
                 }
             }

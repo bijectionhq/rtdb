@@ -12,7 +12,7 @@ use rtdb_typed_model::{
         page::{InvalidPage, Order, may_name_events, partly_shown, within_limits}},
     interest::{ChangeProjection, Selection}, model::{Defined, Row, TableDef, TableName, Value},
 };
-use rtdb_value::coord::{Cut, Version};
+use rtdb_storage_encoding::coord::{Cut, Version};
 use rtdb_wire::status::Status;
 
 use crate::{v1::tables as proto, status::{field_refused, invalid_request_status}};
@@ -381,7 +381,7 @@ fn event_parts<'a, 'p, Image: Borrow<Row>>(
             row_parts(row, writer_receipt.is_some(), demand, |image| streams.intern(*interest, (&row.table, demand), image))?
         }
         HostedChange::ErasedRange { table, place, id, end } => {
-            let start = rtdb_value::place::row_key(place, id);
+            let start = rtdb_storage_encoding::row_key::row_key(place, id);
             let range = proto::ByteRange { start: start.into(), end: end.as_ref().map(|end| Bytes::copy_from_slice(end)) };
             (table, place.as_slice(), id.as_slice(), Vec::new(), Event::ErasedRange(range))
         }
@@ -650,7 +650,7 @@ fn count_references(event: &proto::RowEvent, rows: &mut BTreeMap<TableName, Vec<
     let images = rows.get_mut(&table).ok_or_else(invalid)?;
     for &index in event.before.iter().chain(put) {
         let slot = images.get_mut(index as usize).ok_or_else(invalid)?;
-        slot.remaining = rtdb_value::counter::next_usize(slot.remaining, invalid)?;
+        slot.remaining = rtdb_storage_encoding::counter::next_usize(slot.remaining, invalid)?;
     }
     Ok(())
 }
@@ -702,7 +702,7 @@ fn decode_event<'p>(
 }
 
 fn decode_range(event: &proto::RowEvent, range: &proto::ByteRange, table: TableName, interest: u64) -> Result<InterestChange, Status> {
-    let Some((place, id)) = rtdb_value::place::split_key(range.start.as_ref()) else { return Err(invalid()) };
+    let Some((place, id)) = rtdb_storage_encoding::row_key::split_key(range.start.as_ref()) else { return Err(invalid()) };
     let addressed = place == event.place.as_ref() && id == event.id.as_ref();
     let rises = range.end.as_ref().map(|end| end > &range.start);
     if !changes_step::range_stands(addressed, event.before.len(), rises) { return Err(invalid()); }

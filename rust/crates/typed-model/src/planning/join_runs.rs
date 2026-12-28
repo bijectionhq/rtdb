@@ -12,9 +12,9 @@
 
 use std::{cmp::Ordering, ops::Range};
 
-use rtdb_value::rows;
+use rtdb_storage_encoding::rows;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::rows::{Stand, Told, ascends, gathered, rank};
+use rtdb_storage_encoding::rows::{Stand, Told, ascends, gathered, rank};
 #[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},

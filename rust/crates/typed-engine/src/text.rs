@@ -18,9 +18,9 @@ use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{SignedEntry, ValidSlice, WideSummary}};
 use rtdb_index_witness::footprint::Footprint;
 use rtdb_index::section::SectionKey;
-use rtdb_value::{
-    index_key::{KeyRange, KeyRanges, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
-    place::{row_key, with_row_key},
+use rtdb_storage_encoding::{
+    index_key::{KeyRange, KeyRanges, ordered_bytes, ordered_component, prefix_range, split_ordered_component, successor},
+    row_key::{row_key, with_row_key},
 };
 use rtdb_text::{
     query::Query,
@@ -285,7 +285,7 @@ impl<'a> TextRead<'a> {
         let mut places = 0u64;
         let mut place_bytes = 0u64;
         for source in sources {
-            let place = ordered_place(source.place());
+            let place = ordered_component(source.place());
             places += 1;
             place_bytes += place.len() as u64;
             self.expand_source(source, &place, staged, &mut terms, &mut charge)?;
@@ -302,7 +302,7 @@ impl<'a> TextRead<'a> {
 
     fn is_masked(staged: &Staged, place: &[u8], rest: &[u8]) -> Result<bool> {
         if staged.is_empty() { return Ok(false); }
-        let (id, _) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
+        let (id, _) = split_ordered_component(rest).ok_or_else(corrupt_posting)?;
         Ok(with_row_key(place, &id, |key| staged.edits(key)))
     }
 
@@ -316,7 +316,7 @@ impl<'a> TextRead<'a> {
             let mut range = prefix_range([place, dictionary].concat());
             while let Some(entry) = read.scan_valid(&range, self.window, self.now).next() {
                 let rest = entry.key.strip_prefix(posting_prefix.as_slice()).ok_or_else(corrupt_posting)?;
-                let (token, rest) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
+                let (token, rest) = split_ordered_component(rest).ok_or_else(corrupt_posting)?;
                 let token = String::from_utf8(token).map_err(|_| corrupt_posting())?;
                 charge(text_step::term_bytes(std::mem::size_of::<Term>(), token.len()))?;
                 // A masked document cannot introduce a term. Skip its entire
@@ -380,7 +380,7 @@ impl<'a> TextRead<'a> {
     }
 
     pub fn ranges<'p>(&self, places: &'p BTreeSet<Vec<u8>>) -> TextRanges<'p> {
-        let prefixes: Vec<_> = places.iter().map(|place| ordered_place(place)).collect();
+        let prefixes: Vec<_> = places.iter().map(|place| ordered_component(place)).collect();
         let documents = if self.query.is_empty() { Vec::new() } else { ranges(&prefixes, &[TEXT_DOCUMENT]) };
         let postings = self.terms.iter().map(|term| ranges(&prefixes, &term.prefix)).collect();
         let dictionary = self.dictionary.iter().flat_map(|prefix| ranges(&prefixes, prefix)).collect();
@@ -391,7 +391,7 @@ impl<'a> TextRead<'a> {
     pub(crate) fn collect_document_rows(
         &self, source: &impl RankedSectionSource, keys: &mut BTreeSet<Vec<u8>>, mut charge: impl FnMut(u64) -> Result<()>,
     ) -> Result<()> {
-        let mut prefix = ordered_place(source.place());
+        let mut prefix = ordered_component(source.place());
         prefix.push(TEXT_DOCUMENT);
         let range = prefix_range(prefix);
         for entry in source.sections().scan_valid(&range, self.window, self.now) {
@@ -404,7 +404,7 @@ impl<'a> TextRead<'a> {
     }
 
     fn summary(&self, source: &impl RankedSectionSource, staged: &Staged, suffix: &[u8]) -> WideSummary {
-        let prefix = [ordered_place(source.place()).as_slice(), suffix].concat();
+        let prefix = [ordered_component(source.place()).as_slice(), suffix].concat();
         let read = source.sections();
         // The ranked postings enumerate valid slices. The corpus counts the
         // same slices, including those that share a source version.
@@ -426,7 +426,7 @@ impl<'a> TextRead<'a> {
         &self, source: &impl RankedSectionSource, published: &epochs::PublishedStatistics,
     ) -> Result<BTreeSet<Vec<u8>>> {
         let mut keys = BTreeSet::new();
-        let place = ordered_place(source.place());
+        let place = ordered_component(source.place());
         let index = source.sections();
         for (term, mode) in self.terms.iter().filter(|term| term.scoring).zip(&published.rare) {
             if !matches!(mode, epochs::RareTerm::Except(_)) { continue; }
@@ -446,7 +446,7 @@ impl<'a> TextRead<'a> {
         let epochs::PublishedStatistics { statistics, rare, .. } = published;
         let mut scored = statistics.frequencies.into_iter().zip(rare);
         let mut frequencies = Vec::with_capacity(self.terms.len());
-        let place = ordered_place(source.place());
+        let place = ordered_component(source.place());
         let index = source.sections();
         for term in &self.terms {
             if !term.scoring {
@@ -551,7 +551,7 @@ impl<'a> TextRead<'a> {
     pub fn score<'r>(
         &self, source: &impl RankedSectionSource, corpus: &TextCorpus<'r>, staged: &Staged, partition: usize,
     ) -> Result<Vec<Hit<'r>>> {
-        let prefix = ordered_place(source.place());
+        let prefix = ordered_component(source.place());
         let read = source.sections();
         let mut scores = StoredScores::new();
         self.score_documents(read, &prefix, staged, &mut scores)?;
@@ -663,8 +663,8 @@ fn ranges(prefixes: &[Vec<u8>], suffix: &[u8]) -> Vec<KeyRange> {
 
 fn document_key(entry: &SignedEntry) -> Result<(Vec<u8>, Vec<u8>)> {
     let decode = || {
-        let (place, rest) = split_ordered_place(sliced_entry_key(&entry.key)?)?;
-        let (id, rest) = split_ordered_place(rest.strip_prefix(&[TEXT_DOCUMENT])?)?;
+        let (place, rest) = split_ordered_component(sliced_entry_key(&entry.key)?)?;
+        let (id, rest) = split_ordered_component(rest.strip_prefix(&[TEXT_DOCUMENT])?)?;
         rest.is_empty().then_some((place, id))
     };
     decode().ok_or_else(corrupt_document)
@@ -681,9 +681,9 @@ struct Posting<'a> {
 fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
     fn decode(entry: &SignedEntry) -> Option<Posting<'_>> {
         let (key, _) = ValidSlice::split(&entry.key)?;
-        let (place, rest) = split_ordered_place(key)?;
-        let (_, rest) = split_ordered_place(rest.strip_prefix(&[TEXT_TERM])?)?;
-        let (id, rest) = split_ordered_place(rest)?;
+        let (place, rest) = split_ordered_component(key)?;
+        let (_, rest) = split_ordered_component(rest.strip_prefix(&[TEXT_TERM])?)?;
+        let (id, rest) = split_ordered_component(rest)?;
         let (fields, suffix) = entry.payload.split_at_checked(text_step::posting_fields(entry.payload.len())?)?;
         let stored::PostingSuffix { frequency, length, .. } = rtdb_value::codec::read_image(suffix).ok()?;
         (rest.len() == VersionId::ENCODED).then_some(Posting {
@@ -849,13 +849,13 @@ mod tests {
             assert!(!ranges.dictionary.is_empty());
             assert_eq!(ranges.postings.len(), pattern.statistics(&source, &masked).frequencies.len());
             for (name, axis) in expected.iter().zip(&ranges.postings) {
-                let key = [ordered_place(b"one"), Term::new((*name).into(), true).prefix].concat();
+                let key = [ordered_component(b"one"), Term::new((*name).into(), true).prefix].concat();
                 assert_eq!(axis, &vec![prefix_range(key)]);
             }
         }
 
         let damaged = |word: &str| {
-            let range = prefix_range([ordered_place(b"one"), Term::new(word.into(), true).prefix].concat());
+            let range = prefix_range([ordered_component(b"one"), Term::new(word.into(), true).prefix].concat());
             let mut entries = Vec::new();
             signed(&target, (1, 1), &hit, Sign::Plus, &[(0, i64::MAX)], true, &mut entries);
             let entry = entries.iter_mut().find(|entry| range.0 <= entry.key && entry.key < range.1).unwrap();
@@ -919,9 +919,9 @@ mod tests {
                 let held = whole.each_ref().map(|section| section.selecting(&sought));
                 assert_eq!(rank(&held), rank(&whole), "{query} at {places:?}");
                 let asked = |entry: &&SignedEntry| {
-                    let (place, rest) = split_ordered_place(sliced_entry_key(&entry.key).unwrap()).unwrap();
+                    let (place, rest) = split_ordered_component(sliced_entry_key(&entry.key).unwrap()).unwrap();
                     places.contains(&place) && rest.strip_prefix(&[TEXT_TERM]).is_none_or(|rest| {
-                        let word = split_ordered_place(rest).unwrap().0;
+                        let word = split_ordered_component(rest).unwrap().0;
                         query.split(" OR ").flat_map(|part| part.split(' ')).any(|asked| match asked.strip_suffix('*') {
                             Some(prefix) => word.starts_with(prefix.as_bytes()),
                             None => word == asked.as_bytes(),
@@ -1042,7 +1042,7 @@ mod tests {
 
         let position = |(id, place, bits): &Ranked| RankedPosition {
             table: None, score: F64(f64::from_bits(*bits)), cell: 0, key: rtdb_typed_model::model::PrimaryKey { prefix: place.clone(), suffix: id.clone() },
-            version: rtdb_value::coord::Version(9), ordinal: 7, valid_from: 99,
+            version: rtdb_storage_encoding::coord::Version(9), ordinal: 7, valid_from: 99,
         };
         for resume in 0..=reference.len() {
             let cursor = resume.checked_sub(1).map(|last| position(&reference[last]));

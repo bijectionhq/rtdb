@@ -23,7 +23,7 @@ pub fn on_wire(statement: Statement<Uuid>) -> DropStatement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     use rtdb_wire::told::disposal::{Coverage as Told, statement_of};
 
     #[test]

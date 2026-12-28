@@ -14,7 +14,7 @@ use rtdb_history::{
 };
 use rtdb_index::read_token::TokenPayload;
 use rtdb_read_token::TokenSealer;
-use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::{coord::{TimedCut, Version}, hash::Digest}, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 

@@ -12,7 +12,8 @@
 use std::collections::BTreeMap;
 
 use arrow_buffer::i256;
-use rtdb_value::{coord::{TimedCut, Version}, error::Result};
+use rtdb_storage_encoding::coord::{TimedCut, Version};
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{PartitionCounters, ZeroCounts, CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SourceDeltas, SourceErase, TextLabel, invalid, sources::{self, Sources}};
@@ -254,7 +255,8 @@ mod tests {
     }
     use crate::epochs::{MAX_STATISTICS_PARTITIONS, PartitionLimit};
     use rtdb_index::projection::VersionId;
-    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::Cut;
+    use rtdb_value::timestamp::Timestamp;
 
     fn cut(at: u64) -> TimedCut { TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(at as i64) } }
 

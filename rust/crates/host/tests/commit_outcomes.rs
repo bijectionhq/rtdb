@@ -235,7 +235,7 @@ fn submit(database_id: [u8; 16], key: u8) -> rtdb_typed_model::submit::Submit {
     use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName};
     rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(database_id)).bytes(),
         retry_key: RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         guards: vec![],
         ops: vec![rtdb_typed_model::submit::Mutation::Define(TableDef {

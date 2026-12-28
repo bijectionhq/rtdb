@@ -21,7 +21,8 @@ use rtdb_erase_ledger::{erase_ledger, settled::Joined};
 use rtdb_lineage::{Inherits, NamedRoot};
 use rtdb_unit_store::lineage;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Lsn, error::Result, timestamp::Timestamp, key_id::KeyId};
+use rtdb_storage_encoding::{coord::Lsn, key_id::KeyId};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{

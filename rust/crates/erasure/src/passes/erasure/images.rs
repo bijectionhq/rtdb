@@ -16,7 +16,7 @@ use rtdb_fold_persisted::{catalog::{BoundedCatalog, PageCache}, durable_roots::{
 use rtdb_reclaim::CatalogRoot;
 use rtdb_reclaim_ledger::collection::{Claim, DisposalSettled, FinalRetirement};
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
-use rtdb_value::coord::{Cut as Basis, Lsn, Version};
+use rtdb_storage_encoding::coord::{Cut as Basis, Lsn, Version};
 
 use super::super::collection::{Covered, MemberRoots, covered_root, current_roots_unbounded, db_root, pending_roots, reach_catalogs_in};
 use super::{frames::{Drive, Standing}, holders::RootHolder, retained::{Retained, Root}, upload_claim::{self, Holder}, *};
@@ -121,7 +121,7 @@ impl Resolutions {
 /// the image still carries an inline row of a unit in `closed`: a reflected position alone cannot attest to a completed
 /// inline rewrite.
 pub(super) fn resolved(
-    image: &DbHead, resolutions: &Resolutions, closed: &BTreeSet<rtdb_value::key_id::KeyId>,
+    image: &DbHead, resolutions: &Resolutions, closed: &BTreeSet<rtdb_storage_encoding::key_id::KeyId>,
 ) -> Result<Option<u64>> {
     let clean_from = super::frame_bound::reflected(image.head().basis.version().0, resolutions.order(image));
     let series = image.instant_series();
@@ -144,7 +144,7 @@ pub(crate) fn clean(claims: &[Claim], reflected_at: u64, issuer: Uuid, position:
 pub(in crate::passes) fn holder(claimant: Claimant, issuer: Uuid) -> Holder {
     match claimant {
         Claimant::WriterEpoch { epoch, projected, .. } =>
-            Holder::Writer { genesis: epoch == rtdb_value::coord::WriterEpoch::GENESIS, projected: projected.0 },
+            Holder::Writer { genesis: epoch == rtdb_storage_encoding::coord::WriterEpoch::GENESIS, projected: projected.0 },
         Claimant::LogTail { projected, .. } => Holder::Log { projected: projected.0 },
         Claimant::EraseJob { issuer: job, position, .. } => Holder::Job { same: job == issuer, position },
         Claimant::Rewrite(_) => Holder::Rewrite,
@@ -514,7 +514,7 @@ impl Collector {
     async fn image_awaits_writer(
         &self, image: &DbHead, entry: &erase_ledger::Entry, member: Uuid, issuer: Uuid, position: u64,
     ) -> Result<bool> {
-        let closed: BTreeSet<_> = entry.units.iter().copied().map(rtdb_value::key_id::KeyId).collect();
+        let closed: BTreeSet<_> = entry.units.iter().copied().map(rtdb_storage_encoding::key_id::KeyId).collect();
         let resolutions = self.resolutions(member, issuer, position).await?;
         let turn = resolved(image, &resolutions, &closed)?
             .map(|from| image.reservation_register().holds_turn_from(from));
@@ -675,7 +675,7 @@ impl Collector {
         let mut own_versions = BTreeMap::new();
         let mut model_head: Option<(bool, DbHead)> = None;
         let cache = crate::storage::page_cache(self.storage.options());
-        let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::key_id::KeyId).collect();
+        let closed: BTreeSet<_> = units.iter().copied().map(rtdb_storage_encoding::key_id::KeyId).collect();
         let resolutions = self.resolutions(member, issuer, position).await?;
         for &(owner, at, digest) in roots {
             let Some(image) = self.root_image(owner, at, digest, &cache).await? else { return Ok(None) };
@@ -950,7 +950,7 @@ impl Collector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::WriterEpoch;
+    use rtdb_storage_encoding::coord::WriterEpoch;
 
     const DATABASE: Uuid = Uuid::from_u128(1);
 

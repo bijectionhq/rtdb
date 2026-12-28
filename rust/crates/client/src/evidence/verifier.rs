@@ -16,7 +16,8 @@ use rtdb_client_api::evidence::{
     VerifiedFloorInventory, VerifiedLineage,
 };
 use {rtdb_frame_evidence::{certificate::Invalid, frame_header::RestoredControlFields}, rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, LossStart}};
-use rtdb_value::{coord::{Cut, DatabaseId, Version}, error::{Anomaly, public}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version};
+use rtdb_value::{error::{Anomaly, public}, timestamp::Timestamp};
 use rtdb_wire::admin::v1::{self as admin, failed_over_database::Outcome as TakenOver};
 
 use super::{CellTrustAnchors, PoolKey, unproven};

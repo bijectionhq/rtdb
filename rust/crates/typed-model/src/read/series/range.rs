@@ -3,7 +3,7 @@
 //! a query remains a subtree after restriction, independent of edit or block order.
 use std::sync::Arc;
 
-use {rtdb_value::{coord::Version, error::Result, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::RowAccess};
+use {rtdb_storage_encoding::{coord::Version, key_id::KeyId}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 use sha2::{Digest, Sha256};
 
 use super::{Address, Admission, AnswerErasure, KEY_PREFIX, Reduction, Sample, verdict::{Judged, Run, ends_at, first_end, judged, last_end, stands}};

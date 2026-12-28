@@ -1,15 +1,8 @@
-//! The orders of the key types: a table compares as its two names, and an id or a digest as its bytes.
-//!
-//! An ordered set or map answers by the order of its keys, so a proof over one must first know that this order is lawful.
-//! [`tables_are_ordered`], [`databases_are_ordered`], [`units_are_ordered`] and [`uuids_are_ordered`] say it of the four types,
-//! and [`lawful_through`] of any other key that compares as what it holds. The orders are those that the derived comparisons
-//! had: no map lists its keys in another order.
-//!
-//! `verification/verus/lawful_keys` mounts this file.
+//! Ordering for table names, UUIDs and keys that compare by their contents.
 
 #![allow(unexpected_cfgs)]
 
-use crate::{coord::DatabaseId, id::TableRef, key_id::KeyId};
+use crate::id::TableRef;
 #[cfg(verus_keep_ghost)]
 use crate::{
     byte_order_keys::{byte_order, byte_strings_compare_lexicographically, lawful_by},
@@ -112,60 +105,6 @@ impl orders::OrdSpecImpl for TableRef {
     open spec fn cmp_spec(&self, other: &Self) -> Ordering { table_order(*self, *other) }
 }
 
-/// What an ordered set or map of databases needs. Two that compare equal are one.
-pub proof fn databases_are_ordered()
-    ensures obeys_cmp::<DatabaseId>(), obeys_cmp_concrete_eq::<DatabaseId>(),
-{
-    let shown = |key: DatabaseId| key.0@;
-    lawful_by::<DatabaseId>(shown);
-    assert forall|a: DatabaseId, b: DatabaseId| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a == b by {
-        assert(shown(a) == a.0@ && shown(b) == b.0@);
-        if a.0@ == b.0@ { assert(a.0 =~= b.0); }
-    }
-}
-
-impl orders::PartialEqSpecImpl for DatabaseId {
-    open spec fn obeys_eq_spec() -> bool { true }
-    open spec fn eq_spec(&self, other: &Self) -> bool { self.0@ == other.0@ }
-}
-
-impl orders::PartialOrdSpecImpl for DatabaseId {
-    open spec fn obeys_partial_cmp_spec() -> bool { true }
-    open spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(byte_order(self.0@, other.0@)) }
-}
-
-impl orders::OrdSpecImpl for DatabaseId {
-    open spec fn obeys_cmp_spec() -> bool { true }
-    open spec fn cmp_spec(&self, other: &Self) -> Ordering { byte_order(self.0@, other.0@) }
-}
-
-/// What an ordered set or map of units needs. Two that compare equal are one.
-pub proof fn units_are_ordered()
-    ensures obeys_cmp::<KeyId>(), obeys_cmp_concrete_eq::<KeyId>(),
-{
-    let shown = |key: KeyId| key.0@;
-    lawful_by::<KeyId>(shown);
-    assert forall|a: KeyId, b: KeyId| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a == b by {
-        assert(shown(a) == a.0@ && shown(b) == b.0@);
-        if a.0@ == b.0@ { assert(a.0 =~= b.0); }
-    }
-}
-
-impl orders::PartialEqSpecImpl for KeyId {
-    open spec fn obeys_eq_spec() -> bool { true }
-    open spec fn eq_spec(&self, other: &Self) -> bool { self.0@ == other.0@ }
-}
-
-impl orders::PartialOrdSpecImpl for KeyId {
-    open spec fn obeys_partial_cmp_spec() -> bool { true }
-    open spec fn partial_cmp_spec(&self, other: &Self) -> Option<Ordering> { Some(byte_order(self.0@, other.0@)) }
-}
-
-impl orders::OrdSpecImpl for KeyId {
-    open spec fn obeys_cmp_spec() -> bool { true }
-    open spec fn cmp_spec(&self, other: &Self) -> Ordering { byte_order(self.0@, other.0@) }
-}
-
 /// What an ordered set or map of UUIDs needs. Two that compare equal are one.
 pub proof fn uuids_are_ordered()
     ensures obeys_cmp::<UuidKey>(), obeys_cmp_concrete_eq::<UuidKey>(),
@@ -216,58 +155,6 @@ impl Ord for TableRef {
             Ordering::Equal => self.table.cmp(&other.table),
             decided => decided,
         }
-    }
-}
-
-impl PartialEq for DatabaseId {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]
-    fn eq(&self, other: &Self) -> bool {
-        let same = self.0 == other.0;
-        #[cfg(verus_keep_ghost)]
-        proof! { if same { assert(self.0@ =~= other.0@); } }
-        same
-    }
-}
-
-impl Eq for DatabaseId {}
-
-impl PartialOrd for DatabaseId {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
-}
-
-impl Ord for DatabaseId {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]
-    fn cmp(&self, other: &Self) -> Ordering {
-        #[cfg(verus_keep_ghost)]
-        proof! { byte_strings_compare_lexicographically::<16>(); }
-        self.0.cmp(&other.0)
-    }
-}
-
-impl PartialEq for KeyId {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]
-    fn eq(&self, other: &Self) -> bool {
-        let same = self.0 == other.0;
-        #[cfg(verus_keep_ghost)]
-        proof! { if same { assert(self.0@ =~= other.0@); } }
-        same
-    }
-}
-
-impl Eq for KeyId {}
-
-impl PartialOrd for KeyId {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
-}
-
-impl Ord for KeyId {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]
-    fn cmp(&self, other: &Self) -> Ordering {
-        #[cfg(verus_keep_ghost)]
-        proof! { byte_strings_compare_lexicographically::<32>(); }
-        self.0.cmp(&other.0)
     }
 }
 

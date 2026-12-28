@@ -160,7 +160,7 @@ impl ColumnarSubmitBatch {
     pub fn row_charged_bytes(&self, index: usize) -> Option<usize> {
         let (batch, row) = self.locate(index)?;
         let key = |column: usize| bytes_at(batch.column(column).as_any().downcast_ref::<BinaryArray>()?, row);
-        let (prefix, suffix) = rtdb_value::place::split_key(key(self.sys.id)?)?;
+        let (prefix, suffix) = rtdb_storage_encoding::row_key::split_key(key(self.sys.id)?)?;
         let (id, place) = (suffix.len(), charge::prefix(&prefix));
         let units = unit_items(batch.column(self.sys.units).as_any().downcast_ref::<ListArray>()?, row).ok()?;
         let units = charge::distinct(&items_of(&units).ok()?);
@@ -189,7 +189,7 @@ impl ColumnarSubmitBatch {
             .ok_or("a put names a missing typed row")?;
         let key = |column: usize| batch.column(column).as_any().downcast_ref::<BinaryArray>()
             .and_then(|keys| bytes_at(keys, row)).ok_or("typed rows lack a binary system column");
-        let (place, id) = rtdb_value::place::split_key(key(self.sys.id)?).ok_or("invalid typed primary key")?;
+        let (place, id) = rtdb_storage_encoding::row_key::split_key(key(self.sys.id)?).ok_or("invalid typed primary key")?;
         let id = id.to_vec();
         let units_arr = batch
             .column(self.sys.units)
@@ -279,7 +279,7 @@ fn validate_keys(batch: &RecordBatch, sys: SystemIndices) -> Result<&ListArray, 
         .ok_or("typed rows lack a binary system column");
     let ids = key(sys.id)?;
     let units = batch.column(sys.units).as_any().downcast_ref::<ListArray>().ok_or("typed rows lack their units")?;
-    if !step::keys_whole(ids.null_count()) || ids.iter().flatten().any(|key| rtdb_value::place::split_key(key).is_none()) {
+    if !step::keys_whole(ids.null_count()) || ids.iter().flatten().any(|key| rtdb_storage_encoding::row_key::split_key(key).is_none()) {
         return Err("a typed row lacks a valid primary key");
     }
     Ok(units)

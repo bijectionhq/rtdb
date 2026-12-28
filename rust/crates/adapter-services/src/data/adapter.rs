@@ -49,7 +49,7 @@ use crate::protocol::{
 };
 use rtdb_database::MinCut;
 use rtdb_history::attachment::read_bound::ReplicaRead;
-use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{DatabaseId, Version, WriterEpoch};
 use crate::protocol::principal::{submit_principal};
 use rtdb_auth::{Coverage, Principal, Right, RightSet};
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
@@ -473,7 +473,7 @@ impl ReadCall {
         permit.check_page(capability, self.monotonic.now(), self.wall.now()).map_err(|error| refusal_of(&error))
     }
 
-    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {
+    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_storage_encoding::coord::Cut> {
         self.check_reader_authority().await?;
         let scope = self.writer_epoch.map(|epoch| rtdb_typed_engine::read::ReadIndexScope {
             epoch: WriterEpoch(epoch),
@@ -1589,7 +1589,7 @@ fn erased_frame_time(
 ) -> std::result::Result<Timestamp, ()> {
     use rtdb_frame_evidence::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
     let exact_pos = exact.position().map_err(|_| ())?;
-    let opening = exact.require_home_cut(rtdb_value::coord::Cut::new(database.0, position), exact_pos, &AlignedFacts).map_err(|_| ())?;
+    let opening = exact.require_home_cut(rtdb_storage_encoding::coord::Cut::new(database.0, position), exact_pos, &AlignedFacts).map_err(|_| ())?;
     match AlignedFacts.clock(&opening).map_err(|_| ())? {
         FrameClock::Batch(time) => Ok(time),
         _ => Err(()),
@@ -2011,7 +2011,7 @@ mod tests {
             });
             let submit = typed::Submit {
                 fence_lineage: None, blinding: None,
-                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
+                database_id: rtdb_storage_encoding::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
                 guards: Vec::new(), within: None, ops: vec![definition("docs"), definition("notes")],
             };
             writer.adapter_submit(
@@ -2077,7 +2077,7 @@ mod tests {
             let epoch = raw.adapter_writer().await.unwrap().epoch;
             let send = |retry: u8, ops, guards| raw.adapter_submit(
                 epoch, [7; 32],
-                typed::Submit { fence_lineage: None, blinding: None, database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
+                typed::Submit { fence_lineage: None, blinding: None, database_id: rtdb_storage_encoding::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
                     guards, ops, within: None },
                 None, ScopeFilter::Unrestricted.for_decision(),
             );
@@ -2340,7 +2340,7 @@ mod tests {
                 async move {
                     let request = typed::Submit {
                         fence_lineage: None, blinding: None,
-                        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+                        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: guard.into_iter().collect(), ops: op.into_iter().collect(),
                         within: None,
                     };
@@ -2455,7 +2455,7 @@ mod tests {
                 async move {
                     let request = typed::Submit {
                         fence_lineage: None, blinding: None,
-                        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+                        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![op], within: None,
                     };
                     writer.adapter_submit(
@@ -2797,7 +2797,7 @@ mod tests {
             let after = writer.handle().applied_head().await.unwrap().cut().basis.position();
             let change = typed::Submit {
                 fence_lineage: None, blinding: None,
-                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+                database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([8; 16]).unwrap(),
                 guards: vec![],
                 ops: vec![typed::Mutation::Put {
@@ -2857,7 +2857,7 @@ mod tests {
                 async move {
                     let change = typed::Submit {
                         fence_lineage: None, blinding: None,
-                        database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
+                        database_id: rtdb_storage_encoding::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(),
                         ops, guards: vec![], within: None,
                     };
                     let (receipt, _) = writer.adapter_submit(
@@ -2971,7 +2971,7 @@ mod tests {
             let table = TableName::new("app", "governed").unwrap();
             let submit = |retry: u8, op| typed::Submit {
                 fence_lineage: None, blinding: None,
-                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+                database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(), guards: vec![], ops: vec![op], within: None,
             };
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
@@ -3008,7 +3008,7 @@ mod tests {
             let at = receipt.basis.position();
             let guarded = typed::Submit {
                 fence_lineage: None, blinding: None,
-                database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
+                database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(writer.database_id())).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([24; 16]).unwrap(),
                 guards: vec![typed::Guard::Absent { predicate: rtdb_typed_model::filter::Predicate {
                     table, partition_in: [b"home".to_vec()].into(), partition_prefixes: Default::default(),
@@ -3146,7 +3146,7 @@ mod tests {
             let basis = writer.handle().certify_read_index(Some(scope)).await.unwrap();
             let (newer, _) = writer.adapter_submit(epoch, [0; 32], typed::Submit {
                 fence_lineage: None, blinding: None,
-                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(),
+                database_id: rtdb_storage_encoding::coord::LogId::of(TENANT).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap(),
                 guards: Vec::new(), within: None,
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
@@ -3188,7 +3188,7 @@ mod tests {
             assert_eq!(replica_plan.domain, rtdb_typed_model::planning::PlanDomain::Scan);
             assert_eq!(replica_plan.chosen, rtdb_typed_model::planning::PhysicalStrategy::PlaceScan);
             assert!(matches!(page.answers[0].answer, Some(proto::answer::Answer::Count(0))));
-            let ahead = rtdb_value::coord::Cut::new(basis.database_id(), applied.position() + 1);
+            let ahead = rtdb_storage_encoding::coord::Cut::new(basis.database_id(), applied.position() + 1);
             assert_eq!(read_on(ahead).await.err(), basis_ahead_refusal());
         }
 

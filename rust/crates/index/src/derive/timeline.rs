@@ -5,10 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::valid_coverage::ValidCoverage;
+use rtdb_storage_encoding::valid_coverage::ValidCoverage;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::valid_coverage::{held, separate};
+use rtdb_storage_encoding::valid_coverage::{held, separate};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

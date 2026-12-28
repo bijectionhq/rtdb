@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::router_rows::{router_key, training_units};
 use rtdb_index::generation::{RouterGenerationId, RouterScope};
 use rtdb_index::{lifecycle::SectionCoverage, router::{RouterCalibration, RouterModel, invalid_record}};
-use rtdb_value::{coord::{Cut, Version}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value, walks};
+use rtdb_storage_encoding::coord::{Cut, Version};
+use rtdb_value::{error::Result, ordered::StructFields, timestamp::Timestamp, value::Value, walks};
 use sha2::{Digest, Sha256};
 
 use rtdb_tx_contract::identity::TxKey;

@@ -8,7 +8,7 @@ use rtdb_typed_model::{
     model::{TableDef, TableName}, query::Answer, read::{Described, DescribedStage, Read, StageFailure},
     submit::{Mutation, Refusal, Submit}, view::ViewDef,
 };
-use {rtdb_value::{coord::LogId, error::{Anomaly, Retry}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{BoundedIdentity, RetryIdentity}, scope::ScopeTagColumn}};
+use {rtdb_storage_encoding::coord::LogId, rtdb_value::{error::{Anomaly, Retry}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{BoundedIdentity, RetryIdentity}, scope::ScopeTagColumn}};
 
 use crate::{Database, Decision, ReadRequest, RetryKey, Settlement, SubmitError};
 

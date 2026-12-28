@@ -298,7 +298,7 @@ mod tests {
 
     /// The head after folding the history pin `name` logged at `version`.
     fn pin_at(meta: &DbHead, version: u64, name: &str, time: i64, expires: i64, after: Option<u64>) -> Result<DbHead> {
-        let pin = HistoryPin { name: name.into(), time, expires, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None };
+        let pin = HistoryPin { name: name.into(), time, expires, after: after.map(rtdb_storage_encoding::coord::Version), original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None };
         meta.fold_control(&control_section(&pin), version)
     }
 
@@ -528,7 +528,7 @@ mod tests {
     #[test]
     fn a_pin_expires_by_the_witnessed_lower_bound_and_never_by_the_folded_batch_time() -> Result<()> {
         let held = pin(&DbHead::genesis([1; 16]), "nightly", 0, 10)?;
-        let stamped = held.advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(50) })?;
+        let stamped = held.advance(rtdb_storage_encoding::coord::TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(50) })?;
         assert!(stamped.pin("nightly").is_some(), "a writer's batch time past the expiry does not expire the pin");
         assert!(stamped.witnessed(Timestamp(9)).pin("nightly").is_some());
         let later = stamped.witnessed(Timestamp(10));
@@ -684,7 +684,8 @@ mod tests {
     #[test]
     fn a_cursor_pin_moves_only_its_live_generation_without_renewing_the_shared_slot() -> Result<()> {
         use rtdb_history::history_pin::CursorPinWindow;
-        use rtdb_value::{coord::Version, error::LimitKind};
+        use rtdb_storage_encoding::coord::Version;
+        use rtdb_value::error::LimitKind;
 
         let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..HeadLimits::default() };
         let head = DbHead::genesis([1; 16]).with_limits(limits)?.witnessed(Timestamp(20));
@@ -720,7 +721,7 @@ mod tests {
     #[test]
     fn a_cursor_re_enrollment_supersedes_its_live_hold_without_moving_the_floor_down_or_extending_the_old_deadline() -> Result<()> {
         use rtdb_history::history_pin::CursorPinWindow;
-        use rtdb_value::coord::Version;
+        use rtdb_storage_encoding::coord::Version;
 
         let head = DbHead::genesis([1; 16]).witnessed(Timestamp(20));
         let first = CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?.expires;

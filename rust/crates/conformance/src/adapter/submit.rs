@@ -3,10 +3,8 @@ use rtdb_typed_model::{
     model::Defined,
     submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Mutation, Refusal, Submit},
 };
-use rtdb_value::{
-    coord::{DatabaseId, LogCut, LogId, Version},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, Version};
+use rtdb_value::timestamp::Timestamp;
 use tonic::Status;
 
 use super::{Adapter, Reason, rules, status_reason};

@@ -34,12 +34,12 @@ macro_rules! writer_case_helpers {
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut`.
-        pub(crate) async fn visible_docs_at(writer: &WriterHandle, cut: rtdb_value::coord::TimedCut) -> u64 {
+        pub(crate) async fn visible_docs_at(writer: &WriterHandle, cut: rtdb_storage_encoding::coord::TimedCut) -> u64 {
             present_at(writer, cut, "text").await
         }
 
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
-        pub(crate) async fn present_at(writer: &WriterHandle, cut: rtdb_value::coord::TimedCut, column: &str) -> u64 {
+        pub(crate) async fn present_at(writer: &WriterHandle, cut: rtdb_storage_encoding::coord::TimedCut, column: &str) -> u64 {
             use rtdb_catalog::{Limits, UnpublishedBudget};
             use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
             let head = writer.applied_head().await.unwrap();

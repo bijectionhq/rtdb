@@ -242,7 +242,7 @@ mod tests {
     use super::*;
     use super::super::fork_fence::{ForkFence, HoldOpen, SlotRecord};
     use rtdb_format::log_record::scope::FreezeAttempt;
-    use rtdb_value::coord::HOME_OWNER;
+    use rtdb_storage_encoding::coord::HOME_OWNER;
 
     const LOST: Uuid = Uuid::from_u128(1);
     const UNIT: [u8; 32] = [7; 32];

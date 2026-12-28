@@ -6,7 +6,7 @@
 //! Verus area `erase_relatives`.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::algebra::join;
+use rtdb_storage_encoding::algebra::join;
 use super::record::{Retirement, through};
 #[cfg(verus_keep_ghost)]
 use {super::record::frontier_of, vstd::prelude::*};

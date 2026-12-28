@@ -14,10 +14,8 @@ use rtdb_fold_persisted::{
     durable_roots::{ColdRoot, Opened},
 };
 use rtdb_log::segment_log::SegmentLog;
-use rtdb_value::{
-    coord::WriterEpoch,
-    error::{Anomaly, Result},
-};
+use rtdb_storage_encoding::coord::WriterEpoch;
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::replay::{Committed, ReplayError};
 

@@ -1,5 +1,5 @@
-use rtdb_value::coord::LogCut;
-use rtdb_value::coord::LogId;
+use rtdb_storage_encoding::coord::LogCut;
+use rtdb_storage_encoding::coord::LogId;
 use rtdb_typed_model::judge::BatchOutcome;
 use rtdb_typed_engine::judge::{Resolution, SubmitJudge};
 
@@ -10,14 +10,14 @@ use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::hash::Digest;
+use rtdb_storage_encoding::hash::Digest;
 use rtdb_typed_model::{
     model::{ColumnType, Row, TableDef, TableName, ValidTime, Value},
     submit::{ChangeError, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal, RetainedReceipt, Submit, Term, WitnessError, Write, SWEEP_PRINCIPAL},
 };
 use rtdb_typed_engine::submit::Predecessor;
 use rtdb_index::total::Overflow;
-use {rtdb_value::{coord::Version, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
+use {rtdb_storage_encoding::{coord::Version, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 use super::SubmitFrame;
 
 const DATABASE_ID: LogId = LogId::from_bytes([3; 32]);
@@ -1392,7 +1392,7 @@ fn a_delete_has_a_deterministic_decision_and_replay() {
 #[test]
 fn a_fence_refusal_records_before_either_arm_and_replays_its_current_value() {
     use rtdb_typed_model::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal, FenceState, FenceValue};
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let fence = FenceId {
         namespace: FenceNamespace(PRINCIPAL),

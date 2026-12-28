@@ -503,7 +503,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
 
 
     async fn recheck_certified_read(
-        &self, name: &str, database: rtdb_value::coord::DatabaseId, principal: &rtdb_auth::Principal,
+        &self, name: &str, database: rtdb_storage_encoding::coord::DatabaseId, principal: &rtdb_auth::Principal,
     ) -> Result<()> {
         let agent = self.agent()?;
         let (current, _) = agent.residency().reads().admit(name, principal.tenant_member(), principal.capability()).await?;
@@ -602,13 +602,13 @@ impl rtdb_adapter_services::data::adapter::ReadIndexRouting for PoolAdapter {
     }
 
     fn count_certified(
-        &self, database: rtdb_value::coord::DatabaseId, now: bijection_effects::Tick,
+        &self, database: rtdb_storage_encoding::coord::DatabaseId, now: bijection_effects::Tick,
     ) -> rtdb_adapter_services::data::adapter::FollowerFanout {
         self.demand.place_certified(database, now)
     }
 
     async fn certified_follower(
-        &self, database: rtdb_value::coord::DatabaseId, fanout: rtdb_adapter_services::data::adapter::FollowerFanout,
+        &self, database: rtdb_storage_encoding::coord::DatabaseId, fanout: rtdb_adapter_services::data::adapter::FollowerFanout,
         origin: rtdb_grpc::origin::RequestOrigin,
     ) -> Result<rtdb_identity::network_caps::CellChannel> {
         self.agent()?.mover().certified_follower(database, origin.proof, origin.remote, fanout.width, fanout.ticket).await
@@ -619,7 +619,7 @@ impl rtdb_adapter_services::data::adapter::ReadIndexRouting for PoolAdapter {
 /// `pool` that cover its birth feed key.
 #[cfg(feature = "servers")]
 pub(crate) async fn followed_attachment(
-    reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId,
+    reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_storage_encoding::coord::DatabaseId,
     read: &rtdb_history::attachment::read_bound::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
     access: rtdb_history::attachment::access::AttachmentAccess,
 ) -> Result<Arc<rtdb_database::serving::HostedDatabase>> {
@@ -1482,7 +1482,7 @@ impl rtdb_session::StatelessAnalyticalPort for PoolStatelessAnalyticalPort {
         &self,
         database: &str,
         principal: &rtdb_auth::Principal,
-        cut: Option<rtdb_value::coord::Cut>,
+        cut: Option<rtdb_storage_encoding::coord::Cut>,
         read_filter: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_session::OpenedStatelessRead> {
@@ -1557,7 +1557,7 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for StatelessAnalytica
     }
 
     async fn recheck_certified_read(
-        &self, name: &str, database: rtdb_value::coord::DatabaseId, principal: &rtdb_auth::Principal,
+        &self, name: &str, database: rtdb_storage_encoding::coord::DatabaseId, principal: &rtdb_auth::Principal,
     ) -> Result<()> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The stateless analytical reader is starting"))?;
@@ -2059,7 +2059,7 @@ mod tests {
         assert!(!live_endpoints.is_empty());
         let router = coord_server.analytical_router().expect("coordinator live AnalyticalEndpointRouter");
         assert!(router.eligible_count() >= 1);
-        assert!(!router.assign_slice_uris(rtdb_value::coord::DatabaseId([1; 16]), 2).is_empty());
+        assert!(!router.assign_slice_uris(rtdb_storage_encoding::coord::DatabaseId([1; 16]), 2).is_empty());
 
         reader_handle.shutdown();
         coord_handle.shutdown();

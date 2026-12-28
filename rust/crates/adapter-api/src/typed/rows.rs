@@ -264,7 +264,7 @@ fn decode_row(
     units: &ListArray, index: usize, read: bool,
 ) -> Result<Row, Status> {
     let (place, id) = ids.is_valid(index).then(|| ids.value(index))
-        .and_then(rtdb_value::place::split_key).ok_or_else(|| invalid("invalid typed primary key"))?;
+        .and_then(rtdb_storage_encoding::row_key::split_key).ok_or_else(|| invalid("invalid typed primary key"))?;
     let valid = match (micros(batch, VALID_FROM, index)?, micros(batch, VALID_TO, index)?) {
         (None, None) => ValidTime::ALWAYS,
         (from, to) => ValidTime::new(rows_step::lower_bound(from), to).ok_or_else(|| invalid("a typed row's valid time is empty"))?,

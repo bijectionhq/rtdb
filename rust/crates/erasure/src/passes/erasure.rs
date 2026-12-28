@@ -74,7 +74,7 @@ use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_catalog::proto::publication;
-use rtdb_value::object::published_object_key;
+use rtdb_storage_encoding::object::published_object_key;
 use rtdb_value::ordered_hex::{parse_simple_uuid, parse_u64_hex16};
 use rtdb_catalog::CatalogTrie;
 use rtdb_catalog::{FollowedFile, PatchedBy, Successors};
@@ -84,7 +84,7 @@ use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
-use {rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Kind, Result}, timestamp::Timestamp}, rtdb_storage_encoding::object::ObjectName, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DeadlineVerdict, KeeperTime};
 use uuid::Uuid;
 
@@ -1983,7 +1983,7 @@ impl Collector {
         if units.is_empty() { return Ok(staged); }
         let store = self.storage.store().as_ref();
         let reader = rtdb_fold_persisted::history::StagingPageReader::new(store);
-        let closed: BTreeSet<_> = units.iter().copied().map(rtdb_value::key_id::KeyId).collect();
+        let closed: BTreeSet<_> = units.iter().copied().map(rtdb_storage_encoding::key_id::KeyId).collect();
         let records = CollectionRecords::new(store);
         let mut member_ids = BTreeSet::new();
         for member in members {
@@ -2006,7 +2006,7 @@ impl Collector {
 
     /// Adds to `staged` each lost predecessor whose staged payloads carry one of the erased units.
     async fn lost_staging(
-        &self, issuer: Uuid, member_ids: &BTreeSet<Uuid>, closed: BTreeSet<rtdb_value::key_id::KeyId>,
+        &self, issuer: Uuid, member_ids: &BTreeSet<Uuid>, closed: BTreeSet<rtdb_storage_encoding::key_id::KeyId>,
         mut staged: BTreeSet<[u8; 16]>,
     ) -> Result<BTreeSet<[u8; 16]>> {
         let store = self.storage.store().as_ref();

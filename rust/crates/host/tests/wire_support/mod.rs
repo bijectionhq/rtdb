@@ -124,7 +124,7 @@ impl Running {
         Self { node, node_task, server, server_task, multi, seat, extra_seats, cell }
     }
 
-    pub async fn copy_applied_version(&self) -> rtdb_value::coord::Version {
+    pub async fn copy_applied_version(&self) -> rtdb_storage_encoding::coord::Version {
         self.seat.maintenance().applied_head().await.unwrap().applied_version()
     }
 
@@ -134,7 +134,7 @@ impl Running {
         let epoch = handle.adapter_writer().await.unwrap().epoch;
         let submit = rtdb_typed_model::submit::Submit {
             fence_lineage: None, blinding: None, guards: vec![], within: None, ops,
-            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         };
         handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();

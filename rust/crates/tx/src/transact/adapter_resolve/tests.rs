@@ -67,19 +67,19 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
     use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}};
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
     use rtdb_typed_model::filter::ValidSelect;
-    use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place, prefix_range};
+    use rtdb_storage_encoding::index_key::{FieldValue, ordered_field, ordered_component, prefix_range};
 
     let data = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };
     let section = SectionKey { table: TableRef::new("app", "grants"), identity: [5; 32], generation: 1 };
     let place = b"cleared".to_vec();
-    let range = prefix_range(ordered_place(&place));
+    let range = prefix_range(ordered_component(&place));
     let mut key = range.0.clone();
     assert!(ordered_field(&FieldValue::Binary(b"family\0new"), &mut key));
-    key.extend(ordered_place(b"grant-42"));
+    key.extend(ordered_component(b"grant-42"));
     let membership = MembershipRange {
         section: section.clone(), range, place, family: b"family".to_vec(), arity: 1, member_column: 0, valid: None,
     };
-    let footprint = DerivedFootprint::ranges(data, vec![prefix_range(ordered_place(b"family\0existing"))])
+    let footprint = DerivedFootprint::ranges(data, vec![prefix_range(ordered_component(b"family\0existing"))])
         .with_membership(membership);
     let cut = Cut { basis: Basis::new([1; 16], 5), system_time: Timestamp(50) };
     let selection = WitnessSelection {
@@ -107,12 +107,12 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
     use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}};
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
     use rtdb_typed_model::filter::ValidSelect;
-    use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place, prefix_range};
+    use rtdb_storage_encoding::index_key::{FieldValue, ordered_field, ordered_component, prefix_range};
 
     let data = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };
     let registry = SectionKey { table: TableRef::new("app", "grants"), identity: [5; 32], generation: 1 };
     let prefix = |grant| {
-        let mut key = ordered_place(b"registry");
+        let mut key = ordered_component(b"registry");
         assert!(ordered_field(&FieldValue::Int64(grant), &mut key));
         key
     };
@@ -120,7 +120,7 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
         section: registry.clone(), range: prefix_range(prefix(grant)), place: b"registry".to_vec(),
         family: b"family".to_vec(), arity: 2, member_column: 1, valid: None,
     };
-    let footprint = DerivedFootprint::ranges(data, vec![prefix_range(ordered_place(b"family\0member"))])
+    let footprint = DerivedFootprint::ranges(data, vec![prefix_range(ordered_component(b"family\0member"))])
         .with_membership(selector(1)).with_membership(selector(3));
     let cut = Cut { basis: Basis::new([1; 16], 5), system_time: Timestamp(50) };
     let selection = WitnessSelection {
@@ -154,7 +154,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
     use rtdb_typed_model::filter::ValidSelect;
     use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, SignedEntry, Summary}};
     use rtdb_index_witness::footprint::Footprint;
-    use rtdb_value::index_key::{ordered_place, prefix_range};
+    use rtdb_storage_encoding::index_key::{ordered_component, prefix_range};
     use rtdb_index_witness::witness::DerivedFootprint;
     use rtdb_typed_model::filter::WitnessSelection;
 
@@ -162,16 +162,16 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
     let (left, right) = (b"left".to_vec(), b"right".to_vec());
     let footprint = DerivedFootprint::new(
         BTreeMap::from([(key.clone(), BTreeSet::from([left.clone(), right.clone()]))]),
-        Footprint::keys(vec![prefix_range(ordered_place(&left)), prefix_range(ordered_place(&right))]),
+        Footprint::keys(vec![prefix_range(ordered_component(&left)), prefix_range(ordered_component(&right))]),
     );
     let selection = WitnessSelection {
         table: table(), partition_in: BTreeSet::from([left.clone(), right.clone()]), partition_prefixes: BTreeSet::new(), valid: ValidSelect::All,
     };
-    let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 5), system_time: Timestamp(50) };
+    let cut = Cut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 5), system_time: Timestamp(50) };
     let witness = WitnessEvidence::new(cut, 0, &rtdb_domain::scope::ScopeFilter::Unrestricted, selection, footprint, Timestamp(60));
     let write = |place: &[u8], at: u64| -> (u64, (IndexDelta, bool)) {
         let entry = SignedEntry {
-            key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: at as i64, version: at, ordinal: 0 },
+            key: ordered_component(place), version: VersionId { iid: [1; 16], system_from: at as i64, version: at, ordinal: 0 },
             at, time: at as i64, sign: Sign::Minus, payload: Vec::new(), summary: Summary::default(),
         };
         (at, (BTreeMap::from([(key.clone(), vec![entry])]), false))
@@ -262,13 +262,13 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
     };
     let key = SectionKey { table: table().table_ref(), identity: [2; 32], generation: 1 };
     let projected = BTreeSet::from([&key]);
-    let at = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 10), system_time: Timestamp(10) };
+    let at = Cut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 10), system_time: Timestamp(10) };
     let staged = |place: &[u8], projection| RouterGeneration::staged(RouterScope {
         table: key.table.clone(), projection, table_generation: key.generation, place: place.to_vec(),
     }, Version(9));
     let coverage = SectionCoverage { held: 1, missing: 0, owners: 1 };
     let event = |time, generation: RouterGeneration| StoredEvent {
-        position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
+        position: None, origin: None, entity_key: None, iid: rtdb_storage_encoding::id::Iid([1; 16]),
         system_from: Timestamp(time), commit_position: 0, valid_time: rtdb_value::time::Interval::ALL,
         operation: StoredOperation::Put(generation_cells(&generation).unwrap()), recency: None,
     };
@@ -306,7 +306,7 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
         cells.remove("version");
         if calibrated { cells.insert("calibration".into(), rtdb_value::value::Value::Binary(vec![1])); }
         let mut event = event(version, staged(place, projection));
-        event.position = Some(rtdb_value::time::EventPosition { transaction: rtdb_value::position::TxId(version), ordinal: 0 });
+        event.position = Some(rtdb_storage_encoding::time::EventPosition { transaction: rtdb_storage_encoding::position::TxId(version), ordinal: 0 });
         event.operation = StoredOperation::Put(cells);
         event
     };
@@ -322,7 +322,7 @@ fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_pla
 #[test]
 fn an_erase_by_unit_finds_no_version_below_an_erase_of_the_whole_entity() {
     let event = |system_from: i64, operation: StoredOperation| StoredEvent {
-        position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
+        position: None, origin: None, entity_key: None, iid: rtdb_storage_encoding::id::Iid([1; 16]),
         system_from: rtdb_value::timestamp::Timestamp(system_from), commit_position: 0,
         valid_time: rtdb_value::time::Interval::ALL, operation, recency: None,
     };
@@ -439,7 +439,7 @@ fn locality(place: &[u8]) -> EntityId { EntityId::Binary(place.to_vec()) }
 
 #[test]
 fn a_placed_define_declares_its_placement_for_the_table_and_each_index_table_ahead_of_their_storage() {
-    let class = rtdb_value::id::PlacementClass::PartitionBy { column: rtdb_value::id::KEY_PREFIX_COLUMN.into() };
+    let class = rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: rtdb_storage_encoding::id::KEY_PREFIX_COLUMN.into() };
     let ops = lower(
         &[adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }],
         &BTreeSet::new(), 3, Timestamp(20), &|_| false,
@@ -535,16 +535,16 @@ fn a_table_defined_in_the_same_batch_is_placed_from_its_define_on() {
 #[test]
 fn a_decision_reads_a_placed_typed_row_at_the_iid_of_the_place_its_key_carries() {
     let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
-    let class = rtdb_value::id::PlacementClass::PartitionBy { column: rtdb_value::id::KEY_PREFIX_COLUMN.into() };
-    let key = rtdb_value::place::row_key(b"tenant", b"a");
-    let read = |class: &rtdb_value::id::PlacementClass| match typed_row(&keys, class, &placed_table().table_ref(), &key, Timestamp::MIN) {
+    let class = rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: rtdb_storage_encoding::id::KEY_PREFIX_COLUMN.into() };
+    let key = rtdb_storage_encoding::row_key::row_key(b"tenant", b"a");
+    let read = |class: &rtdb_storage_encoding::id::PlacementClass| match typed_row(&keys, class, &placed_table().table_ref(), &key, Timestamp::MIN) {
         ReadKey::Believed { iid, .. } => iid,
         other => panic!("a decision asks for what the row shows, not {other:?}"),
     };
     let iid = read(&class);
     assert_eq!(iid.0[..4], keys.place("", &locality(b"tenant")), "the prefetch reads where the row was written");
     let home = keys.table(&placed_table().table_ref()).of(&EntityId::Binary(key.clone()));
-    assert_eq!(read(&rtdb_value::id::PlacementClass::Home), home, "a table not placed is read at Home as before");
+    assert_eq!(read(&rtdb_storage_encoding::id::PlacementClass::Home), home, "a table not placed is read at Home as before");
 }
 
 #[test]
@@ -583,7 +583,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
     };
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     let seek = |table: TableRef, (lo, hi): KeyRange| ReadKey::Seek { table, lo, hi };
     assert!(keys.contains(&seek(table().table_ref(), index::place_rows(b"solo"))));
@@ -605,7 +605,7 @@ fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
     let submit = adapter::Submit { fence_lineage: None, blinding: None, database_id: [0; 32], retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), ops: Vec::new(), within: None, guards };
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     keys
 }
@@ -625,7 +625,7 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
     assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
@@ -647,7 +647,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
     let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_storage_encoding::id::PlacementClass::Home,
         request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
     assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
@@ -677,7 +677,7 @@ fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
             let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionScope::unrestricted())
                 .reuse_staged_guards([(&part, &prefix)]).unwrap();
             let mut keys = BTreeSet::new();
-            read_keys(&lineage, &|_| rtdb_value::id::PlacementClass::Home,
+            read_keys(&lineage, &|_| rtdb_storage_encoding::id::PlacementClass::Home,
                 request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
             let (lo, hi) = index::place_rows(b"solo");
             assert!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }));
@@ -803,7 +803,7 @@ fn adapter_head_follows_the_applied_control_frontier() {
     use std::sync::Arc;
     use rtdb_fold_persisted::{HeadState, history::DbHead, persisted::ReadSet};
     use rtdb_unit_store::unit_store::UnitStore;
-    use rtdb_value::coord::{Cut as Basis, SpaceId, TimedCut};
+    use rtdb_storage_encoding::coord::{Cut as Basis, SpaceId, TimedCut};
 
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
@@ -841,7 +841,7 @@ fn committed_routers_masks_fork_router_whose_training_unit_is_closed_in_family_l
     use rtdb_fold_persisted::{HeadState, history::DbHead};
     use rtdb_index::{generation::{RouterGeneration, RouterScope}, lifecycle::SectionCoverage, router::RouterModel};
     use rtdb_unit_store::unit_store::UnitStore;
-    use rtdb_value::{coord::SpaceId, id::Iid, key_id::KeyId};
+    use rtdb_storage_encoding::{coord::SpaceId, id::Iid, key_id::KeyId};
     use crate::typed::routers::{RouterTraining, training_cells};
     use rtdb_fold_persisted::router_rows::{committed_routers, generation_cells};
 
@@ -899,7 +899,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
     use rtdb_fold_persisted::persisted::read_admission;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::coord::{DatabaseId, SpaceId};
+    use rtdb_storage_encoding::coord::{DatabaseId, SpaceId};
 
     const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x00000000000040008000000000000008).as_bytes());
 
@@ -927,8 +927,8 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
 
     let predicate = Predicate { partition_in: [b"here".to_vec()].into(), ..every_place(None) };
     let stored = table().table_ref();
-    let iid = crate::typed::placer::row_iid(state.head().snapshot().lineage_keys(), &rtdb_value::id::PlacementClass::Home,
-        &stored, &rtdb_value::place::row_key(b"here", &[1]))?;
+    let iid = crate::typed::placer::row_iid(state.head().snapshot().lineage_keys(), &rtdb_storage_encoding::id::PlacementClass::Home,
+        &stored, &rtdb_storage_encoding::row_key::row_key(b"here", &[1]))?;
     let (source, _) = read_until(state.head(), &buffers, &mut read_admission(4 << 20)?, BTreeSet::new(), |reads| {
         receipts::lookup_view(reads, state.head(), |view| {
             let event = view.reads.point(&stored, iid)?.last().expect("the version of the basis");
@@ -990,7 +990,8 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
     use rtdb_fold_persisted::persisted::read_admission;
     use rtdb_typed_model::filter::{Column, Compare, Filter};
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::{coord::{DatabaseId, SpaceId}, value::Value};
+    use rtdb_storage_encoding::coord::{DatabaseId, SpaceId};
+    use rtdb_value::value::Value;
 
     const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x00000000000040008000000000000009).as_bytes());
     const LATER: i64 = 1 << 40;
@@ -1064,7 +1065,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_persisted::persisted::read_admission;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::coord::{DatabaseId, SpaceId};
+    use rtdb_storage_encoding::coord::{DatabaseId, SpaceId};
 
     const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x0000000000004000800000000000000a).as_bytes());
     const LAST: u64 = 90;
@@ -1151,7 +1152,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
             let standing = shown(sought.iter().map(|(id, events)| (id.as_slice(), events.as_slice())).collect(), view.cut)?;
             assert_eq!(standing, whole(view.cut)?);
             let before = cuts.iter().rev().nth(1).copied().expect("a cut before the last");
-            let ended = rtdb_value::place::row_key(b"here", &[9]);
+            let ended = rtdb_storage_encoding::row_key::row_key(b"here", &[9]);
             assert!(whole(cuts[DROPPED as usize])?.is_empty() && !standing.is_empty(), "no row of the ended generation shows");
             assert!(whole(before)?.contains_key(&ended) && !standing.contains_key(&ended));
             Ok(())

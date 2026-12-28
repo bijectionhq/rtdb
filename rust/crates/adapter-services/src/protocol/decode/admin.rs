@@ -6,7 +6,7 @@ use rtdb_cell_registers::{
     name::DatabaseName,
     records::{Db, ScopeRef},
 };
-use rtdb_value::coord::{TerminalCut, Version};
+use rtdb_storage_encoding::coord::{TerminalCut, Version};
 use rtdb_wire::{
     admin::v1 as admin,
     told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}},

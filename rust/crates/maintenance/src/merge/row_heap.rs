@@ -1,13 +1,13 @@
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{algebra::heap, time::row_rank::{RowRank, precedes}};
+use rtdb_storage_encoding::{algebra::heap, time::row_rank::{RowRank, precedes}};
 
 #[cfg(verus_keep_ghost)]
 use vstd::multiset::Multiset;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::time::row_rank::{no_later, one_order};
+use rtdb_storage_encoding::time::row_rank::{no_later, one_order};
 
 pub(super) type Head = (usize, usize);
 /// A merge writes rows in the order in which a read takes them.

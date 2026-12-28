@@ -9,7 +9,8 @@ use rtdb_log::physical::{Head, Lsn};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_frame_evidence::{certificate::{self, ClientState, Invalid, ReadKind, Selection, SingleLogTimeWitness, VerifiedOwnerPage}, errors::CERTIFICATE_REQUIRED, frame_facts::{AlignedFacts, FrameClock, FrameFacts}};
 use rtdb_log::{DatabaseLog, log_anomaly, restorable_floor::RetainedHistory, sealed_frame::SealedFrame};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_domain::{cell::CellRange};
 
 use super::{ArchiveSource, home_step::{self, Candidate, Pick, Proving}};
@@ -208,7 +209,7 @@ pub fn owner_certificate_required(version: Version) -> Anomaly {
 }
 
 /// The ordinal authenticated by the single-log certificate.
-pub use rtdb_value::coord::HOME_OWNER;
+pub use rtdb_storage_encoding::coord::HOME_OWNER;
 
 /// Home owns the entire address space.
 pub fn single_log_scope_owner(window: &CellRange, hint: Option<u32>) -> Result<u32> {

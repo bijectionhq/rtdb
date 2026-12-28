@@ -10,9 +10,9 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::tally;
+use rtdb_storage_encoding::tally;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::tally::{a_key_leaves, any_listing_totals, held, nothing_totals_nothing, numbers_are_orderly, total};
+use rtdb_storage_encoding::tally::{a_key_leaves, any_listing_totals, held, nothing_totals_nothing, numbers_are_orderly, total};
 #[cfg(verus_keep_ghost)]
 use vstd::{pervasive::obeys_clone_eq, prelude::*, std_specs::btree::*};
 
@@ -134,7 +134,7 @@ proof fn a_sum_is_the_total(map: Map<u64, u64>, amount: int)
     ensures amount == total(map),
 {
     let keys = choose|keys: Seq<u64>| #[trigger] keys.no_duplicates() && keys.to_set() == map.dom()
-        && amount == rtdb_value::algebra::fold::sum(keys.map_values(|k: u64| map[k]));
+        && amount == rtdb_storage_encoding::algebra::fold::sum(keys.map_values(|k: u64| map[k]));
     any_listing_totals(map, keys);
     assert(keys.map_values(|k: u64| map[k]) =~= tally::amounts(map, keys));
 }

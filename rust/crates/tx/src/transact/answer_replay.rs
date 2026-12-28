@@ -9,7 +9,7 @@ use rtdb_index::section::SectionKey;
 use rtdb_typed_model::model::Defined;
 use rtdb_typed_engine::{read::AggregateReplay, recorded_answer::RecordedAnswer};
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{error::Result, hash::Digest, index_key::KeyRange, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::{hash::Digest, index_key::KeyRange}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use crate::typed::derive::TypedDerivation;
 
@@ -113,7 +113,7 @@ impl Observation {
             }
             None => None,
         };
-        let cut = rtdb_value::coord::TimedCut { system_time: time, ..predecessor };
+        let cut = rtdb_storage_encoding::coord::TimedCut { system_time: time, ..predecessor };
         self.answer.agrees_signed_answer(&replay.answer(cut, sections.as_ref().map(|sections| sections.read()))?)
     }
 
@@ -132,7 +132,7 @@ impl Observation {
 mod tests {
     use super::*;
     use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
-    use rtdb_value::coord::{SpaceId, Version};
+    use rtdb_storage_encoding::coord::{SpaceId, Version};
 
     #[test]
     fn a_pending_or_failed_comparison_supplies_no_answer() {

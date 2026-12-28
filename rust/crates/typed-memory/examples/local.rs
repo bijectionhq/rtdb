@@ -9,7 +9,7 @@ use rtdb_typed_model::{
 };
 use rtdb_typed_engine::interest::PrefixRows;
 use rtdb_typed_memory::durable::LocalDatabase;
-use {rtdb_value::{coord::{DatabaseId, LogId, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogId, Version}, rtdb_value::timestamp::Timestamp, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 
 fn main() -> io::Result<()> {
     let dir = std::env::temp_dir().join(format!("rtdb-{}", uuid::Uuid::new_v4()));

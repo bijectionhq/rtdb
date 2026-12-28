@@ -1,4 +1,4 @@
-use rtdb_value::schema::{Framed, Schema, SchemaId};
+use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

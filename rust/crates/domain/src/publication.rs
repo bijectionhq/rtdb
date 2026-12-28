@@ -1,6 +1,6 @@
 //! Cell-ordered commitment shared by the staging directory and its clients.
 
-use rtdb_value::hash::Digest;
+use rtdb_storage_encoding::hash::Digest;
 use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

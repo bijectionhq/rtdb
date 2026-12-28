@@ -8,7 +8,7 @@ use bijection_effects::Entropy;
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Record, SegmentId};
 use rtdb_frame_evidence::{decision_log::{Decision, Tip}, frame_header::{FrameHeader, FrameOpening, LocalHeader, LocalPlace, hiding_digest, record_leaf, verify_record_opening}};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod record_step;

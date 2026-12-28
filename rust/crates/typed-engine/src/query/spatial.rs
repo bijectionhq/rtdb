@@ -11,10 +11,8 @@ use rtdb_typed_model::{
 };
 use rtdb_geometry::predicates::MAX_POINT_DISTANCE_METRES;
 use rtdb_index::section::{IndexRead, SignedEntry};
-use rtdb_value::{
-    budget::Fuel, coord::Version, error::{Anomaly, IncorrectKind, Kind, LimitKind, Result as ReadResult},
-    index_key::{ordered_bytes, ordered_place, successor, KeyRange},
-};
+use rtdb_storage_encoding::{budget::Fuel, coord::Version, index_key::{ordered_bytes, ordered_component, successor, KeyRange}};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result as ReadResult};
 
 use rtdb_index::spatial::{clip, intersect, settles, stored_shape, uncovered, unread_cover, LeafRange};
 
@@ -100,7 +98,7 @@ impl<'a> SpatialProbe<'a> {
         // Several ranges may seek the same ancestor or contain its first
         // leaf directly. Visit each physical key only once in this ring.
         let ranges = LeafRange::union(self.leaves.iter().flat_map(|leaves| self.reaching(*leaves)).collect());
-        let prefix = ordered_place(place);
+        let prefix = ordered_component(place);
         ranges.into_iter().map(move |leaves| leaves.keys(&prefix))
     }
 
@@ -130,7 +128,7 @@ impl<'a> SpatialProbe<'a> {
             ),
             None => LeafContinuationAction::Unclipped,
         };
-        let prefix = ordered_place(place);
+        let prefix = ordered_component(place);
         reaching.into_iter().map(move |seek| {
             let mut range = seek.keys(&prefix);
             // Ancestor postings stand at this same logical floor. Skip
@@ -247,7 +245,7 @@ impl<'a> SpatialProbe<'a> {
     /// at the first leaf of its first leaf's face, where the largest cell reaching into it starts.
     pub fn span<'p>(&'p self, place: &'p [u8]) -> impl Iterator<Item = KeyRange> + 'p {
         let envelope = self.envelope.map(|envelope| if self.shapes { envelope.from_face() } else { envelope });
-        let prefix = ordered_place(place);
+        let prefix = ordered_component(place);
         envelope.into_iter().map(move |envelope| envelope.keys(&prefix))
     }
 

@@ -11,7 +11,8 @@ use crate::snapshot::Snapshot;
 use crate::live::StagedWrite;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{coord::Version, position::{TransactionKey, TxId}, id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value},
+    rtdb_storage_encoding::{coord::Version, position::{TransactionKey, TxId}},
+    rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value},
     rtdb_keys::lineage::LineageKeys,
 };
 
@@ -31,7 +32,8 @@ fn stage(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64) -> StagedW
 fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_release() {
     use rtdb_format::event::StoredEvent;
     use crate::live::IndexBatch;
-    use rtdb_value::{decimal_text::DecimalValue, id::Iid};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::decimal_text::DecimalValue;
     let memory = MemoryBudget::new(16 << 20);
     for precision in [i32::MIN, 0, 1, 256, i32::MAX] {
         let value = Value::Decimal(DecimalValue::new(123i128.to_be_bytes().to_vec(), precision, i32::MAX, 128).unwrap());
@@ -245,7 +247,7 @@ fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
     let held = state.open_snapshot(None);
     let frozen = state.freeze().unwrap();
     use rtdb_catalog::proto::publication;
-    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
 
     let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
     let object = |sequence| Some(publication::PhysicalObject {

@@ -10,7 +10,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::model::RecordOrder;
-use rtdb_value::coord::{TimedCut, Version};
+use rtdb_storage_encoding::coord::{TimedCut, Version};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

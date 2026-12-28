@@ -14,10 +14,8 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_value::{
-    error::{Anomaly, Result},
-    index_key::KeyRange,
-};
+use rtdb_storage_encoding::index_key::KeyRange;
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     answer_rules::{Needs, entries_answer},
@@ -159,7 +157,7 @@ impl IndexCoverageDescriptor {
         let mut describe = |names: &[String]| -> Vec<IndexColumnDescriptor> {
             names.iter().map(|name| IndexColumnDescriptor {
                 name: name.clone(),
-                // `SqlRows` keys hold values `rtdb_value::index_key::split_ordered_field` does not decode;
+                // `SqlRows` keys hold values `rtdb_storage_encoding::index_key::split_ordered_field` does not decode;
                 // mark as Lossy at the generic `rtdb-index` level unless explicitly described otherwise.
                 fidelity: if is_sql_rows { ColumnFidelity::Lossy } else { fidelity(name.as_str()) },
             }).collect()
@@ -436,11 +434,8 @@ impl<'a> IndexCoverageExecutor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{
-        id::TableRef,
-        index_key::{FieldValue, OrderedField, ordered_place, prefix_range},
-        zone_label::label_bit,
-    };
+    use rtdb_storage_encoding::{index_key::{FieldValue, OrderedField, ordered_component, prefix_range}, zone_label::label_bit};
+    use rtdb_value::id::TableRef;
 
     use crate::{
         derive::{IndexTarget, ProjectableImage, derive_event, signed},
@@ -651,7 +646,7 @@ mod tests {
             sections.push(Section::new(entries));
         }
         let mask = EraseMask::default();
-        let range = prefix_range(ordered_place(b"us"));
+        let range = prefix_range(ordered_component(b"us"));
         let visible = |cut, now| {
             let read = IndexRead::new(&sections, cut, &mask);
             read.scan_valid_slices(&range, ValidSlice { from: 0, to: 100 }, now)
@@ -726,7 +721,7 @@ mod tests {
 
         let descriptor = IndexCoverageDescriptor::from_projection(&projection, true, true, |_| ColumnFidelity::Lossless);
         let executor = IndexCoverageExecutor::new(&descriptor);
-        let us_range = [prefix_range(ordered_place(b"us"))];
+        let us_range = [prefix_range(ordered_component(b"us"))];
 
         // 1. IndexOnlyCount (unfiltered on place "us"): live rows are r1_new, r3, r6 => 3
         let (count_all, _, stats_count) = executor

@@ -36,12 +36,12 @@ use rtdb_columnar::{
     build_struct_array, copy_array_refs, copy_funded_column_refs, iid_data_type,
     to_field,
 };
+use rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOp, EventOrigin, EventPosition}};
 use rtdb_value::{
     error::{Anomaly, Result},
-    id::Iid,
     logical::{LogicalType, RunEndWidth, ScalarType},
     ordered::StructFields,
-    time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval},
+    time::Interval,
     timestamp::Timestamp,
     value::Value,
 };
@@ -212,7 +212,7 @@ impl EventBatch {
     /// Summarizes one page using authenticated history positions supplied by its caller.
     pub fn summary(
         &self,
-        mut position_of: impl FnMut(EventHeader) -> Option<rtdb_value::coord::Version>,
+        mut position_of: impl FnMut(EventHeader) -> Option<rtdb_storage_encoding::coord::Version>,
     ) -> Result<Option<crate::trie::Summary>> {
         let read = self.prepare_page_events()?;
         crate::trie::try_summarize((0..self.len()).map(|index| {
@@ -631,7 +631,7 @@ pub fn build_event_batch(events: &[StoredEvent], put_fields: Option<StructFields
 #[test]
 fn retained_and_header_only_fingerprints_match_the_canonical_event() {
     let mask = StoredEvent {
-        position: Some(EventPosition { transaction: rtdb_value::position::TxId(5), ordinal: 1 }),
+        position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(5), ordinal: 1 }),
         origin: Some(EventOrigin([4; 32])),
         entity_key: None, iid: Iid([9; 16]), system_from: Timestamp(12), commit_position: 0,
         valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: Some(Timestamp(20)),
@@ -1621,7 +1621,7 @@ mod tests {
     #[test]
     fn a_page_of_the_same_schema_takes_the_layout_with_its_optional_columns() {
         let events = [2, 1].map(|row: u8| StoredEvent {
-            position: Some(EventPosition { transaction: rtdb_value::position::TxId(5), ordinal: 1 }),
+            position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(5), ordinal: 1 }),
             origin: Some(EventOrigin([row; 32])), entity_key: Some(Arc::from([row].as_slice())), iid: Iid([row; 16]),
             system_from: Timestamp(10), commit_position: 3, valid_time: Interval::ALL,
             operation: StoredOperation::Delete(DeleteUnits::of([b"unit".as_slice()]).unwrap()), recency: None,
@@ -1715,7 +1715,7 @@ mod tests {
         let page = append_empty_retry_horizons(&page, &memory).unwrap();
         let page = append_origins(&page, [Some(EventOrigin([1; 32]))], &memory).unwrap();
         let page = append_empty_delete_units(&page, &memory).unwrap();
-        let position = EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: 0 };
+        let position = EventPosition { transaction: rtdb_storage_encoding::position::TxId(1), ordinal: 0 };
         let page = append_event_positions(&page, [position], &memory).unwrap();
         let names: Vec<_> = page.schema().fields().iter().map(|field| field.name().as_str()).collect();
         assert_eq!(names[names.len() - OPTIONAL_COLUMNS.len()..], OPTIONAL_COLUMNS);
@@ -1787,7 +1787,7 @@ mod tests {
         let events = [
             StoredEvent {
                 position: Some(EventPosition {
-                    transaction: rtdb_value::position::TxId(17),
+                    transaction: rtdb_storage_encoding::position::TxId(17),
                     ordinal: 1,
                 }),
                 origin: None,
@@ -1801,7 +1801,7 @@ mod tests {
             },
             StoredEvent {
                 position: Some(EventPosition {
-                    transaction: rtdb_value::position::TxId(19),
+                    transaction: rtdb_storage_encoding::position::TxId(19),
                     ordinal: 2,
                 }),
                 origin: None,
@@ -1817,8 +1817,8 @@ mod tests {
         let batch = EventBatch::new(build_event_batch(&events, None, None).unwrap()).unwrap();
         let summary = batch
             .summary(|header| match header.position?.transaction.0 {
-                17 => Some(rtdb_value::coord::Version(40)),
-                19 => Some(rtdb_value::coord::Version(85)),
+                17 => Some(rtdb_storage_encoding::coord::Version(40)),
+                19 => Some(rtdb_storage_encoding::coord::Version(85)),
                 _ => None,
             })
             .unwrap()
@@ -1826,7 +1826,7 @@ mod tests {
 
         assert_eq!(
             summary.position_range(),
-            Some((rtdb_value::coord::Version(40), rtdb_value::coord::Version(85)))
+            Some((rtdb_storage_encoding::coord::Version(40), rtdb_storage_encoding::coord::Version(85)))
         );
         assert_eq!(summary.iid_range(), (events[0].iid, events[1].iid));
         assert!(summary.may_hold_erase());
@@ -1838,8 +1838,8 @@ mod tests {
 
     #[test]
     fn a_redacted_event_retains_its_original_identity_and_valid_slice() {
-        let position = EventPosition { transaction: rtdb_value::position::TxId(17), ordinal: 2 };
-        let origin = EventOrigin::at([7; 16], 2, rtdb_value::coord::Version(17));
+        let position = EventPosition { transaction: rtdb_storage_encoding::position::TxId(17), ordinal: 2 };
+        let origin = EventOrigin::at([7; 16], 2, rtdb_storage_encoding::coord::Version(17));
         let event = StoredEvent {
             position: None, origin: None, entity_key: None, commit_position: 0,
             iid: Iid([1; 16]), system_from: Timestamp(10),
@@ -1869,7 +1869,7 @@ mod tests {
             operation: StoredOperation::DELETE, recency: None,
         };
         let positioned = StoredEvent {
-            position: Some(EventPosition { transaction: rtdb_value::position::TxId(i64::MIN), ordinal: u64::MAX }),
+            position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(i64::MIN), ordinal: u64::MAX }),
             origin: None, commit_position: 0, ..legacy.clone()
         };
         let rows = [legacy.clone(), positioned.clone()];
@@ -2028,9 +2028,9 @@ mod tests {
 
 /// A test row's iid: a fixed digest of its integer id, spread as keyed iids are.
 #[cfg(test)]
-fn doc_iid(id: i64) -> rtdb_value::id::Iid {
+fn doc_iid(id: i64) -> rtdb_storage_encoding::id::Iid {
     use sha2::Digest;
-    rtdb_value::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
+    rtdb_storage_encoding::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
 }
 
 pub(crate) fn reject_retired_event_fields(schema: &Schema) -> Result<()> {

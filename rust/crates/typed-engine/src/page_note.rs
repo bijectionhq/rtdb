@@ -15,7 +15,7 @@ use page_note_step as step;
 
 use rtdb_index::spatial::{LeafRange, clip};
 use rtdb_index_witness::clipped;
-use rtdb_value::index_key::successor;
+use rtdb_storage_encoding::index_key::successor;
 
 use rtdb_typed_model::ordered_merge::observed::{OrderedRun, observed};
 #[cfg(all(verus_keep_ghost, typed_area))]
@@ -27,7 +27,7 @@ use rtdb_index::spatial::{disjoint, within as holds_leaf};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_index_witness::covers;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::{index_key::{below_successor, extends, lies_in, within}, lex};
+use {rtdb_storage_encoding::index_key::{below_successor, extends, lies_in, within}, rtdb_value::lex};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

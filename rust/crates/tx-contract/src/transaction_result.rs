@@ -20,7 +20,8 @@ impl TransactionResult {
 fn only_a_retained_refusal_is_encoded_and_a_failed_encoding_stays_a_failure() -> Result<()> {
     use rtdb_budget::memory::MemoryBudget;
     use crate::diagnostic::RetainedAnomaly;
-    use rtdb_value::{position::{TransactionKey, TxId}, timestamp::Timestamp};
+    use rtdb_storage_encoding::position::{TransactionKey, TxId};
+    use rtdb_value::timestamp::Timestamp;
 
     let tx_key = TransactionKey { tx_id: TxId(7), system_time: Timestamp(11) };
     for result in [TransactionResult::Committed { tx_key }, TransactionResult::Aborted { tx_key, error: None }] {

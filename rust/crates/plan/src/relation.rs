@@ -1,7 +1,8 @@
 use crate::node_walk::ChildInputs;
 use crate::relation_step::{self, ApplyKindTag, ApplySchemaMode};
 use crate::{ColumnId, Expr, Field, Schema, TableBinding};
-use rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;

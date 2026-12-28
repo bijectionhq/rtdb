@@ -23,6 +23,7 @@ verus = [
     "rtdb-plan/verus",
     "rtdb-schema-vocab/verus",
     "rtdb-unit-store/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -32,6 +33,7 @@ rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-domain.workspace = true
 rtdb-schema-vocab.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-data.workspace = true
 tokio-util.workspace = true

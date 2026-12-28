@@ -9,10 +9,9 @@ use std::marker::PhantomData;
 
 use bijection_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed as SealedBytes};
+use rtdb_storage_encoding::{algebra::join::raised, coord::{Cut as Basis, Version}};
 use rtdb_value::{
-    algebra::join::raised,
     codec::{image, read_image},
-    coord::{Cut as Basis, Version},
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     instant_text::Instant,
     timestamp::Timestamp,
@@ -291,7 +290,7 @@ impl<T: Serialize + DeserializeOwned> Sealed<T> {
         let seal_binding = binding.to_seal_binding(key_id);
         let sealed = SealedBytes::<SessionStateKeySource>::from_bytes(body.to_vec());
         let plaintext = Record::open(key, &seal_binding, &sealed)?;
-        rtdb_value::cbor_record::decode(plaintext.as_slice())
+        rtdb_storage_encoding::cbor_record::decode(plaintext.as_slice())
             .map_err(|err| Anomaly::from_code(INVALID_PORTABLE_STATE, err))
     }
 }

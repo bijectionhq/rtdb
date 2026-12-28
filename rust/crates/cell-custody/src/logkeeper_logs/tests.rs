@@ -484,7 +484,7 @@ async fn deferred_frames_refill_the_seat_and_publish_client_group_totals() {
     let seat = rtdb_log::seat::Seat::new(writer, Vec::new(), std::time::Instant::now)
         .with_append_capacity(Some(Arc::clone(&capacity)));
     let segment = SegmentLog::aligned(log.database(), logkeeper_contract::Replication::Standard).seated(SeatedLog {
-        log, writer: Arc::new(seat), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+        log, writer: Arc::new(seat), epoch: rtdb_storage_encoding::coord::WriterEpoch(1), witnessed: Arc::default(),
     });
     let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
     let records = (1..=count).map(|at| (Lsn(at), Record::new(stored.clone(), commitment))).collect();

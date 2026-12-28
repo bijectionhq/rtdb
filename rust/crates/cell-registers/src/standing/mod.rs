@@ -41,8 +41,8 @@ mod standing_w43_step;
 
 use bytes::Bytes;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::counter::follows;
-use rtdb_value::coord::{Lsn, SuspensionFence, TerminalCut, Version};
+use rtdb_storage_encoding::counter::follows;
+use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HeldScope, Result};
 use rtdb_log::ScopeRef;
 use serde::{Deserialize, Serialize};

@@ -29,7 +29,7 @@ use rtdb_log::physical::Replication;
 use rtdb_log::sealed_frame::{FrameProof, SealedBirth};
 use rtdb_trust::{capability::Coverage, trust_roots::DatabaseSession};
 use rtdb_wire::admin::v1 as admin;
-use rtdb_value::coord::{TerminalCut, Version};
+use rtdb_storage_encoding::coord::{TerminalCut, Version};
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result};
 
 use rtdb_adapter_api::carried::{self, RestoredForm};
@@ -745,7 +745,7 @@ mod tests {
     use rtdb_cell_registers::standing::TerminalDecision;
 
     fn seen(writer_epoch: u64, standing: &Standing, seal: Option<&KeptSeal>) -> SealedView {
-        let view = HeadView { version: 3, position: rtdb_value::coord::Lsn(0), time_micros: None, writer_epoch, standing: standing.clone() };
+        let view = HeadView { version: 3, position: rtdb_storage_encoding::coord::Lsn(0), time_micros: None, writer_epoch, standing: standing.clone() };
         SealedView::of(view, seal.cloned()).unwrap()
     }
 

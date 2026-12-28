@@ -11,11 +11,8 @@ const FAMILY: RegisterFamily = RegisterFamily::new(
 
 use rtdb_store::register::{Attempts, Exchanged, Expected, RegisterStore, unsettled};
 use rtdb_typed_model::purge::{PurgeEvidence, PurgeReport, StoreSurface};
-use rtdb_value::{
-    coord::{DatabaseId, TimedCut},
-    error::{Anomaly, Code, FaultKind, Kind, Result},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{DatabaseId, TimedCut};
+use rtdb_value::{error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -300,7 +297,7 @@ impl<'a> PurgeArchive<'a> {
 pub(crate) mod tests {
     use super::*;
     use rtdb_typed_model::purge::{DurableSettlement, MemberDischarge, SurfaceLine, SurfaceState, destroyed_log_line};
-    use rtdb_value::coord::Cut;
+    use rtdb_storage_encoding::coord::Cut;
 
     pub(crate) fn entry(issuer: Uuid) -> Entry {
         Entry {

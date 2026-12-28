@@ -8,7 +8,7 @@ use rtdb_client_api::{
 };
 use rtdb_embedded::EmbeddedDatabase;
 use rtdb_typed_model::{filter::Keyset, submit::Submit};
-use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::coord::{DatabaseId, Version}, rtdb_value::{error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use crate::{database::Machine, link::{self, Lost}, trace::Call};
 

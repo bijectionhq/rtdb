@@ -18,7 +18,8 @@ use rtdb_format::trie::{EventRow, MemoryHashTrie, TrieConfig, TrieNode, base4_bu
 use rtdb_index::moved_entry::Stamp;
 use rtdb_index::projection::VersionId;
 use {
-    rtdb_value::{coord::{DatabaseId, Version}, position::{TransactionKey, TxId}, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
+    rtdb_storage_encoding::{coord::{DatabaseId, Version}, position::{TransactionKey, TxId}, id::{Iid, IidReader, TableIids}, time::{EventHeader, EventOp, EventPosition, RowVersion}},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, logical::LogicalType, timestamp::Timestamp, value::Value},
 };
 
 use rtdb_value::byte_sum::ByteSum;

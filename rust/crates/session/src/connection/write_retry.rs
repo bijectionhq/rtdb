@@ -19,7 +19,8 @@ use rtdb_database::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use bijection_effects::{Monotonic, WallClock};
 use {
-    rtdb_value::{error::{AfterApply, Anomaly, BusyKind, ConflictKind, Key, Kind, Result, WriteEnd}, id::Place, outcome::{Audience, Fate, Outcome as Fated, Recourse}, position::TransactionKey}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity},
+    rtdb_storage_encoding::{id::Place, position::TransactionKey},
+    rtdb_value::{error::{AfterApply, Anomaly, BusyKind, ConflictKind, Key, Kind, Result, WriteEnd}, outcome::{Audience, Fate, Outcome as Fated, Recourse}}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity},
     rtdb_domain::claim::evidence::Claim,
 };
 use tokio_util::sync::CancellationToken;
@@ -466,7 +467,7 @@ mod tests {
             let outcome = writer.decisions.pop_front().unwrap();
             let applies = outcome == Outcome::Then;
             let receipt = Receipt {
-                key: request.key.clone(), basis: rtdb_value::coord::Cut::new([1; 16], writer.decided.len() as u64 + 1),
+                key: request.key.clone(), basis: rtdb_storage_encoding::coord::Cut::new([1; 16], writer.decided.len() as u64 + 1),
                 system_time: Timestamp(1), outcome: outcome.clone(), replayed: false, erasure: None, adapter: None,
                 reservation_guard: None, decision: None,
             };
@@ -761,7 +762,7 @@ mod tests {
         {
             let mut rows = writer.0.lock().unwrap();
             let (_, receipt) = rows.decided.get_mut(&client_key().ledger_key()).unwrap();
-            receipt.basis = rtdb_value::coord::Cut::new(receipt.basis.database_id(), u64::MAX);
+            receipt.basis = rtdb_storage_encoding::coord::Cut::new(receipt.basis.database_id(), u64::MAX);
         }
         let error = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
         assert_eq!(error.code, crate::errors::SESSION_OUTCOME);

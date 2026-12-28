@@ -45,7 +45,7 @@ use rtdb_typed_model::{
     submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
 };
 use rtdb_embedded::reference::Model;
-use {rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, Code, ConflictKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp, value::Value}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::{error::{Anomaly, Code, ConflictKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp, value::Value}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

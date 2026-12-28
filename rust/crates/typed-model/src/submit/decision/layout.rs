@@ -13,10 +13,11 @@ use crate::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceState, 
 use crate::submit::{
     AddResult, Evidence,
 };
-use rtdb_value::{coord::{DatabaseId, Version}, framing::Framing, hash::Digest, hashing::Hashing};
+use rtdb_storage_encoding::{coord::{DatabaseId, Version}, hash::Digest, hashing::Hashing};
+use rtdb_value::framing::Framing;
 use super::leaf;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::hashing::sha256;
+use rtdb_storage_encoding::hashing::sha256;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::framing::{
     all, count_layout, each, each_push, framed_layout, half, half_binds, joined_layout, many_layout, option_layout, tagged_layout,

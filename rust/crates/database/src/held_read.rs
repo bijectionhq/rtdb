@@ -27,7 +27,7 @@ impl HeldRead {
         self.0.cut()
     }
 
-    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> rtdb_domain::cut_selection::FloorHeld<Anomaly> { self.0.floor_held(floor) }
+    pub fn floor_held(&self, floor: rtdb_storage_encoding::coord::Cut) -> rtdb_domain::cut_selection::FloorHeld<Anomaly> { self.0.floor_held(floor) }
 
     /// Commits to the erasure state this read answers under: the admitted family closure and the head's own folded
     /// erases, as every sealed continuation context stamps it.
@@ -74,7 +74,7 @@ impl From<AdmittedCut> for HeldRead {
 }
 
 impl EraseBasis for HeldRead {
-    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+    fn erase_head(&self) -> (rtdb_storage_encoding::coord::Cut, Option<rtdb_storage_encoding::coord::Version>) {
         self.0.erase_head()
     }
 

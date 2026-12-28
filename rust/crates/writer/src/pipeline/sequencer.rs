@@ -9,7 +9,8 @@ use rtdb_tx::{
     time_window::{TimeWindow, WindowFit},
     transact::GrantedTime,
 };
-use rtdb_value::{coord::Version, position::TransactionKey, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::Version, position::TransactionKey};
+use rtdb_value::timestamp::Timestamp;
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
@@ -112,7 +113,7 @@ verus! {
                     time: GrantedTime { predecessor: prior, request: TimeReq::Observed(floor.0), lead: None },
                     fit: WindowFit::Inside,
                 },
-                TransactionKey { tx_id: rtdb_value::position::TxId(v as i64), system_time: Timestamp(at as i64) },
+                TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(v as i64), system_time: Timestamp(at as i64) },
             )
         }
 

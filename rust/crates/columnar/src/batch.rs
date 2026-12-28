@@ -2541,7 +2541,7 @@ impl ColumnBatch {
 pub trait BatchCursor: Send {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>>;
     /// A lower bound in the input's order on every row it has yet to emit.
-    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> { None }
+    fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> { None }
     fn skip_complete_pages(&mut self, _rows: u64) -> Result<u64> { Ok(0) }
 }
 pub type BoxBatchCursor = Box<dyn BatchCursor>;

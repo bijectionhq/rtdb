@@ -1,7 +1,8 @@
 use std::{collections::VecDeque, future::Future, pin::pin, sync::Mutex, task::{Context, Poll, Waker}};
 
 use rtdb_typed_model::submit::{Refusal, Evidence, Head, HistoryWindow, WindowSide};
-use rtdb_value::{coord::LogCut, error::{NotFoundKind, OutcomeEffect, UnavailableKind}};
+use rtdb_storage_encoding::coord::LogCut;
+use rtdb_value::error::{NotFoundKind, OutcomeEffect, UnavailableKind};
 
 use super::*;
 
@@ -143,7 +144,7 @@ fn only_a_recorded_refusal_or_a_conflict_speaks_for_an_earlier_send() {
 
 #[test]
 fn only_a_decision_with_a_record_takes_a_receipt() {
-    let cut = Cut { basis: rtdb_value::coord::Cut::new(ID.0, 4), timestamp: Timestamp(9) };
+    let cut = Cut { basis: rtdb_storage_encoding::coord::Cut::new(ID.0, 4), timestamp: Timestamp(9) };
     let receipt = CommitReceipt::new(cut, [5; 32], CommitEvidence::SignedOnly, crate::CommitProof::from_bytes(vec![1]));
     assert!(!receipt.is_committed());
     for (outcome, taken) in [
@@ -205,7 +206,7 @@ impl PinStore for Pins {
         match pin.id {
             1 => std::future::pending().await,
             2 => Err(lost()),
-            _ => Ok(Cut { basis: rtdb_value::coord::Cut::new(ID.0, 4), timestamp: Timestamp(9) }),
+            _ => Ok(Cut { basis: rtdb_storage_encoding::coord::Cut::new(ID.0, 4), timestamp: Timestamp(9) }),
         }
     }
     async fn release(&self, id: u64) -> Result<(), Anomaly> { self.0.lock().unwrap().push(id); Ok(()) }

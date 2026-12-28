@@ -634,7 +634,7 @@ mod tests {
     fn only_answer_guards_carry_recipes_and_globals_stay_local() {
         use proto::guard::Guard as Wire;
         use rtdb_typed_model::submit::GlobalRef;
-        use rtdb_value::coord::Version;
+        use rtdb_storage_encoding::coord::Version;
 
         let sealed = vec![1, 2];
         let answer = guard_to_wire(&Guard::Answer { sealed: sealed.clone(), recipe: vec![3, 4] }).unwrap();

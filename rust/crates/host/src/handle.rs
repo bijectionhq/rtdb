@@ -19,7 +19,7 @@ use rtdb_adapter_services::cell::lifecycle::{DatabaseLifecycle, PoolLifecycle};
 #[cfg(feature = "servers")]
 use rtdb_wire::admin::v1 as admin;
 use rtdb_store::register::Pool;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(feature = "servers")]
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::mpsc;

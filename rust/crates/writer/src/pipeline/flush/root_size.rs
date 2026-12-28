@@ -11,7 +11,8 @@ use rtdb_fold_persisted::{
     errors::ROOT_PAGE_UNREADABLE,
 };
 use rtdb_observe::{Incident, IncidentSink};
-use rtdb_value::{error::Result, object::ObjectRef};
+use rtdb_storage_encoding::object::ObjectRef;
+use rtdb_value::error::Result;
 
 use super::WriterCore;
 use crate::{incidents::ROOT_PAGE_LARGE_TOTAL, root_sizes::DatabaseRootSizes};

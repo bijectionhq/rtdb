@@ -21,6 +21,7 @@ verus = [
     "rtdb-grpc/verus",
     "rtdb-lang/verus",
     "rtdb-session/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
@@ -33,6 +34,7 @@ rtdb-lang.workspace = true
 rtdb-database.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-grpc.workspace = true

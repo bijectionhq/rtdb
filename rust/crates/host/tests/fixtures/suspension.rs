@@ -2,7 +2,7 @@
 //! writer seat and control records without naming the store's registers, the writer's seat grants or the
 //! fold's ledger.
 
-use rtdb_value::coord::{Lsn, SuspensionFence, Version};
+use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, Version};
 
 use rtdb_cell::seat::maintenance::DatabaseMaintenance;
 use rtdb_erase_ledger::erase_ledger::{self, Entry};

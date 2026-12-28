@@ -458,7 +458,7 @@ fn only_the_stored_order_that_covers_the_family_says_that_no_hold_applies() {
     let (dropped, parent) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(4)));
     let said = |coverage| DropBasis::ordered(DropStatement { dropped, listed: dropped, restore: None, coverage }, dropped).unwrap();
     let ordered_holds = |stored: Option<&DropRecord>, selected: &SelectedOrder| self::ordered_holds(dropped, stored, selected);
-    let ordered = drop(said(DropCoverage::Family { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) }));
+    let ordered = drop(said(DropCoverage::Family { statement: [3; 32], fence_version: Some(rtdb_storage_encoding::coord::Version(40)) }));
     let clear = |holds| matches!(holds, OrderedHolds::Clear { .. });
     let named = |record: &DropRecord| SelectedOrder::Record(record.clone());
     assert!(clear(ordered_holds(Some(&ordered), &named(&ordered))));
@@ -469,9 +469,9 @@ fn only_the_stored_order_that_covers_the_family_says_that_no_hold_applies() {
     assert!(!clear(ordered_holds(Some(&unbound), &named(&unbound))), "a drop nobody ordered");
     let outside = drop(said(DropCoverage::TargetOnly));
     assert!(!clear(ordered_holds(Some(&outside), &named(&outside))), "a statement about the database alone");
-    let other = drop(said(DropCoverage::Family { statement: [9; 32], fence_version: Some(rtdb_value::coord::Version(40)) }));
+    let other = drop(said(DropCoverage::Family { statement: [9; 32], fence_version: Some(rtdb_storage_encoding::coord::Version(40)) }));
     assert!(clear(ordered_holds(Some(&other), &named(&other))), "what the digest names is not judged");
-    let foreign = drop(DropBasis::Ordered(DropStatement { dropped: parent, listed: parent, restore: None, coverage: DropCoverage::Family { statement: [3; 32], fence_version: Some(rtdb_value::coord::Version(40)) } }));
+    let foreign = drop(DropBasis::Ordered(DropStatement { dropped: parent, listed: parent, restore: None, coverage: DropCoverage::Family { statement: [3; 32], fence_version: Some(rtdb_storage_encoding::coord::Version(40)) } }));
     assert!(!clear(ordered_holds(Some(&foreign), &named(&foreign))), "a statement about another database");
     assert!(!clear(ordered_holds(Some(&ordered), &named(&other))), "another statement than the End selected");
     assert!(matches!(ordered_holds(Some(&other), &named(&other)), OrderedHolds::Clear { ended: None, writer_epoch: None, .. }),
@@ -1226,7 +1226,7 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     assert!(ended.was_born_with(db, db.0.as_bytes()));
     assert_eq!(ended.access.as_ref().map(|access| &access.pool), Some(&pool), "a grant has to cover the pool of the end");
     let decision = rtdb_log::terminal_register::TerminalDecision::successor(
-        Db(uuid::Uuid::from_u128(2)), rtdb_value::coord::TerminalCut { position: 5, time_micros: None }, [4; 32],
+        Db(uuid::Uuid::from_u128(2)), rtdb_storage_encoding::coord::TerminalCut { position: 5, time_micros: None }, [4; 32],
     );
     let decided = closed_end(decision.memo().unwrap().encode().into_bytes());
     RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &Every(Some(decided)), 0, &key).await

@@ -35,6 +35,7 @@ verus = ["logkeeper-proto/verus", "logkeeper-primitives/verus", "logkeeper-law/v
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
     "rtdb-typed-model/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -73,6 +74,7 @@ rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-keys.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-observe.workspace = true
 rtdb-erase-ledger.workspace = true

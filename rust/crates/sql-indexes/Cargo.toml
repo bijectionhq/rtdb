@@ -20,6 +20,7 @@ verus = [
     "rtdb-plan/verus",
     "rtdb-schema-vocab/verus",
     "rtdb-text/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -35,6 +36,7 @@ rtdb-lang.workspace = true
 rtdb-plan.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-text.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 
 [dev-dependencies]

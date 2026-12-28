@@ -3,10 +3,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{algebra::{cut, heap}, time::{EventHeader, row_rank::{RowRank, precedes}}};
+use rtdb_storage_encoding::{algebra::{cut, heap}, time::{EventHeader, row_rank::{RowRank, precedes}}};
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::time::row_rank::{no_later, one_order};
+use rtdb_storage_encoding::time::row_rank::{no_later, one_order};
 #[cfg(verus_keep_ghost)]
 use vstd::{multiset::Multiset, prelude::*};
 
@@ -338,7 +338,8 @@ pub(crate) fn leave_row<E, F: Fn(Head) -> Result<Option<Head>, E>>(heads: &mut V
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{id::Iid, time::{EventOp, Interval}, timestamp::Timestamp};
+    use rtdb_storage_encoding::{id::Iid, time::EventOp};
+    use rtdb_value::{time::Interval, timestamp::Timestamp};
 
     use super::*;
 

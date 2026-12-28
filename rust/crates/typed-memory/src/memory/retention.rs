@@ -11,7 +11,7 @@ use rtdb_history::history_pin::{
 };
 use rtdb_history::restored_claims::pin_stays;
 use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload};
-use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, Overload}, hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
+use {rtdb_storage_encoding::{coord::{DatabaseId, TimedCut, Version}, hash::Digest, key_id::KeyId}, rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Overload}, timestamp::Timestamp}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 
 use rtdb_typed_model::{
     changes::{feed_window, ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, HeldFeed, PinnedChanges, WhyEnded},

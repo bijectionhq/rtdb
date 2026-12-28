@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::number;
-use rtdb_value::id::Place;
+use rtdb_storage_encoding::id::Place;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::big_endian::{bytes, bytes32, value32};
 #[cfg(verus_keep_ghost)]

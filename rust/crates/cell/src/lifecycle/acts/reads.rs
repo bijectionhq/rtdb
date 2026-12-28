@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_effects::plan::drive;
 use rtdb_store::register::Db;
-use rtdb_value::coord::{TerminalCut, Version};
+use rtdb_storage_encoding::coord::{TerminalCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
@@ -230,7 +230,7 @@ impl LifecycleActs {
         &self,
         db: Db,
         as_of_micros: i64,
-    ) -> Result<(u64, rtdb_value::coord::TerminalCut)> {
+    ) -> Result<(u64, rtdb_storage_encoding::coord::TerminalCut)> {
         let tenancy = self.residency.tenancy(db);
         let resolved = {
             let _turn = tenancy.lock_turn().await;

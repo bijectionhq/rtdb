@@ -5,13 +5,14 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::index_key::{ordered_instant, ordered_place};
+use rtdb_storage_encoding::index_key::ordered_component;
+use rtdb_value::signed_word::ordered_instant;
 
 use super::posting::Entry;
 use crate::key_walk::unit_entry;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::{big_endian, index_key::{ordered_spec, signed_spec}};
+use {rtdb_storage_encoding::index_key::ordered_spec, rtdb_value::{big_endian, signed_word::signed_spec}};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
@@ -55,7 +56,7 @@ fn owned(bytes: &[u8]) -> Vec<u8> {
 /// The `expires` entry of the row `id` at `place` expiring at `expires`.
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out@ == expires_spec(place@, expires, id@)))]
 pub fn expires_key(place: &[u8], expires: i64, id: &[u8]) -> Vec<u8> {
-    let mut entry = ordered_place(place);
+    let mut entry = ordered_component(place);
     entry.extend_from_slice(&ordered_instant(expires));
     entry.extend_from_slice(id);
     entry

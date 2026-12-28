@@ -37,7 +37,7 @@ use crate::protocol::decode::data::{
     DecodedEraseStatus, DecodedRaiseFloor, FeedCursor, SealedChangeRange,
 };
 use bijection_effects::WallTime;
-use rtdb_value::coord::{DatabaseId, Version};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
 
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, Outcome,

@@ -17,7 +17,8 @@ use {logkeeper_proto::{
 use rtdb_history::Entry as Sections;
 use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment, HeaderInput, IdleRefusal, RestoredRecordOpening};
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
-use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
+use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
+use rtdb_value::error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result};
 use uuid::Uuid;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::{Ghost, Seq, verus_exec_expr};
@@ -756,7 +757,7 @@ pub fn require_record_fits(record: &[u8]) -> Result<()> {
 
 /// What one record may still take before compression. A caller that knows a part of a record charges it here, so that a
 /// record that cannot fit is refused before the rest of it is made. [`require_record_fits`] measures the whole.
-pub struct RecordRoom(rtdb_value::budget::ByteBudget);
+pub struct RecordRoom(rtdb_storage_encoding::budget::ByteBudget);
 
 impl RecordRoom {
     /// The bytes of a whole record before compression.
@@ -765,7 +766,7 @@ impl RecordRoom {
     /// The bytes of a whole record as it is stored.
     pub const STORED: usize = RECORD_ROOM;
 
-    pub fn whole() -> Self { Self(rtdb_value::budget::ByteBudget::new(MAX_DECODED_RECORD_BYTES as u64)) }
+    pub fn whole() -> Self { Self(rtdb_storage_encoding::budget::ByteBudget::new(MAX_DECODED_RECORD_BYTES as u64)) }
 
     pub fn take(&mut self, bytes: usize) -> Result<()> {
         if self.0.spend(bytes as u64) { return Ok(()); }
@@ -910,7 +911,7 @@ impl SegmentLog {
     }
 
     /// The database this log belongs to, which an acknowledgement of its records names.
-    pub fn database_id(&self) -> rtdb_value::coord::DatabaseId { rtdb_value::coord::DatabaseId::from_uuid(self.database) }
+    pub fn database_id(&self) -> rtdb_storage_encoding::coord::DatabaseId { rtdb_storage_encoding::coord::DatabaseId::from_uuid(self.database) }
 
     /// This log with its appends going to `seat`'s segment.
     pub fn seated(&self, seat: SeatedLog) -> Self {
@@ -1106,7 +1107,7 @@ impl SegmentLog {
                     ends.push(ConsumedTo::of(&page, batch, at));
                 }
                 (page_step::Step::Stop, _) => break,
-                (page_step::Step::Pass, _) => left_from = Some(Lsn(rtdb_value::counter::next_or_last(at.0))),
+                (page_step::Step::Pass, _) => left_from = Some(Lsn(rtdb_storage_encoding::counter::next_or_last(at.0))),
                 (page_step::Step::Take | page_step::Step::Refuse, Err(error)) => return Err(error),
                 (page_step::Step::Take | page_step::Step::Refuse, Ok(_)) => return Err(SegmentLogError::Corrupted),
             }

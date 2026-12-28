@@ -8,9 +8,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::id::Iid;
+use rtdb_storage_encoding::id::Iid;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::iid_order::iids_are_ordered;
+use rtdb_storage_encoding::iid_order::iids_are_ordered;
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq, obeys_cmp_ord, obeys_cmp_partial_ord}, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 

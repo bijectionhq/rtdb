@@ -2,7 +2,8 @@
 
 use std::{cmp::Ordering, collections::{BTreeMap, BinaryHeap}};
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, field::array as take, order::TotalF64};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Result}, field::array as take, order::TotalF64};
 
 use super::{
     direction::{Direction, direction},

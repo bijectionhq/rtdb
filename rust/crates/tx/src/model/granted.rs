@@ -1,6 +1,7 @@
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{TimedCut, Version};
+use rtdb_value::timestamp::Timestamp;
 
 use crate::system_time::{TimeRefusal, TimeReq, assign};
 
@@ -441,7 +442,7 @@ impl RecordOrder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::Cut;
+    use rtdb_storage_encoding::coord::Cut;
 
     fn at(position: u64, time: i64) -> TimedCut {
         TimedCut { basis: Cut::new([2; 16], position), system_time: Timestamp(time) }

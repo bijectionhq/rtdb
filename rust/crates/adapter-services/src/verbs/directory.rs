@@ -16,7 +16,7 @@ use crate::protocol::{
     status::{internal_status, limit_exceeded_status},
 };
 use crate::protocol::fields::*;
-use rtdb_value::counter::follows;
+use rtdb_storage_encoding::counter::follows;
 use rtdb_wire::told::cut::Named;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -75,7 +75,7 @@ pub(super) async fn release_scope(
     match reply.outcome.as_ref().ok_or_else(invalid)? {
         Outcome::Refusal(_) => Ok(UnaryAnswer::refused(reply)),
         Outcome::Scope(scope) => {
-            let database = rtdb_value::coord::DatabaseId::from_slice(&reply.database_id).ok_or_else(invalid)?;
+            let database = rtdb_storage_encoding::coord::DatabaseId::from_slice(&reply.database_id).ok_or_else(invalid)?;
             match backend.release_scope(database, scope).await {
                 Ok(()) => Ok(UnaryAnswer::cleared(Cleared::unerasable(reply, NoErasable::Directory))),
                 Err(reason) => Ok(UnaryAnswer::refused(refused_scope(reply.database_id, verb, reason))),
@@ -224,7 +224,7 @@ pub(crate) fn indexed_sealed_change_page<'a>(
 
 /// The birth record of a history that a fork inherited proves the cut of the new registry alone.
 fn inherited_registry(
-    terminal: &proto::SealedChangesRegistryChanged, birth: &proto::ReadCutEvidence, cut: &proto::Cut, database: rtdb_value::coord::DatabaseId,
+    terminal: &proto::SealedChangesRegistryChanged, birth: &proto::ReadCutEvidence, cut: &proto::Cut, database: rtdb_storage_encoding::coord::DatabaseId,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid sealed registry change");
     if terminal.sealed.is_some() || terminal.frame.is_some() { return Err(invalid()); }

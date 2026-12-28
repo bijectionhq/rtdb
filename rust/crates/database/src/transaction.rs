@@ -95,7 +95,7 @@ impl OrderedTransaction {
     pub fn anchor(&self) -> Option<&Anchor> { self.anchor.as_ref() }
 
     /// The fingerprint that a ledger keeps of this request at `place`.
-    pub fn recorded_fingerprint(&self, place: rtdb_value::id::Place) -> Result<[u8; 32]> { self.request.recorded_fingerprint(place) }
+    pub fn recorded_fingerprint(&self, place: rtdb_storage_encoding::id::Place) -> Result<[u8; 32]> { self.request.recorded_fingerprint(place) }
 
     /// The request anchored at the place its client's anchor names in a lineage keyed by `keys` (SHARD-v1 §11 F8).
     /// A request whose client named no anchor keeps the anchor it holds, `Home` unless it was built anchored.
@@ -125,8 +125,8 @@ impl OrderedTransaction {
 
 /// The place that `anchor` names in a lineage keyed by `keys`: the place that every row placed under its group with its
 /// locality value takes.
-pub(crate) fn place_of(anchor: &Anchor, keys: &rtdb_keys::lineage::LineageKeys) -> rtdb_value::id::Place {
-    rtdb_value::id::Place::At(keys.place(&anchor.group, &anchor.locality))
+pub(crate) fn place_of(anchor: &Anchor, keys: &rtdb_keys::lineage::LineageKeys) -> rtdb_storage_encoding::id::Place {
+    rtdb_storage_encoding::id::Place::At(keys.place(&anchor.group, &anchor.locality))
 }
 
 fn restricted_decision() -> Anomaly {
@@ -136,11 +136,11 @@ fn restricted_decision() -> Anomaly {
 /// Typed catalog and row effects materialized against one admitted read and ready for writer submission, with the place
 /// their request is anchored at: `Home` at one shard, and across shards a place of the shard they resolved on, which
 /// routes the request to it (SHARD-v1 §3).
-pub struct ResolvedEffects(Vec<CatalogEffect>, Vec<RowEffect>, rtdb_value::id::Place);
+pub struct ResolvedEffects(Vec<CatalogEffect>, Vec<RowEffect>, rtdb_storage_encoding::id::Place);
 
 impl From<(Vec<CatalogEffect>, Vec<RowEffect>)> for ResolvedEffects {
     fn from((catalog_effects, row_effects): (Vec<CatalogEffect>, Vec<RowEffect>)) -> Self {
-        Self(catalog_effects, row_effects, rtdb_value::id::Place::Home)
+        Self(catalog_effects, row_effects, rtdb_storage_encoding::id::Place::Home)
     }
 }
 
@@ -153,12 +153,12 @@ impl ResolvedEffects {
 
     /// These effects anchored at `anchor`, a place of the shard they resolved on (SHARD-v1 §3).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn anchored_at(self, anchor: rtdb_value::id::Place) -> Self {
+    pub fn anchored_at(self, anchor: rtdb_storage_encoding::id::Place) -> Self {
         Self(self.0, self.1, anchor)
     }
 
     /// The place their request is anchored at, where its receipt lives (SHARD-v1 §7).
-    pub fn anchor(&self) -> rtdb_value::id::Place {
+    pub fn anchor(&self) -> rtdb_storage_encoding::id::Place {
         self.2
     }
 
@@ -186,7 +186,8 @@ impl ResolvedEffects {
 #[test]
 fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
     use rtdb_tx_contract::transaction_api::request as wire;
-    use rtdb_value::id::{EntityId, Place};
+    use rtdb_storage_encoding::id::Place;
+    use rtdb_value::id::EntityId;
 
     let memory = MemoryBudget::new(1 << 20);
     let request = |anchor| wire::ClientWrite {
@@ -200,7 +201,7 @@ fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
     assert!(anchored.encode_peer().is_err(), "an unplaced anchor does not travel");
     let placed = anchored.anchored(&keys);
     assert_eq!(placed.anchor, Place::At(keys.place("", &EntityId::String("acme".into()))));
-    assert_eq!(placed.anchor, keys.place_of(&rtdb_value::id::PlacementClass::PartitionBy { column: "customer".into() }, &EntityId::String("acme".into())),
+    assert_eq!(placed.anchor, keys.place_of(&rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: "customer".into() }, &EntityId::String("acme".into())),
         "the anchor names the place of the rows its locality value places");
 
     let grouped = wire::Anchor { group: "accounts".into(), ..anchor };

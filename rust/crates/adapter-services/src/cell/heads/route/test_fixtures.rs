@@ -16,7 +16,8 @@ use rtdb_fold_persisted::durable_roots::{ColdImage, put_birth_root};
 use rtdb_log::{PoolLog, database_scope::CellWriteFence, log_address, scoped_head::ScopedHeadRegisters, writer_seal::WriterSeal};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::{capability::{PoolSigner as TestPoolSigner, SignerCustody}, rights::{Right, RightSet}};
-use rtdb_value::{coord::DatabaseId, error::Result};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

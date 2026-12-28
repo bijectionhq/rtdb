@@ -6,14 +6,8 @@ use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_index::{derive::sliced_entry_key, section::{IndexRead, ScanDirection, SignedEntry}};
 use rtdb_plan::{AccessClaim, BinaryOp, CandidateIids, ClaimContext, ClaimShape, Expr, Fixed, ParameterIndex, SortExpr};
 use rtdb_plan::index_read::{HeldSections, IndexAnswer, OrderedEntry, PartitionReadContext, ReadCharge};
-use rtdb_value::{
-    error::{Anomaly, Result},
-    id::Iid,
-    index_key::{KeyRange, split_ordered_place},
-    order::{Direction, OrderBound, OwnedOrderKey},
-    time::TemporalBounds,
-    value::Value,
-};
+use rtdb_storage_encoding::{id::Iid, index_key::{KeyRange, split_ordered_component}, order::OrderBound};
+use rtdb_value::{error::{Anomaly, Result}, order::{Direction, OwnedOrderKey}, time::TemporalBounds, value::Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod common_step;
@@ -159,7 +153,7 @@ where
 
 /// The body of a signed SQL posting past its logical place and before its valid-time slice.
 pub(crate) fn posting_key(entry: &SignedEntry) -> Result<&[u8]> {
-    sliced_entry_key(&entry.key).and_then(split_ordered_place).map(|(_, key)| key)
+    sliced_entry_key(&entry.key).and_then(split_ordered_component).map(|(_, key)| key)
         .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL section key"))
 }
 

@@ -70,7 +70,7 @@ async fn suspension_fixture(log: &DatabaseLog, key: &[u8]) -> (Versioned<Head>, 
     let scope = ScopeRef { database_id: Db(log.database()), writer_epoch: observed.writer_epoch.0 };
     let fence = recorded_cut(&observed);
     let cut = SuspensionCut {
-        head_position: fence.position, cut_version: rtdb_value::coord::Version(fence.position), head_version: observed.head.version.0 + 1,
+        head_position: fence.position, cut_version: rtdb_storage_encoding::coord::Version(fence.position), head_version: observed.head.version.0 + 1,
         time_micros: fence.time_micros, frame_digest: observed.cut.frame_digest,
     };
     let standing = Standing::read_live(log, &observed.head).await.unwrap().suspend_at(
@@ -437,10 +437,10 @@ async fn table_totals_and_suspension_identity_are_preserved_across_a_pool_move()
     }
     #[async_trait::async_trait]
     impl WriterDatabases for TestDatabases {
-        async fn writer_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
+        async fn writer_database(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
             self.opener.writer_database(db.uuid()).await
         }
-        async fn reader_database(&self, db: rtdb_value::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
+        async fn reader_database(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> Result<rtdb_writer::WriterHandle> {
             self.opener.reader_database(db.uuid()).await
         }
         fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
@@ -672,8 +672,8 @@ async fn parent_erase_masking_a_suspended_child_advances_version_and_census_give
         child,
         1,
         rtdb_writer::SeatGrant::from_admission(WriterAdmission::Suspended {
-            scope, retired_through: 0, fence: Some(rtdb_value::coord::SuspensionFence {
-                at: rtdb_value::coord::Lsn(fence.position), version: rtdb_value::coord::Version(fence.position), time_micros: fence.time_micros,
+            scope, retired_through: 0, fence: Some(rtdb_storage_encoding::coord::SuspensionFence {
+                at: rtdb_storage_encoding::coord::Lsn(fence.position), version: rtdb_storage_encoding::coord::Version(fence.position), time_micros: fence.time_micros,
             }),
         }),
     ).await;

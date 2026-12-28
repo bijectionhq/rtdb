@@ -12,7 +12,7 @@ mod tenant;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 use crate::memory::MemoryBudget;
 use shares::MemoryShares;

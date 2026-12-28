@@ -19,7 +19,7 @@ use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::serving::Attachment;
 use rtdb_typed_engine::changes::Reach;
 use rtdb_session::ServingScope;
-use rtdb_value::coord::{Cut as Basis, TimedCut as Cut, Version};
+use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut as Cut, Version};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, Result};
 use rtdb_value::id::TableRef;
 use rtdb_value::timestamp::Timestamp;
@@ -434,7 +434,7 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
     transaction.key = rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![5; 16]).unwrap();
     transaction.requires.truncate(1);
     let query = driver.query();
-    let next_visible = rtdb_value::coord::Cut::new(receipt.basis.database_id(), 2);
+    let next_visible = rtdb_storage_encoding::coord::Cut::new(receipt.basis.database_id(), 2);
     let mut waiting = Box::pin(query.query_scoped(ReadSelector::at_least(next_visible), None, Timestamp(11), &scope, &cancel));
     assert!(tokio::time::timeout(Duration::from_millis(20), &mut waiting).await.is_err());
 
@@ -673,7 +673,7 @@ async fn a_forks_record_of_its_parents_erase_ends_the_feed_of_a_reader_of_a_labe
 async fn an_anchored_write_has_its_receipt_at_its_anchor_and_at_no_other_place() {
     use rtdb_database::transaction::OrderedTransaction;
     use rtdb_tx_contract::transaction_api::request::Anchor;
-    use rtdb_value::id::Place;
+    use rtdb_storage_encoding::id::Place;
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
@@ -874,7 +874,7 @@ async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
 
     let opened = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
-    let page = rtdb_value::coord::PageToken {
+    let page = rtdb_storage_encoding::coord::PageToken {
         basis: opened.cut().basis, clock: first.system_time, offset: 1, request: [7; 32], erasure: opened.erasure_fingerprint(),
         sent: [0; 32],
     };
@@ -1381,7 +1381,7 @@ async fn a_read_of_a_transactions_own_writes_is_held_to_the_in_flight_bound_of_t
     writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
     let opened = writer.query().write_read(&cancellation).await.unwrap();
     let predecessor = opened.tx_basis().unwrap();
-    let own = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
+    let own = rtdb_storage_encoding::position::TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
     let basis = InflightBasis::of(&fixtures::fold::with_own_writes(opened.engine_read(), own, &cell.memory));
 
     cell.pass_writes();
@@ -2039,7 +2039,7 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_typed_model::submit::Mutati
 fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed_model::submit::Mutation>) -> rtdb_typed_model::submit::Submit {
     rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(database_id)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
         guards: vec![],
         ops,
@@ -2160,7 +2160,7 @@ async fn a_typed_read_is_served_from_a_placed_database_without_a_sql_session() {
 #[tokio::test]
 async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
     use rtdb_typed_model::{filter::Keyset, model::Value, query::{Projection, Shape}, read::AccessPath};
-    use rtdb_value::place::row_key;
+    use rtdb_storage_encoding::row_key::row_key;
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(1);
@@ -3045,7 +3045,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
             seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
             match resume {
                 Some(resume) => {
-                    assert_eq!(resume.0.last(), seen.last().map(|id| rtdb_typed_model::model::Value::Binary(rtdb_value::place::row_key(b"public", id))).as_ref(),
+                    assert_eq!(resume.0.last(), seen.last().map(|id| rtdb_typed_model::model::Value::Binary(rtdb_storage_encoding::row_key::row_key(b"public", id))).as_ref(),
                         "a page resumes after its last row");
                     after = Some(resume);
                 }
@@ -3907,7 +3907,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
 async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_typed_model::{query::{Answer, Shape}, submit::{EraseUnits, Evidence, Mutation}};
-    use rtdb_value::key_id::KeyId;
+    use rtdb_storage_encoding::key_id::KeyId;
 
     const NAME: &[u8] = b"ann.example@mail.example";
     const KEY_PREFIX: &[u8] = b"the place of one person";
@@ -4397,7 +4397,7 @@ async fn an_adapter_read_reports_only_the_recorded_time_across_restore_and_reope
 async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact;
     use rtdb_typed_model::submit::Evidence;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -4610,7 +4610,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
         model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value},
         query::{Answer, Projection, Query, Shape}, submit::{EraseUnits, Evidence, Instant, Mutation, Term},
     };
-    use {rtdb_domain::scope::ScopeFilter, rtdb_value::key_id::KeyId};
+    use {rtdb_domain::scope::ScopeFilter, rtdb_storage_encoding::key_id::KeyId};
 
     let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
@@ -5201,7 +5201,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     let child = Seat::new(child);
     let driver = HostedDatabase::new(Arc::clone(child.handle()), Arc::clone(&cell.memory));
     let table = notes().table_ref();
-    let key = rtdb_value::place::row_key(b"public", b"erased");
+    let key = rtdb_storage_encoding::row_key::row_key(b"public", b"erased");
     let end = [key.as_slice(), &[0u8]].concat();
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
         columns: None, table, ranges: vec![(key.clone(), Some(end.clone()))], after: written.basis.position(), after_event: None, pinned_rows: Default::default(), scan_events: None,
@@ -5245,7 +5245,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
         panic!("no restore lies under the cursor")
     };
     assert_eq!(through, second.basis.position());
-    let key = rtdb_value::place::row_key(b"public", b"k");
+    let key = rtdb_storage_encoding::row_key::row_key(b"public", b"k");
     let texts = touches.iter().map(|touch| match &touch.change {
         AdapterChange::Put { cells, .. } => (touch.at, touch.key.clone(), cells.get("text").cloned()),
         other => panic!("only puts: {other:?}"),
@@ -5328,7 +5328,7 @@ async fn a_feed_tells_the_same_over_rows_that_a_restore_a_birth_or_a_drop_hid() 
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event,
         pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
     };
-    let place = || vec![rtdb_value::place::place_key_range(b"public").unwrap()];
+    let place = || vec![rtdb_storage_encoding::row_key::row_prefix_range(b"public").unwrap()];
     let page = async |database: &HostedDatabase, after, after_event| {
         let mut pages = Vec::new();
         for ranges in [Vec::new(), place()] {
@@ -5342,7 +5342,7 @@ async fn a_feed_tells_the_same_over_rows_that_a_restore_a_birth_or_a_drop_hid() 
         assert_eq!(pages, [of_place.clone()], "the table and its only place");
         of_place
     };
-    let key = |id: &[u8]| rtdb_value::place::row_key(b"public", id);
+    let key = |id: &[u8]| rtdb_storage_encoding::row_key::row_key(b"public", id);
     let sorted = |mut page: (u64, Vec<(u64, Vec<u8>)>)| { page.1.sort(); page };
 
     let own = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
@@ -5411,7 +5411,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
         pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
     };
-    let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
+    let place = |place: &[u8]| vec![rtdb_storage_encoding::row_key::row_prefix_range(place).unwrap()];
     let cap = first.basis.position();
     let mut markers = Vec::new();
     for _ in 0..2 {
@@ -5483,7 +5483,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
         columns: None, table: notes().table_ref(), ranges, after, through: None, after_event: None,
         pinned_rows: Default::default(), scan_events: None, scope: rtdb_domain::scope::ScopeFilter::Unrestricted,
     };
-    let place = |place: &[u8]| vec![rtdb_value::place::place_key_range(place).unwrap()];
+    let place = |place: &[u8]| vec![rtdb_storage_encoding::row_key::row_prefix_range(place).unwrap()];
     let cap = first.basis.position();
     for ranges in [Vec::new(), place(b"public"), place(b"other")] {
         let answer = driver.adapter_changes(request(cap, ranges), &cancel).await.unwrap();
@@ -5822,7 +5822,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
         columns: None, table: notes().table_ref(), ranges, after: defined, through: Some(written), after_event: None,
         pinned_rows: Default::default(), scan_events: None, scope,
     }, &cancel).await.unwrap();
-    let other = vec![rtdb_value::place::place_key_range(b"other").unwrap()];
+    let other = vec![rtdb_storage_encoding::row_key::row_prefix_range(b"other").unwrap()];
     let AdapterChanges::Touches { touches, .. } = part(rtdb_domain::scope::ScopeFilter::Unrestricted, other).await
         else { panic!("the page ends before the erase") };
     assert!(!touches.is_empty() && touches.iter().all(|touch| touch.key.is_empty() && touch.change == AdapterChange::ErasedSample));
@@ -5881,7 +5881,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
     };
     assert_eq!(
         touches.iter().map(|touch| (touch.at, touch.key.clone(), matches!(touch.change, AdapterChange::Put { .. }))).collect::<Vec<_>>(),
-        vec![(kept_put, rtdb_value::place::row_key(b"public", b"kept"), true)],
+        vec![(kept_put, rtdb_storage_encoding::row_key::row_key(b"public", b"kept"), true)],
     );
 
     let AdapterChanges::Touches { touches, .. } =
@@ -6190,7 +6190,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
 async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_table_feed() {
     use rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, PlaceRows, read_adapter_changes};
     use rtdb_typed_model::{filter::{Column, Filter}, submit::{EraseUnits, Mutation}};
-    use {rtdb_domain::scope::ScopeFilter, rtdb_value::{place::{place_key_range, row_key}, value::Value}};
+    use {rtdb_domain::scope::ScopeFilter, rtdb_storage_encoding::row_key::{row_prefix_range, row_key}, rtdb_value::value::Value};
 
     let at_place = |place: &[u8], id: &[u8], text: Option<&str>| match note_write(id, text) {
         Mutation::Put { table, mut row } => { row.place = place.to_vec(); Mutation::Put { table, row } }
@@ -6229,7 +6229,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     let seat = Seat::new(writer);
     let files = seat.handle().files();
     let site = AdapterChangesRequest {
-        columns: None, table: notes().table_ref(), ranges: vec![place_key_range(b"site").unwrap()], after: start,
+        columns: None, table: notes().table_ref(), ranges: vec![row_prefix_range(b"site").unwrap()], after: start,
         after_event: None, pinned_rows: Default::default(), scan_events: None, through: None, scope: ScopeFilter::Unrestricted,
     };
     let page = async |request: &AdapterChangesRequest| {
@@ -6347,7 +6347,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     let [redacted] = touches.as_slice() else { panic!("preserved event slot") };
     assert_eq!(redacted.at, private);
     assert_eq!(redacted.event_key, event_key);
-    assert_eq!(redacted.key, rtdb_value::place::row_key(b"public", b"one"));
+    assert_eq!(redacted.key, rtdb_storage_encoding::row_key::row_key(b"public", b"one"));
     assert_eq!(redacted.change, AdapterChange::ErasedImage);
     assert!(redacted.visible && redacted.before.is_empty());
 
@@ -6358,8 +6358,8 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     let [first, second, survivor] = touches.as_slice() else { panic!("expected two erases and a survivor: {touches:?}") };
     assert!(touches.iter().all(|touch| touch.at == erased && touch.visible && touch.before.is_empty()));
     assert!(first.event_key < second.event_key && second.event_key < survivor.event_key);
-    let key = rtdb_value::place::row_key(b"public", b"one");
-    let masked_key = rtdb_value::place::row_key(b"public", b"masked-head");
+    let key = rtdb_storage_encoding::row_key::row_key(b"public", b"one");
+    let masked_key = rtdb_storage_encoding::row_key::row_key(b"public", b"masked-head");
     assert_eq!(BTreeSet::from([&first.key, &second.key]), BTreeSet::from([&key, &masked_key]));
     for touch in [first, second] {
         let end = [touch.key.as_slice(), &[0u8]].concat();
@@ -6628,7 +6628,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
         columns: None, table: table.table_ref(), ranges: Vec::new(), after: cuts[0].0, through: None, after_event: None, pinned_rows: Default::default(), scan_events: None, scope: scope.clone(),
     }, &cancellation).await.unwrap() else { panic!("durable changes") };
     let durable = touches.iter().map(|touch| touch.at).collect::<BTreeSet<_>>();
-    let start = ChangeCursor::Commit(rtdb_value::coord::Version(cuts[0].1));
+    let start = ChangeCursor::Commit(rtdb_storage_encoding::coord::Version(cuts[0].1));
     let Changes::Page { groups, .. } = memory.changes(start, None, ChangeLimits::default(), &selection, &scope).unwrap()
         else { panic!("embedded changes") };
     let updated = &groups[1].events[0].change;
@@ -6840,7 +6840,7 @@ async fn a_window_of_the_typed_feeds_names_a_write_into_the_past_that_was_archiv
         put.valid_from = Some(Instant::At(DAY));
         put.valid_to = Some(Instant::At(2 * DAY));
         let written = submit_typed!(&writer, epoch, retry, vec![past]).basis.position();
-        backfilled.push((written, rtdb_value::place::row_key(b"public", &row)));
+        backfilled.push((written, rtdb_storage_encoding::row_key::row_key(b"public", &row)));
         writer.flush().await.unwrap();
     }
     assert!(compact_and_offload(&cell, &writer, id).await > 0, "a run of the past is archived");
@@ -6857,7 +6857,7 @@ async fn a_window_of_the_typed_feeds_names_a_write_into_the_past_that_was_archiv
     let files = database.files();
     let complete = head.cut().basis.position();
     let driver = HostedDatabase::new(database, Arc::clone(&cell.memory));
-    let place = rtdb_value::place::place_key_range(b"public").unwrap();
+    let place = rtdb_storage_encoding::row_key::row_prefix_range(b"public").unwrap();
     for (at, key) in archived {
         for ranges in [vec![], vec![place.clone()]] {
             let request = AdapterChangesRequest {

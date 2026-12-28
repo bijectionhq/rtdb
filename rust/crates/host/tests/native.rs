@@ -19,7 +19,8 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_columnar::documents::Documents;
 use rtdb_tx_contract::values::{SqlArguments, TxOp};
-use rtdb_value::{id::{EntityId, TableRef}, error::Result, timestamp::Timestamp, position::{TxBasis, TxId}, value::Value};
+use rtdb_storage_encoding::position::{TxBasis, TxId};
+use rtdb_value::{id::{EntityId, TableRef}, error::Result, timestamp::Timestamp, value::Value};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -941,7 +942,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants_in_conte
     let node = &placed.node;
     let cancellation = CancellationToken::new();
     let basis_at = |micros: i64| QueryBasis {
-        snapshot: rtdb_value::position::TimeBasis { databases: BTreeMap::from([("rtdb".into(), vec![Some(rtdb_value::instant_text::Instant::from(Timestamp(micros)))])]) },
+        snapshot: rtdb_storage_encoding::position::TimeBasis { databases: BTreeMap::from([("rtdb".into(), vec![Some(rtdb_value::instant_text::Instant::from(Timestamp(micros)))])]) },
         capture: None,
         resume_token: None,
         await_floor: None,

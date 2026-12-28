@@ -1607,7 +1607,7 @@ fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
         let catalog = native.catalog();
         session.region.run(move || async move {
             let mut session = session_handle.session().await?;
-            let future = rtdb_wire::basis::encode_tx_basis(&rtdb_value::position::TxBasis { databases: std::collections::BTreeMap::from([(catalog, vec![rtdb_value::position::TxId(i64::MAX)])]) });
+            let future = rtdb_wire::basis::encode_tx_basis(&rtdb_storage_encoding::position::TxBasis { databases: std::collections::BTreeMap::from([(catalog, vec![rtdb_storage_encoding::position::TxId(i64::MAX)])]) });
             session.state_mut().set_await_token(Some(future))
         }).unwrap();
     }

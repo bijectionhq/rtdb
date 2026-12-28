@@ -15,7 +15,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::maintenance::due_store::DueStore;
 use rtdb_store::register::{Cell, Pool};
 use rtdb_trust::rights::{Right, RightSet};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use uuid::Uuid;
 
 #[tokio::test]
@@ -283,8 +283,8 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     }
     let first_fields = RestoredControlFields {
         marker_position: Lsn(5),
-        marker_version: rtdb_value::coord::Version(5),
-        cap_position: rtdb_value::coord::Version(2),
+        marker_version: rtdb_storage_encoding::coord::Version(5),
+        cap_position: rtdb_storage_encoding::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(502),
@@ -359,10 +359,10 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     writer.send(Lsn(6), vec![evidence_record(writer.segment().id, &6_u64.to_be_bytes())]).unwrap().await.unwrap();
     let second_fields = RestoredControlFields {
         marker_position: Lsn(7),
-        marker_version: rtdb_value::coord::Version(7),
-        cap_position: rtdb_value::coord::Version(1),
+        marker_version: rtdb_storage_encoding::coord::Version(7),
+        cap_position: rtdb_storage_encoding::coord::Version(1),
         cap_time_micros: Some(1),
-        previous_marker: Some(rtdb_value::coord::Version(5)),
+        previous_marker: Some(rtdb_storage_encoding::coord::Version(5)),
         restore_time_micros: Some(505),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id,
@@ -428,8 +428,8 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let first_record_salt = [0xc1; 32];
     let first_fields = RestoredControlFields {
         marker_position: Lsn(4),
-        marker_version: rtdb_value::coord::Version(4),
-        cap_position: rtdb_value::coord::Version(2),
+        marker_version: rtdb_storage_encoding::coord::Version(4),
+        cap_position: rtdb_storage_encoding::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(502),
@@ -447,10 +447,10 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let second_record_salt = [0xc2; 32];
     let second_fields = RestoredControlFields {
         marker_position: Lsn(7),
-        marker_version: rtdb_value::coord::Version(7),
-        cap_position: rtdb_value::coord::Version(1),
+        marker_version: rtdb_storage_encoding::coord::Version(7),
+        cap_position: rtdb_storage_encoding::coord::Version(1),
         cap_time_micros: Some(1),
-        previous_marker: Some(rtdb_value::coord::Version(4)),
+        previous_marker: Some(rtdb_storage_encoding::coord::Version(4)),
         restore_time_micros: Some(505),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id,
@@ -662,8 +662,8 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     }
     let first_fields = RestoredControlFields {
         marker_position: Lsn(4),
-        marker_version: rtdb_value::coord::Version(5),
-        cap_position: rtdb_value::coord::Version(4),
+        marker_version: rtdb_storage_encoding::coord::Version(5),
+        cap_position: rtdb_storage_encoding::coord::Version(4),
         cap_time_micros: Some(4),
         previous_marker: None,
         restore_time_micros: Some(504),
@@ -676,10 +676,10 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     }
     let second_fields = RestoredControlFields {
         marker_position: Lsn(7),
-        marker_version: rtdb_value::coord::Version(8),
-        cap_position: rtdb_value::coord::Version(1),
+        marker_version: rtdb_storage_encoding::coord::Version(8),
+        cap_position: rtdb_storage_encoding::coord::Version(1),
         cap_time_micros: Some(1),
-        previous_marker: Some(rtdb_value::coord::Version(5)),
+        previous_marker: Some(rtdb_storage_encoding::coord::Version(5)),
         restore_time_micros: Some(505),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id, second_fields, [0xd2; 32], b"second");

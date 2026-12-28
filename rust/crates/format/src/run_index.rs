@@ -2,7 +2,8 @@ use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN, frame_digest};
-use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::{
     iid_block,

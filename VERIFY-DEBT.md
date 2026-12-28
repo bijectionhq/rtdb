@@ -12252,3 +12252,13 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `dev/check-static.sh`, `dev/lint-vocabulary.sh` and the proof, codegen, lint and crate checks from `python3 verification/verify_queue.py --since 45d1a7b17c9f7911b02251c0947cadb7bd6c8831 --emit-commands`.
     Qualify binary seek coverage, scoped authority, wide-read admission, witness invalidation, duplicate delivery, empty prefix refusal, and the change_reach, told and posting proofs.
     Source inspection only.
+
+- `refactor(value): split internal storage encoding from wire values (unverified)` (Wave 30, cut 89).
+  - [ ] Reconcile the hand-edited workspace lock and downstream locks, then run `cargo metadata --locked --format-version 1` and `cargo check --locked --all-targets -p rtdb-storage-encoding -p rtdb-value -p rtdb-client-api -p rtdb-typed-model -p rtdb-embedded`.
+    Rebuild the generated schema constants with `cargo build --locked -p rtdb-history -p rtdb-fold-persisted` and compare persisted identities and generated clients with the current contracts.
+  - [ ] Run `cargo test --locked -p rtdb-value`, `cargo test --locked -p rtdb-value --features arrow`, `cargo test --locked -p rtdb-storage-encoding`, `cargo test --locked -p rtdb-storage-encoding --features arrow`, `cargo test --locked -p rtdb-typed-model primary_key`, `cargo test --locked -p rtdb-typed-engine seek` and `cargo test --locked -p rtdb-host engine_equivalence`.
+    Qualify the other changed consumers and Bijection's public client and value imports at the landed revision, including row prefix ranges, cursor ties, page layout, exact aggregates, sketch registers, answer limits and malformed records.
+  - [ ] Run `python3 -I -B tools/crate-graph/ideal.py --self-test`, `python3 -I -B tools/crate-graph/ideal.py --check`, `python3 -I -B tools/crate-graph/tools/test_persisted.py`, `dev/check-static.sh`, `dev/lint-vocabulary.sh` and `cargo clippy --locked -p rtdb-storage-encoding -p rtdb-value --all-targets --features arrow`.
+  - [ ] Retarget the out-of-scope verification mounts, controls, inventory paths and release reliance records from the old value sources, including the removed selector and the separated scalar and storage proofs.
+    Run `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/rtdb/census.py`, `python3 verification/rtdb/shell_gate.py` and the affected crate, Verus, Lean, Link and TLA+ work from `python3 verification/verify_queue.py --since e18a6e43fead2567ae0015d6da6f6ea51c5fb989 --emit-commands`.
+    Implementation and source review only. No build, test, typecheck, lint, code generation, benchmark or proof was run.

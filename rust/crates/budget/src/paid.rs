@@ -2,7 +2,7 @@
 //!
 //! An entry goes in only where its place is paid for: the claim comes first, in steps, and an entry that finds a paid place
 //! asks no budget. No method inserts and claims later. What a claim pays for is the stated bound of the container's kind
-//! ([`rtdb_value::container_bytes`]), and the reservation covers it for every number of entries the container has had
+//! ([`rtdb_storage_encoding::container_bytes`]), and the reservation covers it for every number of entries the container has had
 //! (`memory::room`, `verification/verus/memory_reservation`). An entry that owns memory elsewhere carries the reservation
 //! for that itself. Dropping the container frees its memory first and gives the bytes back then.
 

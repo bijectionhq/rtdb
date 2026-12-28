@@ -1,6 +1,6 @@
 use rtdb_catalog::proto::publication;
-use rtdb_value::object::PhysicalObjectName;
-use rtdb_value::page_layout::Paging;
+use rtdb_storage_encoding::object::PhysicalObjectName;
+use rtdb_storage_encoding::page_layout::Paging;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_scratch::ScratchFile;

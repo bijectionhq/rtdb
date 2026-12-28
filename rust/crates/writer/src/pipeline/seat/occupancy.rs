@@ -3,7 +3,7 @@
 //! The residency verdicts over the writer seat's occupancy, and the epochs it served, checked by Verus (area
 //! `retained_watch_ack`).
 
-use rtdb_value::coord::WriterEpoch;
+use rtdb_storage_encoding::coord::WriterEpoch;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

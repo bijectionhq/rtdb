@@ -13,7 +13,7 @@ use prost::Message as _;
 use rtdb_typed_model::fence::{FenceActor, FenceLineageName};
 use rtdb_typed_model::judge::BatchOutcome;
 use rtdb_typed_model::submit::{Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
-use {rtdb_value::{error::Result, hash::Digest, id::Place}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::{hash::Digest, id::Place}, rtdb_value::error::Result, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
 use super::kept_arm::{self, Answered, SubmissionKind};
@@ -354,7 +354,7 @@ mod tests {
     use super::*;
     use crate::model::Effects;
     use rtdb_typed_model::{model::TableName, submit::{Guard, GlobalRef}};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     fn holds(bytes: &[u8], content: &str) -> bool { bytes.windows(content.len()).any(|window| window == content.as_bytes()) }
 

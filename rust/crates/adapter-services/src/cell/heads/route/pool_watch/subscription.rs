@@ -12,7 +12,7 @@ use super::head_reads::HeadRead;
 use bijection_effects::Tick;
 use rtdb_cell::head_access::CommittedEnd;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WatchedHead, subscription_event::Event};
 

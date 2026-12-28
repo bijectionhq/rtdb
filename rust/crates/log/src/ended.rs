@@ -356,7 +356,7 @@ pub(crate) mod fixtures {
 mod tests {
     use bytes::Bytes;
     use rtdb_store::register::{CasOutcome, Expected};
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
     use crate::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions};
 
     use super::fixtures::{annex, closed, closed_at, closed_cause, cut, head, lost, open, sealed};

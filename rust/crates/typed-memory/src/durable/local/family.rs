@@ -13,7 +13,7 @@ use manifest::Image;
 use rtdb_crypto::symmetric::hkdf_sha256;
 
 use rtdb_typed_model::{purge::ErasureState, submit::Submit};
-use {rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
+use {rtdb_storage_encoding::{coord::{TimedCut, Version}, format_tag, hash::Digest}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 
 use super::invalid;
 use rtdb_journal::{CommitError, Expectation, JournalDirectory, Settlement};

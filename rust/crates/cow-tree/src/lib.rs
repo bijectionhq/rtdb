@@ -20,7 +20,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_value::{index_key::prefix_range, object::PhysicalObjectName};
+use rtdb_storage_encoding::{index_key::prefix_range, object::PhysicalObjectName};
 use crate::cow_page::{
     BranchRows, DecodedPage, Edge, LeafRows, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, encode,
@@ -60,7 +60,7 @@ pub trait AllocatedPageStore: PageReader {
 pub trait StagedPageStore: AllocatedPageStore {
     /// Records the units protected by a staged body's key before writing its immutable page.
     async fn put_staged_payload(
-        &self, page: PageDescriptor, bytes: Bytes, units: &rtdb_value::key_id::ProtectedUnits,
+        &self, page: PageDescriptor, bytes: Bytes, units: &rtdb_storage_encoding::key_id::ProtectedUnits,
     ) -> Result<PhysicalObjectName>;
 }
 
@@ -938,7 +938,7 @@ impl AllocatedPageStore for PackedPageStore {
 #[async_trait::async_trait]
 impl StagedPageStore for PackedPageStore {
     async fn put_staged_payload(
-        &self, page: PageDescriptor, bytes: Bytes, _units: &rtdb_value::key_id::ProtectedUnits,
+        &self, page: PageDescriptor, bytes: Bytes, _units: &rtdb_storage_encoding::key_id::ProtectedUnits,
     ) -> Result<PhysicalObjectName> {
         self.put_allocated(page, bytes).await
     }

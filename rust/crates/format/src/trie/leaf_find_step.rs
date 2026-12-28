@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::algebra::cut;
+use rtdb_storage_encoding::algebra::cut;
 
 use super::leaf_merge_step::compare_row_keys;
 use super::leaf_sort_step::{self, KeyedRow};

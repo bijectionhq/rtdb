@@ -15,6 +15,7 @@ rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-typed-model.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 

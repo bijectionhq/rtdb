@@ -12,7 +12,8 @@ use rtdb_index::{
     router::CommittedRouter,
     section::{SectionKey, Sign, SignedEntry},
 };
-use rtdb_value::{error::Result, index_key::{FieldValue, KeyRange, OrderedField, ordered_place, prefix_range, retained_field, split_ordered_field, split_retained_field}};
+use rtdb_storage_encoding::index_key::{FieldValue, KeyRange, OrderedField, ordered_component, prefix_range, retained_field, split_ordered_field, split_retained_field};
+use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
 use crate::model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, Row, StagedIndex, TableDef, Value};
@@ -247,7 +248,7 @@ pub fn kept_group(defined: &Defined, projection: &Projection, row: &dyn RowImage
     let carry = checked.contribution(row).ok_or_else(invalid)?;
     if projection_step::omit_group(
         carry.summary().sums.len(),
-        rtdb_value::index_key::split_ordered_place(carry.group()).is_some_and(|(_, fields)| fields.is_empty()),
+        rtdb_storage_encoding::index_key::split_ordered_component(carry.group()).is_some_and(|(_, fields)| fields.is_empty()),
     ) {
         return Ok(None);
     }
@@ -261,7 +262,7 @@ pub fn section_key(def: &TableDef, name: &str, generation: u64) -> Option<Sectio
 
 /// The address range of a Total group in both signed sections and the durable residue ledger.
 pub fn total_group_range(place: &[u8], group: &[Value]) -> Option<KeyRange> {
-    let mut key = ordered_place(place);
+    let mut key = ordered_component(place);
     for value in group {
         if !retained_field(&value.field(), &mut key) { return None; }
     }
@@ -399,7 +400,7 @@ pub fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter, now_
 
 /// Seed a live summary's clock with one visible slice from its captured cut.
 pub fn summary_slice(
-    target: &IndexTarget<'_, ColumnDef>, row: Row, version: VersionId, cut: rtdb_value::coord::TimedCut, entries: &mut Vec<SignedEntry>,
+    target: &IndexTarget<'_, ColumnDef>, row: Row, version: VersionId, cut: rtdb_storage_encoding::coord::TimedCut, entries: &mut Vec<SignedEntry>,
 ) {
     let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
     let time = cut.system_time.0;
@@ -560,7 +561,7 @@ mod tests {
         let nan = f64::from_bits(0xfff0_0000_0000_0001);
         let group = [Value::Float64(F64(nan))];
         let (key, _) = total_group_range(b"home", &group).unwrap();
-        let (_, encoded) = rtdb_value::index_key::split_ordered_place(&key).unwrap();
+        let (_, encoded) = rtdb_storage_encoding::index_key::split_ordered_component(&key).unwrap();
         assert_eq!(encoded[0], 4);
         assert_eq!(encoded[1..], (!nan.to_bits()).to_be_bytes());
 

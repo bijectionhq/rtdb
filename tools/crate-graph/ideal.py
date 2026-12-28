@@ -18,7 +18,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
+    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax storage-encoding text text-epochs value wire-build',
     'Data models and wire contracts': 'client-api pg-codec tx-contract typed-model wire',
     'Transport and security': 'auth identity net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
@@ -56,12 +56,12 @@ PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
-    'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log',
+    'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-storage-encoding',
     'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model', 'rtdb-value',
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
-    'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-journal', 'rtdb-value',
+    'rtdb-effects', 'rtdb-frame-evidence', 'rtdb-journal', 'rtdb-storage-encoding', 'rtdb-value',
     'bijection-effects', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
     'logkeeper-primitives', 'logkeeper-proto',
 }
@@ -96,7 +96,7 @@ USES = {
     'writer-retention': 'tx',
     'writer-index': 'tx',
     'cell-custody': 'pool-feed cell-membership cell-registers',
-    'client-api': 'domain frame-evidence history index typed-model value',  # Database requests, answers and evidence.
+    'client-api': 'domain frame-evidence history index storage-encoding typed-model value',  # Database requests, answers and evidence.
     'cell-ingress': 'cell-records',
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
@@ -178,10 +178,10 @@ MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate 
 CLI_USES = {'adapter-api', 'deploy', 'deploy-config', 'effects', 'host', 'iam', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
-SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed-model', 'value'}
+SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'storage-encoding', 'typed-model', 'value'}
 # Consumers name database requests, answers and storage evidence through the public client facade.
 INTERNAL = {
-    'rtdb-budget', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model',
+    'rtdb-budget', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-storage-encoding', 'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model',
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
@@ -366,6 +366,10 @@ def permits(src_crate, dst_crate, kind):
         return dst in USES[src]  # Charged dispatch takes only bindings and transport.
     if src == 'deploy-config':
         return dst == 'value'  # Process documents remain independent of provider startup.
+    if src == 'value':
+        return kind == 'normal' and dst in {'codec-derive', 'scalar'}
+    if src == 'storage-encoding':
+        return kind == 'normal' and dst == 'value'
     if src == 'scalar':
         return False  # Another repository links it alone, so it takes no crate of this one, for tests as well.
     if dst == 'ffi-core':
@@ -817,6 +821,20 @@ def check_internal(target, consumers):
     return problems
 
 
+def check_value_surface(source):
+    """Keep engine modules and the answer limit out of the public value crate, even without a new edge."""
+    internal = {
+        'algebra', 'aligned', 'budget', 'cbor_record', 'container_bytes', 'coord', 'counter', 'demand',
+        'domain_hash', 'exact_sum', 'format_tag', 'hash', 'hashing', 'hll', 'iid_order', 'index_key',
+        'key_id', 'keyed', 'keyed_index', 'near_list', 'object', 'order_time', 'page', 'page_layout',
+        'page_merge', 'percentile', 'place', 'place_step', 'position', 'reach', 'record_reader',
+        'row_key', 'rows', 'schema', 'scratch', 'span_walk', 'stretch', 'tag_marks', 'tally',
+        'tighter_limit', 'valid_coverage', 'zone_label', 'MAX_ANSWER_ROWS',
+    }
+    declarations = re.findall(r'\b(?:mod|const)\s+(?:r#)?(\w+)', cg.blank(source))
+    return [f'rtdb-value declares internal {name}' for name in sorted(internal.intersection(declarations))]
+
+
 def resolved_metadata():
     return json.loads(subprocess.check_output(
         ['cargo', 'metadata', '--locked', '--format-version', '1'],
@@ -832,6 +850,7 @@ def check_main(meta):
     target = TARGET.read_text()
     locked = tomllib.loads((REPO / 'Cargo.lock').read_text())['package']
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())
+                + check_value_surface((REPO / 'rust/crates/value/src/lib.rs').read_text())
                 + check_lock_edges(packages, locked) + third_party.check(packages))
     for problem in problems:
         print('crate-graph:', problem)

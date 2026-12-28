@@ -26,7 +26,7 @@ use rtdb_register_schema::register::{RegisterKey, RegisterPrefix};
 use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Identified, PreparedDelete, PreparedWrite, Register, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateOutcome, WriteSettlement};
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace};
 use rtdb_store::register::{CasOutcome, Expected, RegisterRead, Tag};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -469,7 +469,7 @@ impl Provisioned {
 #[serde(deny_unknown_fields)]
 pub struct ForkSource {
     pub parent: Db,
-    pub cut: rtdb_value::coord::TerminalCut,
+    pub cut: rtdb_storage_encoding::coord::TerminalCut,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

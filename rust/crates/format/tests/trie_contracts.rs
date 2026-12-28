@@ -1,7 +1,8 @@
 use std::{cell::RefCell, cmp::Reverse, convert::Infallible, sync::Arc};
 
 use rtdb_format::trie::{MemoryHashTrie, PageSummary, PruningOptions, StoredNode, TemporalSummary, TrieConfig, TrieNode, base4_bucket, select_pages};
-use rtdb_value::{id::{Iid, IidReader}, time::{EventHeader, EventOp, Interval, TemporalBounds}, error::Result, timestamp::Timestamp};
+use rtdb_storage_encoding::{id::{Iid, IidReader}, time::{EventHeader, EventOp}};
+use rtdb_value::{time::{Interval, TemporalBounds}, error::Result, timestamp::Timestamp};
 
 fn iid(value: u32) -> Iid {
     let mut iid = [0; 16];

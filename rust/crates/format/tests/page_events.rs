@@ -1,4 +1,5 @@
-use rtdb_value::{time::{EventHeader, Interval}, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::time::EventHeader;
+use rtdb_value::{time::Interval, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use rtdb_format::event::{EncodedEvent, PageEvent, PutColumn, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, build_event_batch_with_recency, copy_encoded_batch_with_recency, copy_event_batch_with_recency, copy_compaction_batch};
 use rtdb_ipc::write_file;
@@ -323,7 +324,7 @@ fn row_backed_event_columns_admit_all_cells_before_building_the_uri_array() {
 }
 
 /// A test row's iid: a fixed digest of its integer id, spread as keyed iids are.
-fn doc_iid(id: i64) -> rtdb_value::id::Iid {
+fn doc_iid(id: i64) -> rtdb_storage_encoding::id::Iid {
     use sha2::Digest;
-    rtdb_value::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
+    rtdb_storage_encoding::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
 }

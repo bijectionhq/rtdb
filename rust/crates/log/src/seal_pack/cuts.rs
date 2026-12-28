@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_primitives::big_endian::{bytes32, read32};
-use rtdb_value::algebra::cut;
+use rtdb_storage_encoding::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use {logkeeper_primitives::big_endian, vstd::prelude::*};
 

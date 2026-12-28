@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use crate::names::{KeyName as ServiceGeneration, KeySeries};
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity};
-use rtdb_value::{coord::SpaceId, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::SpaceId;
+use rtdb_value::error::{Anomaly, Result};
 
 use bijection_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};

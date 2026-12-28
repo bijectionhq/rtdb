@@ -10,7 +10,8 @@ use crate::snapshot::read_caps::{check_time, Change, OutOfHistory, ReadCaps};
 use crate::snapshot::snapshot_step;
 
 use {
-    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableIids, TableRef}, timestamp::Timestamp, coord::Version, position::{TransactionKey, same_tx_basis}},
+    rtdb_storage_encoding::{id::{StatsSeed, TableIids}, coord::Version, position::{TransactionKey, same_tx_basis}},
+    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef, timestamp::Timestamp},
     rtdb_keys::lineage::LineageKeys,
 };
 
@@ -210,19 +211,19 @@ impl Snapshot {
 
     /// How `table`'s rows are found from the values a read binds: by `_id` at `Home`, and by `_id` and locality value
     /// in a placed table (SHARD-v1 §7).
-    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_value::id::RowIids> {
-        Ok(rtdb_value::id::RowIids::new(self.iids(table), self.placement(table).clone()))
+    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_storage_encoding::id::RowIids> {
+        Ok(rtdb_storage_encoding::id::RowIids::new(self.iids(table), self.placement(table).clone()))
     }
 
     /// The iid `table` keys the row `id` under, whose put carries `document`: see [`crate::live::row_iid`].
     pub fn row_iid(
         &self, table: &TableRef, id: &rtdb_value::id::EntityId, document: Option<&StructFields<rtdb_value::value::Value>>,
-    ) -> Result<rtdb_value::id::Iid> {
+    ) -> Result<rtdb_storage_encoding::id::Iid> {
         crate::live::row_iid(self.lineage_keys(), table, self.placement(table), id, document)
     }
 
     /// `table`'s placement class (SHARD-v1 §7): `Home` unless a committed write declared it placed.
-    pub fn placement(&self, table: &TableRef) -> &rtdb_value::id::PlacementClass { self.visible.table_catalog.placement(table) }
+    pub fn placement(&self, table: &TableRef) -> &rtdb_storage_encoding::id::PlacementClass { self.visible.table_catalog.placement(table) }
 
     /// The erases of this database's lineage chain its reads apply: every version they name at or below their `t_e`
     /// reads as absent, unflushed rows included.
@@ -506,9 +507,9 @@ impl Snapshot {
     }
 
     /// An exact captured cut limits durable assertions; erases and this read's own overlays have separate admission.
-    pub fn admits_event_position(&self, event: &rtdb_value::time::EventHeader) -> bool {
+    pub fn admits_event_position(&self, event: &rtdb_storage_encoding::time::EventHeader) -> bool {
         let position = event.position.and_then(|position| u64::try_from(position.transaction.0).ok());
-        let change = Change { position, time: None, erase: event.op == rtdb_value::time::EventOp::Erase };
+        let change = Change { position, time: None, erase: event.op == rtdb_storage_encoding::time::EventOp::Erase };
         self.visible.caps.admits(change, || position.is_some_and(|position| self.visible.staged_times.contains_key(&position)))
     }
     pub fn with_read_floor(mut self, floor: Timestamp) -> Self {
@@ -630,7 +631,7 @@ impl Snapshot {
     /// change feed from an old position reads no file that ends before it.
     pub fn trie_entries_covering(&self, table: &TableRef, after: Version, upper: Version) -> Result<Vec<&CatalogTrie>> {
         let mut tries = self.trie_entries(table)?;
-        rtdb_value::rows::keep(&mut tries, |trie| trie.covers(after, upper));
+        rtdb_storage_encoding::rows::keep(&mut tries, |trie| trie.covers(after, upper));
         tries.sort_by_key(|trie| (trie.first.unwrap_or(Version(0)), trie.key.through()));
         Ok(tries)
     }
@@ -762,7 +763,7 @@ impl Snapshot {
     }
 
     /// Layers a transaction's own segments over this snapshot, as staging its whole write would.
-    pub fn with_transaction_segments(&self, tx_key: rtdb_value::position::TransactionKey, segments: &std::collections::BTreeMap<TableRef, Arc<LiveTable>>) -> Result<Self> {
+    pub fn with_transaction_segments(&self, tx_key: rtdb_storage_encoding::position::TransactionKey, segments: &std::collections::BTreeMap<TableRef, Arc<LiveTable>>) -> Result<Self> {
         let mut next = self.clone();
         next.mutate_visible(|visible| {
             for (table, segment) in segments {
@@ -847,7 +848,7 @@ impl Snapshot {
     /// §7), folded into its table catalog: each table is registered, as the write that declared it registered it on
     /// home, and placed by its class. Its basis and its rows are unchanged: a shard other than home folds the record
     /// at home's version without taking that version into its own stream.
-    pub fn with_declared_placements(&self, placements: &BTreeMap<TableRef, rtdb_value::id::PlacementClass>) -> Result<Self> {
+    pub fn with_declared_placements(&self, placements: &BTreeMap<TableRef, rtdb_storage_encoding::id::PlacementClass>) -> Result<Self> {
         let mut next = self.clone();
         if placements.is_empty() { return Ok(next); }
         next.mutate_visible(|visible| {
@@ -960,7 +961,7 @@ impl TransactionBase for Snapshot {
     fn tx_basis(&self) -> Option<TransactionKey> { self.tx_basis() }
     fn lineage_keys(&self) -> &LineageKeys { self.lineage_keys() }
     fn contains_table(&self, table: &TableRef) -> bool { self.contains_table(table) }
-    fn placement(&self, table: &TableRef) -> rtdb_value::id::PlacementClass { self.placement(table).clone() }
+    fn placement(&self, table: &TableRef) -> rtdb_storage_encoding::id::PlacementClass { self.placement(table).clone() }
 
     fn with_transaction_segments(
         &self, key: TransactionKey, segments: &BTreeMap<TableRef, Arc<LiveTable>>,
@@ -968,7 +969,7 @@ impl TransactionBase for Snapshot {
         self.with_transaction_segments(key, segments)
     }
 
-    fn with_transaction_placements(&self, placements: &BTreeMap<TableRef, rtdb_value::id::PlacementClass>) -> Result<Self> {
+    fn with_transaction_placements(&self, placements: &BTreeMap<TableRef, rtdb_storage_encoding::id::PlacementClass>) -> Result<Self> {
         let mut next = self.clone();
         next.mutate_visible(|visible| {
             let mut catalog = (*visible.table_catalog).clone();
@@ -1024,7 +1025,7 @@ fn overlay_coverage_keeps_unpositioned_rows_and_the_generation_boundary() {
 #[cfg(test)]
 #[test]
 fn hiding_a_transaction_preserves_the_expiry_floor() {
-    let tx = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
+    let tx = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(1), system_time: Timestamp(10) };
     let snapshot = Snapshot::new(
         Arc::new(TrieCatalog::default()),
         Arc::new(TableCatalog::default()),
@@ -1044,7 +1045,7 @@ fn hiding_a_transaction_preserves_the_expiry_floor() {
 fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     #[derive(Default)]
     struct Memo;
-    let transaction = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
+    let transaction = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(1), system_time: Timestamp(10) };
     let live = LiveIndex::new(Some(transaction), rtdb_format::trie::TrieConfig::default());
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), rtdb_keys::memory::lineage_keys());
     let memo = snapshot.memo(Memo::default);
@@ -1060,7 +1061,8 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
 fn with_staged_coalesced_matches_sequential_staging() {
     use crate::live::{IndexBatch, TableWrite};
     use rtdb_format::event::{StoredEvent, StoredOperation};
-    use rtdb_value::{id::Iid, logical::ScalarType, position::TxId, time::Interval, value::Value};
+    use rtdb_storage_encoding::{id::Iid, position::TxId};
+    use rtdb_value::{logical::ScalarType, time::Interval, value::Value};
 
     let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
     let table = TableRef::new("app", "items");

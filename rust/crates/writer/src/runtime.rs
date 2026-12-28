@@ -19,11 +19,8 @@ use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation, sealed_fram
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_tx::floor::FloorRaise;
 use rtdb_reclaim_ledger::seal_archive::Archive;
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, Result},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::{Parked, Restored, WriterHandle};
@@ -330,7 +327,7 @@ mod tests {
     };
     use rtdb_format::log_record::{Record, reservation::ReservationRecord};
     use rtdb_history::admission::SchemaAdmitted;
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
 
     #[test]
     fn a_sealed_search_keeps_one_limit_and_accepts_only_its_database() {

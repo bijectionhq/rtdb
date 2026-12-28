@@ -191,7 +191,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     use rtdb_identity::{Certified, PoolAddress};
     use rtdb_domain::names::NodeId as CertifiedNode;
     use fixtures::cell::key;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     let cluster = Cluster::new().await;
     let pool = Pool::new("pool-a");

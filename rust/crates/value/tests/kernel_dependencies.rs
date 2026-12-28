@@ -29,7 +29,7 @@ fn kernel_dependency_profile_excludes_runtime_libraries() {
     assert_eq!(packages.next(), Some(env!("CARGO_PKG_NAME")));
     for package in packages {
         let forbidden = package.starts_with("arrow-")
-            || matches!(package, "arrow" | "tokio" | "object_store" | "rtdb-storage");
+            || matches!(package, "arrow" | "tokio" | "object_store" | "rtdb-storage" | "rtdb-storage-encoding" | "logkeeper-primitives" | "imbl" | "ciborium");
         assert!(!forbidden, "forbidden kernel dependency {package}");
     }
 }

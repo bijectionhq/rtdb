@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_value::page_layout::FIXED;
+use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::{publication::claims::Claimant, publication::UploadTag, unit_store::UnitStore};
-use rtdb_value::coord::{Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, receipt_seals};
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use {rtdb_keys::names::LineageId, rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, error::Error, key::ObjectKey, memory::MemoryBlobStore}};

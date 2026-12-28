@@ -26,7 +26,7 @@ use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, 
 use rtdb_ipc::ArrowFileWriter;
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
-use {rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{Anomaly, Result}, id::StatsSeed, time::EventOp, timestamp::Timestamp}, rtdb_reclaim::row_fate::{RowFate, RowRead, row_fate}};
+use {rtdb_storage_encoding::{coord::DatabaseId, id::StatsSeed, time::EventOp}, rtdb_value::{calendar::CivilDate, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_reclaim::row_fate::{RowFate, RowRead, row_fate}};
 use crate::failure::UnjudgedRow;
 use bijection_effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
@@ -177,9 +177,9 @@ struct OutputProjections<'a> {
 /// archived run, whose sections stay as they are. An event at the horizon or after it retracts no version that ended before
 /// the horizon, so its row can lose those, and the kept rows still derive their entries beside it.
 fn keep_rows_held_outside(
-    histories: &mut BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
-    read: &std::collections::BTreeSet<(rtdb_value::time::RowVersion, Timestamp)>, horizon: Timestamp,
-) -> BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>> {
+    histories: &mut BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+    read: &std::collections::BTreeSet<(rtdb_storage_encoding::time::RowVersion, Timestamp)>, horizon: Timestamp,
+) -> BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>> {
     let mut later = BTreeMap::new();
     histories.retain(|iid, history| {
         let outside = |event: &rtdb_format::event::StoredEvent| !read.contains(&(event.header().version(), event.valid_time.lower()));
@@ -237,7 +237,7 @@ struct RetainedPages {
 /// The outputs of a merge, and the account of the rows of every input file ([`rtdb_catalog::account`]).
 pub(crate) struct Merged {
     pub(crate) outputs: Vec<MergeOutput>,
-    pub(crate) accounted: Accounted<rtdb_value::object::ObjectName>,
+    pub(crate) accounted: Accounted<rtdb_storage_encoding::object::ObjectName>,
     /// The inputs with a cell that no reader decodes and that the outputs hold as it was stored.
     pub(crate) unread: Vec<UnaccountedFile>,
 }
@@ -264,7 +264,7 @@ struct MergeRun {
 type PageOfRows = (usize, usize, Vec<PageEvent>);
 
 /// How many events share the time of each erase, with the charge of the entry.
-type EraseTimes = BTreeMap<(rtdb_value::id::Iid, Timestamp), (Arc<MemoryReservation>, usize)>;
+type EraseTimes = BTreeMap<(rtdb_storage_encoding::id::Iid, Timestamp), (Arc<MemoryReservation>, usize)>;
 
 /// The rows of one task.
 struct TaskRows {
@@ -275,10 +275,10 @@ struct TaskRows {
 }
 
 /// The rows of a task that a run outside the merge keeps whole, and what such runs hold of each other row ([`keep_rows_held_outside`]).
-type OutsideRows = (rtdb_fold_persisted::persisted::SectionRows, BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>);
+type OutsideRows = (rtdb_fold_persisted::persisted::SectionRows, BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>);
 
 /// A row that does not show every cell, and what its read gave.
-type UnreadRow = (rtdb_value::id::Iid, RowRead<String, Anomaly>);
+type UnreadRow = (rtdb_storage_encoding::id::Iid, RowRead<String, Anomaly>);
 
 const RETAINED_MERGE_BYTES: usize = 2 * 1024 * 1024;
 const RETAINED_MERGE_TASKS: usize = 16;
@@ -617,7 +617,7 @@ impl SegmentCompactor {
         let passed_over = place.passed_over(&events);
         if merge_w35_step::tells_outside_bounds(passed_over) {
             self.observer.outside_bounds(&rtdb_file_rewrite::findings::OutsideBounds {
-                database: self.database.uuid(), table: job.table.clone(), file: rtdb_value::object::published_object_key(input.name)?,
+                database: self.database.uuid(), table: job.table.clone(), file: rtdb_storage_encoding::object::published_object_key(input.name)?,
                 page, rows: passed_over,
             });
         }
@@ -946,7 +946,7 @@ impl SegmentCompactor {
     /// Accounts for the rows of every input.
     /// Every input is judged, so that one refusal names each file the next plan must leave out.
     fn settle_rows(&self, job: &CompactionJob, inputs: &[InputSegment], tallies: Vec<Tally>, marker: bool,
-    ) -> Result<Accounted<rtdb_value::object::ObjectName>> {
+    ) -> Result<Accounted<rtdb_storage_encoding::object::ObjectName>> {
         let (mut accounted, mut refused, mut found) = (Accounted::none(self.database), Vec::new(), Vec::new());
         for (input, tally) in inputs.iter().zip(tallies) {
             let grants = granted_losses(job, input, marker);
@@ -972,8 +972,8 @@ impl SegmentCompactor {
     async fn write_indexed_pages(
         &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
         dealt: Dealt<PageEvent>,
-        mut outside: BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
-        later: BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+        mut outside: BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+        later: BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
         path: &[u8], cancellation: &CancellationToken,
     ) -> Result<()> {
         let mut histories = BTreeMap::<_, Vec<_>>::new();
@@ -984,7 +984,7 @@ impl SegmentCompactor {
             let (stored, charge) = self.write_dealt_page(outputs, index, &events, path, cancellation)?;
             if projections.retained.is_none() {
                 for event in &stored {
-                    rtdb_value::rows::push_under(&mut histories, event.iid, event.clone());
+                    rtdb_storage_encoding::rows::push_under(&mut histories, event.iid, event.clone());
                 }
             }
             output_events.push((index, stored));
@@ -1002,7 +1002,7 @@ impl SegmentCompactor {
     async fn index_outputs(
         &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
         output_events: Vec<(usize, Vec<rtdb_format::event::StoredEvent>)>,
-        histories: &BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
+        histories: &BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
     ) -> Result<()> {
         for (index, events) in output_events {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -1032,7 +1032,7 @@ impl SegmentCompactor {
     async fn extend_sections(
         &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
         (index, events): (usize, Vec<rtdb_format::event::StoredEvent>),
-        histories: &BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
+        histories: &BTreeMap<rtdb_storage_encoding::id::Iid, Vec<rtdb_format::event::StoredEvent>>, cancellation: &CancellationToken,
     ) -> Result<()> {
         let rows;
         let (events, histories) = if let Some((basis, storage)) = projections.retained {

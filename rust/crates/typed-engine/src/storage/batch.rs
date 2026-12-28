@@ -8,7 +8,8 @@ use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
 use rtdb_typed_model::{
     count_contributors::Request, filter::Predicate, model::{Defined, TableName}, query::Query, read::{ColumnarRows, TypedAnswer},
 };
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::TimedCut;
+use rtdb_value::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_step;
@@ -194,7 +195,7 @@ pub struct Redemption<'a> {
 impl<'a> Redemption<'a> {
     /// The recording must be of the cut, the incarnation, the scope and the selection that the caller now names.
     pub fn admit(
-        observation: RecordedAnswer, query: &Query, request: &'a Request, cut: rtdb_value::coord::Cut, incarnation: u64, scope: &ScopeFilter,
+        observation: RecordedAnswer, query: &Query, request: &'a Request, cut: rtdb_storage_encoding::coord::Cut, incarnation: u64, scope: &ScopeFilter,
     ) -> Result<Self> {
         let query = count_contributors::query_at(&observation, query, cut, incarnation, scope)?;
         Ok(Self { query: [query], observation, request })

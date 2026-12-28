@@ -38,11 +38,11 @@ impl Ids {
                 .chain(relation.expressions().into_iter().flat_map(|expression| expression.referenced_columns()).map(|id| id.0));
             highest = ids.fold(highest, highest_column);
         }
-        Ok(Self(rtdb_value::counter::next_u32(highest, exhausted)?))
+        Ok(Self(rtdb_storage_encoding::counter::next_u32(highest, exhausted)?))
     }
     pub fn next(&mut self) -> Result<ColumnId> {
         let id = ColumnId(self.0);
-        self.0 = rtdb_value::counter::next_u32(self.0, exhausted)?;
+        self.0 = rtdb_storage_encoding::counter::next_u32(self.0, exhausted)?;
         Ok(id)
     }
 }

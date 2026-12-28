@@ -16,7 +16,7 @@
 //! reserved `xt` schema, which no transaction writes.
 
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
-use rtdb_value::key_id::{KeyId, attached};
+use rtdb_storage_encoding::key_id::{KeyId, attached};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod posting;

@@ -7,7 +7,8 @@ mod sources_step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use imbl::OrdMap;
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{CorpusDelta, ErasePartition, PartitionDelta, SampleSubtraction, StatisticsAxis, TextLabel, invalid};
@@ -72,7 +73,7 @@ impl Sources {
     }
 
     pub(super) fn replace_rows(
-        &self, rows: &BTreeSet<rtdb_value::id::Iid>, mut observed: SourceDeltas,
+        &self, rows: &BTreeSet<rtdb_storage_encoding::id::Iid>, mut observed: SourceDeltas,
     ) -> Result<SourceDeltas> {
         for version in rows.iter().flat_map(|iid| self.versions_of(iid.0)) {
             let source = self.0.get(&version).ok_or_else(invalid)?;

@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 use rtdb_value::lex_native::compare;
 
 use crate::{label_slots::Stems, page_facts::FLAG_PLACE_LABELS};
-use rtdb_value::tag_marks::Tag;
+use rtdb_storage_encoding::tag_marks::Tag;
 #[cfg(verus_keep_ghost)]
 use {
     crate::{label_slots::holds, zone_skip::{Row, overlaps}},

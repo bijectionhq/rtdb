@@ -6,7 +6,7 @@
 use vstd::prelude::*;
 
 use crate::diagnostic::RetainedAnomaly;
-use rtdb_value::{coord::DatabaseId, position::{TransactionKey, TxId}};
+use rtdb_storage_encoding::{coord::DatabaseId, position::{TransactionKey, TxId}};
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

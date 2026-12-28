@@ -418,7 +418,7 @@ mod tests {
                 assert_eq!(shows(None), dropped.is_none(), "a row without a version is of a dropped table");
                 for version in versions {
                     for database in [[0; 16], [255; 16]] {
-                        let basis = rtdb_value::coord::Cut::new(database, version).to_bytes();
+                        let basis = rtdb_storage_encoding::coord::Cut::new(database, version).to_bytes();
                         let expected = version < added && dropped.is_none_or(|dropped| dropped <= version);
                         assert_eq!(shows(Some(&basis)), expected, "{version} {dropped:?} {added}");
                     }

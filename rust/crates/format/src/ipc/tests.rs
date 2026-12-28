@@ -158,7 +158,8 @@ fn projected_page_declines_dictionaries_and_mismatched_schemas_before_decode() {
 fn seekable_event_projection_funds_only_selected_decode_and_wire_with_unknown_null_counts() {
     use crate::event::{StoredEvent, StoredOperation};
     use crate::batch::{EventBatch, build_event_batch};
-    use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::{time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let event = StoredEvent {
         position: None, origin: None, entity_key: None, iid: Iid([4; 16]),

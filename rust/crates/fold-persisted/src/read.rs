@@ -32,7 +32,7 @@ use std::{collections::BTreeMap, ops::Deref, sync::Arc};
 
 use read_step::{self as step, PrefixCheck, RowPrefix};
 
-use {rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, order_time::OrderTime, timestamp::Timestamp}, rtdb_domain::cut_selection::FloorHeld};
+use {rtdb_storage_encoding::{coord::{Cut, TimedCut, Version}, order_time::OrderTime}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::cut_selection::FloorHeld};
 
 use crate::HeadState;
 use crate::live::TransactionBuffer;
@@ -148,7 +148,7 @@ fn drops_at(meta: &DbHead, version: Version, cut: Timestamp) -> Option<Arc<Table
     (!tables.is_empty()).then(|| Arc::new(TableDrops { cut, tables }))
 }
 
-fn label_columns_at(meta: &DbHead, version: rtdb_value::coord::Version) -> std::collections::BTreeMap<TableRef, String> {
+fn label_columns_at(meta: &DbHead, version: rtdb_storage_encoding::coord::Version) -> std::collections::BTreeMap<TableRef, String> {
     meta.tables_at_version(version)
         .filter_map(|(table, definition)| {
             definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
@@ -211,7 +211,7 @@ pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
 /// call may admit; the caller subtracts what it used from the whole read's budget.
 pub fn published_text_statistics_at_clock(
     head: &HeadState, erasures: &LineageErasures, key: &rtdb_index::section::SectionKey, place: &[u8],
-    terms: &[&[u8]], access: rtdb_domain::scope::RowAccess<'_>, at: rtdb_value::coord::Version,
+    terms: &[&[u8]], access: rtdb_domain::scope::RowAccess<'_>, at: rtdb_storage_encoding::coord::Version,
     system_time: Timestamp, clock: Timestamp, limit: usize,
 ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
     use rtdb_domain::scope::RowAccess;
@@ -329,7 +329,7 @@ impl Read {
 }
 
 impl rtdb_fold_core::erasure::EraseBasis for Read {
-    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+    fn erase_head(&self) -> (rtdb_storage_encoding::coord::Cut, Option<rtdb_storage_encoding::coord::Version>) {
         rtdb_fold_core::erasure::EraseBasis::erase_head(self.head())
     }
     fn erase_masks(&self) -> Arc<LineageErasures> { Arc::clone(self.snapshot().lineage_erasures()) }
@@ -445,7 +445,7 @@ fn check_single_log_floor(meta: &DbHead, cut: Cut) -> Result<()> {
 pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
     let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
     let catalog = crate::catalog::BoundedCatalog::empty(
-        rtdb_value::coord::SpaceId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
+        rtdb_storage_encoding::coord::SpaceId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
         crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
     ).with_floor_raised(snapshot.read_floor());
     let mut meta = DbHead::genesis([0; 16]);
@@ -464,7 +464,7 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
 mod tests {
     use rtdb_value::error::HISTORY_WINDOW;
 
-    use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_value::coord::SpaceId};
+    use {rtdb_storage_encoding::{id::Iid, coord::Cut as Basis}, rtdb_storage_encoding::coord::SpaceId};
 
     use super::*;
     use crate::catalog::PageCache;
@@ -494,7 +494,8 @@ mod tests {
     #[test]
     fn empty_and_populated_transaction_reads_preserve_the_base_observation() -> Result<()> {
         use rtdb_fold_core::erasure::EraseBasis;
-        use rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, value::Value};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
+        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
         let mut masks = LineageErasures::default();
         masks.close_units([[1; 32]], Timestamp(99));
@@ -534,7 +535,7 @@ mod tests {
     #[test]
     fn a_raised_floor_refuses_an_earlier_exact_version_at_the_same_time() -> Result<()> {
         use crate::sections::HistoryFloorRaised;
-        use rtdb_value::{coord::Version, schema::Framed};
+        use rtdb_storage_encoding::{coord::Version, schema::Framed};
 
         let timed = |position| TimedCut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
         let raise = Framed::encode(&HistoryFloorRaised { position: Version(2), time: 100 })?;
@@ -563,7 +564,7 @@ mod tests {
     #[test]
     fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
         use crate::live::LiveIndex;
-        use rtdb_value::position::{TransactionKey, TxId};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
         let timed = |position, time| TimedCut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         let old = BranchTable { generation: 1, ..BranchTable::default() };
         let altered = BranchTable { generation: 2, ..BranchTable::default() };
@@ -583,7 +584,7 @@ mod tests {
     #[tokio::test]
     async fn a_tied_sql_cut_keeps_its_label_declaration_and_excludes_later_assertions() -> Result<()> {
         use crate::live::LiveIndex;
-        use {rtdb_domain::scope::ScopeTagColumn, rtdb_value::{position::{TransactionKey, TxId}, time::{EventHeader, EventOp, EventPosition, Interval}}};
+        use {rtdb_domain::scope::ScopeTagColumn, rtdb_storage_encoding::{position::{TransactionKey, TxId}, time::{EventHeader, EventOp, EventPosition}}, rtdb_value::time::Interval};
 
         let timed = |position| TimedCut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
         let definition = |column: &str| BranchTable {

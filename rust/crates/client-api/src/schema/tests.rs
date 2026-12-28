@@ -3,7 +3,8 @@ use std::{collections::VecDeque, sync::Mutex};
 
 use crate::RaisedFloor;
 use rtdb_typed_model::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, query::Query};
-use rtdb_value::{coord::{Cut, DatabaseId, Version}, error::{Kind, UnavailableKind}, id::Iid};
+use rtdb_storage_encoding::{coord::{Cut, DatabaseId, Version}, id::Iid};
+use rtdb_value::error::{Kind, UnavailableKind};
 
 use super::*;
 use crate::{Answered, Feed, Follow, JoinRequest, JoinedPage, ReadPage, tests::{ID, applied, lost, wait}};

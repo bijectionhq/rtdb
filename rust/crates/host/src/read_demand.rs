@@ -27,7 +27,7 @@ use rtdb_effects::recent_counts::RecentCounts;
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::Result;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 /// The series a pool's nodes publish its read demand as: a counter of the bounded reads they route, published per
 /// metric step (CloudWatch `rtdb.pool.bounded_reads.count`, unit Count) and tagged `cell` and `pool` only.

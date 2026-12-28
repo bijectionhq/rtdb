@@ -11,7 +11,7 @@ use rtdb_value::{logical::{LogicalType, ScalarType}, id::TableRef};
 fn table() -> TableRef { TableRef::new("public", "foo") }
 fn published(key: &str, sequence: u64) -> CatalogTrie {
     use rtdb_catalog::proto::publication;
-    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
 
     let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
     let object = |sequence| Some(publication::PhysicalObject {

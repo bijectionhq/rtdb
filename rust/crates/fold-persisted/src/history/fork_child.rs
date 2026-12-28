@@ -8,9 +8,10 @@ use fork_child_step as step;
 
 use std::sync::Arc;
 
-use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_catalog::publish::ForkEdge};
+use {rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::error::{Anomaly, Result}, rtdb_catalog::publish::ForkEdge};
 
-use rtdb_value::{coord::{Lsn, TimedCut as Cut, Version}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Lsn, TimedCut as Cut, Version};
+use rtdb_value::timestamp::Timestamp;
 
 use crate::{census::CensusHostRegister, history::DbHead, meta::{Defined, HeadLimits, Map}};
 use rtdb_catalog::ForkCap;
@@ -433,8 +434,9 @@ pub fn fork_depth_overflow() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use {
-        rtdb_value::{id::TableRef, coord::Version, schema::Schema},
-        rtdb_value::coord::SpaceId, rtdb_keys::names::LineageId,
+        rtdb_storage_encoding::{coord::Version, schema::Schema},
+        rtdb_value::id::TableRef,
+        rtdb_storage_encoding::coord::SpaceId, rtdb_keys::names::LineageId,
     };
 
     use super::*;
@@ -477,7 +479,7 @@ mod tests {
             .define(table, BranchTable { generation: 2, ..BranchTable::default() }, Timestamp::MIN)?
             .fold_control(&crate::history::control_section(&crate::sections::HistoryWindow { micros: 5 }), 2)?
             .fold_control(&crate::history::control_section(&rtdb_history::lineage::ForkPinned::new(
-                rtdb_value::coord::DatabaseId([9; 16]), rtdb_value::coord::Lsn(1), [3; 32],
+                rtdb_storage_encoding::coord::DatabaseId([9; 16]), rtdb_storage_encoding::coord::Lsn(1), [3; 32],
             )), 2)?
             .admit_schemas(admission, &inventory)?
             .advance(timed(3, 300))
@@ -742,7 +744,7 @@ mod tests {
     #[test]
     fn a_replacement_names_no_staged_publication_of_its_source() -> Result<()> {
         use rtdb_cow_tree::cow_page::{PageDigest, RootParts, RootRef};
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
         use crate::history::StagingRoot;
 
         let page = |sequence| RootRef::try_from(RootParts {

@@ -3,11 +3,11 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
-use {rtdb_value::object::{ObjectName, ObjectSpace}, rtdb_value::coord::SpaceId};
+use {rtdb_storage_encoding::object::{ObjectName, ObjectSpace}, rtdb_storage_encoding::coord::SpaceId};
 #[cfg(any(test, feature = "test-support"))]
-use rtdb_value::object::ObjectRef;
-use rtdb_value::page_layout::FIXED;
-use rtdb_value::hash::Digest;
+use rtdb_storage_encoding::object::ObjectRef;
+use rtdb_storage_encoding::page_layout::FIXED;
+use rtdb_storage_encoding::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_blob::{key::ObjectKey};
 use rtdb_store::{ObjectRead};
@@ -300,7 +300,7 @@ fn key_at((table, iid): RowId, depth: usize) -> u8 { census_shape::byte_at(iid.0
 fn cut(rows: Vec<(RowId, Row)>, depth: usize) -> BTreeMap<u8, Vec<(RowId, Row)>> {
     let mut groups = BTreeMap::new();
     for (id, row) in rows {
-        rtdb_value::rows::push_under(&mut groups, key_at(id, depth), (id, row));
+        rtdb_storage_encoding::rows::push_under(&mut groups, key_at(id, depth), (id, row));
     }
     groups
 }

@@ -24,11 +24,11 @@ use rtdb_format::trie::FileClass;
 use rtdb_unit_store::page_view::PATCH_RATIO_DENOMINATOR;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::calendar::CivilDate;
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::Result;
 use rtdb_value::id::TableRef;
 use rtdb_value::timestamp::Timestamp;
-use rtdb_value::key_id::KeyId;
+use rtdb_storage_encoding::key_id::KeyId;
 
 use super::archive_step::{archived, cold_eligible};
 
@@ -407,7 +407,7 @@ mod tests {
     async fn an_offloaded_run_leaves_the_hot_tries_and_reads_back_from_its_manifest() {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_catalog::{proto::publication, read_cold_manifest};
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let store = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(8 * 1024 * 1024);
@@ -486,7 +486,7 @@ mod tests {
     #[test]
     fn an_aged_historical_run_is_offloaded_with_the_index_sections_it_carries() {
         use rtdb_catalog::proto::publication;
-        use rtdb_value::object::PhysicalObjectName;
+        use rtdb_storage_encoding::object::PhysicalObjectName;
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         let phys_obj = |seq: u64, len: u64| Some(publication::PhysicalObject {

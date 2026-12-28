@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-value/verus"]
+verus = ["rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 
 [lints]

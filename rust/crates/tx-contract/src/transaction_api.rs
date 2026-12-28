@@ -3,7 +3,7 @@ pub mod request;
 pub mod settlement;
 pub mod submission;
 
-use {rtdb_value::{error::Anomaly, timestamp::Timestamp, coord::Cut as Basis}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
 pub const PHYSICAL_ERASURE: &str = "erasure";
 pub const TIMED_TRANSACT: &str = "timed-transact";

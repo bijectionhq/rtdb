@@ -6,7 +6,7 @@
 #[allow(dead_code)]
 mod support;
 
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use rtdb_store::ObjectRead;
 use support::cell::*;
 
@@ -637,7 +637,7 @@ async fn a_suspension_that_landed_is_answered_without_another_read_of_the_head()
 #[tokio::test]
 async fn a_missing_or_altered_seal_object_refuses_the_resume() {
     use rtdb_cell_registers::standing::{ResumeOrder, ResumeTarget, SuspensionId, SuspensionParty};
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -679,7 +679,7 @@ async fn a_missing_or_altered_seal_object_refuses_the_resume() {
 async fn a_resume_whose_ledger_loses_an_entry_before_the_seat_still_ends() {
     use rtdb_cell::lifecycle::acts::WakeBasis;
     use rtdb_cell_registers::standing::{ResumeOrder, ResumeTarget, Service, Standing, SuspensionId, SuspensionParty};
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     for suspends_first in [false, true] {
         let registers = registers();
@@ -919,7 +919,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
         let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
         let (receipt, _) = seat.handle().adapter_submit(epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId::from(db.0)).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId::from(db.0)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
             guards: vec![], ops, within: None,
         }, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();

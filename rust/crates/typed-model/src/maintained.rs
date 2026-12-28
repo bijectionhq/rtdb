@@ -64,7 +64,7 @@ impl DecimalGroup {
         maintained_w45_step::snapshot_total(total, Value::Null)
     }
 
-    /// The mean of the exact sum, rounded once as `rtdb_value::exact_sum` rounds every average.
+    /// The mean of the exact sum, rounded once as `rtdb_storage_encoding::exact_sum` rounds every average.
     pub fn average<V>(&self) -> Result<Cell<V>, Refusal> {
         live_cell(exact_mean(self.total().average()))
     }

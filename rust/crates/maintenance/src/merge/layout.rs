@@ -17,7 +17,8 @@ use rtdb_format::{
 };
 use rtdb_ipc::ArrowFileWriter;
 use rtdb_catalog::SegmentUnits;
-use rtdb_value::{error::Result, id::{Iid, StatsSeed, TableRef}, time::EventOp, timestamp::Timestamp};
+use rtdb_storage_encoding::{id::{Iid, StatsSeed}, time::EventOp};
+use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::compact::cold_tier::ColdTarget;
 use super::{MergeOutput, MergePages, OutputSchema, row_bytes};
@@ -107,12 +108,12 @@ impl EventFileWriter {
 enum Ownership {
     #[default]
     Empty,
-    Pure(rtdb_value::key_id::KeyId),
+    Pure(rtdb_storage_encoding::key_id::KeyId),
     Shared,
 }
 
 impl Ownership {
-    fn observe(&mut self, units: &[rtdb_value::key_id::KeyId]) {
+    fn observe(&mut self, units: &[rtdb_storage_encoding::key_id::KeyId]) {
         let same = matches!((&*self, units), (Self::Pure(previous), [unit]) if previous == unit);
         *self = match (layout_step::owner(matches!(self, Self::Empty), units.len(), same), units) {
             (Owner::One, [unit]) => Self::Pure(*unit),
@@ -121,7 +122,7 @@ impl Ownership {
     }
 
     /// The unit that owns a whole file. Only a Parquet file is given to one.
-    fn compartment(self, format: DataFormat) -> Option<rtdb_value::key_id::KeyId> {
+    fn compartment(self, format: DataFormat) -> Option<rtdb_storage_encoding::key_id::KeyId> {
         match self {
             Self::Pure(unit) if matches!(format, DataFormat::Parquet) => Some(unit),
             _ => None,
@@ -444,7 +445,7 @@ impl StreamingTrie {
 }
 
 pub(crate) struct Normalized {
-    pub(crate) compartment: Option<rtdb_value::key_id::KeyId>,
+    pub(crate) compartment: Option<rtdb_storage_encoding::key_id::KeyId>,
     pub(crate) data: SpilledFile,
     pub(crate) format: DataFormat,
     pub(crate) metadata: SpilledFile,
@@ -686,7 +687,7 @@ mod recency_cell_tests {
 
     #[test]
     fn exclusive_ownership_requires_every_final_row() {
-        use rtdb_value::key_id::KeyId;
+        use rtdb_storage_encoding::key_id::KeyId;
         let a = KeyId::of(b"a");
         let b = KeyId::of(b"b");
         for mixed in [vec![], vec![b], vec![a, b]] {

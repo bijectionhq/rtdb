@@ -7,7 +7,8 @@ use rtdb_format::table_keys::TrieKey;
 use rtdb_plan::Scan;
 use rtdb_query_scan::{PointPages, PointRowRead, RowVisibility, ScanCounts, ScanObservation, gather_with_funded_columns};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, Result}, time::EventOp, timestamp::Timestamp};
+use rtdb_storage_encoding::time::EventOp;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::{execution::Execution, invalid};
 

@@ -2,7 +2,7 @@
 //! window, including the full support of a resampling grid.
 use std::{collections::BTreeMap, mem::{size_of, size_of_val}};
 use serde::{Deserialize, Serialize};
-use rtdb_value::budget::{Budget, ByteBudget};
+use rtdb_storage_encoding::budget::{Budget, ByteBudget};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 use crate::{
     filter::ValidSelect, model::{F64, Value}, query::{Group, Query, SeriesDirection, Shape}, read::invalid_predicate,

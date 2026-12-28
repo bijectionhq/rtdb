@@ -17,15 +17,13 @@ use rtdb_text::spec::SearchSpec;
 use rtdb_index::{derive::{IndexTarget, ProjectableImage}, projection::{Kind, Ordered, Projection, RouterScheme, RowImage, SpatialEncoding, SqlVector, VectorEncoding, VersionId}, router::{CommittedRouter, invalid_record}, section::{IndexDelta, IndexRead, Section, SectionKey}, spatial::SpatialImage};
 use rtdb_typed_model::read::OwnerSectionSource;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{
-    error::{Anomaly, Result},
-    id::{Iid, Place, PlacementClass, TableRef},
-    index_key::{FieldValue, KeyRange, ordered_place, split_ordered_place, successor},
+use rtdb_storage_encoding::{
+    id::{Iid, Place, PlacementClass},
+    index_key::{FieldValue, KeyRange, ordered_component, split_ordered_component, successor},
     keyed_index::least_times,
     position::TransactionKey,
-    timestamp::Timestamp,
-    value::Value,
 };
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, value::Value};
 
 use self::sql_step::Maintained;
 use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, replay_events, version_of}, repaired_sections_at, section_missing};
@@ -163,7 +161,7 @@ impl<'a> SqlImage<'a> {
 
 /// Ordered sections of retained definitions that the admitted definition no longer maintains.
 /// A historical reader can still derive the section from its own declaration and the retained rows.
-pub fn detached_ordered(meta: &DbHead, table: &TableRef, cut: rtdb_value::coord::TimedCut) -> Result<BTreeSet<[u8; 32]>> {
+pub fn detached_ordered(meta: &DbHead, table: &TableRef, cut: rtdb_storage_encoding::coord::TimedCut) -> Result<BTreeSet<[u8; 32]>> {
     let definitions = &meta.index().definitions;
     let Some(history) = definitions.tables.get(table) else { return Ok(BTreeSet::new()); };
     let basis = meta.lookup_basis(cut.basis);
@@ -267,7 +265,7 @@ pub struct SqlDerivation {
 }
 
 impl SqlDerivation {
-    pub fn at(meta: &DbHead, snapshot: &Snapshot, version: rtdb_value::coord::Version, stage_time: rtdb_value::timestamp::Timestamp, only: Option<&TableRef>) -> Result<Self> {
+    pub fn at(meta: &DbHead, snapshot: &Snapshot, version: rtdb_storage_encoding::coord::Version, stage_time: rtdb_value::timestamp::Timestamp, only: Option<&TableRef>) -> Result<Self> {
         let mut targets = BTreeMap::new();
         for (table, definition) in meta.tables_at_version(version) {
             if !sql_step::includes_table(only.map(|wanted| wanted == table)) { continue; }
@@ -339,8 +337,8 @@ fn captured_places(
     let mut places = Vec::new();
     let mut range = (Vec::new(), Vec::new());
     while let Some(entry) = sections.first_signed(&range) {
-        let (place, _) = split_ordered_place(&entry.key).ok_or_else(|| section_missing(table))?;
-        range.0 = successor(&ordered_place(&place));
+        let (place, _) = split_ordered_component(&entry.key).ok_or_else(|| section_missing(table))?;
+        range.0 = successor(&ordered_component(&place));
         if owns_sql_place(partition, table, &place) {
             admission.charge(sql_step::place_charge(size_of::<Vec<u8>>(), place.capacity()))?;
             places.push(place);
@@ -504,12 +502,8 @@ mod tests {
     use super::*;
     use rtdb_format::ordered_index_key::Atom;
     use rtdb_index::section::{EraseMask, IndexRead, ScanDirection};
-    use rtdb_value::{
-        index_key::prefix_range,
-        ordered::StructFields,
-        position::TxId,
-        time::{EventPosition, Interval, TemporalBounds},
-    };
+    use rtdb_storage_encoding::{index_key::prefix_range, position::TxId, time::EventPosition};
+    use rtdb_value::{ordered::StructFields, time::{Interval, TemporalBounds}};
 
     /// `events` as one write over rows that hold `before`.
     fn wrote(events: &[StoredEvent], before: &[StoredEvent]) -> WrittenRows {
@@ -605,7 +599,7 @@ mod tests {
     #[tokio::test]
     async fn captured_sql_sections_include_private_writes_under_the_pinned_declaration() {
         use crate::{HeadState, catalog::PageCache, live::TransactionBuffer, meta::BranchTable, read};
-        use rtdb_value::coord::{Cut, SpaceId, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, SpaceId, TimedCut};
 
         let memory = MemoryBudget::new(32 << 20);
         let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
@@ -661,7 +655,7 @@ mod tests {
         let capped = capture.clone().with_system_time_cap(Some(Timestamp(15))).unwrap();
         assert_eq!(database_capture(capped).system_limit(None), Some(Timestamp(15)));
         assert_eq!(capture.cut().timed(), Some(cut));
-        let range = prefix_range(ordered_place(b""));
+        let range = prefix_range(ordered_component(b""));
         let capture = Partition::whole(capture);
         let held = captured_sections(&capture, &storage, &memory, &declaration, 0, &range).await.unwrap();
         assert_eq!(held.sections.cut(), 2);
@@ -672,7 +666,7 @@ mod tests {
             };
             held.read().entries_bitemporal(&range, ScanDirection::Forward, bounds, 20)
                 .map(|entry| {
-                    let (_, mut rest) = split_ordered_place(&entry.key).unwrap();
+                    let (_, mut rest) = split_ordered_component(&entry.key).unwrap();
                     KeyCodec::decode_atom(&mut rest).unwrap()
                 }).collect::<Vec<_>>()
         };
@@ -681,9 +675,9 @@ mod tests {
         assert_eq!(scores(20, 25), [Atom::Integer(21)]);
         let text = captured_sections(&capture, &storage, &memory, &search, 0, &range).await.unwrap();
         let term = |word: &[u8], valid| {
-            let mut prefix = ordered_place(b"");
+            let mut prefix = ordered_component(b"");
             prefix.push(rtdb_index::projection::TEXT_TERM);
-            rtdb_value::index_key::ordered_bytes(word, &mut prefix);
+            rtdb_storage_encoding::index_key::ordered_bytes(word, &mut prefix);
             let bounds = TemporalBounds {
                 system_time: Interval::from_micros(20, 21).unwrap(),
                 valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
@@ -707,7 +701,8 @@ mod tests {
     async fn a_held_shard_cannot_replace_the_whole_sql_read() {
         use crate::{HeadState, catalog::PageCache, live::TransactionBuffer, meta::BranchTable,
             read::{self, HeldOwner, OwnerPin, PartitionPin, partition_share::PartitionShare}};
-        use rtdb_value::{coord::{Cut, SpaceId, TimedCut}, id::EntityId};
+        use rtdb_storage_encoding::coord::{Cut, SpaceId, TimedCut};
+        use rtdb_value::id::EntityId;
 
         #[derive(Debug)]
         struct Held;
@@ -746,7 +741,7 @@ mod tests {
         let meta = head.meta.advance(cut).unwrap().define(table.clone(), definition, Timestamp::MIN).unwrap();
         let head = head.with_snapshot(snapshot).with_meta(Arc::new(meta));
         let read = read::read(&head, None, cut).unwrap();
-        let range = prefix_range(ordered_place(b""));
+        let range = prefix_range(ordered_component(b""));
         let east = EntityId::String("east".into()).handle_bytes();
         let west = EntityId::String("west".into()).handle_bytes();
         let class = read.snapshot().placement(&table);
@@ -777,7 +772,7 @@ mod tests {
 
         use crate::{index::declarations_at, live::LiveIndex, meta::BranchTable};
         use rtdb_format::trie::TrieConfig;
-        use rtdb_value::coord::{Cut, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
         let database = [1; 16];
         let table = TableRef::new("public", "scores");
@@ -901,7 +896,7 @@ mod tests {
         assert_eq!(sections[1], Section::new(delta[&target.key].clone()));
 
         let scan = |zone, tag, system, valid| {
-            let mut prefix = ordered_place(b"");
+            let mut prefix = ordered_component(b"");
             prefix.push(tag);
             let mut payload = Vec::new();
             KeyCodec::encode_atom(AtomRef::Text(zone), &mut payload);
@@ -927,7 +922,7 @@ mod tests {
     fn placed_sql_vector_repair_uses_the_committed_router_at_the_signed_locality() {
         use rtdb_format::vector_index_spec::Method;
         use rtdb_index::{generation::{RouterGeneration, RouterScope, router_section_identity}, projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, VectorRouting, vector_cell_prefix, vector_generation_prefix}, router::RouterModel};
-        use rtdb_value::coord::Version;
+        use rtdb_storage_encoding::coord::Version;
 
         let spec = VectorSpec { dimensions: 2, method: Method::Ivf, recall: 0.95 };
         let mut declaration = IndexDeclaration {
@@ -1045,7 +1040,7 @@ mod tests {
     #[test]
     fn sql_search_sections_keep_one_bitemporal_corpus_per_declared_column() {
         use rtdb_index::projection::{TEXT_DOCUMENT, TEXT_TERM};
-        use rtdb_value::index_key::ordered_bytes;
+        use rtdb_storage_encoding::index_key::ordered_bytes;
 
         let mut declaration = IndexDeclaration {
             table: TableRef::new("public", "docs"),
@@ -1111,7 +1106,7 @@ mod tests {
         let mask = EraseMask::default();
         let stats = |sections: &[Section], tag, valid| {
             let read = IndexRead::new(sections, 2, &mask);
-            let mut prefix = ordered_place(b"");
+            let mut prefix = ordered_component(b"");
             prefix.push(tag);
             if tag == TEXT_TERM { ordered_bytes(b"fox", &mut prefix); }
             let bounds = TemporalBounds {
@@ -1140,7 +1135,7 @@ mod tests {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_format::trie::TrieConfig;
         use rtdb_unit_store::cache::BufferPool;
-        use rtdb_value::position::TransactionKey;
+        use rtdb_storage_encoding::position::TransactionKey;
 
         use crate::index::{Repair, repaired_sections_at, section_coverage};
         use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
@@ -1195,7 +1190,7 @@ mod tests {
         let absent = put(3, 23);
         assert!(derivation.derive(&key, &[absent], &output.histories).is_err());
         let repair = Repair { memory: &memory, derivation: &derivation };
-        let range = prefix_range(ordered_place(b""));
+        let range = prefix_range(ordered_component(b""));
         for (cut, time, event) in [(1, 10, first), (2, 20, second)] {
             let held = repaired_sections_at(&snapshot, &storage, &key, &range, cut, repair).await.unwrap();
             let bounds = TemporalBounds {
@@ -1291,7 +1286,7 @@ mod tests {
         ];
         assert_eq!(sections[1], Section::new(fresh));
         for entry in sections.iter().flat_map(Section::entries) {
-            assert_eq!(split_ordered_place(&entry.key).unwrap().0, locality.handle_bytes());
+            assert_eq!(split_ordered_component(&entry.key).unwrap().0, locality.handle_bytes());
         }
 
         let atoms = |cut, system, valid, mask| {
@@ -1300,9 +1295,9 @@ mod tests {
                 system_time: Interval::from_micros(system, system + 1).unwrap(),
                 valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
             };
-            read.entries_bitemporal(&prefix_range(ordered_place(&locality.handle_bytes())), ScanDirection::Forward, bounds, 20)
+            read.entries_bitemporal(&prefix_range(ordered_component(&locality.handle_bytes())), ScanDirection::Forward, bounds, 20)
                 .map(|entry| {
-                    let (_, mut rest) = split_ordered_place(&entry.key).unwrap();
+                    let (_, mut rest) = split_ordered_component(&entry.key).unwrap();
                     (KeyCodec::decode_atom(&mut rest).unwrap(), entry.version)
                 }).collect::<Vec<_>>()
         };

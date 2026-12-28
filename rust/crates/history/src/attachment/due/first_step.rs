@@ -1,7 +1,7 @@
 //! Which of two instants of one duty fires first. A duty with no instant is due now.
 //!
 //! Racing covers name the same duty at different instants, and their join keeps the first one. The order of [`no_later`]
-//! and its join make a lawful `rtdb_value::algebra::join`, so neither the order in which reports arrive nor how often one
+//! and its join make a lawful `rtdb_storage_encoding::algebra::join`, so neither the order in which reports arrive nor how often one
 //! repeats decides when the duty fires.
 //!
 //! `verification/verus/due_report` mounts this file, and link area `due_report` proves `first` equal to Lean
@@ -10,7 +10,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::join::{Join, lawful};
+use rtdb_storage_encoding::algebra::join::{Join, lawful};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

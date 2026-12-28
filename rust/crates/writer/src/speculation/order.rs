@@ -4,8 +4,8 @@
 
 use super::TxKey;
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::coord::{TimedCut, Version};
-use rtdb_value::position::TransactionKey;
+use rtdb_storage_encoding::coord::{TimedCut, Version};
+use rtdb_storage_encoding::position::TransactionKey;
 use std::collections::{BTreeSet, VecDeque};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::btree::*};
@@ -502,7 +502,7 @@ pub(super) fn withdraw_from<B, M>(
 #[test]
 fn materialized_footprints_must_move_with_the_issued_version() {
     let at = |database, version, time| TimedCut {
-        basis: rtdb_value::coord::Cut::new([database; 16], version), system_time: rtdb_value::timestamp::Timestamp(time),
+        basis: rtdb_storage_encoding::coord::Cut::new([database; 16], version), system_time: rtdb_value::timestamp::Timestamp(time),
     };
     let (previous, cut) = (at(9, 3, 1), at(9, 5, 1));
     assert_eq!(candidate_position(previous, cut, Version(5), None), Some(5));
@@ -518,7 +518,7 @@ fn materialized_footprints_must_move_with_the_issued_version() {
 #[test]
 fn the_prefix_endpoint_is_exact_across_gaps_and_mixed_retirements() {
     let at = |v| TimedCut {
-        basis: rtdb_value::coord::Cut::new([2; 16], v),
+        basis: rtdb_storage_encoding::coord::Cut::new([2; 16], v),
         system_time: rtdb_value::timestamp::Timestamp(17),
     };
     let key = |n: u8| TxKey {

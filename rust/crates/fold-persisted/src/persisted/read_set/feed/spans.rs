@@ -13,8 +13,9 @@ use std::cmp::Ordering;
 
 use rtdb_format::key_bound::is_point;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{index_key::{ends_above, words_split}, lex};
-use rtdb_value::{algebra::cut, big_endian, id::Iid, index_key::KeySpan, lex_native};
+use {rtdb_storage_encoding::index_key::{ends_above, words_split}, rtdb_value::lex};
+use rtdb_storage_encoding::{algebra::cut, id::Iid, index_key::KeySpan};
+use rtdb_value::{big_endian, lex_native};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

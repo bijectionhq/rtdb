@@ -45,13 +45,16 @@ use rtdb_typed_model::{
     summary_witness::{CoveredInputs, GroupInputs, SummaryWitness}, total_rule::Carry, workspace::Workspace,
 };
 use rtdb_budget::admission::Admission;
-use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::WriterEpoch;
+use rtdb_value::timestamp::Timestamp;
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc};
 
-use rtdb_value::{
-    coord::TimedCut as Cut, error::{Anomaly, Result}, id::TableRef,
-    index_key::{split_ordered_place_cow, KeyRange, KeyRanges}, place::{row_key, split_key},
+use rtdb_storage_encoding::{
+    coord::TimedCut as Cut,
+    index_key::{split_ordered_component_cow, KeyRange, KeyRanges},
+    row_key::{row_key, split_key},
 };
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use rtdb_domain::scope::{RowAccess, ScopeFilter};
 use sha2::{Digest, Sha256};
 
@@ -184,23 +187,23 @@ pub struct AlignedBinaryPage<'a> {
     query: usize,
     column: &'a str,
     answer: &'a TypedAnswer,
-    frame: rtdb_value::aligned::AlignedFrameRef<'a>,
+    frame: rtdb_storage_encoding::aligned::AlignedFrameRef<'a>,
 }
 
 impl<'a> AlignedBinaryPage<'a> {
     pub fn query(&self) -> usize { self.query }
     pub fn column(&self) -> &'a str { self.column }
     pub fn answer(&self) -> &'a TypedAnswer { self.answer }
-    pub fn frame(&self) -> rtdb_value::aligned::AlignedFrameRef<'a> { self.frame }
+    pub fn frame(&self) -> rtdb_storage_encoding::aligned::AlignedFrameRef<'a> { self.frame }
 }
 
 /// Project only the selected cells already present in an admitted row page.
 /// Place is a routing label. Neither an ancestor database nor a staged
 /// origin can be represented by the local committed position alone.
 pub fn aligned_binary_page<'a>(
-    answers: &'a [TypedAnswer], query: usize, column: &'a str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
-) -> std::result::Result<AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
-    use rtdb_value::aligned::{FrameError, FrameRow};
+    answers: &'a [TypedAnswer], query: usize, column: &'a str, builder: &'a mut rtdb_storage_encoding::aligned::AlignedFrameBuilder,
+) -> std::result::Result<AlignedBinaryPage<'a>, rtdb_storage_encoding::aligned::FrameError> {
+    use rtdb_storage_encoding::aligned::{FrameError, FrameRow};
     let answer = answers.get(query).ok_or(FrameError::Projection)?;
     if !answer.def.column(column).is_some_and(|field| field.ty == rtdb_typed_model::model::ColumnType::Binary) {
         return Err(FrameError::Projection);
@@ -247,7 +250,7 @@ pub trait SectionSource: OwnerSectionSource {
     fn stage_progress(&self, key: &SectionKey) -> impl Future<Output = Result<StageProgress>> + Send;
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
     /// The latest captured basis of a durable reader, even when it answers an older retained cut.
-    fn applied_version(&self) -> Option<rtdb_value::coord::Version> { None }
+    fn applied_version(&self) -> Option<rtdb_storage_encoding::coord::Version> { None }
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
     /// The published corpus this source holds at its pinned cut. A source
     /// without a published corpus serves the exact admitted section summary. So does a source that holds a document
@@ -337,7 +340,7 @@ pub trait RankedPageSource: Sync {
     fn fronts(&self, key: &SectionKey, ranges: &[KeyRange], reading: Reading, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<RangeFront<Self::Sections>>>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
-    fn applied_version(&self) -> Option<rtdb_value::coord::Version>;
+    fn applied_version(&self) -> Option<rtdb_storage_encoding::coord::Version>;
     fn vector_routing(&self) -> VectorRouting;
 }
 
@@ -366,7 +369,7 @@ impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
         self.0.fronts(key, ranges, reading, budget).await
     }
     async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> { self.0.routers(budget).await }
-    fn applied_version(&self) -> Option<rtdb_value::coord::Version> { self.0.applied_version() }
+    fn applied_version(&self) -> Option<rtdb_storage_encoding::coord::Version> { self.0.applied_version() }
     fn vector_routing(&self) -> VectorRouting { self.0.vector_routing() }
 }
 
@@ -416,7 +419,7 @@ async fn unit_point_rows<S: SectionSource>(
 
 /// The place that each entry of the place index names.
 fn indexed_places(entries: &[Vec<u8>]) -> impl Iterator<Item = Vec<u8>> + '_ {
-    entries.iter().filter_map(|key| split_ordered_place_cow(key)).map(|(place, _)| place.into_owned())
+    entries.iter().filter_map(|key| split_ordered_component_cow(key)).map(|(place, _)| place.into_owned())
 }
 
 /// The parts of the unit's entries that a page reads, in the order of their keys. They hold every entry of each place that
@@ -1682,7 +1685,7 @@ async fn answer_at<S: SectionSource>(
                 else { families.iter().map(|family| rtdb_typed_model::seek::prefix_entries(family)).collect() };
             let found = captured.keys(KeyIndex::Places, name, ranges, None, admission).await?;
             for key in found {
-                if let Some((place, _)) = split_ordered_place_cow(&key) && (all_section_places || families.iter().any(|prefix| place.starts_with(prefix))) {
+                if let Some((place, _)) = split_ordered_component_cow(&key) && (all_section_places || families.iter().any(|prefix| place.starts_with(prefix))) {
                     members.insert(place.into_owned());
                 }
             }
@@ -1723,7 +1726,7 @@ async fn answer_at<S: SectionSource>(
                     let wanted = (access == RowAccess::All).then_some(wanted);
                     let keys = captured.keys(KeyIndex::Places, name, ranges, wanted, admission).await?;
                     family_destinations = Some(query.predicate.partition_in.iter().cloned()
-                        .chain(keys.iter().filter_map(|key| split_ordered_place_cow(key)
+                        .chain(keys.iter().filter_map(|key| split_ordered_component_cow(key)
                             .filter(|(place, _)| query.predicate.admits_place(place))
                             .map(|(place, _)| place.into_owned()))).collect());
                 }
@@ -2962,7 +2965,7 @@ fn ring_candidates<'a>(
     for entry in entries {
         let (leaf, id, place) = probe.leaf_order(entry, 0)?;
         if !probe.meets_ring(entry, &id, leaf)? { continue; }
-        let key = rtdb_value::place::row_key(&place, &id);
+        let key = rtdb_storage_encoding::row_key::row_key(&place, &id);
         if !query.staged.edits(&key) { candidates.insert((key, entry.version)); }
     }
     Ok(candidates)
@@ -3063,7 +3066,7 @@ fn region_batch<'e>(
         }
         let LeafHead { order, entry } = take_posting(probe, walk, entries, range, floor)?;
         if !probe.meets_here(entry, &order)? { continue; }
-        let key = rtdb_value::place::row_key(&order.2, &order.1);
+        let key = rtdb_storage_encoding::row_key::row_key(&order.2, &order.1);
         if !query.staged.edits(&key) { batch.push((order, (key, entry.version))); }
     }
     Ok(Some(batch))

@@ -33,7 +33,7 @@ pub struct DroppedSketches {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::hll::combine_hll_registers;
+    use rtdb_storage_encoding::hll::combine_hll_registers;
 
     #[test]
     fn catalog_ids_follow_utf16_units_and_equal_names_keep_their_order() {

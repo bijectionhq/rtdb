@@ -49,7 +49,7 @@ pub struct ColdParked {
 /// The prepared final root and what the writer can state of its own hold on the log before a park fences.
 pub struct ParkImage<'a> {
     pub database: uuid::Uuid,
-    pub epoch: rtdb_value::coord::WriterEpoch,
+    pub epoch: rtdb_storage_encoding::coord::WriterEpoch,
     pub root: &'a RootRef,
     pub segment: rtdb_log::physical::SegmentId,
     /// The hold that the parking writer has on the log.
@@ -125,7 +125,7 @@ impl SeatStatus<'_> {
     /// The hold on the log that this writer has at `epoch`, and the committed checkpoint of that hold at `through`, a batch
     /// end of its segment. The checkpoint names no root. Refuses a cut of an earlier segment, whose hold is over.
     pub(super) async fn committed_tenure(
-        &self, epoch: rtdb_value::coord::WriterEpoch, through: Lsn,
+        &self, epoch: rtdb_storage_encoding::coord::WriterEpoch, through: Lsn,
     ) -> Result<(Generation, Checkpoint)> {
         let generation = self.generation(epoch).await?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;

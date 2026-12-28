@@ -10,7 +10,7 @@ use rtdb_history::basis::{RestoreBoundary, RestoreStep};
 use crate::frame_header::RestoredControlFields;
 #[cfg(verus_keep_ghost)]
 use crate::frame_header::restored::{caps, decided, edge, extend, linked, linked_prefix, remains};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

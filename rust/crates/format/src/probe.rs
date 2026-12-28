@@ -14,7 +14,7 @@ pub fn permutation<T: Ord>(keys: &[T]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use crate::{intersects_iids, matching_iid_rows};
-    use rtdb_value::id::Iid;
+    use rtdb_storage_encoding::id::Iid;
 
     #[test]
     fn a_permutation_names_each_position_once_in_key_order() {

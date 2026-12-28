@@ -30,7 +30,7 @@ pub fn native_capabilities(caller: EffectiveCapabilities) -> Capabilities {
     let changes = capabilities_step::change_features(
         Feature::ChangesProgressOnly as i32, Feature::ChangesAppliedPositions as i32,
     );
-    let (max_page_rows, max_change_groups) = capabilities_step::page_limits(rtdb_value::MAX_ANSWER_ROWS, MAX_CHANGE_GROUPS);
+    let (max_page_rows, max_change_groups) = capabilities_step::page_limits(rtdb_storage_encoding::MAX_ANSWER_ROWS, MAX_CHANGE_GROUPS);
     let (min_key_bytes, max_key_bytes) = capabilities_step::key_bounds(
         crate::transact::MIN_KEY_BYTES, crate::transact::MAX_KEY_BYTES,
     );

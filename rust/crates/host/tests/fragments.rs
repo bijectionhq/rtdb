@@ -211,7 +211,7 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     let at_first_basis = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
 
     let mut ahead = fragment.clone();
-    ahead.basis.tx_id = rtdb_value::position::TxId(fragment.basis.tx_id.0 + 1);
+    ahead.basis.tx_id = rtdb_storage_encoding::position::TxId(fragment.basis.tx_id.0 + 1);
     let error = node.scan_fragment(&ahead, Duration::from_millis(50), &CancellationToken::new()).await.unwrap_err();
     assert_eq!(error.code.name, "rtdb.node/fragment-basis", "a basis this node has not reached is waited for, then refused");
 

@@ -20,7 +20,7 @@ use rtdb_session::{
     node_runtime::Database,
     restart::{LostFile, Snapshot, loss_judged_by, on_newest_root},
 };
-use {rtdb_value::{coord::{Cut as Basis, PageToken}, error::{Anomaly, Result as ValueResult}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+use {rtdb_storage_encoding::coord::{Cut as Basis, PageToken}, rtdb_value::{error::{Anomaly, Result as ValueResult}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status};
@@ -716,7 +716,7 @@ fn require_rank_proof(refused: Option<RankRefusal>) -> Result<(), Status> {
 
 /// The most rows of a page of the answer, and the token that the page goes on from. A query without a page gets every row.
 fn page_window(page: Option<&proto::Page>) -> Result<(u64, &[u8]), Status> {
-    let limit = match query_step::page_rows(page.map(|page| page.limit), rtdb_value::MAX_ANSWER_ROWS) {
+    let limit = match query_step::page_rows(page.map(|page| page.limit), rtdb_storage_encoding::MAX_ANSWER_ROWS) {
         PageRows::Whole => u64::MAX,
         PageRows::Rows(rows) => rows,
         PageRows::Outside => return Err(status::incorrect("Query page limit is outside Capabilities limits")),

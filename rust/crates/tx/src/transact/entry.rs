@@ -15,7 +15,7 @@
 use prost::Message;
 use rtdb_fold_persisted::history::InstantSeriesDelta;
 use rtdb_typed_model::instant::Edit;
-use rtdb_value::schema::{Framed, Schema, SchemaId};
+use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::{Addresses, DbHead, FenceEdits, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     history::custody_edep::{CustodyEdep, EdepHeadRestore},
@@ -24,7 +24,8 @@ use rtdb_fold_persisted::{
 };
 use rtdb_history::{Entry, Section, SectionFamily};
 use rtdb_format::event::DecisionBinding;
-use rtdb_value::{coord::{HOME_OWNER, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{HOME_OWNER, Version};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entry_step;

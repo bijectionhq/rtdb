@@ -10,12 +10,13 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-domain/verus", "rtdb-value/verus"]
+verus = ["rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 allocator-api2.workspace = true
 parking_lot.workspace = true
 rtdb-domain.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 
 [lints]

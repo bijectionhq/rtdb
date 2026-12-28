@@ -17,7 +17,7 @@
 mod layout;
 
 use rtdb_domain::tenant::{KeyGrants, PrincipalIdentity, DatabaseAudience};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 use layout::{Admits, Ceiling};
 use super::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};

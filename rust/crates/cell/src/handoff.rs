@@ -17,10 +17,8 @@ use parking_lot::Mutex;
 use rtdb_cell_registers::standing::Standing;
 use rtdb_log::{FreshProbe, PoolLog, log_error};
 use rtdb_store::register::Db;
-use rtdb_value::{
-    coord::{DatabaseId, WriterEpoch},
-    error::{Anomaly, ConflictKind, Kind, Result},
-};
+use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use rtdb_writer::{DatabaseOpener, Role, SeatGrant, WriterHandle, recovery::Won};
 use tokio_util::sync::CancellationToken;
 

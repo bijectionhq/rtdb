@@ -5,7 +5,8 @@
 //! newest, that the restores before a floor are out of retention, and that a marker was committed.
 
 use {rtdb_frame_evidence::{certificate::{Invalid, SealedFrame}, frame_facts::{AlignedFacts, FrameFacts as _}, frame_header::{RestoredControlFields, RestoredRecordOpening}, chain_page::{ChainPage, ClaimedEnd, RestoreChainStart}, retained::Anchor}, rtdb_history::lineage::Birth};
-use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::error::Result;
 
 use super::{certificate::{required, sealed_frame}, reply::ReplyVerifier};
 use crate::admin::observation::v1 as cell;

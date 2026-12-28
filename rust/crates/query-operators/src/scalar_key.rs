@@ -7,8 +7,13 @@ use arrow_array::Array;
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::{ArrowCell, Cells, Raw};
 use rtdb_value::column_type::ColumnKind;
+use rtdb_storage_encoding::id::StatsSeed;
 use rtdb_value::{
-    logical::{LogicalType, ScalarType}, id::StatsSeed, order::{OrderKey, TotalF64}, truth::{NullEquality, absent_equality}, uri::UriParts, value::Value,
+    logical::{LogicalType, ScalarType},
+    order::{OrderKey, TotalF64},
+    truth::{NullEquality, absent_equality},
+    uri::UriParts,
+    value::Value,
 };
 
 use crate::join_sides::KeyReader;
@@ -288,7 +293,8 @@ fn reference_order(kind: ReferenceKind, value: i32) -> OrderKey<'static> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{id::StatsSeed, value::Value};
+    use rtdb_storage_encoding::id::StatsSeed;
+    use rtdb_value::value::Value;
 
     use super::ScalarKey;
 

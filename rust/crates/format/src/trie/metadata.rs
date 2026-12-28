@@ -1,6 +1,7 @@
 use {
-    rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp, coord::Version},
-    rtdb_value::object::ObjectRef,
+    rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::Iid, coord::Version},
+    rtdb_value::{time::{Interval, TemporalBounds}, timestamp::Timestamp},
+    rtdb_storage_encoding::object::ObjectRef,
 };
 
 use super::bloom::Bloom;
@@ -417,7 +418,7 @@ mod tests {
     fn header(iid: Iid, valid: (i64, i64), system_from: i64) -> EventHeader {
         EventHeader {
             position: None, iid, system_from: Timestamp(system_from), commit_position: 0,
-            valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(), op: rtdb_value::time::EventOp::Put,
+            valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(), op: rtdb_storage_encoding::time::EventOp::Put,
         }
     }
 

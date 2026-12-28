@@ -77,7 +77,7 @@ pub trait ReplacementHistory: Send + Sync {
     async fn sign_destroyed(&self, destroyed: DestroyedRegion) -> Result<SignedDestroyedRegion>;
 
     /// Let the born replacement serve once its signed receipt is durable. Idempotent.
-    async fn admit(&self, source: rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()>;
+    async fn admit(&self, source: rtdb_storage_encoding::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()>;
 }
 
 /// One birth in the designated recovery node's storage plane.
@@ -482,8 +482,8 @@ impl RegionalReplacementInstaller {
         let signer = self.signer_of(intent, &proof).await?.ok_or_else(another_import)?;
         proof.verify(cut, view, &self.imports.cell, intent.replacement, digest, &signer)?;
         let certified = cut.database(intent.source)?;
-        let source = rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new(intent.source.into_bytes(), certified.covered_version),
+        let source = rtdb_storage_encoding::coord::TimedCut {
+            basis: rtdb_storage_encoding::coord::Cut::new(intent.source.into_bytes(), certified.covered_version),
             system_time: certified.covered_time,
         };
         self.history.admit(source, &proof).await?;

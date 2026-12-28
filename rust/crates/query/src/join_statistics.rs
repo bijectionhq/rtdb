@@ -117,7 +117,7 @@ fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, co
             return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
         };
         combined = Some(match combined {
-            Some(held) => rtdb_value::hll::combine_hll_registers(&held, sketch)?,
+            Some(held) => rtdb_storage_encoding::hll::combine_hll_registers(&held, sketch)?,
             None => sketch.to_vec(),
         });
     }
@@ -128,7 +128,7 @@ fn finish_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, combined: 
     let Some(combined) = combined else {
         return Ok(Estimate::Unknown(UnknownEstimate::NoSketches));
     };
-    let estimate = rtdb_value::hll::Hll::from_bytes(combined)?.estimate();
+    let estimate = rtdb_storage_encoding::hll::Hll::from_bytes(combined)?.estimate();
     let Estimate::Known(rows) = table_rows_estimate(catalog, table)? else {
         return Ok(Estimate::Unknown(UnknownEstimate::MissingTable));
     };
@@ -186,11 +186,11 @@ impl rtdb_query_operators::join_filters::JoinProbe for crate::QueryContext {
         table_rows(&self.catalog, table)
     }
 
-    fn table_iids(&self, table: &QualifiedTable) -> Option<rtdb_value::id::TableIids> {
+    fn table_iids(&self, table: &QualifiedTable) -> Option<rtdb_storage_encoding::id::TableIids> {
         self.catalog.database(&table.database).ok()?.iids(&table.table).ok()
     }
 
-    fn stats_seed(&self, database: &str) -> Option<rtdb_value::id::StatsSeed> {
+    fn stats_seed(&self, database: &str) -> Option<rtdb_storage_encoding::id::StatsSeed> {
         self.catalog.database(database).ok()?.stats_seed().ok()
     }
 }

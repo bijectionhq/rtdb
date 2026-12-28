@@ -187,7 +187,7 @@ impl QueryAdmission {
         self
     }
 
-    pub fn with_scan_iid_range(mut self, range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>) -> Result<Self> {
+    pub fn with_scan_iid_range(mut self, range: Option<(rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::id::Iid)>) -> Result<Self> {
         check_iid_range(range)?;
         self.settings.scan_iid_range = range;
         Ok(self)
@@ -212,7 +212,7 @@ fn check_default_instant(instant: Option<rtdb_value::timestamp::Timestamp>, rang
     }
 }
 
-fn check_iid_range(range: Option<(rtdb_value::id::Iid, rtdb_value::id::Iid)>) -> Result<()> {
+fn check_iid_range(range: Option<(rtdb_storage_encoding::id::Iid, rtdb_storage_encoding::id::Iid)>) -> Result<()> {
     if admission_step::range_is_reversed(range.map(|(start, end)| (u128::from_be_bytes(start.0), u128::from_be_bytes(end.0)))) {
         return Err(invalid(crate::errors::INVALID_OPTIONS, "Scan IID range start exceeds end"));
     }

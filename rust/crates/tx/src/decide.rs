@@ -15,7 +15,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_domain::claim::evidence::ClaimVerifier;
-use {rtdb_value::{coord::Cut as Basis, error::Result, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
+use {rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 use crate::{request::{PublicationDecision, PublicationView, Request}, transact::{ADAPTER_RECEIPT_RETENTION, Frame, HeadState,
     PreparedAppend, Resolved, WriteAuthority, db_writer, decide::{Decision as TxDecision, decide_request}, frame::order_error,
@@ -34,7 +34,7 @@ pub struct WriteContext<'a> {
     /// from then on (SHARD-v2 §5.1 K11). The tx never reads ambient configuration: the writer passes it here, from the state it
     /// decides over ([`crate::transact::TransactState::legal_erasure_bound`]).
     pub legal_erasure_bound: Duration,
-    counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
+    counter_epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
     answer_replays: Option<&'a crate::transact::answer_replay::AnswerReplays>,
     committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
 }
@@ -68,7 +68,7 @@ impl<'a> WriteContext<'a> {
         self
     }
 
-    pub fn with_counter_epoch(mut self, epoch: rtdb_value::coord::WriterEpoch) -> Self {
+    pub fn with_counter_epoch(mut self, epoch: rtdb_storage_encoding::coord::WriterEpoch) -> Self {
         self.counter_epoch = Some(epoch);
         self
     }
@@ -282,7 +282,7 @@ pub(crate) fn dispatch<'v>(
 mod tests {
     use std::sync::Arc;
 
-    use {rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
+    use {rtdb_storage_encoding::object::ObjectName, rtdb_storage_encoding::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
     use rtdb_catalog::publish::Publication;
     use rtdb_fold_core::erasure::LedgerMark;
     use rtdb_fold_persisted::{history::DbHead, catalog::PageCache, persisted::prefetch};
@@ -290,8 +290,8 @@ mod tests {
     use rtdb_catalog::PublishRecord;
     use rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier};
     use rtdb_unit_store::cache::BufferPool;
+    use rtdb_storage_encoding::coord::{Lsn, Version};
     use rtdb_value::{
-        coord::{Lsn, Version},
         error::Anomaly,
         id::{EntityId, TableRef},
         ordered::StructFields,
@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(receipt.outcome, Outcome::Then);
 
         // 2. Publication arm: horizon above compaction_horizon is refused; empty publication is decided by the catalog.
-        let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
+        let input = ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
         let above_horizon = PublishRecord::fixture(
             &Publication {
                 table_oid: 1,
@@ -514,7 +514,7 @@ mod tests {
     /// metadata; a replica takes them back and folds the definitions the leader folded.
     #[tokio::test]
     async fn a_transaction_s_entry_carries_its_definitions_ahead_of_its_batch_and_a_replica_folds_them_as_the_leader_did() {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         use rtdb_fold_persisted::{history::TableDefinitions, sections::TxBatch};
         use crate::transact::{CatalogEffect, Declaration, EntryBatch, TransactionRecord};
 
@@ -551,7 +551,7 @@ mod tests {
         assert_eq!((replayed.metadata(), replayed.effects()), (decided.metadata(), decided.effects()));
         let unsectioned = TransactionRecord::Tx(replayed.clone()).entry(&Default::default()).unwrap_err();
         assert_eq!(unsectioned.code.name, "rtdb.tx/entry-metadata");
-        let smuggled = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&TxBatch {
+        let smuggled = rtdb_history::Entry::new(vec![rtdb_storage_encoding::schema::Framed::encode(&TxBatch {
             record: crate::family::decode(&prepared.record().encode().unwrap()).unwrap(), objects: Vec::new(),
         }).unwrap()]).unwrap();
         assert_eq!(EntryBatch::read(&smuggled).unwrap_err().code.name, "rtdb/invalid-resolved-transaction",
@@ -597,7 +597,7 @@ mod tests {
     #[tokio::test]
     async fn an_erase_states_the_configured_bound_and_a_later_change_never_moves_its_deadline() {
         use crate::transact::{CatalogEffect, Declaration};
-        use rtdb_value::coord::EraseBy;
+        use rtdb_storage_encoding::coord::EraseBy;
 
         const HOUR: u64 = 3_600;
         let (_store, buffers, memory, state) = setup();
@@ -761,7 +761,7 @@ mod tests {
     #[tokio::test]
     async fn a_follower_replays_the_stated_deadline_without_the_leader_s_configuration() {
         use crate::transact::{CatalogEffect, Declaration, EntryBatch, TransactionRecord};
-        use rtdb_value::coord::EraseBy;
+        use rtdb_storage_encoding::coord::EraseBy;
 
         let (_store, buffers, memory, state) = setup();
         let mut leader = state.clone().with_legal_erasure_bound(std::time::Duration::from_secs(60));

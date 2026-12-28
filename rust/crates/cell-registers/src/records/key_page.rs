@@ -8,7 +8,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::page::Page;
+use rtdb_storage_encoding::page::Page;
 #[cfg(verus_keep_ghost)]
 use {rtdb_value::text_order::{text_order, texts_compare_by_their_bytes}, core::cmp::Ordering, vstd::prelude::*};
 
@@ -123,7 +123,7 @@ impl<'a> KeyPage<'a> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::page::PageSize;
+    use rtdb_storage_encoding::page::PageSize;
 
     use super::*;
 

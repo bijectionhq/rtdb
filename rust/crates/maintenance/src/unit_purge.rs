@@ -31,7 +31,8 @@ use rtdb_catalog::{
     unit_fingerprint,
 };
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::{SpaceId, Version}, error::{Anomaly, Result}, id::TableRef, object::ObjectName, timestamp::Timestamp, key_id::KeyId};
+use rtdb_storage_encoding::{coord::{SpaceId, Version}, object::ObjectName, key_id::KeyId};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use rtdb_file_rewrite::unit_search::{Due, earliest_due};
 use crate::{jobs::standing_step::{Owed, all_in_time}, walk::{each, unless_failed}};
@@ -72,7 +73,7 @@ impl UnitHits {
     /// The hits `files` name, by the sequence of each file's data object, for a test of the projection.
     #[cfg(test)]
     pub(crate) fn of(files: impl IntoIterator<Item = (u64, Hit)>) -> Self {
-        Self(files.into_iter().map(|(seq, hit)| (ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq }, hit)).collect())
+        Self(files.into_iter().map(|(seq, hit)| (ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([1; 32]), seq }, hit)).collect())
     }
 
     pub fn get(&self, file: &ObjectName) -> Option<&Hit> { self.0.get(file) }
@@ -380,7 +381,7 @@ mod tests {
 
     fn due(seed: u8, days: i64) -> Due { Due { unit: unit(seed).0, erase_by: days * DAY } }
 
-    fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq } }
+    fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([1; 32]), seq } }
 
     #[test]
     fn a_filter_that_cannot_be_read_rules_out_no_unit() {

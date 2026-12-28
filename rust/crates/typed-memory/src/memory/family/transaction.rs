@@ -9,7 +9,7 @@ use rtdb_typed_model::{
     judge::judge_step::RetryRoute,
     submit::{HistoryWindow, PreparedSubmission, Refusal, Submit},
 };
-use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, lapse::WitnessedLower, retry_identity::RetryIdentity}};
+use {rtdb_storage_encoding::{coord::{DatabaseId, LogId, TimedCut, Version}, hash::Digest}, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, lapse::WitnessedLower, retry_identity::RetryIdentity}};
 
 use crate::durable::LocalSubmission;
 use super::{Registered, Standalone, register::{Mutation, WritePermit}};

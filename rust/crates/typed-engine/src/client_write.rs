@@ -14,7 +14,8 @@ use rtdb_typed_model::{
 use client_write_step::{self as step, Reach};
 
 use rtdb_domain::typed_tables::untyped_may_write;
-use rtdb_value::{hash::Digest, id::TableRef, key_id::names_receipt_dependency};
+use rtdb_storage_encoding::{hash::Digest, key_id::names_receipt_dependency};
+use rtdb_value::id::TableRef;
 
 fn unit_name(unit: &[u8]) -> UnitName {
     if names_receipt_dependency(unit) { return UnitName::Receipt; }
@@ -116,7 +117,7 @@ mod tests {
     #[test]
     fn only_the_writer_submits_a_page_of_its_maintenance_and_only_alone() {
         use rtdb_typed_model::submit::ExpiryEntry;
-        use {rtdb_value::place::row_key, rtdb_domain::retry_identity::RetryIdentity};
+        use {rtdb_storage_encoding::row_key::row_key, rtdb_domain::retry_identity::RetryIdentity};
 
         let sweep = |id: &[u8]| Mutation::SweepExpired(vec![ExpiryEntry {
             table: TableName::new("app", "docs").unwrap(), key: row_key(b"place", id), expires: 1,

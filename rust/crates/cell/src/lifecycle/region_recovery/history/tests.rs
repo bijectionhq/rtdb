@@ -19,7 +19,7 @@ use rtdb_recovery_proof::replaced::{DestroyedRegion, ReplacedRegion, ReplacedReg
 use rtdb_unit_store::birth_records::{RegionDestruction, region_destruction, replaced_regions};
 use rtdb_keys::family_secrets::KeyHomeLineageSecrets;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
-use rtdb_value::coord::{Cut, TimedCut};
+use rtdb_storage_encoding::coord::{Cut, TimedCut};
 use sha2::{Digest as _, Sha256};
 
 use super::*;
@@ -159,7 +159,7 @@ impl PartnerNode for StagedNode {
 
     async fn give_up(&self, _: &ReleaseOrder) -> Result<Option<Uuid>> { unreachable!("no test of the birth records frees a source") }
 
-    async fn open_writer(&self, replacement: Uuid, source: rtdb_value::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_registers::records::ServingScope> {
+    async fn open_writer(&self, replacement: Uuid, source: rtdb_storage_encoding::coord::TimedCut, root: [u8; 32], terms: rtdb_history::lineage::BirthTerms) -> Result<rtdb_cell_registers::records::ServingScope> {
         assert_eq!(source, TimedCut { basis: Cut::new(SOURCE.into_bytes(), 10), system_time: Timestamp(13) });
         assert_eq!(root, <[u8; 32]>::from(Sha256::digest(replacement.as_bytes())));
         assert_eq!(terms.statement, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());

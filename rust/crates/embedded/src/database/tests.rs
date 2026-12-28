@@ -9,7 +9,7 @@ use crate::{
 use rtdb_frame_evidence::certificate::single_log;
 use rtdb_typed_model::{model::TableName, submit::{Evidence, Mutation, Submit}};
 use rtdb_typed_memory::durable::MAX_IMAGE_LIMIT;
-use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::DecisionScope};
 
 fn decide(database: &mut Standalone, request: &Submit) -> Decided {
     let decided = database.submit(request, PRINCIPAL, &DecisionScope::unrestricted()).unwrap();

@@ -4,7 +4,8 @@ use rtdb_fold_persisted::durable_roots::StoredRoots;
 use rtdb_log::physical::{EMPTY_CHAIN, Head, Lsn, Predecessor, SealedCut, SegmentId, SegmentRef};
 use rtdb_log::{DatabaseLog, RootBasis, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_log::sealed_frame::{SealedBirth, SignedHomeBoundary};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::runtime::{FloorFrameRead, VerifiedFloorFrames};
 
 use crate::seal_history::StoredSealHistory;

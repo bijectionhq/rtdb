@@ -13,6 +13,7 @@
 //! scoring, vector ceilings, and join keys — never scanning base tables with `Shape::Rows` /
 //! `Projection::All` and imposing no artificial row-count cliff.
 
+use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use crate::{
     filter::{
         check_order, collect_filter_fields, Column, Filter, Keyset, OrderKey, Predicate, SpatialTests, ValidSelect,
@@ -20,7 +21,7 @@ use crate::{
     index_projection::projection as index_projection_of,
     maintained::{text_top_k::TextCorpusMode, top_k::RankedIndexVersion},
     model::{
-        ColumnType, F32, F64, MAX_ANSWER_ROWS, MAX_FILTER_TERMS, MAX_KEY_BYTES, Row, TableDef, TableName, TextAnalyzer,
+        ColumnType, F32, F64, MAX_FILTER_TERMS, MAX_KEY_BYTES, Row, TableDef, TableName, TextAnalyzer,
         ValidTime, Value,
     },
     query::{
@@ -4286,7 +4287,7 @@ mod tests {
         filter::Compare, model::{ColumnDef, ColumnType, IndexDef, IndexKind},
         query::{RankedPageMeta, RankedPosition, ReadFootprint, TextServed},
     };
-    use rtdb_value::coord::{Cut, Version};
+    use rtdb_storage_encoding::coord::{Cut, Version};
 
     use super::*;
     use crate::operators::maintained::exact_cosine_distance;

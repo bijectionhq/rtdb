@@ -7,11 +7,8 @@ use rtdb_typed_model::fence::{
     FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceSpan, FenceState, FenceUpper,
     FenceValue, FenceWrite, LineageStamp,
 };
-use rtdb_value::{
-    coord::Version,
-    error::Result,
-    schema::{Schema, SchemaId},
-};
+use rtdb_storage_encoding::{coord::Version, schema::{Schema, SchemaId}};
+use rtdb_value::error::Result;
 
 use super::{
     fence_floors::{issuer_of, issuer_to_wire, stamp_of},

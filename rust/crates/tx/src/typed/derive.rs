@@ -28,7 +28,7 @@ use rtdb_index::section::IndexDelta;
 use rtdb_fold_persisted::expiry_entries::RowAddress;
 use rtdb_index::read_token::TokenPayload;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
-use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::{Iid, TableRef}, time::EventOp, timestamp::Timestamp, key_id::KeyId, value::Value as Stored}, rtdb_domain::scope::{RowAccess, ScopeTagColumn}};
+use {rtdb_storage_encoding::{coord::TimedCut, id::Iid, time::EventOp, key_id::KeyId}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, value::Value as Stored}, rtdb_domain::scope::{RowAccess, ScopeTagColumn}};
 
 use crate::text_name_step::{Correction, Said, Unheld, forgets, unheld_correction};
 use crate::text_place_step::{self, Held, PlaceStep, Written, fits};
@@ -483,8 +483,8 @@ pub(crate) fn uncounted_rows(
     Ok(uncounted)
 }
 
-pub(crate) fn epoch_place_range(place: &[u8]) -> rtdb_value::index_key::KeyRange {
-    rtdb_value::index_key::prefix_range(rtdb_value::place::row_key(place, &[]))
+pub(crate) fn epoch_place_range(place: &[u8]) -> rtdb_storage_encoding::index_key::KeyRange {
+    rtdb_storage_encoding::index_key::prefix_range(rtdb_storage_encoding::row_key::row_key(place, &[]))
 }
 
 fn place_corpus(
@@ -677,7 +677,7 @@ fn derive_put_image(
     Ok(Some(image))
 }
 
-fn event_derive_span(header: &rtdb_value::time::EventHeader) -> (i64, i64) {
+fn event_derive_span(header: &rtdb_storage_encoding::time::EventHeader) -> (i64, i64) {
     match header.op {
         EventOp::Erase => (i64::MIN, i64::MAX),
         _ => (header.valid_time.lower().0, header.valid_time.upper().0),
@@ -833,7 +833,7 @@ fn author_text_non_join_edit(
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&ScopeTagColumn>,
 ) -> Result<Option<TextWriteEdit>> {
     match step {
-        PlaceStep::Partial => { meta.fold_text_partial(&target.key, place, rtdb_value::coord::Version(at), &changes)?; Ok(None) }
+        PlaceStep::Partial => { meta.fold_text_partial(&target.key, place, rtdb_storage_encoding::coord::Version(at), &changes)?; Ok(None) }
         PlaceStep::Advance | PlaceStep::Reconcile => Ok(Some(TextWriteEdit::Advance(changes))),
         PlaceStep::Count => seed_text_edit(defined, table, target, place, changes, histories, base, visibility).map(Some),
         PlaceStep::Leave | PlaceStep::Join => Ok(None),
@@ -1049,7 +1049,7 @@ impl RowEnds {
 /// reservation's footprint is judged against ([`rtdb_typed_model::reservation::Check::defer`]), as the embedded owner judges the
 /// effects of its own decision. A version an erase hid at the basis is no image, as every read takes it.
 fn record_wholesale_definition_changes(
-    write: &StagedWrite, at_version: rtdb_value::coord::Version, histories: &dyn RowHistories,
+    write: &StagedWrite, at_version: rtdb_storage_encoding::coord::Version, histories: &dyn RowHistories,
     changes: &mut BTreeMap<TableName, rtdb_typed_model::submit::TableChanges>,
 ) -> Result<()> {
     let registry = cells::definitions();
@@ -1074,7 +1074,7 @@ fn record_wholesale_definition_changes(
 
 fn collect_table_candidate_images(
     defined: &Defined, table: &TableRef, generation: u64, batch: &rtdb_fold_persisted::live::IndexBatch,
-    at_version: rtdb_value::coord::Version, histories: &dyn RowHistories, erasures: &LineageErasures,
+    at_version: rtdb_storage_encoding::coord::Version, histories: &dyn RowHistories, erasures: &LineageErasures,
     change: &mut rtdb_typed_model::submit::TableChanges,
 ) -> Result<()> {
     let mut seen = BTreeSet::new();
@@ -1098,7 +1098,7 @@ fn collect_table_candidate_images(
 pub fn candidate_changes(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories, base: &HeadState,
 ) -> Result<BTreeMap<TableName, rtdb_typed_model::submit::TableChanges>> {
-    let at_version = rtdb_value::coord::Version(at);
+    let at_version = rtdb_storage_encoding::coord::Version(at);
     let mut changes: BTreeMap<TableName, rtdb_typed_model::submit::TableChanges> = BTreeMap::new();
     record_wholesale_definition_changes(write, at_version, histories, &mut changes)?;
     let definitions = definitions(write, histories)?;
@@ -1247,7 +1247,7 @@ fn load_base_place_rows<'a>(
 fn is_put_at_place(event: &StoredEvent, place: &[u8]) -> bool {
     matches!(&event.operation, StoredOperation::Put(cells)
         if matches!(cells.get(ID), Some(Stored::Binary(key))
-            if rtdb_value::place::split_key(key).is_some_and(|(here, _)| here == place)))
+            if rtdb_storage_encoding::row_key::split_key(key).is_some_and(|(here, _)| here == place)))
 }
 
 fn place_after_erase<'a>(
@@ -1294,7 +1294,7 @@ fn registry_from_pages<'a>(events: impl Iterator<Item = Result<EventRef<'a>>>) -
 
 fn registry_from_events<E>(
     events: impl Iterator<Item = Result<E>>,
-    header: impl Fn(&E) -> rtdb_value::time::EventHeader,
+    header: impl Fn(&E) -> rtdb_storage_encoding::time::EventHeader,
     decode: impl Fn(&E) -> Result<Defined>,
 ) -> Result<BTreeMap<TableName, Defined>> {
     let mut newest: BTreeMap<Iid, E> = BTreeMap::new();
@@ -1322,7 +1322,7 @@ fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Opt
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
     let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
     let Some(Stored::Binary(key)) = stored.get(ID) else { return Err(invalid()); };
-    let (place, _) = rtdb_value::place::split_key(key).ok_or_else(invalid)?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(invalid)?;
     let units = match stored.get(UNITS) {
         None => Vec::new(),
         Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
@@ -1357,7 +1357,7 @@ fn columnar_occupancy(defined: &Defined, event: &EventRef<'_>, at: Option<u64>) 
     let invalid = || Anomaly::from_code(crate::errors::STORED_ROW, "A typed put has malformed place or attachment metadata");
     let header = event.header();
     let key = cells::event_binary(event, ID).ok_or_else(invalid)?;
-    let (place, _) = rtdb_value::place::split_key(key).ok_or_else(invalid)?;
+    let (place, _) = rtdb_storage_encoding::row_key::split_key(key).ok_or_else(invalid)?;
     let units = cells::event_units(event, &defined.def.table)?.map(|unit| unit.map(KeyId::of)).collect::<Result<Vec<_>>>()?;
     let at = at.or_else(|| cells::event_written_position(event))
         .or_else(|| header.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
@@ -1542,7 +1542,8 @@ mod tests {
     use rtdb_index::section::{EraseMask, IndexRead, Section};
     use rtdb_typed_model::{index_projection::{projection, section_key, section_keys}, query::Staged};
     use rtdb_typed_engine::text::{ScoredText, TextRead};
-    use rtdb_value::{position::TxId, time::{EventPosition, Interval}, timestamp::Timestamp};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+    use rtdb_value::{time::Interval, timestamp::Timestamp};
 
     use super::*;
     use rtdb_typed_model::{
@@ -1765,7 +1766,7 @@ mod tests {
         ];
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 2, &mask);
-        let range = rtdb_value::index_key::prefix_range(rtdb_value::index_key::ordered_place(b"home"));
+        let range = rtdb_storage_encoding::index_key::prefix_range(rtdb_storage_encoding::index_key::ordered_component(b"home"));
         let versions = |system_from, valid_from| {
             let bounds = TemporalBounds {
                 system_time: Interval::from_micros(system_from, system_from + 1).unwrap(),
@@ -1830,7 +1831,7 @@ mod tests {
     fn typed_text_replays_the_ordered_source_transition_under_an_ahead_erase_mask() -> Result<()> {
         use rtdb_fold_core::erasure::EraseMark;
         use rtdb_fold_persisted::live::TransactionBuffer;
-        use rtdb_value::{coord::{Cut, Version}, schema::Framed};
+        use rtdb_storage_encoding::{coord::{Cut, Version}, schema::Framed};
 
         struct Histories { definition: StoredEvent, previous: Option<StoredEvent> }
 
@@ -1865,7 +1866,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let base = HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]).advance(before)?, &store,
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]).advance(before)?, &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
@@ -1876,7 +1877,7 @@ mod tests {
         };
         let mut buf = TransactionBuffer::new(
             base.snapshot().clone(),
-            rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(now.basis.position() as i64), system_time: now.system_time },
+            rtdb_storage_encoding::position::TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(now.basis.position() as i64), system_time: now.system_time },
             memory,
         )?;
         let StoredOperation::Put(stored) = put(1, 3, &image("one two three four".into())).operation else { unreachable!() };
@@ -1926,7 +1927,7 @@ mod tests {
     #[test]
     fn a_shared_place_s_write_folds_into_the_owner_s_partial_and_recounts_nothing() -> Result<()> {
         use rtdb_fold_persisted::live::TransactionBuffer;
-        use rtdb_value::coord::{Cut, Version};
+        use rtdb_storage_encoding::coord::{Cut, Version};
 
         struct Histories { definition: StoredEvent }
 
@@ -1968,7 +1969,7 @@ mod tests {
         });
         genesis.fold_text_partial(&key, b"home", Version(2), &BTreeMap::from([(moved, retracted)]))?;
         let base = HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), genesis, &store,
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), genesis, &store,
             rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
@@ -1976,7 +1977,7 @@ mod tests {
         image.columns.insert("part".into(), Value::Utf8("one two".into()));
         let mut buf = TransactionBuffer::new(
             base.snapshot().clone(),
-            rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(now.basis.position() as i64), system_time: now.system_time },
+            rtdb_storage_encoding::position::TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(now.basis.position() as i64), system_time: now.system_time },
             memory,
         )?;
         let StoredOperation::Put(stored) = put(1, 3, &image).operation else { unreachable!() };
@@ -1997,7 +1998,8 @@ mod tests {
 
     #[test]
     fn text_epoch_rebuild_excludes_the_erased_version_and_its_terms() {
-        use rtdb_value::{coord::{Cut, Version}, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::{Cut, Version};
+        use rtdb_value::timestamp::Timestamp;
 
         let mut defined = parts();
         defined.def.columns[0].ty = ColumnType::Utf8;
@@ -2015,7 +2017,7 @@ mod tests {
         let store = rtdb_unit_store::memory::writer();
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let head = HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_storage_encoding::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
             rtdb_fold_persisted::catalog::PageCache::new(budget), rtdb_format::trie::TrieConfig::default(),
             rtdb_keys::memory::lineage_keys(),
         );
@@ -2076,7 +2078,7 @@ mod tests {
     #[test]
     fn text_slice_sections_match_primary_winners_through_repair_and_compaction() {
         use rtdb_index::section::{Sign, ValidSlice};
-        use rtdb_value::index_key::{ordered_place, prefix_range};
+        use rtdb_storage_encoding::index_key::{ordered_component, prefix_range};
         use rtdb_typed_model::model::TextAnalyzer;
 
         let mut defined = parts();
@@ -2122,7 +2124,7 @@ mod tests {
         let mask = EraseMask::default();
         let first_only = BTreeSet::from([first]);
         let window = ValidSlice { from: 0, to: 30 };
-        let mut prefix = ordered_place(b"home");
+        let mut prefix = ordered_component(b"home");
         prefix.push(rtdb_index::projection::TEXT_DOCUMENT);
         let range = prefix_range(prefix);
         let selected = |sections: &[Section], cut, now, admitted: Option<&BTreeSet<VersionId>>| {
@@ -2240,7 +2242,7 @@ mod tests {
                 index: "cos".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
                 project: Projection::All, limit: 1, after: None, within: None,
             });
-            let cut = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], at), system_time: Timestamp(now) };
+            let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], at), system_time: Timestamp(now) };
             let (plan, mut rank) = nearest.vector_rank::<()>(&defined.def, cut, [0; 32]).unwrap();
             let source = RankedSectionsAtPlace { place: b"home", sections: IndexRead::new(&vectors, at, mask).with_admitted_versions(admission) };
             let mut budget = Workspace::unlimited();
@@ -2353,7 +2355,7 @@ mod tests {
     #[test]
     fn learned_router_sections_share_signed_replay_and_repair_at_one_place() {
         use rtdb_index::{generation::{RouterGeneration, RouterScope, router_section_identity}, router::RouterModel};
-        use rtdb_value::coord::Version;
+        use rtdb_storage_encoding::coord::Version;
         use rtdb_typed_model::model::F32;
 
         let mut defined = parts();
@@ -2418,7 +2420,7 @@ mod tests {
             staged: Staged::default(),
             section_after: None,
         };
-        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let cut = rtdb_storage_encoding::coord::TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
         let (plan, _) = query.vector_rank::<()>(&defined.def, cut, [0; 32]).unwrap();
         let versions = |at, mask: &EraseMask| {
             let source = rtdb_index::ranked_sections::RankedSectionsAtPlace { place: b"home", sections: IndexRead::new(&sections, at, mask) };
@@ -2563,7 +2565,7 @@ mod tests {
         let section = section_key(&defined.def, "by_part", 0).unwrap();
         let boundary = |part: &[u8]| ordered_prefix(b"home", &[Value::Binary(part.to_vec())]).unwrap().0;
         let footprint = DerivedFootprint::ranges(section, vec![(boundary(b"a"), boundary(b"c"))]);
-        let at = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let at = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
         let labels = BTreeSet::from([b"open".to_vec()]);
         let image = |version, part: &[u8], label: &[u8]| {
             let mut item = row(b"same", part);
@@ -2596,7 +2598,7 @@ mod tests {
         inside.valid_time = Interval::from_micros(0, 10).unwrap();
         let key = section_key(&defined.def, "by_part", 0).unwrap();
         let footprint = DerivedFootprint::ranges(key, vec![ordered_prefix(b"home", &[Value::Binary(b"one".to_vec())]).unwrap()]);
-        let at = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let at = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
         let prefixes = witness_commits(
             &defined, 0, vec![outside.clone(), inside.clone()], at, None, RowAccess::All, None, &footprint,
         ).unwrap();
@@ -2624,14 +2626,14 @@ mod tests {
         document.columns.insert("part".to_owned(), Value::Utf8("fox".to_owned()));
         document.expires = Some(15);
         let key = section_key(&defined.def, "by_part", 0).unwrap();
-        let at = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let at = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
         let commits = |footprint: &DerivedFootprint<_>| {
             let mut withdrawn = event(1, 2, StoredOperation::DELETE);
             withdrawn.system_from = Timestamp(12);
             witness_commits(&defined, 0, vec![withdrawn, put(1, 1, &document)], at, Some(ValidSelect::All), RowAccess::All, None, footprint)
                 .unwrap().into_keys().collect::<Vec<_>>()
         };
-        let footprint = DerivedFootprint::ranges(key, vec![rtdb_value::index_key::prefix_range(rtdb_value::index_key::ordered_place(b"home"))]);
+        let footprint = DerivedFootprint::ranges(key, vec![rtdb_storage_encoding::index_key::prefix_range(rtdb_storage_encoding::index_key::ordered_component(b"home"))]);
         assert_eq!(commits(&footprint), [2]);
         assert_eq!(commits(&footprint.clone().with_live_at(Timestamp(14))), [2]);
         assert!(commits(&footprint.with_live_at(Timestamp(15))).is_empty());
@@ -2647,7 +2649,7 @@ mod tests {
         let mut next = put(2, 2, &row(b"b", b"one"));
         let earlier = put(1, 1, &row(b"a", b"one"));
         next.system_from = earlier.system_from;
-        let at = TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: earlier.system_from };
+        let at = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: earlier.system_from };
 
         let writes = witness_commits(&defined, 0, vec![earlier, next], at, None, RowAccess::All, None, &footprint).unwrap();
         assert_eq!(writes.keys().copied().collect::<Vec<_>>(), [2]);

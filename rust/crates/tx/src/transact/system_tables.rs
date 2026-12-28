@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_schema_vocab::index_declaration::IndexDeclaration;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_value::{
-    coord::TimedCut as Cut,
     error::Result,
     id::{EntityId, TableRef},
     logical::{LogicalType, ScalarType},

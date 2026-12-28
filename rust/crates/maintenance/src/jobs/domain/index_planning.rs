@@ -16,7 +16,8 @@ use rtdb_fold_persisted::{catalog::PageCache, derived_kinds::DerivedKinds, head:
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::lineage::LineageSecrets;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use rtdb_value::{coord::Version, error::Result, id::TableRef};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::Result, id::TableRef};
 
 use uuid::Uuid;
 

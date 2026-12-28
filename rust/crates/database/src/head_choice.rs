@@ -8,7 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::coord::Cut as Basis;
+use rtdb_storage_encoding::coord::Cut as Basis;
 
 use rtdb_history::attachment::read_selector::{ReadPoint, ReadSelector};
 

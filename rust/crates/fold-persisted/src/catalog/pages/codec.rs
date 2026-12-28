@@ -134,7 +134,7 @@ pub(super) struct SchemaPage {
     /// [`encode_schema`] writes it after the page only where a table is placed, so a page that places none keeps the
     /// bytes it had before placement classes.
     #[serde(skip)]
-    pub(super) placements: Vec<(u32, rtdb_value::id::PlacementClass)>,
+    pub(super) placements: Vec<(u32, rtdb_storage_encoding::id::PlacementClass)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -269,7 +269,7 @@ impl LeafPage {
             leaf.live.insert(file.meta().object.name, file);
         }
         for life in self.life {
-            leaf.life.insert(ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(life.database_id), seq: life.seq },
+            leaf.life.insert(ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes(life.database_id), seq: life.seq },
                 Life { admitted: Version(life.admitted), removed: life.removed.map(Version), first: Version(life.first),
                     producer: SpaceId(life.producer), source_catalog: SpaceId(life.source_catalog) });
         }

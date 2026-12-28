@@ -9,10 +9,8 @@
 //!   Only a date or local timestamp beside a zoned one is placed in an explicit [`ZoneId`].
 //! - Nested collections (`List`, `Set`, `Map`, `Struct`) have a stated lexicographic total order.
 //! - Every interval has a place in the order, also one with months. That place serves sorts alone. [`OrderKey`] has no
-//!   `Ord`: a sort asks [`Direction`] or [`OrderBound`], and a comparison asks [`OrderKey::sql_cmp`], [`compare_values`] or
+//!   `Ord`: a sort asks [`Direction`], and a comparison asks [`OrderKey::sql_cmp`], [`compare_values`] or
 //!   its siblings, which refuse an interval without a fixed length.
-//! - [`Direction`] and [`OrderBound`] provide the `(OrderKey, Iid)` total order used by sorts, cursors, and side-index
-//!   bounds.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -67,7 +65,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::calendar::{CivilDate, CivilDateTime};
 use crate::error::{Anomaly, Result};
-use crate::id::Iid;
 use crate::instant_text::Instant;
 use crate::key_order;
 use crate::{tree, truth};
@@ -301,8 +298,7 @@ impl<'a> OrderKey<'a> {
     }
 
     /// The place of a key beside another in the one sequence that every sort follows. It answers no comparison of values:
-    /// an interval with months has a place and no length. So it is private here, and [`Direction`] and [`OrderBound`]
-    /// are its only readers outside.
+    /// an interval with months has a place and no length. So it is private here, and [`Direction`] is its only reader outside.
     fn place(&self, other: &OrderKey<'a>) -> Ordering {
         let Ok(order) = self.walk(other, &|_: &OrderKey<'a>, _: &OrderKey<'a>| Ok::<_, Infallible>(None));
         order
@@ -442,58 +438,17 @@ impl Direction {
         })
     }
 
-    /// Compares two `(OrderKey, Iid)` pairs under this direction's total order.
-    pub fn compare_row<'a>(
+    /// Compares two keys with ordered tie breakers under this direction's total order.
+    pub fn compare_row<'a, I: Ord>(
         self,
         left_key: &OrderKey<'a>,
-        left_iid: Iid,
+        left_tie: I,
         right_key: &OrderKey<'a>,
-        right_iid: Iid,
+        right_tie: I,
     ) -> Ordering {
         self.compare_key(left_key, right_key).then_with(|| {
-            key_order::directed(self.descending, left_iid.cmp(&right_iid).into()).into()
+            key_order::directed(self.descending, left_tie.cmp(&right_tie).into()).into()
         })
-    }
-}
-
-/// An owned lower bound on remaining rows in a cursor's direction (cross-pass X4').
-/// Owns its [`OwnedOrderKey`] because it outlives the batch from which it was read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrderBound {
-    pub key: OwnedOrderKey,
-    pub iid: Option<Iid>,
-    pub direction: Direction,
-}
-
-impl OrderBound {
-    pub fn new(key: OwnedOrderKey, iid: Option<Iid>, direction: Direction) -> Self {
-        Self { key, iid, direction }
-    }
-
-    pub fn key(&self) -> &OwnedOrderKey {
-        &self.key
-    }
-
-    pub fn iid(&self) -> Option<Iid> {
-        self.iid
-    }
-
-    pub fn direction(&self) -> Direction {
-        self.direction
-    }
-
-    /// Compares a candidate `(key, iid)` against this bound in `self.direction`.
-    /// When `self.iid` is `None`, ties on `key` return [`Ordering::Equal`] (any iid at that key).
-    pub fn compare_row(&self, key: &OrderKey<'_>, iid: Iid) -> Ordering {
-        match self.iid {
-            Some(bound_iid) => self.direction.compare_row(key, iid, &self.key, bound_iid),
-            None => self.direction.compare_key(key, &self.key),
-        }
-    }
-
-    /// Returns `true` if `(key, iid)` falls strictly before this bound in `self.direction`.
-    pub fn precedes(&self, key: &OrderKey<'_>, iid: Iid) -> bool {
-        order_step::bound_precedes(self.compare_row(key, iid) == Ordering::Less)
     }
 }
 
@@ -1507,37 +1462,6 @@ mod tests {
         let day_time = OrderKey::IntervalDayTime { days: 1, millis: 0 };
         assert_eq!(day_time.sql_cmp(&day_time), Err(Refused::DayTime));
         assert_eq!(OrderKey::Null.sql_cmp(&month()), Ok(Ordering::Less));
-    }
-
-    #[test]
-    fn directions_and_order_bounds_break_ties_by_iid() {
-        let iid_lo = Iid([0; 16]);
-        let iid_hi = Iid([1; 16]);
-
-        let asc = Direction::ASC_NULLS_LAST;
-        assert_eq!(
-            asc.compare_row(&OrderKey::Int(1), iid_lo, &OrderKey::Int(1), iid_hi),
-            Ordering::Less
-        );
-        assert_eq!(
-            asc.compare_key(&OrderKey::Null, &OrderKey::Int(1)),
-            Ordering::Greater
-        );
-
-        let desc = Direction::DESC_NULLS_FIRST;
-        assert_eq!(
-            desc.compare_key(&OrderKey::Null, &OrderKey::Int(1)),
-            Ordering::Less
-        );
-        assert_eq!(
-            desc.compare_row(&OrderKey::Int(1), iid_lo, &OrderKey::Int(1), iid_hi),
-            Ordering::Greater
-        );
-
-        let bound = OrderBound::new(OrderKey::Int(10), Some(iid_hi), Direction::ASC_NULLS_LAST);
-        assert!(bound.precedes(&OrderKey::Int(10), iid_lo));
-        assert!(!bound.precedes(&OrderKey::Int(10), iid_hi));
-        assert!(!bound.precedes(&OrderKey::Int(11), iid_lo));
     }
 
     #[test]

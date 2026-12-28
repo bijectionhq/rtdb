@@ -14,8 +14,8 @@ use {logkeeper_contract::{
 }, logkeeper_law::{ClockBounds, Settlement as SealSettlement}};
 use rtdb_domain::{names::CellName, placement::{DbRef, PoolId, Scope}};
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::coord::WriterEpoch;
-use rtdb_value::counter::next_u64;
+use rtdb_storage_encoding::coord::WriterEpoch;
+use rtdb_storage_encoding::counter::next_u64;
 use uuid::Uuid;
 
 use crate::CellLimits;
@@ -1963,7 +1963,7 @@ impl DatabaseLog {
     }
 
     /// The fence of the suspension that stands on `head`, which is neither moving nor ended.
-    pub async fn suspension_fence(&self, head: &Versioned<Head>) -> ReadResult<Option<rtdb_value::coord::SuspensionFence>> {
+    pub async fn suspension_fence(&self, head: &Versioned<Head>) -> ReadResult<Option<rtdb_storage_encoding::coord::SuspensionFence>> {
         crate::head_annex::suspension_fence(&self.control_annex(head).await?).ok_or(Cause::Corrupted)
     }
 

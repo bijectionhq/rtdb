@@ -10,7 +10,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use bytes::Bytes;
 use rtdb_cow_tree::cow_page::{self, PageDescriptor, RootRef, Row};
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, key_id::{ProtectedUnits, KeyId}};
+use rtdb_storage_encoding::{hash::Digest, key_id::{ProtectedUnits, KeyId}};
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_cow_tree::{Edit, PageReader, StagedPageStore};

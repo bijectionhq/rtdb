@@ -7,7 +7,7 @@
 //! on record here the erase stays pending.
 
 use rtdb_typed_model::purge::{ErasureState, PurgeFacts};
-use {rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, error::Result, timestamp::Timestamp}, rtdb_history::settle::record_at};
+use {rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_history::settle::record_at};
 use uuid::Uuid;
 
 use super::{ErasureRecords, RetiredErase, lost_regions::{LostRegions, outstanding_since}, source_region::carried_observation};

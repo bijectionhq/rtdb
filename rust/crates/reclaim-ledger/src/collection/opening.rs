@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_log::seat::Stand;
-use rtdb_value::counter::previous_or_first;
+use rtdb_storage_encoding::counter::previous_or_first;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::RegisteredRoot;

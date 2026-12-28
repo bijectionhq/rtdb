@@ -10,9 +10,13 @@ use super::relation::{self, BatchStore, Packing, Part};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
+use rtdb_storage_encoding::{id::TableIids, time::{EventHeader, EventOp}};
 use rtdb_value::{
-    error::{Anomaly, Result}, id::TableIids, time::{EventHeader, EventOp}, logical::LogicalType, ordered::{OrderedSet, StructFields},
-    timestamp::Timestamp, value::Value,
+    error::{Anomaly, Result},
+    logical::LogicalType,
+    ordered::{OrderedSet, StructFields},
+    timestamp::Timestamp,
+    value::Value,
 };
 use rtdb_schema_vocab::relation_types::{absent_type, declare_column_types};
 
@@ -64,7 +68,7 @@ fn reserve_iid(charge: &mut MemoryReservation, cell: &ArrowCell<'_>) -> Option<(
     charge.cover(rows_step::iid_reservation(estimate)?).ok()
 }
 
-fn cell_iid(cell: ArrowCell<'_>, typed: bool, iids: &TableIids) -> Option<rtdb_value::id::Iid> {
+fn cell_iid(cell: ArrowCell<'_>, typed: bool, iids: &TableIids) -> Option<rtdb_storage_encoding::id::Iid> {
     if typed {
         let cell = cell.physical().ok()?;
         let id = cell.signed_integer().map(rtdb_columnar::EntityIdRef::Integer)
@@ -75,7 +79,7 @@ fn cell_iid(cell: ArrowCell<'_>, typed: bool, iids: &TableIids) -> Option<rtdb_v
     }
 }
 
-fn execution_iid(cell: ArrowCell<'_>, iids: &TableIids) -> Result<rtdb_value::id::Iid> {
+fn execution_iid(cell: ArrowCell<'_>, iids: &TableIids) -> Result<rtdb_storage_encoding::id::Iid> {
     let value = read_execution_value(cell.field, cell.array, cell.row)?;
     Ok(iids.of(&value.entity_id()?))
 }

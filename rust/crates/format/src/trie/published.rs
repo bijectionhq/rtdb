@@ -16,20 +16,20 @@ impl proto::TrieMetadata {
     }
 }
 
-impl From<rtdb_value::position::PhysicalObjectVersion> for proto::PublishedObjectVersion {
-    fn from(object: rtdb_value::position::PhysicalObjectVersion) -> Self {
-        let rtdb_value::position::PhysicalObjectVersion { namespace, key, version } = object;
+impl From<rtdb_storage_encoding::position::PhysicalObjectVersion> for proto::PublishedObjectVersion {
+    fn from(object: rtdb_storage_encoding::position::PhysicalObjectVersion) -> Self {
+        let rtdb_storage_encoding::position::PhysicalObjectVersion { namespace, key, version } = object;
         let version::Fields { bucket, key, version, terminal } = version::write(namespace.bucket, key, version);
         Self { bucket, endpoint: namespace.endpoint, region: namespace.region, key, version, terminal }
     }
 }
 
-impl From<rtdb_value::position::PhysicalObjectPublication> for proto::PublishedObjectVersion {
-    fn from(publication: rtdb_value::position::PhysicalObjectPublication) -> Self {
+impl From<rtdb_storage_encoding::position::PhysicalObjectPublication> for proto::PublishedObjectVersion {
+    fn from(publication: rtdb_storage_encoding::position::PhysicalObjectPublication) -> Self {
         match publication {
-            rtdb_value::position::PhysicalObjectPublication::Version(version) => version.into(),
-            rtdb_value::position::PhysicalObjectPublication::Terminal(publication) => {
-                let rtdb_value::position::TerminalObjectPublication { namespace, key, allocation, etag } = publication;
+            rtdb_storage_encoding::position::PhysicalObjectPublication::Version(version) => version.into(),
+            rtdb_storage_encoding::position::PhysicalObjectPublication::Terminal(publication) => {
+                let rtdb_storage_encoding::position::TerminalObjectPublication { namespace, key, allocation, etag } = publication;
                 Self { bucket: Some(namespace.bucket), endpoint: namespace.endpoint, region: namespace.region,
                     key: Some(key), version: None, terminal: Some(proto::TerminalPublication {
                         allocation: Some(allocation.as_bytes().to_vec()), etag: Some(etag),
@@ -40,13 +40,13 @@ impl From<rtdb_value::position::PhysicalObjectPublication> for proto::PublishedO
 }
 
 impl proto::PublishedObjectVersion {
-    pub fn physical_version(&self) -> Option<rtdb_value::position::PhysicalObjectVersion> {
+    pub fn physical_version(&self) -> Option<rtdb_storage_encoding::position::PhysicalObjectVersion> {
         let (bucket, key, version) = version::read(version::Fields {
             bucket: self.bucket.as_ref(), key: self.key.as_ref(),
             version: self.version.as_ref(), terminal: self.terminal.as_ref(),
         })?;
-        Some(rtdb_value::position::PhysicalObjectVersion {
-            namespace: rtdb_value::position::ObjectNamespace {
+        Some(rtdb_storage_encoding::position::PhysicalObjectVersion {
+            namespace: rtdb_storage_encoding::position::ObjectNamespace {
                 bucket: bucket.clone(), endpoint: self.endpoint.clone(), region: self.region.clone(),
             },
             key: key.clone(), version: version.clone(),
@@ -58,7 +58,7 @@ impl proto::PublishedObjectVersion {
 #[test]
 fn a_physical_version_survives_the_wire_only_with_all_fields_and_no_terminal() {
     use prost::Message;
-    use rtdb_value::position::{ObjectNamespace, PhysicalObjectVersion};
+    use rtdb_storage_encoding::position::{ObjectNamespace, PhysicalObjectVersion};
     use proto::PublishedObjectVersion;
 
     let object = PhysicalObjectVersion {

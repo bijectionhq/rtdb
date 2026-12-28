@@ -9,7 +9,8 @@ mod watched;
 
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::OnceLock};
 use rtdb_fold_persisted::{HeadState, history::AddressCoverage};
-use rtdb_value::id::{Iid, TableRef};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::id::TableRef;
 use crate::read_capture::UnopenedHead;
 pub use watched::WatchChange;
 use watch_step::{Counts, Edge, Names, Places, Wake, count, follow, idle, named, translated, wakes};
@@ -137,7 +138,7 @@ impl AppliedFeedWatch<'_> {
         read_progress_step::router_place_observed(watches, observes)
     }
 
-    pub fn observes(&self, table: &rtdb_value::id::TableRef, place: Option<rtdb_value::id::Iid>) -> bool {
+    pub fn observes(&self, table: &rtdb_value::id::TableRef, place: Option<rtdb_storage_encoding::id::Iid>) -> bool {
         self.watch.tables.get(table).is_some_and(|places| places.observes(self.keys, table, place))
     }
 
@@ -157,8 +158,8 @@ impl AppliedFeedWatch<'_> {
 }
 
 /// The versions above `after` and through `through`.
-fn versions(after: u64, through: u64) -> Option<std::ops::RangeInclusive<rtdb_value::coord::Version>> {
-    use rtdb_value::{coord::Version, stretch::Stretch};
+fn versions(after: u64, through: u64) -> Option<std::ops::RangeInclusive<rtdb_storage_encoding::coord::Version>> {
+    use rtdb_storage_encoding::{coord::Version, stretch::Stretch};
     Stretch::past(after, through).ends().map(|(first, last)| Version(first)..=Version(last))
 }
 
@@ -168,7 +169,7 @@ fn applied_touches<'a>(
     head: &'a HeadState, keys: &'a rtdb_keys::lineage::LineageKeys, after: u64, through: u64,
 ) -> impl Iterator<Item = (Cow<'a, TableRef>, Option<Iid>)> + 'a {
     let index = head.meta.index();
-    let defined = index.changed_tables_after(rtdb_value::coord::Version(after)).map(|table| (Cow::Borrowed(table), None));
+    let defined = index.changed_tables_after(rtdb_storage_encoding::coord::Version(after)).map(|table| (Cow::Borrowed(table), None));
     let signed = versions(after, through).into_iter().flat_map(move |versions| index.row_addresses(versions))
         .flat_map(|commit| commit.touches()).map(|(table, place)| (Cow::Borrowed(table), place));
     let series = series_touches(index.instant_series(), keys, after, through).map(|(table, place)| (Cow::Owned(table), Some(place)));
@@ -197,7 +198,7 @@ fn gaps(head: &HeadState, after: u64) -> Gaps {
         restored: head.meta.restored_after(after),
         // The read floor takes the edits of a series without an ordered raise.
         floor: read_progress_step::gaps_floor_version(head.meta.floor_version().0, head.meta.instant_series().retained_floor().0),
-        signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after).next_or_last()) == AddressCoverage::Whole,
+        signed: head.meta.index().address_coverage(rtdb_storage_encoding::coord::Version(after).next_or_last()) == AddressCoverage::Whole,
     }
 }
 
@@ -208,7 +209,7 @@ pub(crate) fn activity_uncertain(head: &HeadState, after: u64) -> bool { gaps(he
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum FeedTouch {
     Table(rtdb_value::id::TableRef),
-    Place(rtdb_value::id::TableRef, rtdb_value::id::Iid),
+    Place(rtdb_value::id::TableRef, rtdb_storage_encoding::id::Iid),
     Router(TableRef, Iid),
 }
 
@@ -241,7 +242,7 @@ impl FeedActivity {
 
 pub fn router_rows_changed(head: &HeadState, after: u64) -> bool {
     use rtdb_index::generation::{router_generations_table, router_models_table};
-    let after = rtdb_value::coord::Version(after);
+    let after = rtdb_storage_encoding::coord::Version(after);
     any_wakes([router_generations_table(), router_models_table()].into_iter(), |table| head.may_have_written_since(table, after))
 }
 
@@ -249,7 +250,7 @@ pub fn router_rows_changed(head: &HeadState, after: u64) -> bool {
 #[test]
 fn series_only_activity_includes_retractions_and_replacements_at_the_exclusive_resume() {
     use rtdb_typed_model::instant::{Edit, Op, Sample};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
     let mut manifest = rtdb_fold_persisted::history::InstantSeriesManifest::default();
     let edit = |label: &[u8], op| Edit {

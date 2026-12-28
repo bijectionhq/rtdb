@@ -14,7 +14,8 @@ use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError, SegmentStart, refused_at};
 use evidence_step::{Judged, Witness};
 use kept::{Keeps, Stopped, kept};
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, ConflictKind, InterruptedKind, Kind, Result}};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, ConflictKind, InterruptedKind, Kind, Result};
 
 use super::{WriterCore, writer::{AcknowledgedEnd, Answer, Unsent}, receipt_evidence::{ReceiptsNow, Prefix, Recorded}, refresh::{AfterFailure, Refresh}, seat::{Health, Occupant}};
 

@@ -208,7 +208,7 @@ impl<'a> PredecessorView<'a> {
     ) {
         for place in places {
             if noted_places.get(table).is_some_and(|seen| seen.contains(place)) { continue; }
-            rtdb_value::place::row_key_into(place, id, scratch);
+            rtdb_storage_encoding::row_key::row_key_into(place, id, scratch);
             if let Some((stored, events)) = data.rows.get_key_value(scratch)
                 && noted_keys.insert((table, stored.as_slice()))
             {
@@ -227,7 +227,7 @@ impl<'a> PredecessorView<'a> {
     ) {
         let table_places = noted_places.get(table);
         for key in keys {
-            if table_places.is_some_and(|places| rtdb_value::place::split_key(&key).is_some_and(|(place, _)| places.contains(&place))) {
+            if table_places.is_some_and(|places| rtdb_storage_encoding::row_key::split_key(&key).is_some_and(|(place, _)| places.contains(&place))) {
                 continue;
             }
             if let Some((stored, events)) = data.rows.get_key_value(&key)
@@ -249,7 +249,7 @@ impl<'a> PredecessorView<'a> {
         for place in places {
             if !seen_places.insert(place.to_vec()) { continue; }
             let range = rtdb_typed_model::operators::seek::place_rows(place);
-            for (_, events) in data.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_value::index_key::KeySpan::of(&range).reaches(key)) {
+            for (_, events) in data.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_storage_encoding::index_key::KeySpan::of(&range).reaches(key)) {
                 self.record_guard_events(table, data, events);
             }
         }
@@ -465,7 +465,7 @@ impl<'a> PredecessorView<'a> {
         let mut candidate_keys = BTreeSet::new();
         for (_, key) in expiries.range((lower, Vec::new())..).take_while(|(expires, _)| *expires <= commit_time) {
             if pinned.as_ref().is_some_and(|keys| !keys.contains(key)) { continue; }
-            if rtdb_value::place::split_key(key).is_some_and(|(place, _)| predicate.admits_place(&place)) {
+            if rtdb_storage_encoding::row_key::split_key(key).is_some_and(|(place, _)| predicate.admits_place(&place)) {
                 candidate_keys.insert(key.as_slice());
             }
         }
@@ -502,7 +502,7 @@ impl<'a> PredecessorView<'a> {
 fn inherited_erase_touches(predicate: &Predicate, key: &[u8]) -> bool {
     if let Some(pinned) = predicate.pinned_keys() { return pinned.contains(key); }
     let Some(places) = predicate.closed_places() else { return true };
-    rtdb_value::place::split_key(key).is_none_or(|(place, _)| places.contains(&place))
+    rtdb_storage_encoding::row_key::split_key(key).is_none_or(|(place, _)| places.contains(&place))
 }
 
 impl ErasedUnits for PredecessorView<'_> {
@@ -579,7 +579,7 @@ impl Predecessor for PredecessorView<'_> {
                 .into_iter()
                 .flatten(),
         );
-        let range = rtdb_value::index_key::prefix_range(request.prefix.clone());
+        let range = rtdb_storage_encoding::index_key::prefix_range(request.prefix.clone());
         let section = section.within(&range);
         let read = IndexRead::new(std::slice::from_ref(&section), self.db.head, &mask);
         let time = request.time.0;
@@ -657,7 +657,7 @@ impl PredecessorView<'_> {
         table: &TableName,
         data: &Table,
         read: &rtdb_index::section::IndexRead<'_>,
-        range: &rtdb_value::index_key::KeyRange,
+        range: &rtdb_storage_encoding::index_key::KeyRange,
         temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
     ) {
         use rtdb_index::section::ScanDirection;

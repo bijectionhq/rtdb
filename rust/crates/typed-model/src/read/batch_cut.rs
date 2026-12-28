@@ -4,7 +4,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coord::{Cut, Version};
+use rtdb_storage_encoding::coord::{Cut, Version};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

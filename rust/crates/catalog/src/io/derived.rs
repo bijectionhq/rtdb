@@ -5,12 +5,13 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_format::trie::proto::ArtefactRecord;
 use crate::{Retirement, derived_retirement, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_value::object::published_object_key;
+use rtdb_storage_encoding::object::published_object_key;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
-use rtdb_value::page_layout::FIXED;
-use rtdb_value::{error::{Anomaly, Result}, coord::Version};
+use rtdb_storage_encoding::page_layout::FIXED;
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::{Anomaly, Result};
 use crate::derived::StagedDerived;
 
 use crate::Decision;
@@ -77,8 +78,9 @@ mod tests {
     use rtdb_store::ObjectRead;
     use parking_lot::Mutex;
     use crate::PublishRecord;
-    use rtdb_value::object::PhysicalObjectName;
-    use rtdb_value::{id::TableRef, object::ObjectName};
+    use rtdb_storage_encoding::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::ObjectName;
+    use rtdb_value::id::TableRef;
 
     use super::*;
     use crate::{CatalogTrie, TrieCatalog};
@@ -151,7 +153,7 @@ mod tests {
         assert!(published.is_derived());
         assert!(published.derivations().is_empty());
         assert_eq!(published.retirements(), [retirement]);
-        assert_eq!(published.publication().base, rtdb_value::coord::Lsn(3));
+        assert_eq!(published.publication().base, rtdb_storage_encoding::coord::Lsn(3));
         assert_eq!(published.publication().table_oid, 7, "the publication names its table by oid alone");
     }
 }

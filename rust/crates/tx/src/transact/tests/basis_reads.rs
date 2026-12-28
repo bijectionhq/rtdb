@@ -102,7 +102,7 @@ fn unchanged(since: u64) -> Guard {
 
 fn request(key: u8, guards: Vec<Guard>, ops: Vec<Mutation>) -> GuardedWrite {
     GuardedWrite::adapter_admitted([8; 32], Submit {
-        fence_lineage: None, blinding: None, database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(),
+        fence_lineage: None, blinding: None, database_id: rtdb_storage_encoding::coord::LogId::of(BoundedSeats::DATABASE).bytes(),
         retry_key: test_key(&[key; 16]), guards, ops, within: None,
     }, DecisionScope::unrestricted())
 }
@@ -129,7 +129,7 @@ async fn hot_row(last: u8, expires: impl Fn(u8) -> Option<i64>) -> Result<Bounde
 /// version of the row.
 async fn decide(seats: &BoundedSeats, request: &GuardedWrite, now: i64) -> Result<(bool, ReadSet)> {
     let state = &seats.author;
-    let iid = state.head().snapshot().row_iid(&table().table_ref(), &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
+    let iid = state.head().snapshot().row_iid(&table().table_ref(), &EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"home", ID)), None)?;
     let whole = ReadKey::Point { table: table().table_ref(), iid };
     let claims = rtdb_token_issuer::VerifiedClaims::default();
     let mut budget = read_admission(4 << 20)?;
@@ -157,7 +157,7 @@ async fn decide(seats: &BoundedSeats, request: &GuardedWrite, now: i64) -> Resul
 #[tokio::test]
 async fn a_row_read_changed_and_written_back_costs_the_versions_since_the_read() -> Result<()> {
     let iid = |seats: &BoundedSeats| seats.author.head().snapshot()
-        .row_iid(&table().table_ref(), &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None);
+        .row_iid(&table().table_ref(), &EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"home", ID)), None);
     for expires in [None, Some(1 << 40)] {
         let seats = hot_row(60, |_| expires).await?;
         for write in [put(0, expires), add(), delete()] {
@@ -182,7 +182,7 @@ async fn a_row_that_ends_by_the_commit_after_its_read_conflicts_though_no_commit
     let (applies, reads) = decide(&seats, &guarded, 200).await?;
     assert!(!applies, "the row that was read has ended by the commit");
     let iid = seats.author.head().snapshot()
-        .row_iid(&table().table_ref(), &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
+        .row_iid(&table().table_ref(), &EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"home", ID)), None)?;
     assert_eq!(reads.believed(&table().table_ref(), iid, Timestamp::MIN)?.len(), 1, "its image comes from the version that stands");
     assert!(decide(&seats, &guarded, 199).await?.0, "the row ends one microsecond after the commit");
     Ok(())
@@ -199,7 +199,7 @@ async fn a_witness_of_a_changed_row_reads_the_versions_since_its_cut_and_the_one
     let (applies, reads) = decide(&seats, &witnessed(9, &witness), 180).await?;
     assert!(!applies, "two commits wrote the row since the witness");
     let iid = seats.author.head().snapshot()
-        .row_iid(&table().table_ref(), &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
+        .row_iid(&table().table_ref(), &EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"home", ID)), None)?;
     let held: Vec<_> = reads.since(&table().table_ref(), iid, 6)?.iter().map(|event| event.system_from.0).collect();
     assert_eq!(held, [160, 140, 120]);
     let dependencies = reads.dependencies();
@@ -249,7 +249,7 @@ async fn a_receipt_names_the_unit_of_the_version_at_the_basis_and_of_no_older_on
         let reads = prefetch(owner.head(), &seats.buffers, &owner.read_keys(&guarded, None), owner.cut(), &mut budget).await?;
         let Resolved::Answered(retry) = owner.resolve(&guarded, &reads, 8, Timestamp(180), &[], &claims)?
             else { panic!("a retry decides nothing") };
-        assert!(matches!(retry.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(6) }))),
+        assert!(matches!(retry.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: rtdb_storage_encoding::coord::Version(6) }))),
             "after an erase of the unit of version {erased}");
     }
     Ok(())
@@ -283,7 +283,7 @@ async fn a_sql_claim_from_before_an_erase_by_unit_fails_and_one_since_it_holds()
     let stored = table().table_ref();
     for masks in [in_flight, entered, retired] {
         let head = seats.author.head().with_lineage_erasures(Arc::new(masks));
-        let iid = head.snapshot().row_iid(&stored, &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
+        let iid = head.snapshot().row_iid(&stored, &EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"home", ID)), None)?;
         let cut = seats.author.cut();
         let row = |standing| ClaimRegion::Row { table: stored.clone(), iid, standing };
         let keys = [
@@ -327,7 +327,7 @@ async fn a_guard_that_no_row_matches_reads_only_what_stands_of_the_rows_that_an_
         let (applies, reads) = decide(seats, &request(7, vec![absent(passes)], vec![put_beside()]), 140).await?;
         assert!(applies, "only older versions of the row matched");
         let iid = seats.author.head().snapshot()
-            .row_iid(&stored, &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
+            .row_iid(&stored, &EntityId::Binary(rtdb_storage_encoding::row_key::row_key(b"home", ID)), None)?;
         let (lo, hi) = rtdb_typed_model::operators::seek::place_rows(b"home");
         let held = reads.believed(&stored, iid, Timestamp::MIN)
             .or_else(|_| reads.seek(&stored, &lo, &hi).map(|rows| rows[0].1.as_slice()))?;

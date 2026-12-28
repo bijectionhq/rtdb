@@ -78,7 +78,7 @@ impl OperatorDialer {
     }
 
     pub async fn move_database(
-        &self, addr: &str, pool: &str, node: &str, database: rtdb_value::coord::DatabaseId, to: Option<String>,
+        &self, addr: &str, pool: &str, node: &str, database: rtdb_storage_encoding::coord::DatabaseId, to: Option<String>,
     ) -> rtdb_value::error::Result<()> {
         self.client(addr).await?.move_database(proto::MoveRequest {
             target: Some(proto::NodeTarget { pool: pool.into(), node: node.into() }), database_id: database.0.to_vec(), to,

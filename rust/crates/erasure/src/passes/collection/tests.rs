@@ -212,7 +212,7 @@ impl Fixture {
 
         let tag = UploadTag::erase_job(Arc::clone(&self.store), database, 1);
         let (keys, writer) = self.store.as_ref().clone().confined_to(LineageId(*founder.as_bytes())).publication(tag.clone());
-        writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes).await.unwrap();
+        writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, bytes).await.unwrap();
         keys.publish().await.unwrap();
         tag.release_all().await.unwrap();
     }
@@ -316,8 +316,8 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
     use rtdb_keys::{keyrings::Leaf, names::LineageId};
     use rtdb_reclaim_ledger::collection::StagedPayloadKey;
     use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
-    use rtdb_value::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
-    use rtdb_value::coord::{Version, WriterEpoch};
+    use rtdb_storage_encoding::{object::PhysicalObjectName, key_id::{ProtectedUnits, KeyId}};
+    use rtdb_storage_encoding::coord::{Version, WriterEpoch};
     use super::Claimant;
 
     #[derive(PartialEq)]
@@ -339,7 +339,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         let [payload, upload, damaged] = [staged, PhysicalObjectName { sequence: 8, ..staged }, PhysicalObjectName { sequence: 9, ..staged }]
             .map(|name| ObjectKey::new(name.to_string()).unwrap());
         for object in [&payload, &upload, &damaged] {
-            writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"late")).await.unwrap();
+            writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, Bytes::from_static(b"late")).await.unwrap();
         }
         keys.publish().await.unwrap();
         let seals = [store.seal_of(&payload).await.unwrap(), store.seal_of(&upload).await.unwrap()];
@@ -350,7 +350,7 @@ async fn what_a_cut_off_writer_stores_after_the_last_sweep_loses_its_key_once_it
         match after {
             After::Nothing => {}
             After::FamilyKeyGone => {
-                let child = rtdb_value::coord::DatabaseId::from_uuid(CHILD);
+                let child = rtdb_storage_encoding::coord::DatabaseId::from_uuid(CHILD);
                 let condemned = rtdb_reclaim::CondemnedFamily::decide(child, rtdb_reclaim::FamilyEvidence::FoundedHere).unwrap();
                 birth_records::destroy_last_member(&cell.store, cell.erasure.families(), condemned).await.unwrap();
             }
@@ -556,14 +556,14 @@ async fn a_missing_upload_waits_for_the_undecided_uploads_of_its_ring_and_replay
     let (second, writer) = store.as_ref().clone().confined_to(lineage).publication(tag.clone());
     let a = first.assign(&missing).await.unwrap().seal.ring();
     let unit = rtdb_unit_store::unit_name::UnitName::new(live.clone()).unwrap();
-    writer.put_unit(&unit, &rtdb_value::page_layout::FIXED, Bytes::from_static(b"still reachable")).await.unwrap();
+    writer.put_unit(&unit, &rtdb_storage_encoding::page_layout::FIXED, Bytes::from_static(b"still reachable")).await.unwrap();
     first.publish().await.unwrap();
     second.publish().await.unwrap();
     let late = second.assign(&missing).await.unwrap().seal;
     let b = late.ring();
     tag.release_all().await.unwrap();
     for (epoch, projected, ring) in [(1, 3, a), (2, 5, b), (3, 3, a)] {
-        let claimant = Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(epoch), projected: rtdb_value::coord::Version(projected), expires: 1 };
+        let claimant = Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(epoch), projected: rtdb_storage_encoding::coord::Version(projected), expires: 1 };
         records.claim(DATABASE, claimant, Some(ring), missing.clone()).await.unwrap();
     }
     let writing = ObjectKey::new(format!("~objects/{}/writing", DATABASE.simple())).unwrap();
@@ -655,11 +655,11 @@ async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_
 
     let crashed = UploadTag::erase_job(Arc::clone(&store), DATABASE, 1);
     let (_, first) = store.as_ref().clone().confined_to(lineage).publication(crashed);
-    let seal = first.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes.clone()).await.unwrap()
+    let seal = first.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, bytes.clone()).await.unwrap()
         .sealed.expect("unit sealed").seal;
     let adopter = UploadTag::erase_job(Arc::clone(&store), DATABASE, 2);
     let (adopter_keys, second) = store.as_ref().clone().confined_to(lineage).publication(adopter);
-    let adopted = second.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_value::page_layout::FIXED, bytes).await.unwrap();
+    let adopted = second.put_unit(&UnitName::new(unit.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, bytes).await.unwrap();
     assert_eq!(adopted.sealed.expect("unit sealed").seal, seal);
     adopter_keys.publish().await.unwrap();
     let keyrings = store.keys();
@@ -793,7 +793,7 @@ async fn pending_publication_cannot_discharge_a_retired_log_tail_after_restart()
     let key = ObjectKey::new(format!("~objects/{}/tail", CHILD.simple())).unwrap();
     cell.publish_unit(CHILD, CHILD, &key, Bytes::from_static(b"tail")).await;
     let size = store.physical_size(&key).await.unwrap();
-    let claim = records.claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_value::coord::Version(0) }, None, key.clone()).await.unwrap();
+    let claim = records.claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_storage_encoding::coord::Version(0) }, None, key.clone()).await.unwrap();
     records.write_retirement(CHILD, &Retirement::from_keys(7, [1; 32], [key.clone()], []).unwrap()).await.unwrap();
     records.write_root_register(CHILD, 1, [], Some((7, [1; 32]))).await.unwrap();
     for epoch in [1, 2] {
@@ -817,7 +817,8 @@ async fn pending_publication_cannot_discharge_a_retired_log_tail_after_restart()
 async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     use rtdb_log::RootBasis;
     use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef, root_object};
-    use rtdb_value::{coord::{Lsn as CatalogLsn, Version}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Lsn as CatalogLsn, Version};
+    use rtdb_value::timestamp::Timestamp;
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -1122,7 +1123,7 @@ async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name(
     assert!(store.admit_object(&key).await.is_err());
     let tag = UploadTag::erase_job(Arc::clone(&store), CHILD, 2);
     let (_, writer) = store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(*CHILD.as_bytes())).publication(tag);
-    assert!(writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"new")).await.is_err());
+    assert!(writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, Bytes::from_static(b"new")).await.is_err());
     assert!(!cell.raw.holds(&key).await);
 }
 
@@ -1131,7 +1132,8 @@ async fn withdrawn_root(cell: &Fixture, store: &UnitStore) -> ObjectKey {
     use {logkeeper_proto::{Next, SealEnvelope, Sealed}, logkeeper_contract::{Record, root_digest}};
     use rtdb_log::RootBasis;
     use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef, root_object};
-    use rtdb_value::{coord::{Lsn as CatalogLsn, Version}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Lsn as CatalogLsn, Version};
+    use rtdb_value::timestamp::Timestamp;
 
     let root = ColdRoot::Root(RootRef {
         history: Default::default(),
@@ -1169,8 +1171,8 @@ async fn no_file_goes_before_the_object_of_a_released_root() {
     let records = CollectionRecords::new(store.as_ref());
     records.write_root_register(CHILD, 2, [], None).await.unwrap();
     records.write_retirement(CHILD, &Retirement::from_keys(1, [0; 32], [retired.clone()], []).unwrap()).await.unwrap();
-    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, page.clone()).await.unwrap();
-    let held = records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 10_000_000 }, None, root.clone()).await.unwrap();
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(1), projected: rtdb_storage_encoding::coord::Version(0), expires: 0 }, None, page.clone()).await.unwrap();
+    let held = records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(1), projected: rtdb_storage_encoding::coord::Version(0), expires: 10_000_000 }, None, root.clone()).await.unwrap();
 
     let blocked = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
     assert_eq!(blocked.deleted, 0);
@@ -1180,7 +1182,7 @@ async fn no_file_goes_before_the_object_of_a_released_root() {
     // The lease of the claim ended, and a pass deleted the root object and stopped before it released the claim or deleted a
     // file. No upload can claim the closed name again.
     records.release_claim_key(held.claim_key()).await.unwrap();
-    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, root.clone()).await.unwrap();
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(1), projected: rtdb_storage_encoding::coord::Version(0), expires: 0 }, None, root.clone()).await.unwrap();
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &root).await.unwrap().close(&store).await.unwrap());
     cell.erasure.object_retirement().retire(store.as_ref(), &root).await.unwrap();
     let resumed = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
@@ -1249,7 +1251,7 @@ async fn a_damaged_object_of_a_released_root_stops_no_pass() {
     let inventory = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
     assert!(inventory.objects.iter().all(|(key, _)| key != &damaged) && inventory.missing.contains(&damaged));
     for key in [&page, &damaged] {
-        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, key.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(1), projected: rtdb_storage_encoding::coord::Version(0), expires: 0 }, None, key.clone()).await.unwrap();
     }
     let collected = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
     assert_eq!((collected.deleted, collected.pending), (2, 0));
@@ -1265,7 +1267,7 @@ async fn a_damaged_object_of_a_released_root_stops_no_pass() {
     assert!(inventory.selected().is_none() && inventory.objects.iter().all(|(key, _)| key != &held));
     assert!(inventory.unopened(CHILD, Some((9, [7; 32]))).is_some());
 
-    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, held.clone()).await.unwrap();
+    records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(1), projected: rtdb_storage_encoding::coord::Version(0), expires: 0 }, None, held.clone()).await.unwrap();
     let pass = cell.reclamation(CHILD);
     let stopped = pass.collect_after_head(CHILD, false, None, None).await.unwrap_err();
     assert_eq!(stopped.code, rtdb_blob::error::MISSING_OBJECT, "nobody can read the catalog of the root, so any file could be one of its files");
@@ -1287,7 +1289,7 @@ async fn one_pass_deletes_a_released_root_and_then_its_files() {
     let records = CollectionRecords::new(store.as_ref());
     records.write_root_register(CHILD, 2, [], None).await.unwrap();
     for key in [&page, &root] {
-        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, key.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(1), projected: rtdb_storage_encoding::coord::Version(0), expires: 0 }, None, key.clone()).await.unwrap();
     }
     let collected = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
     assert_eq!((collected.deleted, collected.pending), (2, 0));
@@ -1461,7 +1463,7 @@ async fn an_unversioned_disposal_tombstone_is_refused() {
 async fn an_owner_answers_by_its_roots_and_by_its_open_records() {
     use rtdb_catalog::page_names::database_id;
     use rtdb_fold_persisted::catalog::BoundedCatalog;
-    use rtdb_value::coord::Lsn;
+    use rtdb_storage_encoding::coord::Lsn;
 
     let (cell, store) = fixture();
     cell.create(DATABASE).await;
@@ -1490,7 +1492,7 @@ async fn an_owner_answers_by_its_roots_and_by_its_open_records() {
 async fn a_birth_catalog_without_its_page_is_a_gap_and_a_current_root_without_it_refuses() {
     use rtdb_catalog::page_names::database_id;
     use rtdb_fold_persisted::catalog::BoundedCatalog;
-    use rtdb_value::coord::Lsn;
+    use rtdb_storage_encoding::coord::Lsn;
 
     let (cell, store) = fixture();
     cell.create(DATABASE).await;
@@ -1575,7 +1577,7 @@ async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
     let collection = CollectionRecords::new(store);
     let object = ObjectKey::new(format!("~objects/{}/fork-birth-object", CHILD.simple())).unwrap();
     cell.raw.plant(&object, Bytes::from_static(b"birth-object")).await;
-    collection.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(0), projected: rtdb_value::coord::Version(0), expires: 0 }, None, object.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(0), projected: rtdb_storage_encoding::coord::Version(0), expires: 0 }, None, object.clone()).await.unwrap();
 
     let reclamation = cell.reclamation(DATABASE);
     assert_eq!(reclamation.collect_after_head(CHILD, false, None, None).await.unwrap(), Collected::default());
@@ -1654,7 +1656,7 @@ async fn a_retired_object_lost_without_a_removal_keeps_its_record_open() {
 
     // An upload that no root named has no replacement, so its claim answers for it.
     let unsent = object("unsent");
-    ClaimName { database: CHILD, claimant: Claimant::LogTail { position: 1, projected: rtdb_value::coord::Version(0) }, ring: None, object: unsent.clone() }
+    ClaimName { database: CHILD, claimant: Claimant::LogTail { position: 1, projected: rtdb_storage_encoding::coord::Version(0) }, ring: None, object: unsent.clone() }
         .publish(&store).await.unwrap();
     let claims = collection.claims(CHILD).await.unwrap();
     assert!(!retirement_successors(&store, &store, vec![unsent.clone()], &claims, &unsealed).await.unwrap().is_gapped());
@@ -1747,7 +1749,7 @@ async fn a_damaged_upload_whose_claim_ended_does_not_keep_the_others() {
     let (damaged, whole) = (object("damaged"), object("whole"));
     for key in [&damaged, &whole] {
         cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"file")).await;
-        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 0 }, None, key.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(1), projected: rtdb_storage_encoding::coord::Version(0), expires: 0 }, None, key.clone()).await.unwrap();
     }
     cell.raw.overwrite(&damaged, Bytes::from_static(b"damaged")).await;
 
@@ -1883,14 +1885,14 @@ async fn a_disposed_loss_yields_a_series_grant_only_after_its_claim_is_swept() {
     use super::disposal_evidence::{Ending, verdict};
     use rtdb_reclaim::DisposalVerdict;
     use rtdb_unit_store::publication::claims::Claimant;
-    use rtdb_value::coord::SpaceId;
+    use rtdb_storage_encoding::coord::SpaceId;
 
     let (cell, store) = fixture();
     let records = CollectionRecords::new(store.as_ref());
     let reclamation = cell.reclamation(CHILD);
     records.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::DeclaredLoss).await.unwrap();
     let object = ObjectKey::new(format!("~objects/{}/tail", CHILD.simple())).unwrap();
-    let claim = records.claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_value::coord::Version(0) }, None, object).await.unwrap();
+    let claim = records.claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_storage_encoding::coord::Version(0) }, None, object).await.unwrap();
 
     assert_eq!(verdict(&reclamation, CHILD, Ending::Recorded).await.unwrap(), DisposalVerdict::Sweep);
     records.release_claim_key(claim.claim_key()).await.unwrap();
@@ -1983,7 +1985,7 @@ async fn loss_retirement_needs_a_rooted_successor_and_certified_durable_generati
 async fn a_root_past_the_end_of_a_loss_waits_for_the_cut_and_goes_with_the_rest() {
     use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_unit_store::publication::claims::Claimant;
-    use rtdb_value::coord::{Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -2036,7 +2038,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     assert_eq!(disposal(store_ref, CHILD).await.unwrap(), Disposal::Absent);
     let tail = ObjectKey::new(format!("~objects/{}/lost-tail", CHILD.simple())).unwrap();
     cell.publish_unit(CHILD, DROPPED, &tail, Bytes::from_static(b"lost tail")).await;
-    collection.claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_value::coord::Version(0) }, None, tail.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_storage_encoding::coord::Version(0) }, None, tail.clone()).await.unwrap();
 
     let lost = LostEnd::checked(CHILD, &lost_head(DurablePoint::Empty, Some(DATABASE))).unwrap();
     let release = async || { cell.reclamation(CHILD).release_lost(lost).await.unwrap(); };
@@ -2126,7 +2128,7 @@ async fn a_final_retirement_of_a_loss_waits_for_its_cut() {
     use rtdb_keys::keyrings::{NonEmptySuccessors, ObjectErasure, PageSuccessor, Successor};
     use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_unit_store::publication::claims::Claimant;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     const PARENT: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
     let (cell, store) = fixture();
@@ -2141,11 +2143,11 @@ async fn a_final_retirement_of_a_loss_waits_for_its_cut() {
     let patch = ObjectKey::new(format!("data/test/patches/{}/{:016x}-p.pages", CHILD.simple(), 1)).unwrap();
     for key in [&at_end, &above, &replaced, &flushed_at_end, &flushed_above, &patch] { cell.publish_unit(CHILD, PARENT, key, Bytes::from_static(b"bytes")).await; }
     let named_at = async |key: &ObjectKey, position: u64| {
-        records.claim(CHILD, Claimant::LogTail { position, projected: rtdb_value::coord::Version(0) }, None, key.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::LogTail { position, projected: rtdb_storage_encoding::coord::Version(0) }, None, key.clone()).await.unwrap();
     };
     for (key, position) in [(&at_end, 1), (&above, 2), (&replaced, 1)] { named_at(key, position).await; }
     for (key, version) in [(&flushed_at_end, 101), (&flushed_above, 102)] {
-        let upload = Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: Version(version), expires: 5 };
+        let upload = Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(1), projected: Version(version), expires: 5 };
         records.claim(CHILD, upload, None, key.clone()).await.unwrap();
     }
     let seal = store.seal_of(&replaced).await.unwrap();
@@ -2193,7 +2195,7 @@ async fn a_loss_whose_start_is_unknown_keeps_everything_and_records_no_cut() {
     let objects = [1, 5].map(|position| (position, ObjectKey::new(format!("~objects/{}/at-{position}", CHILD.simple())).unwrap()));
     for (position, object) in &objects {
         cell.publish_unit(CHILD, CHILD, object, Bytes::from_static(b"bytes")).await;
-        records.claim(CHILD, Claimant::LogTail { position: *position, projected: rtdb_value::coord::Version(0) }, None, object.clone()).await.unwrap();
+        records.claim(CHILD, Claimant::LogTail { position: *position, projected: rtdb_storage_encoding::coord::Version(0) }, None, object.clone()).await.unwrap();
     }
 
     let head = lost_head(checkpoint_at(log.log_ref(), 5, logkeeper_contract::NO_ROOT), Some(DATABASE));
@@ -2239,12 +2241,12 @@ async fn the_first_pass_over_a_loss_records_its_cut_and_a_later_one_deletes_its_
     records.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
     let object = ObjectKey::new(format!("~objects/{}/above", CHILD.simple())).unwrap();
     cell.publish_unit(CHILD, CHILD, &object, Bytes::from_static(b"bytes")).await;
-    records.claim(CHILD, Claimant::LogTail { position: 1, projected: rtdb_value::coord::Version(0) }, None, object.clone()).await.unwrap();
+    records.claim(CHILD, Claimant::LogTail { position: 1, projected: rtdb_storage_encoding::coord::Version(0) }, None, object.clone()).await.unwrap();
 
     let pass = async || cell.reclamation(CHILD).collect_db(&log).await.unwrap();
     assert!(pass().await.pending > 0, "the pass stays owed");
     let cut = records.lost_cut(CHILD).await.unwrap().expect("the first pass records the cut");
-    assert_eq!((cut.successor, cut.end_version), (DATABASE, rtdb_value::coord::Version(0)));
+    assert_eq!((cut.successor, cut.end_version), (DATABASE, rtdb_storage_encoding::coord::Version(0)));
     assert!(cut.pins_lost.pin_ids.is_empty() && cut.pins_lost.complete, "nobody had placed a pin");
     pass().await;
     assert!(!cell.raw.holds(&object).await);
@@ -2257,7 +2259,7 @@ async fn the_first_pass_over_a_loss_records_its_cut_and_a_later_one_deletes_its_
 #[tokio::test]
 async fn a_file_of_a_flush_that_never_ended_goes_after_the_cut_is_recorded() {
     use rtdb_unit_store::publication::claims::Claimant;
-    use rtdb_value::coord::{Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -2286,7 +2288,7 @@ async fn a_file_of_a_flush_that_never_ended_goes_after_the_cut_is_recorded() {
 #[tokio::test]
 async fn a_writer_that_wakes_before_the_cut_stores_its_file_and_one_that_wakes_after_it_is_refused() {
     use rtdb_unit_store::publication::claims::Claimant;
-    use rtdb_value::coord::{Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -2359,7 +2361,7 @@ async fn an_unlisted_erase_still_needs_post_expiry_registration_and_target_closu
     let claim = UploadTag::erase_job_leased(Arc::clone(&store), CHILD, 8, generation.get());
     let (uploads, writer) = store.as_ref().clone().confined_to(issuer).publication(claim);
     let object = ObjectKey::new(format!("~objects/{}/abandoned-swap", CHILD.simple())).unwrap();
-    writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"swap")).await.unwrap();
+    writer.put_unit(&UnitName::new(object.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, Bytes::from_static(b"swap")).await.unwrap();
     uploads.publish().await.unwrap();
     let collect = cell.reclamation(CHILD);
     let records = CollectionRecords::new(&store);
@@ -2395,7 +2397,7 @@ async fn an_unlisted_erase_still_needs_post_expiry_registration_and_target_closu
 #[tokio::test]
 async fn an_ended_upload_that_no_root_covers_stays_and_is_told_after_a_day() {
     use rtdb_unit_store::publication::claims::Claimant;
-    use rtdb_value::coord::{Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -2472,7 +2474,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
                 // the collector's claim listing completes, followed by the upload lease lapsing past `expires`.
                 let store = self.store.get().expect("unit store initialized");
                 CollectionRecords::new(store.as_ref())
-                    .claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_value::coord::Version(0) }, None, self.published.clone())
+                    .claim(CHILD, Claimant::LogTail { position: 7, projected: rtdb_storage_encoding::coord::Version(0) }, None, self.published.clone())
                     .await
                     .unwrap();
                 witness_from(&self.world, 20_000_000);
@@ -2558,7 +2560,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     collection.write_root_register(CHILD, 4, [], None).await.unwrap();
     cell.publish_unit(CHILD, CHILD, &published, Bytes::from_static(b"committed")).await;
     // Lease expires at 10_000_000 while current witness is 1_000_000.
-    collection.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(4), projected: rtdb_value::coord::Version(1), expires: 10_000_000 }, None, published.clone()).await.unwrap();
+    collection.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_storage_encoding::coord::WriterEpoch(4), projected: rtdb_storage_encoding::coord::Version(1), expires: 10_000_000 }, None, published.clone()).await.unwrap();
 
     armed.store(true, Ordering::SeqCst);
     let reclamation = cell.reclamation(CHILD);
@@ -2604,7 +2606,7 @@ async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
     let dead_page = ObjectKey::new(format!("catalog/{db_hex}/late-page")).unwrap();
     let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), CHILD, 1);
     let (keys, writer) = store.as_ref().clone().confined_to(LineageId(*CHILD.as_bytes())).publication(tag.clone());
-    writer.put_unit(&rtdb_unit_store::unit_name::UnitName::new(dead_page.clone()).unwrap(), &rtdb_value::page_layout::FIXED, Bytes::from_static(b"late-page")).await.unwrap();
+    writer.put_unit(&rtdb_unit_store::unit_name::UnitName::new(dead_page.clone()).unwrap(), &rtdb_storage_encoding::page_layout::FIXED, Bytes::from_static(b"late-page")).await.unwrap();
     let ring = keys.ring().unwrap();
     keys.publish().await.unwrap();
     tag.release_all().await.unwrap();
@@ -2673,7 +2675,8 @@ mod erase_retirement {
     use rtdb_typed_model::purge::{
         DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState,
     };
-    use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
+    use rtdb_value::timestamp::Timestamp;
     use std::collections::BTreeSet;
 
     const DOMAIN: &str = "test";

@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::format_tag::body;
+use rtdb_storage_encoding::format_tag::body;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -17,8 +17,8 @@ const TOMBSTONE: &[u8; 22] = b"rtdb/key-destroyed/v1\0";
 /// Each tag ends in its only NUL byte, which is what tells the two apart.
 #[cfg(not(verus_keep_ghost))]
 const _: () = {
-    rtdb_value::format_tag::named(LIVE);
-    rtdb_value::format_tag::named(TOMBSTONE);
+    rtdb_storage_encoding::format_tag::named(LIVE);
+    rtdb_storage_encoding::format_tag::named(TOMBSTONE);
 };
 
 pub enum StoredKey<'a> {

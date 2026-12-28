@@ -1,7 +1,7 @@
 use rtdb_log::physical::Lsn;
 use rtdb_seal_history::{HistoryError, HistoryStart};
 use rtdb_frame_evidence::retained::PAGE_RESTORES;
-use rtdb_value::coord::TerminalCut;
+use rtdb_storage_encoding::coord::TerminalCut;
 
 use super::page_step::{
     HistoryAccess, HistoryQuestion, history_access, history_goes_on, history_opens, position_only, restored_cuts,

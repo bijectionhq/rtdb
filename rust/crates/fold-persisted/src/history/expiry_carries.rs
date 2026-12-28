@@ -14,14 +14,12 @@ use rtdb_index::{
     projection::Projection,
     section::{SectionKey, WideSummary},
 };
-use rtdb_value::{
+use rtdb_storage_encoding::{
     coord::{TimedCut, Version},
-    error::{Anomaly, Result},
-    id::TableRef,
-    index_key::{split_ordered_place, split_retained_field},
+    index_key::{split_ordered_component, split_retained_field},
     schema::{Schema, SchemaId},
-    timestamp::Timestamp,
 };
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use super::{folded_fields::{carry, carry_message, CarryFields, CarryRow}, snapshots::SNAPSHOT, DbHead};
 use crate::{
@@ -143,7 +141,7 @@ impl Schema for GroupedExpiryCarries {
             );
             let live_erase = SNAPSHOT.required(live_erase, "whether a grouped expiry came by a live erase")?;
             let rows = SNAPSHOT.required(rows, "the row count of a grouped expiry")?;
-            let (_, mut group) = split_ordered_place(&ordered_group).ok_or_else(|| invalid("Invalid ordered expiry place"))?;
+            let (_, mut group) = split_ordered_component(&ordered_group).ok_or_else(|| invalid("Invalid ordered expiry place"))?;
             while !group.is_empty() {
                 let (_, rest) = split_retained_field(group).ok_or_else(|| invalid("Invalid ordered expiry group"))?;
                 group = rest;
@@ -211,7 +209,7 @@ impl DbHead {
         &self, event: &KeptEvent, carry: &KeptContribution, at: TimedCut, floor: Timestamp, live_erase: bool,
     ) -> Result<Self> {
         if carry.projection() != event.projection
-            || !split_ordered_place(carry.group()).is_some_and(|(place, _)| place == event.place)
+            || !split_ordered_component(carry.group()).is_some_and(|(place, _)| place == event.place)
             || !self.table(&event.table).is_some_and(|definition| definition.generation == event.generation)
         {
             return Err(invalid("A grouped carry does not match its event's admitted section and place"));
@@ -250,10 +248,7 @@ mod tests {
         kept_total::{AdmittedKeptTotal, ErasedColumns},
         projection::{Kind, Ordered, Projection, RowImage, SumColumn, VersionId},
     };
-    use rtdb_value::{
-        coord::Cut,
-        index_key::{FieldValue, ordered_field, ordered_place},
-    };
+    use rtdb_storage_encoding::{coord::Cut, index_key::{FieldValue, ordered_field, ordered_component}};
 
     struct EventRow<'a> {
         place: &'a [u8],
@@ -279,7 +274,7 @@ mod tests {
         let section = SectionKey { table: TableRef::new("app", "events"), generation: 1, identity: [1; 32] };
         let mut carries = GroupedExpiryCarries::default();
         for origin in [None, Some((0, 0))] {
-            let key = (section.clone(), ordered_place(b"home"), (Timestamp(4), Version(2)), false, origin);
+            let key = (section.clone(), ordered_component(b"home"), (Timestamp(4), Version(2)), false, origin);
             carries.0.insert(key, WideSummary { rows: i128::from(i64::MAX), ..WideSummary::zero(0) });
         }
         let bytes = carries.encode().unwrap();
@@ -307,7 +302,7 @@ mod tests {
         let lower = i256::from_i128(i128::MIN);
         let upper = i256::from_i128(i128::MAX);
         for at in [0, 1] {
-            let key = (section.clone(), ordered_place(b"home"), (Timestamp(-1), Version(at)), at == 1, None);
+            let key = (section.clone(), ordered_component(b"home"), (Timestamp(-1), Version(at)), at == 1, None);
             carries.0.insert(key, WideSummary { rows: 1, length: 0, sums: vec![lower, upper] });
         }
         let bytes = carries.encode().unwrap();
@@ -327,7 +322,7 @@ mod tests {
     #[test]
     fn grouped_compaction_keeps_each_origin_and_leaves_an_overflowing_run_intact() {
         let section = SectionKey { table: TableRef::new("app", "events"), generation: 1, identity: [2; 32] };
-        let key = |version, origin| (section.clone(), ordered_place(b"home"), (Timestamp(5), Version(version)), false, origin);
+        let key = |version, origin| (section.clone(), ordered_component(b"home"), (Timestamp(5), Version(version)), false, origin);
         let absorbed = Some((0, 0));
         let mut carries = GroupedExpiryCarries::default();
         for (origin, first) in [(None, 2), (absorbed, i64::MAX)] {
@@ -442,7 +437,7 @@ mod tests {
         assert!(head.settle_expiry_contribution(&future, &old, Timestamp(10), Timestamp::MIN).is_err());
 
         let prefix = |group| {
-            let mut prefix = ordered_place(b"home");
+            let mut prefix = ordered_component(b"home");
             assert!(ordered_field(&FieldValue::Int64(group), &mut prefix));
             prefix
         };
@@ -457,7 +452,7 @@ mod tests {
 
         let child_id = [5; 16];
         let child = DbHead::fork_child(&head, database, child_id, 3, Some(cut(1, 20)), rtdb_catalog::publish::ForkEdge {
-            predecessor: rtdb_value::coord::SpaceId([6; 32]), through: rtdb_value::coord::Lsn(3), frontier: rtdb_value::coord::Version(3), evidence: [7; 32],
+            predecessor: rtdb_storage_encoding::coord::SpaceId([6; 32]), through: rtdb_storage_encoding::coord::Lsn(3), frontier: rtdb_storage_encoding::coord::Version(3), evidence: [7; 32],
         }, crate::meta::HeadLimits::default()).unwrap();
         let inherited_cut = TimedCut { basis: Cut::new(child_id, 1), system_time: Timestamp(20) };
         assert_eq!(read(&child, 7, inherited_cut).rows, 1);
@@ -497,7 +492,7 @@ mod tests {
             };
             head.settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap()
         };
-        let prefix = { let mut prefix = ordered_place(b"eu"); assert!(ordered_field(&FieldValue::Int64(7), &mut prefix)); prefix };
+        let prefix = { let mut prefix = ordered_component(b"eu"); assert!(ordered_field(&FieldValue::Int64(7), &mut prefix)); prefix };
         let read = |head: &DbHead| head.grouped_carries_at(&section, &prefix, head.head(), Timestamp::MAX, 1).unwrap().0;
 
         let mut held = settle(settle(giver, b"eu", 1, 5), b"us", 2, 9);

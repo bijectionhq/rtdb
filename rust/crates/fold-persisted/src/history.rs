@@ -8,7 +8,7 @@ mod cold_archive;
 mod cold_summary_fields;
 #[cfg(any(test, feature = "test-support"))]
 mod compared;
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use rtdb_format::event::DecisionBinding;
 use named_cut::Place;
 pub(crate) use named_cut::goes_on;
@@ -122,7 +122,7 @@ pub use witness::{HeadWitness, inherited_bound};
 
 use std::sync::Arc;
 
-use rtdb_value::schema::{Framed, Schema};
+use rtdb_storage_encoding::schema::{Framed, Schema};
 use rtdb_history::{
     Entry, Register, RegisterSet, Section,
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
@@ -136,7 +136,7 @@ use crate::{
     },
 };
 use rtdb_format::log_record::{ContinuingRecord as Record, reservation::ReservationRecord};
-use {rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
+use {rtdb_storage_encoding::coord::{Cut, TimedCut, Version}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
 use crate::meta::BranchTable;
 use lineage_mask::LineageMask;
 use event_listener::Event;
@@ -463,7 +463,7 @@ impl IndexHead {
         self.table_versions.advance(self.cut.basis.version(), mask);
     }
 
-    pub fn row_addresses(&self, versions: std::ops::RangeInclusive<rtdb_value::coord::Version>)
+    pub fn row_addresses(&self, versions: std::ops::RangeInclusive<rtdb_storage_encoding::coord::Version>)
         -> impl Iterator<Item = &RowAddresses>
     {
         self.row_addresses.range(versions)
@@ -471,7 +471,7 @@ impl IndexHead {
 
     /// Ordered point routes in a certified owner window, before reader authorization or image materialization.
     pub fn keyed_row_addresses(
-        &self, table: &TableRef, place: rtdb_value::id::Iid, range: rtdb_domain::cell::KeyHashRange,
+        &self, table: &TableRef, place: rtdb_storage_encoding::id::Iid, range: rtdb_domain::cell::KeyHashRange,
         first: std::ops::Bound<(Version, [u8; 32])>, through: Version,
     ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
         self.row_addresses.keyed(table, place, range, first, through)
@@ -582,14 +582,14 @@ impl IndexHead {
 
     pub fn defined_at(&self, table: &TableRef) -> Option<Cut> { self.definitions.defined_at(table) }
 
-    pub fn changed_tables_after(&self, after: rtdb_value::coord::Version) -> impl Iterator<Item = &TableRef> {
+    pub fn changed_tables_after(&self, after: rtdb_storage_encoding::coord::Version) -> impl Iterator<Item = &TableRef> {
         let definitions = history_step::changed_tables_eligible(self.changed_catalog().map(|cut| cut.version().0), after.0);
         definitions.then_some(&self.definitions.tables).into_iter().flat_map(|tables| tables.iter())
             .filter_map(move |(table, history)| history.last().is_some_and(|entry| entry.basis.version() > after).then_some(table))
     }
 
     /// The held definitions of `table`, oldest first, each with the commit that set it. A drop sets one too.
-    pub fn definition_history(&self, table: &TableRef) -> impl Iterator<Item = (rtdb_value::coord::Version, &BranchTable)> {
+    pub fn definition_history(&self, table: &TableRef) -> impl Iterator<Item = (rtdb_storage_encoding::coord::Version, &BranchTable)> {
         self.definitions.tables.get(table).into_iter().flat_map(|history| history.iter())
             .map(|defined| (defined.basis.version(), &defined.definition))
     }
@@ -620,7 +620,7 @@ impl IndexHead {
 
     pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss() }
 
-    pub fn inherited_cap(&self, capped_at: rtdb_value::coord::Version) -> Option<rtdb_catalog::ForkCap> { self.lineage.inherited_cap(capped_at) }
+    pub fn inherited_cap(&self, capped_at: rtdb_storage_encoding::coord::Version) -> Option<rtdb_catalog::ForkCap> { self.lineage.inherited_cap(capped_at) }
 
     pub fn oldest_scoped_hold_basis(&self) -> Option<u64> { self.retention.oldest_scoped_hold_basis() }
 
@@ -630,7 +630,7 @@ impl IndexHead {
 
     pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> { self.erasure.earliest_erase_by(position) }
 
-    pub fn erase_by(&self, position: u64) -> rtdb_value::coord::EraseBy { self.erasure.erase_by(position) }
+    pub fn erase_by(&self, position: u64) -> rtdb_storage_encoding::coord::EraseBy { self.erasure.erase_by(position) }
 
     /// Folds the keeper witness of the entry's header: the bound never falls, and the pins it passes expire.
     fn witness(&mut self, lo: Timestamp) {
@@ -779,7 +779,7 @@ impl IndexHead {
             IndexFamily::FencesEnrolled(enrolled) => {
                 let incarnation = rtdb_typed_model::fence::FenceIncarnation {
                     database: self.cut.basis.database,
-                    marker: rtdb_value::coord::Version(self.lineage.newest_incarnation()),
+                    marker: rtdb_storage_encoding::coord::Version(self.lineage.newest_incarnation()),
                 };
                 self.fence_floors.0 = enrolled.fold(&self.fence_floors.0, incarnation)?;
             }
@@ -1091,7 +1091,7 @@ fn require_admitted_family<T: Schema>(admitted: &AdmittedSchemas) -> Result<()> 
     if admitted.schemas().any(|entry| entry == (T::NAME, T::ID)) {
         Ok(())
     } else {
-        Err(rtdb_value::schema::behind_schema(T::NAME, T::ID))
+        Err(rtdb_storage_encoding::schema::behind_schema(T::NAME, T::ID))
     }
 }
 
@@ -1373,7 +1373,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
                 claims_extension(section.family()),
             );
             if !claimed {
-                return Err(rtdb_value::schema::behind_schema(section.family(), section.schema()));
+                return Err(rtdb_storage_encoding::schema::behind_schema(section.family(), section.schema()));
             }
         }
         let index = IndexHead::restore_snapshots(snapshots, inventory)?;
@@ -1491,8 +1491,8 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_history::lineage::fork_pins::PinnedRoot;
-    use rtdb_value::schema::{Framed, SchemaId};
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::schema::{Framed, SchemaId};
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     fn initial<R: RegisterSet<IndexHead>>(rest: R) -> Head<R> {
         Head::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, rest).unwrap()
@@ -1574,16 +1574,16 @@ mod tests {
     fn index_head_folds_lineage_pin_release_and_materialized_sections() {
         let head = initial(());
         let inventory = crate::catalog::roots::base_inventory();
-        let child = rtdb_value::coord::DatabaseId([2; 16]);
+        let child = rtdb_storage_encoding::coord::DatabaseId([2; 16]);
         let pinned = Entry::new(vec![
-            Framed::encode(&ForkPinned::new(child, rtdb_value::coord::Lsn(5), [3; 32])).unwrap(),
+            Framed::encode(&ForkPinned::new(child, rtdb_storage_encoding::coord::Lsn(5), [3; 32])).unwrap(),
         ]).unwrap();
         let after_pin = head.fold(Cut::new([1; 16], 1), None, None, &pinned, &inventory).unwrap();
-        assert_eq!(after_pin.index().fork_pins().fork_pin(&child.0), Some(PinnedRoot { at: rtdb_value::coord::Lsn(5), root: [3; 32] }));
+        assert_eq!(after_pin.index().fork_pins().fork_pin(&child.0), Some(PinnedRoot { at: rtdb_storage_encoding::coord::Lsn(5), root: [3; 32] }));
 
         let released = Entry::new(vec![
             Framed::encode(&ForkReleased { child }).unwrap(),
-            Framed::encode(&ForkMaterialized { at: rtdb_value::coord::Version(5) }).unwrap(),
+            Framed::encode(&ForkMaterialized { at: rtdb_storage_encoding::coord::Version(5) }).unwrap(),
         ]).unwrap();
         let after_release = after_pin.fold(Cut::new([1; 16], 2), None, None, &released, &inventory).unwrap();
         assert_eq!(after_release.index().fork_pins().fork_pin(&child.0), None);
@@ -1596,7 +1596,7 @@ mod tests {
                 settling: None, account: None,
             }).unwrap(),
             Framed::encode(&Punctured {
-                issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2),
+                issuer: rtdb_storage_encoding::coord::DatabaseId([1; 16]), erase: rtdb_storage_encoding::coord::Version(2),
             }).unwrap(),
         ]).unwrap();
         let after_retention = after_release.fold(Cut::new([1; 16], 3), None, None, &retention, &inventory).unwrap();
@@ -1625,12 +1625,12 @@ mod tests {
         let entry = Entry::new(vec![
             Framed::encode(&admission).unwrap(),
             Framed::encode(&HistoryWindow { micros: 120_000_000 }).unwrap(),
-            Framed::encode(&ForkPinned::new(DatabaseId([2; 16]), rtdb_value::coord::Lsn(4), [9; 32])).unwrap(),
+            Framed::encode(&ForkPinned::new(DatabaseId([2; 16]), rtdb_storage_encoding::coord::Lsn(4), [9; 32])).unwrap(),
             Framed::encode(&census).unwrap(),
         ]).unwrap();
         let folded = initial.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.index().history_window(), std::time::Duration::from_micros(120_000_000));
-        assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_value::coord::Lsn(4), root: [9; 32] }));
+        assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_storage_encoding::coord::Lsn(4), root: [9; 32] }));
         assert_eq!(folded.rest().0.persisted(), census.entries.as_slice());
         let mut recounted = crate::census::CensusFold::empty();
         recounted.advance_at(Timestamp(5), Timestamp(7)).unwrap();
@@ -1640,7 +1640,7 @@ mod tests {
         let snapshots = folded.snapshots().unwrap();
         let restored = DbHead::restore(&snapshots, &inventory).unwrap();
         assert_eq!(restored.index().history_window(), folded.index().history_window());
-        assert_eq!(restored.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_value::coord::Lsn(4), root: [9; 32] }));
+        assert_eq!(restored.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_storage_encoding::coord::Lsn(4), root: [9; 32] }));
         assert_eq!(restored.index().live(), folded.index().live());
         assert_eq!(restored.rest(), folded.rest());
 
@@ -1673,8 +1673,8 @@ mod tests {
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &Entry::default(), &inventory).unwrap();
         let restore = Restored {
             cap: 300, marker_commit_micros: 1_000,
-            position: rtdb_value::coord::Version(3),
-            at: rtdb_value::coord::Lsn(9),
+            position: rtdb_storage_encoding::coord::Version(3),
+            at: rtdb_storage_encoding::coord::Lsn(9),
             root: [9; 32],
 
             scope_change: None,
@@ -1708,7 +1708,7 @@ mod tests {
         assert_eq!(restored_head.index().witnessed_lo(), Some(Timestamp(800)));
         assert_eq!(restored_head.snapshots().unwrap(), snapshots);
 
-        let next = Restored { at: rtdb_value::coord::Lsn(10), marker_commit_micros: 1_100, ..restore };
+        let next = Restored { at: rtdb_storage_encoding::coord::Lsn(10), marker_commit_micros: 1_100, ..restore };
         let cut = Cut::new([1; 16], 11);
         let unlinked = Entry::single(&next).unwrap();
         let replayed = folded.fold(cut, None, None, &unlinked, &inventory).unwrap_err();
@@ -1728,7 +1728,7 @@ mod tests {
             publication: PublicationRow { table: table.clone(), id: rtdb_value::id::EntityId::String("p".into()) },
             publication_written: WrittenAt(Cut::new([1; 16], 0)),
         };
-        let address = PublicationAddress { table: 3, iid: rtdb_value::id::Iid([6; 16]) };
+        let address = PublicationAddress { table: 3, iid: rtdb_storage_encoding::id::Iid([6; 16]) };
         let entry = Entry::new(vec![
             Framed::encode(&TableDefinitions { floor: Timestamp::MIN, defines: vec![(table.clone(), definition.clone())] }).unwrap(),
             Framed::encode(&ScopedHoldEdit {
@@ -1868,7 +1868,7 @@ mod tests {
 
     #[test]
     fn a_raised_floor_folds_as_a_control_section_survives_the_register_snapshot_and_never_falls() {
-        let raise = |position, time| control_section(&HistoryFloorRaised { position: rtdb_value::coord::Version(position), time });
+        let raise = |position, time| control_section(&HistoryFloorRaised { position: rtdb_storage_encoding::coord::Version(position), time });
         assert!(SectionFamily::HistoryFloorRaised.is_control());
         let cut = TimedCut { basis: Cut::new([1; 16], 7), system_time: Timestamp(70) };
         let head = DbHead::genesis([1; 16]).advance(cut).unwrap().fold_control(&raise(5, 50), 7).unwrap();
@@ -1887,7 +1887,7 @@ mod tests {
     #[test]
     fn signed_row_addresses_survive_checkpoint_without_the_entry_and_trim_below_the_floor() {
         use crate::sections::RowAddress;
-        use rtdb_value::{coord::Version};
+        use rtdb_storage_encoding::{coord::Version};
         use rtdb_domain::cell::Cell;
 
         let inventory = crate::catalog::roots::base_inventory();
@@ -1918,7 +1918,7 @@ mod tests {
     #[test]
     fn local_event_slots_survive_a_checkpoint_with_no_rows_or_log_entries() {
         use crate::sections::RowSlot;
-        use rtdb_value::coord::Version;
+        use rtdb_storage_encoding::coord::Version;
 
         let inventory = crate::catalog::roots::base_inventory();
         let table = TableRef::new("public", "notes");
@@ -1941,7 +1941,7 @@ mod tests {
         let window = Entry::single(&HistoryWindow { micros: 60_000_000 }).unwrap();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &window, &inventory).unwrap();
         let restored = Entry::single(&Restored {
-            cap: 300, marker_commit_micros: 1_000, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(9), root: [9; 32],
+            cap: 300, marker_commit_micros: 1_000, position: rtdb_storage_encoding::coord::Version(3), at: rtdb_storage_encoding::coord::Lsn(9), root: [9; 32],
 
             scope_change: None, previous_marker: None,
         }).unwrap();
@@ -1960,7 +1960,7 @@ mod tests {
         assert_eq!(index.feed_restore(3), installed.feed_restore(3));
         assert_eq!(index.check_feed_resume(5).map_err(|refusal| refusal.code), installed.check_feed_resume(5).map_err(|refusal| refusal.code));
         assert_eq!(index.lineage_id(), installed.lineage_id());
-        assert_eq!(index.inherited_cap(rtdb_value::coord::Version(4)), installed.inherited_cap(rtdb_value::coord::Version(4)));
+        assert_eq!(index.inherited_cap(rtdb_storage_encoding::coord::Version(4)), installed.inherited_cap(rtdb_storage_encoding::coord::Version(4)));
         assert!(index.require_applied(Cut::new([1; 16], 10)).is_ok());
         assert_eq!(index.require_applied(Cut::new([1; 16], 11)).unwrap_err().code.name, "rtdb/unknown-basis");
         assert_eq!(index.require_applied(Cut::new([2; 16], 1)).unwrap_err().code.name, "rtdb/foreign-basis");

@@ -35,14 +35,15 @@ use rtdb_fold_persisted::history::{Restore};
 use rtdb_log::physical::Lsn;
 use rtdb_log::{ends::FreshEnd, SegmentLogError};
 use rtdb_history::lineage::{ForkCatalog, ForkedBirth};
-use rtdb_value::coord::WriterEpoch;
+use rtdb_storage_encoding::coord::WriterEpoch;
 use rtdb_value::walks;
 use crate::transact::{EntryBatch, PreparedAppend, ResolvedTransact, TransactState, TransactionRecord};
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_fold_persisted::live::{StagedWrite, coverage::{Cover, Covered}};
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
-    rtdb_value::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
+    rtdb_storage_encoding::{coord::Version, position::TransactionKey},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::object::ObjectRef, rtdb_catalog::publish::{ForkEdge, RootPublish},
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -128,7 +129,7 @@ pub use cut::{BoundaryError, OwnTip, SegmentOpening, SegmentStart};
 use cut::{CutReplay, FrameSegment, Misplaced, OwnError};
 
 /// The chain of a database log's frame digests.
-pub type FrameChain = chain::FrameChain<rtdb_value::hash::Digest>;
+pub type FrameChain = chain::FrameChain<rtdb_storage_encoding::hash::Digest>;
 
 /// The chain a published root stands on: both halves of the pair come from its own record.
 pub fn published_chain(publish: &RootPublish) -> FrameChain {
@@ -140,7 +141,7 @@ pub fn seeded_chain(database: Uuid, birth: Lsn) -> FrameChain {
     FrameChain::anchored(chain_seed(database), birth.0)
 }
 
-fn chain_seed(database: Uuid) -> rtdb_value::hash::Digest {
+fn chain_seed(database: Uuid) -> rtdb_storage_encoding::hash::Digest {
     rtdb_fold_core::digest::chain_seed(rtdb_catalog::page_names::database_id(database))
 }
 
@@ -434,7 +435,7 @@ impl StagedBatch {
 
     fn digest(entry: &rtdb_history::Entry) -> Option<[u8; 32]> {
         use rtdb_fold_persisted::sections::TxBatch;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         // A record writes its owner sections in one order ahead of the batch. The digest takes the number of sections, and
         // the number, length and bytes of each.
@@ -452,7 +453,7 @@ impl StagedBatch {
     }
 }
 
-fn hash_bound_prefix(hash: &mut Sha256, prefix: &[rtdb_value::schema::Framed]) -> Option<()> {
+fn hash_bound_prefix(hash: &mut Sha256, prefix: &[rtdb_storage_encoding::schema::Framed]) -> Option<()> {
     let mut last = 0u8;
     for section in prefix {
         let bound = SectionFamily::of(section.family())?.bound()?;
@@ -465,11 +466,11 @@ fn hash_bound_prefix(hash: &mut Sha256, prefix: &[rtdb_value::schema::Framed]) -
     Some(())
 }
 
-fn bound_section_schema(bound: rtdb_history::BoundSection) -> rtdb_value::schema::SchemaId {
+fn bound_section_schema(bound: rtdb_history::BoundSection) -> rtdb_storage_encoding::schema::SchemaId {
     use rtdb_fold_persisted::{history::StagingRootEdit, sections::RowAddresses};
     use rtdb_format::event::DecisionBinding;
     use rtdb_history::BoundSection;
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
     match bound {
         BoundSection::StagingRootEdit => StagingRootEdit::ID,
         BoundSection::RowAddresses => RowAddresses::ID,
@@ -507,7 +508,7 @@ impl SegmentStart {
     /// Project the same genesis facts for a writer and a seated replay.
     pub fn of(genesis: &rtdb_log::physical::SegmentGenesis) -> Self {
         cut::segment_start(
-            rtdb_value::coord::Lsn(genesis.base.0),
+            rtdb_storage_encoding::coord::Lsn(genesis.base.0),
             matches!(genesis.predecessor, rtdb_log::physical::Predecessor::Segment { .. }),
         )
     }
@@ -519,7 +520,7 @@ impl FrameSegment {
         let Some(seat) = log.seat() else { return Self::Unknown };
         let stand = seat.stand();
         let Some((segment, _)) = stand.segment_holding(lsn) else { return Self::Unknown };
-        SegmentStart::of(&segment.genesis).locate(rtdb_value::coord::Lsn(lsn.0))
+        SegmentStart::of(&segment.genesis).locate(rtdb_storage_encoding::coord::Lsn(lsn.0))
     }
 }
 
@@ -544,7 +545,7 @@ impl CheckedEntry {
     ) -> Result<AdmittedSchemas> {
         use rtdb_fold_persisted::history::custody_edep::{CustodyEdep, EdepHeadRestore};
         use rtdb_history::lineage::Restored;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let mut next = match &self.admission {
             Some(admission) => previous.apply(admission.clone(), inventory)?,
@@ -579,7 +580,7 @@ fn check_fence_enrollment(entry: &Entry<Record>, predecessor: Option<&AdmittedSc
 
 fn open_entry_batch(entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>) -> Result<Option<EntryBatch>> {
     use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, StagingRootEdit}, sections::TxBatch};
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
     if entry.sections.section(TxBatch::NAME).is_none() { return Ok(None); }
     if entry.sections.decode_section::<StagingRootEdit>()?.is_some_and(|edit| edit.decision_time().is_some()) {
         return Err(invalid("A transaction cannot carry a separately timed Stage decision"));
@@ -1184,7 +1185,7 @@ impl Committed {
         let fixed = if let Some(root) = &root {
             Some(FrameCoordinates::aligned_at(Lsn(root.root_publish.through.0), root.root_publish.frontier)?)
         } else if head.meta.is_forked() && predecessor == Lsn(0) {
-            let first = head.meta.fork_line_start(rtdb_value::coord::Lsn(floor.0))?;
+            let first = head.meta.fork_line_start(rtdb_storage_encoding::coord::Lsn(floor.0))?;
             Some(FrameCoordinates::aligned_at(floor, first)?)
         } else {
             None
@@ -1275,7 +1276,7 @@ impl Committed {
                     _ => ForkOrigin::Branch { from: point },
                 };
                 state.pending_fork = Some((ForkedBirth::new(database.into(), origin, fork.terms)?, ForkCatalog {
-                    through: rtdb_value::coord::Lsn(fork.at), root: fork.root,
+                    through: rtdb_storage_encoding::coord::Lsn(fork.at), root: fork.root,
                     cap_time: fork.genesis_cap_time().map(|cap| cap.0),
                 }));
                 state.finish_cold_fork(fork, cold)
@@ -1353,7 +1354,7 @@ impl Committed {
     fn born_with_window(&mut self, window: std::time::Duration) -> Result<()> {
         let micros = u64::try_from(window.as_micros())
             .map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, "A history window exceeds the microsecond range"))?;
-        let window = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?;
+        let window = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?;
         self.transactions.fold_control(|meta| meta.fold_control(&window, meta.head().basis.position()))
     }
 
@@ -1640,7 +1641,7 @@ impl Committed {
             .and_then(|image| image.ok_or_else(|| invalid("A fork child has no birth root")))
             .and_then(|image| image.opened()).map_err(|error| ReplayError::failed(error, None))?;
         if !matches!(cold.root(), rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)
-            if fork.parent == parent && rtdb_value::coord::Lsn(fork.at) == pin.root_lsn && fork.root == pin.root && fork.genesis_cap_time() == pin.cap)
+            if fork.parent == parent && rtdb_storage_encoding::coord::Lsn(fork.at) == pin.root_lsn && fork.root == pin.root && fork.genesis_cap_time() == pin.cap)
         {
             return Err(ReplayError::failed(invalid("The first fork record names another birth root"), None));
         }
@@ -1874,7 +1875,7 @@ impl Committed {
     ///
     /// `None` where a record above the last decision is not shown to decide nothing: the state has let it go, or it carries
     /// a decision that moved no cut. The root that this state opened from answers for the records at or below its frontier.
-    pub fn undecided_through_head(&self) -> Result<Option<rtdb_value::coord::TimedCut>> {
+    pub fn undecided_through_head(&self) -> Result<Option<rtdb_storage_encoding::coord::TimedCut>> {
         let version = self.stream.version(self.head)?;
         let cut = self.transactions.cut();
         match unseen::unseen(self.rooted_through().map(|rooted| rooted.0), cut.basis.position(), version.0) {
@@ -1888,8 +1889,8 @@ impl Committed {
                 }
             }
         }
-        Ok(Some(rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new(cut.basis.database_id(), version.0), system_time: cut.system_time,
+        Ok(Some(rtdb_storage_encoding::coord::TimedCut {
+            basis: rtdb_storage_encoding::coord::Cut::new(cut.basis.database_id(), version.0), system_time: cut.system_time,
         }))
     }
 
@@ -2107,7 +2108,7 @@ impl Committed {
     }
 
     async fn localize_materialized_fork(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-        let Some(section) = entry.sections.section(<rtdb_history::lineage::ForkMaterialized as rtdb_value::schema::Schema>::NAME) else {
+        let Some(section) = entry.sections.section(<rtdb_history::lineage::ForkMaterialized as rtdb_storage_encoding::schema::Schema>::NAME) else {
             return Ok(());
         };
         if self.rooted(self.version_of(lsn)?) { return Ok(()); }
@@ -2192,7 +2193,7 @@ impl Committed {
         let erases: Vec<_> = mask.erases.iter().map(|(issuer, through)| (issuer.0, through.0)).collect();
         let masks = head.open_lineage_masks(&self.erase_reader, &erases).await?;
         let census = head.load_lineage_mask_census(snapshot, &masks).await?;
-        let closed = masks.closed_units().map(rtdb_value::key_id::KeyId).collect();
+        let closed = masks.closed_units().map(rtdb_storage_encoding::key_id::KeyId).collect();
         let (series, _) = head.meta.instant_series().close_at(version, &closed)?;
         let evidence = sections.decode_section::<rtdb_fold_persisted::sections::TextEraseCorrections>()?;
         let text = self.transactions.text_index_names(&self.buffers, evidence.as_ref()).await?;
@@ -2402,7 +2403,7 @@ impl Committed {
         let is_unwritten_birth = replay_w50_step::unwritten_birth(self.root.is_some(), lsn.0, self.log_floor.0);
         // A stamped restore to the head decides nothing, and is the one control record that moves the head's cut.
         let moves_cut = matches!(batch, Some(EntryBatch::Application(_))) || entry.sections.section(
-            <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as rtdb_value::schema::Schema>::NAME,
+            <rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as rtdb_storage_encoding::schema::Schema>::NAME,
         ).is_some();
         let standing = due.folded(moves_cut, frame_version.0);
         self.check_segment(lsn, segment, &entry)?;
@@ -2432,7 +2433,7 @@ impl Committed {
     fn check_segment(&self, lsn: Lsn, segment: FrameSegment, entry: &Entry<Record>) -> Result<()> {
         // A segment that continues a sealed one opens with the boundary cut its claim appended, unless it holds a birth's
         // first record, whose birth root is the basis at its predecessor's end.
-        let physical = rtdb_value::coord::Lsn(lsn.0);
+        let physical = rtdb_storage_encoding::coord::Lsn(lsn.0);
         if let Some(end) = segment.required(physical, entry.fork.is_some())
             && !cut::opens(end, entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>()?)
         {
@@ -2478,11 +2479,11 @@ impl Committed {
         Ok(())
     }
 
-    fn section_family(section: &rtdb_value::schema::Framed) -> Result<SectionFamily> {
+    fn section_family(section: &rtdb_storage_encoding::schema::Framed) -> Result<SectionFamily> {
         let Some(family) = SectionFamily::of(section.family()) else {
             let name = section.family();
             return Err(if rtdb_fold_persisted::catalog::selects_placed(name) {
-                rtdb_value::schema::behind_schema(name, section.schema())
+                rtdb_storage_encoding::schema::behind_schema(name, section.schema())
             } else {
                 invalid(&format!("Unclaimed section family {name}"))
             });
@@ -2492,7 +2493,7 @@ impl Committed {
 
     async fn fold_section(
         &mut self, lsn: Lsn, frame_version: Version, segment: FrameSegment, entry: &Entry<Record>,
-        section: &rtdb_value::schema::Framed, family: SectionFamily, is_unwritten_birth: bool,
+        section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily, is_unwritten_birth: bool,
         admission: &mut Option<SchemaAdmitted>, batch: &mut Option<EntryBatch>, effects: &mut FrameEffects,
     ) -> Result<()> {
         use SectionFamily as Family;
@@ -2513,7 +2514,7 @@ impl Committed {
     }
 
     fn fold_schema_control(
-        &mut self, entry: &Entry<Record>, section: &rtdb_value::schema::Framed, family: SectionFamily,
+        &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily,
         admission: &mut Option<SchemaAdmitted>, frame_version: Version,
     ) -> Result<()> {
         let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
@@ -2537,7 +2538,7 @@ impl Committed {
     }
 
     fn fold_mask_section(
-        &mut self, entry: &Entry<Record>, section: &rtdb_value::schema::Framed, family: SectionFamily, frame_version: Version,
+        &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily, frame_version: Version,
     ) -> Result<()> {
         let carries = |family: SectionFamily| entry.sections.section(family.name()).is_some();
         match family {
@@ -2563,7 +2564,7 @@ impl Committed {
     }
 
     async fn fold_restore(
-        &mut self, entry: &Entry<Record>, section: &rtdb_value::schema::Framed, lsn: Lsn, frame_version: Version,
+        &mut self, entry: &Entry<Record>, section: &rtdb_storage_encoding::schema::Framed, lsn: Lsn, frame_version: Version,
     ) -> Result<()> {
         let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, scope_change, previous_marker } = section.decode()?;
         if !self.rooted(frame_version) {
@@ -2590,7 +2591,7 @@ impl Committed {
 
     fn check_restore_scope(
         &self, scope: &rtdb_history::lineage::restore::RestoreScopeChange, entry: &Entry<Record>,
-        position: Version, at: rtdb_value::coord::Lsn, cap: i64, lsn: Lsn,
+        position: Version, at: rtdb_storage_encoding::coord::Lsn, cap: i64, lsn: Lsn,
     ) -> Result<()> {
         use rtdb_history::lineage::restore::RestoreCutProof;
 
@@ -2615,7 +2616,7 @@ impl Committed {
     }
 
     fn fold_catalog_section(
-        &mut self, lsn: Lsn, frame_version: Version, section: &rtdb_value::schema::Framed, family: SectionFamily,
+        &mut self, lsn: Lsn, frame_version: Version, section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily,
     ) -> Result<()> {
         match family {
             SectionFamily::CatalogPublish => self.fold_catalog_publish(lsn, frame_version, section)?,
@@ -2639,7 +2640,7 @@ impl Committed {
         Ok(())
     }
 
-    fn fold_catalog_publish(&mut self, lsn: Lsn, frame_version: Version, section: &rtdb_value::schema::Framed) -> Result<()> {
+    fn fold_catalog_publish(&mut self, lsn: Lsn, frame_version: Version, section: &rtdb_storage_encoding::schema::Framed) -> Result<()> {
         let publication = section.decode::<rtdb_fold_persisted::sections::CatalogPublish>()?.0;
         // Also asked of a record the root already folds, whose merge the root's files show.
         if !rtdb_fold_persisted::catalog::reclaims_below(&publication, self.transactions.head().meta.effective_retry_floor()) {
@@ -2678,9 +2679,9 @@ impl Committed {
     }
 
     fn fold_flush_cut(
-        &mut self, lsn: Lsn, frame_version: Version, segment: FrameSegment, section: &rtdb_value::schema::Framed,
+        &mut self, lsn: Lsn, frame_version: Version, segment: FrameSegment, section: &rtdb_storage_encoding::schema::Framed,
     ) -> Result<()> {
-        let physical = rtdb_value::coord::Lsn(lsn.0);
+        let physical = rtdb_storage_encoding::coord::Lsn(lsn.0);
         let cut: rtdb_fold_persisted::sections::FlushCut = section.decode()?;
         let position = frame_version.0;
         let action = segment.replay(
@@ -2692,7 +2693,7 @@ impl Committed {
         self.opened_before_publish = replay_w50_step::keep_opening(rooted, self.opened_before_publish, matches!(action, CutReplay::Opening));
         if !rooted && matches!(action, CutReplay::Pending) {
             // An own tip and a sealed boundary are both the record before the cut.
-            let consumed = self.consumed_at(Lsn(rtdb_value::counter::previous_or_first(physical.0)));
+            let consumed = self.consumed_at(Lsn(rtdb_storage_encoding::counter::previous_or_first(physical.0)));
             let (head, tip, hi) = self.freeze_cut(cut, segment, physical, &consumed)?;
             self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), tip, chain: self.chain, consumed });
             self.transactions.rebase(head)?;
@@ -2710,7 +2711,7 @@ impl Committed {
     }
 
     fn freeze_cut(
-        &self, cut: rtdb_fold_persisted::sections::FlushCut, segment: FrameSegment, physical: rtdb_value::coord::Lsn,
+        &self, cut: rtdb_fold_persisted::sections::FlushCut, segment: FrameSegment, physical: rtdb_storage_encoding::coord::Lsn,
         consumed: &ImageEnd,
     ) -> Result<(HeadState, CutTip, Option<TransactionKey>)> {
         Ok(match cut {
@@ -2751,7 +2752,7 @@ impl Committed {
     }
 
     async fn fold_root_section(
-        &mut self, lsn: Lsn, section: &rtdb_value::schema::Framed, family: SectionFamily, effects: &mut FrameEffects,
+        &mut self, lsn: Lsn, section: &rtdb_storage_encoding::schema::Framed, family: SectionFamily, effects: &mut FrameEffects,
     ) -> Result<()> {
         if family == SectionFamily::RootCovered {
             effects.coverage = Some(section.decode::<rtdb_fold_persisted::sections::RootCovered>()?);
@@ -2950,7 +2951,7 @@ fn census_kind_for(
     has_restore: bool, has_mask: bool, has_snapshot: bool,
 ) -> replay_step::CensusTransitionKind {
     use rtdb_fold_persisted::sections::TxBatch;
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
     let fork_deferred = entry.fork.is_some() && head.meta.census_fold().deferred_boundary().is_some();
     replay_step::census_transition_kind(
         has_restore, has_mask, fork_deferred,
@@ -3014,7 +3015,7 @@ fn only_eligible_small_records_can_defer_encoding() {
 fn the_binding_of_a_staged_batch_keeps_its_bytes_and_takes_its_sections_in_one_order() -> Result<()> {
     use rtdb_fold_persisted::{history::StagingRootEdit, sections::{RowAddresses, TxBatch}};
     use rtdb_format::event::DecisionBinding;
-    use rtdb_value::schema::{Framed, Schema, SchemaId};
+    use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId};
 
     fn section<T: Schema>(bytes: &[u8]) -> Framed { Framed::from_parts(T::NAME.to_owned(), T::ID, bytes.to_vec()) }
     let digest = |sections: &[Framed]| -> Result<Option<[u8; 32]>> {
@@ -3047,14 +3048,14 @@ fn the_binding_of_a_staged_batch_keeps_its_bytes_and_takes_its_sections_in_one_o
 #[cfg(test)]
 mod schema_admission_tests {
     use rtdb_value::error::Result;
-    use rtdb_value::schema::{Framed, SchemaId};
+    use rtdb_storage_encoding::schema::{Framed, SchemaId};
     use rtdb_history::admission::SchemaAdmitted;
 
     #[test]
     fn a_continuing_segment_opens_with_its_boundary_cut_or_a_birth() {
         use super::cut;
         use rtdb_fold_persisted::sections::FlushCut;
-        use rtdb_value::coord::Lsn;
+        use rtdb_storage_encoding::coord::Lsn;
 
         let boundary = |end| Some(FlushCut::Boundary { end: Lsn(end), through_tx: None });
         let continues = cut::segment_start(Lsn(10), true);
@@ -3072,7 +3073,8 @@ mod schema_admission_tests {
         use super::{BoundaryError, FrameSegment, OwnError, cut};
         use logkeeper_contract::{BatchSeal, Lsn as Physical, MAX_APPEND_RECORDS, Signature};
         use rtdb_fold_persisted::sections::FlushCut;
-        use rtdb_value::{coord::{Lsn, Version}, position::{TransactionKey, TxId}, timestamp::Timestamp};
+        use rtdb_storage_encoding::{coord::{Lsn, Version}, position::{TransactionKey, TxId}};
+        use rtdb_value::timestamp::Timestamp;
 
         let segment = cut::segment_start(Lsn(10), true);
         let through_tx = Version(53);
@@ -3274,7 +3276,7 @@ mod schema_admission_tests {
         use super::*;
         use rtdb_fold_persisted::history::FencesEnrolled;
         use rtdb_typed_model::fence::FenceIncarnation;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let schemas = AdmittedSchemas::default().apply(
@@ -3289,22 +3291,23 @@ mod schema_admission_tests {
             record: Record::Beacon, epoch: WriterEpoch(2), coordinates: FrameCoordinates::aligned(17),
             sections: rtdb_history::Entry::single(&record)?, fork: None, witnessed: Vec::new(),
         };
-        assert!(CheckedEntry::check_sections(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None).is_err());
+        assert!(CheckedEntry::check_sections(standing::Standing::opened(rtdb_storage_encoding::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None).is_err());
         entry.epoch = WriterEpoch(1);
-        CheckedEntry::check_sections(standing::Standing::opened(rtdb_value::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None)?;
+        CheckedEntry::check_sections(standing::Standing::opened(rtdb_storage_encoding::coord::DatabaseId([1; 16]), 0, 0, 0).unwrap().due(1, 1).unwrap(), &entry, Some(&schemas), &inventory, None)?;
         Ok(())
     }
 
     #[tokio::test]
     async fn base_replay_refuses_the_first_required_extension_admission() {
         use super::*;
-        use rtdb_value::{error::{Kind, UnsupportedKind}, schema::Schema};
+        use rtdb_storage_encoding::schema::Schema;
+        use rtdb_value::error::{Kind, UnsupportedKind};
 
         let database = Uuid::from_u128(42);
         let catalogs = crate::follower::tests::test_catalogs();
         let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
-        let admission = SchemaAdmitted::from_single("rtdb.history.RestoreCause", rtdb_value::schema::SchemaId([0x83; 32]));
+        let admission = SchemaAdmitted::from_single("rtdb.history.RestoreCause", rtdb_storage_encoding::schema::SchemaId([0x83; 32]));
         let entry = Entry {
             record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::aligned(17),
             sections: rtdb_history::Entry::single(&admission).unwrap(), fork: None, witnessed: Vec::new(),
@@ -3323,7 +3326,7 @@ mod schema_admission_tests {
         use super::*;
         use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
         use rtdb_fold_persisted::sections::TxBatch;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let database = Uuid::from_u128(42);
         let catalogs = crate::follower::tests::test_catalogs();
@@ -3363,7 +3366,7 @@ mod schema_admission_tests {
     async fn a_global_edit_without_its_transaction_batch_refuses() {
         use super::*;
         use rtdb_fold_persisted::history::SetGlobals;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let database = Uuid::from_u128(42);
         let catalogs = crate::follower::tests::test_catalogs();
@@ -3387,7 +3390,7 @@ mod schema_admission_tests {
     async fn a_trust_batch_needs_an_earlier_enrollment_before_it_can_fold() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, TrustRevocations}, sections::TxBatch};
-        use rtdb_value::{schema::Schema};
+        use rtdb_storage_encoding::{schema::Schema};
         use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
         let catalogs = crate::follower::tests::test_catalogs();
@@ -3421,7 +3424,7 @@ mod schema_admission_tests {
         use super::*;
         use rtdb_fold_persisted::{catalog::roots, sections::RootPublish as Publication};
         use rtdb_unit_store::retirement::RetirementProbe;
-        use rtdb_value::coord::{Cut, Lsn as RootLsn, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, Lsn as RootLsn, TimedCut};
 
         let catalogs = crate::follower::tests::test_catalogs();
         let db = Uuid::from_u128(42);
@@ -3472,7 +3475,7 @@ mod schema_admission_tests {
     async fn a_root_over_a_live_batch_time_applies_and_releases_no_segment() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::{catalog::roots, live::LiveIndex, sections::RootPublish as Publication};
-        use rtdb_value::coord::{Cut, Lsn as RootLsn, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, Lsn as RootLsn, TimedCut};
 
         let catalogs = crate::follower::tests::test_catalogs();
         let db = Uuid::from_u128(42);
@@ -3486,7 +3489,7 @@ mod schema_admission_tests {
             through, frontier: Version(1), root: root.digest, chain: [0; 32],
             fold: sealed.fold_digest(through)?, t_through: time, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
-        let first = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: time };
+        let first = TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(1), system_time: time };
         let live = LiveIndex::new(None, Default::default())
             .apply(&StagedWrite::new(first, None, std::collections::BTreeMap::new())?)?;
         let window = meta.readable_window();
@@ -3512,7 +3515,7 @@ mod schema_admission_tests {
         use super::*;
         use rtdb_catalog::{PublishRecord, publish::Publication};
         use rtdb_fold_persisted::{catalog::roots, sections::CatalogPublish};
-        use rtdb_value::{coord::{Cut, Lsn as RootLsn, TimedCut}, object::{ObjectName, ObjectSpace}};
+        use rtdb_storage_encoding::{coord::{Cut, Lsn as RootLsn, TimedCut}, object::{ObjectName, ObjectSpace}};
 
         let catalogs = crate::follower::tests::test_catalogs();
         let db = Uuid::from_u128(42);
@@ -3554,7 +3557,8 @@ mod schema_admission_tests {
     async fn a_cached_catalog_cannot_stand_for_another_cut_or_time() -> Result<()> {
         use rtdb_catalog::publish::RootPublish;
         use rtdb_fold_persisted::catalog::roots;
-        use rtdb_value::{coord::{Cut, Lsn, TimedCut, Version}, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::{Cut, Lsn, TimedCut, Version};
+        use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
 
         let catalogs = crate::follower::tests::test_catalogs();
@@ -3591,14 +3595,15 @@ mod schema_admission_tests {
     async fn a_future_root_at_the_basis_publication_position_cannot_supply_missing_admissions() -> Result<()> {
         use super::{RetainedAdmissions, checkpoint};
         use rtdb_catalog::publish::RootPublish;
-        use rtdb_value::{coord::Version, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::Version;
+        use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
 
         let catalogs = crate::follower::tests::test_catalogs();
         let db = Uuid::from_u128(42);
         let head = rtdb_fold_persisted::catalog::roots::empty(db, &catalogs);
         let publish = |through| RootPublish {
-            through: rtdb_value::coord::Lsn(through), frontier: Version(through), root: [1; 32],
+            through: rtdb_storage_encoding::coord::Lsn(through), frontier: Version(through), root: [1; 32],
             chain: [through as u8; 32], fold: [2; 32], t_through: Timestamp::MIN,
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
@@ -3618,7 +3623,7 @@ mod schema_admission_tests {
     async fn retained_trust_checks_the_overlapping_and_adjacent_predecessors() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, TrustRevocations}, sections::TxBatch};
-        use rtdb_value::{schema::Schema};
+        use rtdb_storage_encoding::{schema::Schema};
         use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
         let catalogs = crate::follower::tests::test_catalogs();
@@ -3641,7 +3646,7 @@ mod schema_admission_tests {
             .admit_schemas(enrollment.clone(), &inventory)?);
         let head = head.with_meta(meta);
         let root_publish = RootPublish {
-            through: rtdb_value::coord::Lsn(10), frontier: Version(10), root: [1; 32],
+            through: rtdb_storage_encoding::coord::Lsn(10), frontier: Version(10), root: [1; 32],
             chain: [0; 32], fold: [2; 32], t_through: Timestamp::MIN,
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
@@ -3662,12 +3667,12 @@ mod schema_admission_tests {
             (3, FrameCoordinates::aligned(40), None),
         ] {
             let cut = rtdb_fold_persisted::sections::FlushCut::Boundary {
-                end: rtdb_value::coord::Lsn(end), through_tx: Some(Version(43)),
+                end: rtdb_storage_encoding::coord::Lsn(end), through_tx: Some(Version(43)),
             };
             let mut entry = beacon(rtdb_history::Entry::single(&cut)?);
             entry.coordinates = coordinates;
             let mut checked = mapped.check_entry(Lsn(4), &entry, Some(&enrolled), Some("cell"))?;
-            checked.segment = FrameSegment::First { boundary: Some(rtdb_value::coord::Lsn(3)) };
+            checked.segment = FrameSegment::First { boundary: Some(rtdb_storage_encoding::coord::Lsn(3)) };
             let result = mapped.apply_checked(Lsn(4), entry, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await;
             assert_eq!(result.err().map(|error| error.code), expected);
         }
@@ -3725,7 +3730,7 @@ mod schema_admission_tests {
     async fn a_refused_last_fold_leaves_the_original_admission_and_stream() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::{history::{StagingRoot, StagingRootEdit}, sections::TxBatch};
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let catalogs = crate::follower::tests::test_catalogs();
         let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
@@ -3754,7 +3759,7 @@ mod schema_admission_tests {
     async fn a_refused_prefix_refuses_every_extension() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::{history::{StagingRoot, StagingRootEdit}, sections::TxBatch};
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let catalogs = crate::follower::tests::test_catalogs();
         let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
@@ -3784,7 +3789,7 @@ mod schema_admission_tests {
     async fn a_trust_batch_folds_the_scoped_observation_without_an_application_receipt() {
         use super::*;
         use rtdb_fold_persisted::history::{PrincipalRevocationCheckpoint, TrustRevocations};
-        use rtdb_value::{schema::Schema};
+        use rtdb_storage_encoding::{schema::Schema};
         use rtdb_domain::{principal_revocation::TerminalPrincipalRevocation};
 
         let database = Uuid::from_u128(42);
@@ -3896,14 +3901,14 @@ mod scan_tests {
 #[cfg(test)]
 mod stream_index_tests {
     use super::*;
-    use rtdb_value::coord::TimedCut;
+    use rtdb_storage_encoding::coord::TimedCut;
 
     #[test]
     fn a_replayed_import_requires_the_opened_predecessor_and_recorded_time() -> Result<()> {
         use rtdb_history::lineage::ForkPoint;
         let child = Uuid::from_u128(1);
         let source = Uuid::from_u128(2);
-        let cut = TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), 40), system_time: Timestamp(100) };
+        let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new(source.into_bytes(), 40), system_time: Timestamp(100) };
         let birth = ForkedBirth::imported(child.into(), source.into(), ForkPoint { cut }, [8; 32], rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])))?;
         let origin = birth.import_cut().unwrap();
         let image = birth::Image {
@@ -3940,7 +3945,8 @@ mod stream_index_tests {
         use rtdb_fold_persisted::{
             catalog::{roots, write_census_snapshot}, census::{CountedChange, RowSize, table_id}, meta::BranchTable, sections::CensusSnapshot,
         };
-        use rtdb_value::{coord::{Cut, TimedCut}, id::{Iid, TableRef}, time::Interval};
+        use rtdb_storage_encoding::{coord::{Cut, TimedCut}, id::Iid};
+        use rtdb_value::{id::TableRef, time::Interval};
 
         let catalogs = crate::follower::tests::test_catalogs();
         let database = Uuid::from_u128(42);
@@ -4001,7 +4007,8 @@ mod stream_index_tests {
             history::lineage_mask::LineageMask,
             sections::CensusSnapshot,
         };
-        use rtdb_value::{coord::Version, id::{Iid, TableRef}, schema::Framed, time::Interval};
+        use rtdb_storage_encoding::{coord::Version, id::Iid, schema::Framed};
+        use rtdb_value::{id::TableRef, time::Interval};
 
         let database = Uuid::from_u128(42);
         let issuer = Uuid::from_u128(41);
@@ -4011,7 +4018,7 @@ mod stream_index_tests {
         let mut catalogs = crate::follower::tests::test_catalogs();
         catalogs.roots.erase_reader = Arc::new(ErasureReader::new(Arc::clone(&catalogs.store), "test".into(), Uuid::nil(), Some(marks.clone())));
         let head = roots::empty(database, &catalogs);
-        let unit = rtdb_value::key_id::KeyId::of(b"unit/closed");
+        let unit = rtdb_storage_encoding::key_id::KeyId::of(b"unit/closed");
         let sample = |at, attachment: &[u8]| rtdb_typed_model::instant::Sample {
             at_micros: at, label: vec![1], value: vec![2], units: [attachment.to_vec()].into(),
             accepted_micros: Some(1), expires_micros: None, expires_after_micros: None,
@@ -4111,7 +4118,7 @@ mod stream_index_tests {
             durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, publication, put_birth_root},
         };
         use rtdb_history::lineage::{ForkCatalog, ForkGenesis, ForkOrigin, ForkPoint, ForkedBirth};
-        use rtdb_value::coord::{Cut, Lsn as RootLsn, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, Lsn as RootLsn, TimedCut};
 
         let parent = Uuid::from_u128(10);
         let child = Uuid::from_u128(11);
@@ -4207,7 +4214,7 @@ mod stream_index_tests {
     #[tokio::test]
     async fn scoped_restore_replay_checks_root_adjacency_on_the_offset_log() {
         use rtdb_history::lineage::{Restored, restore::{RestoreCutProof, RestoreScopeChange}};
-        use rtdb_value::coord::{Cut, TimedCut};
+        use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
         let database = Uuid::from_u128(42);
         let catalogs = crate::follower::tests::test_catalogs();
@@ -4231,10 +4238,10 @@ mod stream_index_tests {
             }).unwrap(),
         };
 
-        let refused = state.apply(marker_lsn, marker(rtdb_value::coord::Lsn(47)), 0).await.err().unwrap();
+        let refused = state.apply(marker_lsn, marker(rtdb_storage_encoding::coord::Lsn(47)), 0).await.err().unwrap();
         assert_eq!(refused.code, rtdb_tx_contract::errors::MULTI_REPLAY);
         assert_eq!((state.head, state.last_masking()), (Lsn(7), Lsn(7)), "nothing shows which record below the opening masks");
-        let accepted = marker(rtdb_value::coord::Lsn(7));
+        let accepted = marker(rtdb_storage_encoding::coord::Lsn(7));
         state.prepared_census = Some(PreparedCensus {
             predecessor: state.head, version: marker_version, sections: accepted.sections.clone(),
             fold: CensusTransition::Census(state.transactions.head().meta.census_fold().clone()),
@@ -4256,7 +4263,8 @@ use std::sync::Arc;
 }, logkeeper_proto::Stamps};
     use {rtdb_history::Entry as HistoryEntry, rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, IdleRound}};
     use rtdb_log::segment_log::{Entry, SegmentLog, unframe_frame_payload};
-    use rtdb_value::{coord::{Cut, TimedCut, WriterEpoch}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut, WriterEpoch};
+    use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 
     use super::{Committed, Record};

@@ -83,7 +83,7 @@ use rtdb_database::delivery::adapter::AdapterReadDelivery;
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use bijection_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed_engine::read::ReadReport;
-use {rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{ScopeFilter}};
+use {rtdb_storage_encoding::coord::{Cut, DatabaseId}, rtdb_value::{ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{ScopeFilter}};
 use rtdb_wire::pool_relay::OWNER_RELAY_FEATURE;
 use tonic::{
     Request, Response, Status, Streaming,
@@ -2370,7 +2370,7 @@ mod tests {
     #[test]
     fn lookup_rows_select_the_database_and_operational_marker_independently() {
         use proto::lookup_rows::Rows;
-        let id = to_wire(rtdb_value::coord::DatabaseId([7; 16]));
+        let id = to_wire(rtdb_storage_encoding::coord::DatabaseId([7; 16]));
         for (rows, marked, database) in [
             (Rows::Indexed(proto::CertifiedIndex { database_id: id.clone(), ..Default::default() }), false, Some(&id)),
             (Rows::ErasureStatus(proto::EraseStatusReply { database_id: id.clone(), ..Default::default() }), true, Some(&id)),
@@ -2502,7 +2502,7 @@ mod tests {
 
     fn erase() -> SubmitRequest {
         SubmitRequest {
-            database_id: to_wire(rtdb_value::coord::DatabaseId([9; 16])),
+            database_id: to_wire(rtdb_storage_encoding::coord::DatabaseId([9; 16])),
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(bytes::Bytes::from_static(&[5; 16]))) }),
             mutations: vec![proto::Mutation {
 
@@ -2529,7 +2529,7 @@ mod tests {
         let mut mixed = erase();
         mixed.mutations.push(proto::Mutation { op: Some(proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
             table: Some(proto::Table { schema: "app".into(), name: "notes".into() }),
-            primary_key: rtdb_value::place::row_key(b"tenant", b"a").into(),
+            primary_key: rtdb_storage_encoding::row_key::row_key(b"tenant", b"a").into(),
         }), scope_keys: Vec::new() })) });
         assert!(!erases_only(&mixed), "an erase beside a delete is a write");
         let write = SubmitRequest { mutations: vec![mixed.mutations[1].clone()], ..erase() };
@@ -2554,7 +2554,8 @@ mod tests {
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit}};
-        use rtdb_value::{coord::LogId, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::LogId;
+        use rtdb_value::timestamp::Timestamp;
         use tokio_util::sync::CancellationToken;
         use tonic::body::Body;
         use tower::Service;
@@ -2821,7 +2822,7 @@ mod tests {
             }
         }
         let checked = crate::protocol::table_versions::expectation(Some(&expect(None, &[("grants", Some(2))]))).unwrap().unwrap();
-        let kept = overtaken.versions.check_at(rtdb_value::coord::Version(answered), &checked).unwrap().unwrap();
+        let kept = overtaken.versions.check_at(rtdb_storage_encoding::coord::Version(answered), &checked).unwrap().unwrap();
         assert_eq!(kept.tables, vec![2]);
         let retired = client.read(read(Some(answered), expect(None, &[("grants", Some(2))]))).await.err().unwrap();
         let refusal = crate::protocol::status::decode_status_refusal(&retired).unwrap();
@@ -2871,7 +2872,8 @@ mod tests {
             filter::Predicate, model::{TableDef, TableName}, query::{Projection, Query, Shape},
             submit::{Mutation, PutRow, Submit},
         };
-        use rtdb_value::{coord::LogId, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::LogId;
+        use rtdb_value::timestamp::Timestamp;
         use tokio_util::sync::CancellationToken;
         use tonic::body::Body;
         use tower::Service;
@@ -3139,7 +3141,8 @@ mod tests {
             filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{TableDef, TableName, Value as TV},
             query::{Projection, Query, Shape}, submit::{Mutation, PutRow, Submit},
         };
-        use rtdb_value::{coord::LogId, timestamp::Timestamp};
+        use rtdb_storage_encoding::coord::LogId;
+        use rtdb_value::timestamp::Timestamp;
         use tokio_util::sync::CancellationToken;
         use tonic::body::Body;
         use tower::Service;

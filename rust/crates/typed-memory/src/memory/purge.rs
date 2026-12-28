@@ -7,12 +7,8 @@ use std::{
 };
 
 use rtdb_history::erasure_time::{legal_erase_by, purge_target};
-use rtdb_value::{
-    coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
-    error::{Anomaly, FaultKind, IncorrectKind, Kind, NotFoundKind},
-    timestamp::Timestamp,
-    key_id::KeyId,
-};
+use rtdb_storage_encoding::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, key_id::KeyId};
+use rtdb_value::{error::{Anomaly, FaultKind, IncorrectKind, Kind, NotFoundKind}, timestamp::Timestamp};
 
 use rtdb_typed_model::{
     changes::{ChangeAction, EditSeen},

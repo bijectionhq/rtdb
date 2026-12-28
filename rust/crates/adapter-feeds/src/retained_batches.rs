@@ -13,13 +13,14 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_format::event::written_basis;
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::{read_capture, read_files::{DatabaseFiles, ReadBudget}};
 use rtdb_fold_core::temporal::time_map;
 use {
-    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
+    rtdb_storage_encoding::{id::Iid, coord::Version, coord::Cut as Basis},
+    rtdb_value::{id::{EntityId, TableRef}, error::Result, timestamp::Timestamp, value::Value},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio_util::sync::CancellationToken;
@@ -349,7 +350,8 @@ fn inherited_file_writes_clip_change_rows_to_the_fork_window() {
     use crate::feeds::{ChangeImages, append_change_rows};
     use rtdb_catalog::{CatalogTrie, ForkCap, proto::publication};
     use rtdb_format::{batch::{EventBatch, build_event_batch}, table_keys::TrieKey};
-    use rtdb_value::{object::PhysicalObjectName, time::Interval};
+    use rtdb_storage_encoding::object::PhysicalObjectName;
+    use rtdb_value::time::Interval;
 
     let object = |sequence| {
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();

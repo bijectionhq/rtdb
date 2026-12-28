@@ -13,7 +13,7 @@ use rtdb_fold_persisted::HeadState;
 use rtdb_fold_persisted::persisted::visit_full_trie_events;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
-use {rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_storage_encoding::id::Iid, rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_budget::memory::MemoryBudget};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

@@ -1195,8 +1195,8 @@ mod tests {
                 assert_eq!(ab.reverse(), compare_values(b, a));
                 // Values of one column, or beside an absent one, sort as their index keys do.
                 let (mut left, mut right) = (Vec::new(), Vec::new());
-                let keyed = rtdb_value::index_key::ordered_field(&a.field(), &mut left)
-                    && rtdb_value::index_key::ordered_field(&b.field(), &mut right);
+                let keyed = rtdb_storage_encoding::index_key::ordered_field(&a.field(), &mut left)
+                    && rtdb_storage_encoding::index_key::ordered_field(&b.field(), &mut right);
                 if keyed && (std::mem::discriminant(a) == std::mem::discriminant(b) || a.is_null() || b.is_null()) {
                     assert_eq!(ab, left.cmp(&right), "{a:?} {b:?}");
                 }

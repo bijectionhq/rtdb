@@ -4,7 +4,7 @@
 use super::{ChangeCursor, ChangeGroup, ChangeLimits, RangeCompleteness, ReceiptedChange, Replaced, RowChange, ChangeAction,
     ChangeTransition, delivery, group_limit, series_event_bytes};
 use crate::model::Row;
-use rtdb_value::coord::Cut;
+use rtdb_storage_encoding::coord::Cut;
 
 #[path = "change_page_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -267,7 +267,7 @@ pub fn native(
 mod tests {
     use super::*;
     use std::num::NonZeroU64;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     use crate::{changes::ChangeReceipt, model::TableName};
 
     #[test]

@@ -9,7 +9,7 @@
 
 use bytes::Bytes;
 use rtdb_cell_registers::records::{Db, RestoreBasis, RestoreStatement, ScopeRef};
-use rtdb_value::coord::TerminalCut;
+use rtdb_storage_encoding::coord::TerminalCut;
 use sha2::{Digest, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

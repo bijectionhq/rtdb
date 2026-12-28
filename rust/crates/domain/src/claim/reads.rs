@@ -8,7 +8,7 @@ use reads_step::{Batch, Merge};
 use std::collections::BTreeSet;
 
 use parking_lot::Mutex;
-use {crate::claim::footprint::{ClaimFootprint, ClaimRegion, MAX_REGIONS_PER_TABLE}, rtdb_value::id::{Iid, TableRef}};
+use {crate::claim::footprint::{ClaimFootprint, ClaimRegion, MAX_REGIONS_PER_TABLE}, rtdb_storage_encoding::id::Iid, rtdb_value::id::TableRef};
 
 /// The bounded union of reads from one transaction's base and its staged overlays.
 pub struct ClaimReads(Mutex<ClaimFootprint>);

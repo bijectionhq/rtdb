@@ -6,7 +6,7 @@ use std::time::Duration;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_store::register::Db;
 use rtdb_store::register::{CasOutcome, Tagged};
-use rtdb_value::coord::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_history::attachment::access::AttachmentAccess;
@@ -438,7 +438,7 @@ impl LifecycleActs {
         }.await;
         match forked {
             Err(refused) => {
-                let origin = ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None } };
+                let origin = ForkSource { parent, cut: rtdb_storage_encoding::coord::TerminalCut { position: cut_position, time_micros: None } };
                 Err(self.refused_fork(child, origin, refused).await)
             }
             forked => forked,
@@ -466,7 +466,7 @@ impl LifecycleActs {
             birth_access: Some(self.inherited_tenant_access(parent).await?),
             fork_source: Some(ForkSource {
                 parent,
-                cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None },
+                cut: rtdb_storage_encoding::coord::TerminalCut { position: cut_position, time_micros: None },
             }),
             audience_seed: Some(seed.of_fork(child.0.into())),
             ..NamedRecord::new(name.as_str(), terms.statement)

@@ -9,10 +9,8 @@ use rtdb_typed_model::{
     submit::{Mutation, Refusal},
 };
 use rtdb_typed_engine::judge::judge_fence_claims;
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, BusyKind, CurrentLineage, Kind, Result as TxResult},
-};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::{Anomaly, BusyKind, CurrentLineage, Kind, Result as TxResult};
 
 use super::{fence_gate::{Readiness, Register, readiness, same_incarnation}, fence_premise::{FencePremise, fence_premise}};
 
@@ -135,7 +133,7 @@ pub(super) fn committed_fence_noop(
     committed: Option<&DbHead>,
     at: Version,
 ) -> TxResult<(
-    rtdb_value::coord::TimedCut,
+    rtdb_storage_encoding::coord::TimedCut,
     Vec<rtdb_typed_model::fence::FenceState>,
 )> {
     let pending = || {
@@ -196,7 +194,7 @@ mod tests {
     use std::{collections::BTreeSet, num::NonZeroU64};
 
     use rtdb_typed_model::fence::{FenceIssuer, FenceKey, FenceLineage, LineageStamp};
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     use super::*;
 

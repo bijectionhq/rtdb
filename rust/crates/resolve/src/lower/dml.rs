@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_plan::*;
-use rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
 /// A bound statement lowered toward its effects: the rows one row statement stages in one table, an assertion over a
 /// relation, or a catalog change as bound.

@@ -5,7 +5,8 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{CatalogTrie, UnitSet, proto::publication, read_unit_set, unit_fingerprint};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{error::Result, key_id::KeyId};
+use rtdb_storage_encoding::key_id::KeyId;
+use rtdb_value::error::Result;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

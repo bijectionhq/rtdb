@@ -2,7 +2,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{time::EventHeader, timestamp::Timestamp};
+use rtdb_storage_encoding::time::EventHeader;
+use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

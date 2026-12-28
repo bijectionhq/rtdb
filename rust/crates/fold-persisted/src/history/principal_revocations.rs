@@ -7,12 +7,8 @@ mod principal_revocations_step;
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, Result},
-    hash::Digest,
-    schema::{Schema, SchemaId},
-};
+use rtdb_storage_encoding::{coord::Version, hash::Digest, schema::{Schema, SchemaId}};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::principal_revocation::{PrincipalRevocations, RevocationRows, Taken, TerminalPrincipalRevocation};
 use uuid::Uuid;
 
@@ -25,7 +21,7 @@ pub struct TrustRevocations(Arc<[TerminalPrincipalRevocation]>);
 
 impl TrustRevocations {
     pub fn new(rows: Vec<TerminalPrincipalRevocation>) -> Result<Option<Self>> {
-        if !rtdb_value::rows::climbs(&rows, neighbours) {
+        if !rtdb_storage_encoding::rows::climbs(&rows, neighbours) {
             return Err(invalid());
         }
         Ok(states_rows(rows.len()).then_some(Self(rows.into())))

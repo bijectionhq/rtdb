@@ -7,7 +7,7 @@
 //! [`leaves_out`] leaves out a file on the same ground. A walk that lost a leaf would hide its rows from every read. Each
 //! child comes before its parent in the file, so a walk ends. The Verus area `iid_bounds` mounts this file.
 
-use rtdb_value::id::Iid;
+use rtdb_storage_encoding::id::Iid;
 
 use crate::iid_bounds::path_bounds;
 #[cfg(verus_keep_ghost)]

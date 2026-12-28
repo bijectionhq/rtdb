@@ -61,7 +61,8 @@ mod tests {
     fn resolved_write_keeps_catalog_and_row_effects_typed_apart() {
         use rtdb_domain::claim::evidence::ClaimBinding;
         use rtdb_domain::claim::footprint::ClaimFootprint;
-        use rtdb_value::{coord::Cut, id::{EntityId, TableRef}};
+        use rtdb_storage_encoding::coord::Cut;
+        use rtdb_value::id::{EntityId, TableRef};
 
         let table = TableRef::new("public", "docs");
         let catalog = vec![CatalogEffect::Declare {

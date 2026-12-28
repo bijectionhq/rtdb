@@ -14,7 +14,8 @@ use rtdb_plan::Field;
 use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, gather_cells, nested_layout, times};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_schema_vocab::SystemColumn;
-use rtdb_value::{time::EventPosition, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
+use rtdb_storage_encoding::time::EventPosition;
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
 
 fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory") }
 
@@ -258,7 +259,8 @@ mod tests {
     fn stored_list_projection_lends_contiguous_rows_and_gathers_sparse_rows() {
         use arrow_array::Int64Array;
         use rtdb_format::event::{StoredEvent, StoredOperation};
-        use rtdb_value::{id::Iid, time::Interval, logical::ScalarType, ordered::StructFields};
+        use rtdb_storage_encoding::id::Iid;
+        use rtdb_value::{time::Interval, logical::ScalarType, ordered::StructFields};
 
         let memory = MemoryBudget::new(1 << 22);
         let logical = LogicalType::list(LogicalType::Scalar(ScalarType::I64));
@@ -318,7 +320,8 @@ mod tests {
     #[test]
     fn stored_nested_union_projection_keeps_arrow_for_sparse_rows() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
-        use rtdb_value::{id::Iid, time::Interval, ordered::StructFields};
+        use rtdb_storage_encoding::id::Iid;
+        use rtdb_value::{time::Interval, ordered::StructFields};
 
         let memory = MemoryBudget::new(1 << 22);
         let record = Value::Struct(StructFields::from([("a".into(), Value::I64(1))]));
@@ -361,7 +364,8 @@ mod tests {
     #[test]
     fn a_mixed_struct_selection_preserves_source_values_and_aligns_arrow_output() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
-        use rtdb_value::{id::Iid, time::Interval, ordered::StructFields};
+        use rtdb_storage_encoding::id::Iid;
+        use rtdb_value::{time::Interval, ordered::StructFields};
 
         let memory = MemoryBudget::new(1 << 22);
         let a = Value::Struct(StructFields::from([("a".into(), Value::I64(7))]));

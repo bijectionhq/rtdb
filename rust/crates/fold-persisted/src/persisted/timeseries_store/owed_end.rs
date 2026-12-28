@@ -57,14 +57,14 @@ pub fn settled(owed: Option<SlotEnd>, sample: Settled, end: SlotEnd) -> Result<O
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (owed matches Some(end) ==> end == SlotEnd::At(at)),
 ))]
-pub fn ends_with(owed: Option<SlotEnd>, at: rtdb_value::coord::Version) -> bool {
+pub fn ends_with(owed: Option<SlotEnd>, at: rtdb_storage_encoding::coord::Version) -> bool {
     match owed { Some(end) => end.is_at(at), None => true }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     #[test]
     fn one_unsealed_sample_of_a_start_stands_in_the_settled_blocks() {

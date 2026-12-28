@@ -5,7 +5,7 @@
 mod kept_total_step;
 
 use rtdb_value::error::public;
-use rtdb_value::index_key::{ordered_place, retained_field};
+use rtdb_storage_encoding::index_key::{ordered_component, retained_field};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +43,7 @@ impl<'a> AdmittedKeptTotal<'a> {
     /// Derive only the admitted group and measures. A carry has no id, version,
     /// source value array, unit, filter payload or router key.
     pub fn contribution(&self, row: &dyn RowImage) -> Option<KeptContribution> {
-        let mut group = ordered_place(row.place());
+        let mut group = ordered_component(row.place());
         for column in self.partitions.iter().chain(self.group_by) {
             kept_total_step::retained(retained_field(&row.field(column), &mut group))?;
         }
@@ -96,9 +96,9 @@ impl TryFrom<(Vec<u8>, Vec<i128>)> for KeptGroup {
 
 impl KeptGroup {
     pub fn new(key: Vec<u8>, sums: Vec<i128>) -> Option<Self> {
-        let mut group = rtdb_value::index_key::skip_ordered_place(&key)?;
+        let mut group = rtdb_storage_encoding::index_key::skip_ordered_component(&key)?;
         if !kept_total_step::has_payload(group.len(), sums.len()) { return None; }
-        while kept_total_step::has_field(group.len()) { group = rtdb_value::index_key::skip_ordered_field(group)?; }
+        while kept_total_step::has_field(group.len()) { group = rtdb_storage_encoding::index_key::skip_ordered_field(group)?; }
         Some(Self { key, sums })
     }
 
@@ -187,7 +187,7 @@ mod tests {
     use std::collections::BTreeSet;
     use super::*;
     use crate::projection::VersionId;
-    use rtdb_value::index_key::FieldValue;
+    use rtdb_storage_encoding::index_key::FieldValue;
 
     struct Row;
     impl RowImage for Row {
@@ -227,7 +227,7 @@ mod tests {
     fn a_controlled_total_carry_contains_only_its_admitted_group_and_summary() {
         let count = total(&[], &[]);
         let carry = AdmittedKeptTotal::admit(&count, ErasedColumns::WholeRow).unwrap().contribution(&Row).unwrap();
-        assert_eq!(carry.group(), ordered_place(b"home").as_slice());
+        assert_eq!(carry.group(), ordered_component(b"home").as_slice());
         assert_eq!(carry.summary(), &Summary { rows: 1, length: 0, sums: vec![] });
 
         let erased = BTreeSet::from(["secret".into()]);
@@ -246,7 +246,7 @@ mod tests {
 
         let uncovered = BTreeSet::from(["secret".into()]);
         let carry = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&uncovered)).unwrap().contribution(&Row).unwrap();
-        assert_eq!(carry.group(), ordered_place(b"home").as_slice());
+        assert_eq!(carry.group(), ordered_component(b"home").as_slice());
         assert_eq!(carry.summary(), &Summary { rows: 1, length: 0, sums: vec![-12345] });
     }
 

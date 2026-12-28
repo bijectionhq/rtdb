@@ -21,7 +21,8 @@ use rtdb_lineage::Inherits;
 use rtdb_unit_store::lineage;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
-use rtdb_value::{error::Result, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
+use rtdb_storage_encoding::format_tag;
+use rtdb_value::{error::Result, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -103,7 +104,7 @@ fn parse(directory: &ScopedObjectPath, key: &ObjectKey) -> Result<Settled> {
 /// The body of the marker `key` of `issuer`, whose name says `settled`.
 fn opened(key: &ObjectKey, issuer: Uuid, settled: Settled, bytes: &[u8]) -> Result<Marked> {
     let body = format_tag::body(MARKER, bytes).ok_or_else(|| corrupt(format!("{key} is no marker of a settled erase")))?;
-    let marker: Marker = rtdb_value::cbor_record::decode(body).map_err(corrupt)?;
+    let marker: Marker = rtdb_storage_encoding::cbor_record::decode(body).map_err(corrupt)?;
     if marker.issuer != *issuer.as_bytes() || marker.entry != (settled.through, settled.entries) {
         return Err(corrupt(format!("{key} is the marker of another settled erase")));
     }

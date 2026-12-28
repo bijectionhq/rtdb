@@ -7,7 +7,8 @@ use prost::Message;
 use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LedgerBoundary, LedgerTarget};
 use rtdb_index::{projection::VersionId, section::SectionKey};
 use rtdb_text_epochs::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas, SourceErase, changed_rows};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, keyed_index::{Noted, list_under, relist, renote}, schema::{Schema, SchemaId}, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::{TimedCut, Version}, id::Iid, keyed_index::{Noted, list_under, relist, renote}, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use super::{DbHead, named_cut::{decided_over, goes_on}};
 #[cfg(test)]
@@ -947,7 +948,8 @@ fn invalid() -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_text_epochs::epochs::{CorpusDelta, CorpusEpochs, PartitionDelta};
-    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_value::timestamp::Timestamp;
 
     /// The statistics of an SQL search index are kept through a definition that maintains it before and after, and
     /// forgotten where its declaration ends and where the maintenance begins: at the first declaration and after a lease that
@@ -1093,7 +1095,7 @@ mod tests {
     #[test]
     fn text_statistics_erase_evidence_round_trips_and_folds_at_its_bound_cut() -> Result<()> {
         use rtdb_text_epochs::epochs::SourceErase;
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let before = cut(10, 100);
@@ -1183,7 +1185,7 @@ mod tests {
     fn text_statistics_erase_evidence_retires_historical_sources_with_same_cut_writes() -> Result<()> {
         use rtdb_index::projection::VersionId;
         use rtdb_text_epochs::epochs::SourceErase;
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let version = |id, time| VersionId { iid: [id; 16], system_from: time, version: 0, ordinal: 1 };
@@ -1233,7 +1235,7 @@ mod tests {
     #[test]
     fn inherited_text_erase_plans_only_the_named_sources_from_the_reflected_suffix() -> Result<()> {
         use rtdb_history::admission::SchemaAdmitted;
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let table = TableRef::new("app", "docs");
         let legacy = TableRef::new("app", "legacy");
@@ -1476,7 +1478,7 @@ mod tests {
     #[test]
     fn an_anchor_s_sample_record_reproduces_its_publication_on_replay_and_failover() -> Result<()> {
         use rtdb_text_epochs::epochs::sum_partials;
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
@@ -1568,7 +1570,7 @@ mod tests {
     #[test]
     fn an_owner_s_erase_correction_reaches_the_anchor_s_published_history_once() -> Result<()> {
         use rtdb_text_epochs::epochs::{SourceErase, sum_partials};
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
@@ -1649,7 +1651,7 @@ mod tests {
         assert_eq!(edits[&(key.clone(), b"split".to_vec())].retired, BTreeSet::from([a]), "the owner's partial holds the row's record");
         assert!(plan.corrections.covers(&key, b"split"));
 
-        let section = rtdb_value::schema::Framed::encode(&plan.corrections)?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&plan.corrections)?;
         let evidence: TextEraseCorrections = section.decode()?;
         assert!(head.fold_corrected_lineage_mask(Version(20), &erases, evidence.clone(), None).is_err(),
             "a partial is only ever corrected as a shard's");
@@ -1685,7 +1687,7 @@ mod tests {
     #[test]
     fn a_place_born_split_publishes_on_its_first_sample() -> Result<()> {
         use rtdb_text_epochs::epochs::sum_partials;
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };

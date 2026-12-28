@@ -7,10 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_adapter_feeds::read_progress::{FeedActivity, FeedTouch, FeedWatch, WatchChange};
 use bijection_effects::WallTime;
 use rtdb_typed_engine::interest::WitnessInterest;
-use rtdb_value::{
-    id::{Iid, TableRef},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 
 use super::{InterestId, interval_step::{Told, Touch}, posting_step::Found, recheck_step::{Due, Roll, all_again, earliest, enter, judged, leave, no_roll, to_judge}, witness_step::{Depends, Watchers, disturbed, no_watchers, unwatch, watch as watch_table}};
 
@@ -183,7 +181,7 @@ mod tests {
     use rtdb_keys::lineage::LineageKeys;
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
     use rtdb_typed_model::{filter::{ValidSelect, WitnessSelection}, model::TableName, summary_witness::SummaryWitness};
-    use {rtdb_value::{index_key::{ordered_place, prefix_range}, coord::{Cut, TimedCut}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+    use {rtdb_storage_encoding::{index_key::{ordered_component, prefix_range}, coord::{Cut, TimedCut}}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::ScopeFilter};
 
     use super::*;
 
@@ -223,7 +221,7 @@ mod tests {
         let registry = TableRef::new("app", "registry");
         let member = MembershipRange {
             section: SectionKey { table: registry.clone(), identity: [7; 32], generation: 1 },
-            range: prefix_range(ordered_place(b"roster")), place: b"roster".to_vec(),
+            range: prefix_range(ordered_component(b"roster")), place: b"roster".to_vec(),
             family: b"team".to_vec(), arity: 1, member_column: 0, valid: None,
         };
         let mut witnesses = Witnesses::default();
@@ -252,7 +250,7 @@ mod tests {
         let data = TableRef::new("app", "data");
         let found = || {
             let section = SectionKey { table: data.clone(), identity: [7; 32], generation: 1 };
-            DerivedFootprint::ranges(section, vec![prefix_range(ordered_place(b"home"))])
+            DerivedFootprint::ranges(section, vec![prefix_range(ordered_component(b"home"))])
         };
         let mut witnesses = Witnesses::default();
         let mut watch = FeedWatch::default();
@@ -272,10 +270,10 @@ mod tests {
         let section = SectionKey { table: data.clone(), identity: [1; 32], generation: 1 };
         let member = MembershipRange {
             section: SectionKey { table: data.clone(), identity: [2; 32], generation: 1 },
-            range: prefix_range(ordered_place(b"roster")), place: b"roster".to_vec(),
+            range: prefix_range(ordered_component(b"roster")), place: b"roster".to_vec(),
             family: b"team".to_vec(), arity: 1, member_column: 0, valid: None,
         };
-        let footprint = DerivedFootprint::exact_vector_ranges(section, vec![prefix_range(ordered_place(b"home"))])
+        let footprint = DerivedFootprint::exact_vector_ranges(section, vec![prefix_range(ordered_component(b"home"))])
             .with_membership(member);
         let witness = witnessed(&keys, "data", b"home", footprint);
         let mut witnesses = Witnesses::default();
@@ -356,7 +354,7 @@ mod tests {
         let keys = LineageKeys::derive(&[7; 32]).unwrap();
         let exact_table = TableRef::new("app", "exact_vecs");
         let approx_table = TableRef::new("app", "approx_vecs");
-        let range = prefix_range(ordered_place(b"home"));
+        let range = prefix_range(ordered_component(b"home"));
         let exact_section = SectionKey { table: exact_table.clone(), identity: [1; 32], generation: 1 };
         let approx_section = SectionKey { table: approx_table.clone(), identity: [2; 32], generation: 1 };
 
@@ -379,7 +377,7 @@ mod tests {
 
         let same_table = SectionKey { table: approx_table.clone(), identity: [2; 32], generation: 1 };
         let exact = witnessed(&keys, "approx_vecs", b"home", DerivedFootprint::exact_vector_ranges(
-            same_table, vec![prefix_range(ordered_place(b"home"))],
+            same_table, vec![prefix_range(ordered_component(b"home"))],
         ));
         witnesses.insert(4, &exact, &mut watch);
         witnesses.observed(4, None);

@@ -22,6 +22,7 @@ verus = [
     "rtdb-read-token/verus",
     "rtdb-typed-engine/verus",
     "rtdb-typed-model/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-scalar/verus",
     "rtdb-frame-evidence/verus",
@@ -44,6 +45,7 @@ rtdb-read-token.workspace = true
 rtdb-scalar.workspace = true
 rtdb-typed-engine.workspace = true
 rtdb-typed-model.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 sha2.workspace = true

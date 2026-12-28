@@ -17,7 +17,7 @@ use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field};
 use arrow_select::filter::filter_record_batch;
 use rtdb_index::projection::VersionId;
-use {rtdb_value::{budget::Budget, error::{Anomaly, Result}, index_key::KeyRange, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
+use {rtdb_storage_encoding::{budget::Budget, index_key::KeyRange, row_key::row_key}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
 use crate::filter::{masked, Page};
 use rtdb_typed_model::operators::seek::place_range;

@@ -4,7 +4,7 @@
 //! Where one record cannot name every version, each part names some, and the last one resolves the erase. The issuer owes
 //! such parts itself where its erase closed the units and left the rows to them.
 
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_domain::retry_identity::same_slot;
 
 use crate::request::{FamilyResolution, resolution_namespace};
@@ -179,7 +179,7 @@ mod tests {
             payload.as_ref(),
         )?;
         assert!(reopened.metadata().is_empty());
-        assert_eq!(crate::record_effect::closed_by(reopened.effects()), vec![rtdb_value::key_id::KeyId([3; 32])]);
+        assert_eq!(crate::record_effect::closed_by(reopened.effects()), vec![rtdb_storage_encoding::key_id::KeyId([3; 32])]);
         tx.fingerprint[0] ^= 1;
         assert!(tx.check_owner_sections().is_err());
         assert!(validate_admission(&tx).is_err());

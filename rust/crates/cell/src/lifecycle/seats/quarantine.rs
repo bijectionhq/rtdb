@@ -6,7 +6,7 @@ use {logkeeper_contract::{BatchSeal, Lsn}, logkeeper_proto::{Head, Cause, Segmen
 use rtdb_log::{log_error, no_head, write_error};
 use rtdb_cell_registers::standing::quarantined;
 use rtdb_store::register::Db;
-use rtdb_value::counter::follows;
+use rtdb_storage_encoding::counter::follows;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::Seats;

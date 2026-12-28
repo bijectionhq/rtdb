@@ -11,7 +11,7 @@ pub(crate) use {
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_domain::scope::DecisionScope;
 use {
-    rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::{id::Place, coord::Cut as Basis}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier}, rtdb_domain::claim::footprint::ClaimRegion,
 };
 use rtdb_schema_vocab::SystemColumn;
@@ -85,7 +85,7 @@ pub mod db_writer;
 pub use db_writer::HeadState;
 
 use rtdb_fold_core::temporal::time_map::receipts_table;
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 /// The ownership key of a row (SHARD-v2 R57), under a name that leaves this module's `Cell` the value of a column.
 pub use rtdb_domain::cell::Cell as RowCell;
 pub(crate) use rtdb_fold_persisted::history::DbHead;
@@ -356,7 +356,7 @@ pub enum TransactionRecord {
 /// The cell of `id`'s row of `table`, whose placement class is `class` (SHARD-v1 §7, SHARD-v2 R57 §1): `RowCell::Home` for a
 /// table not placed, otherwise the first eight bytes of its iid, from its locality value, which `cells` holds for a put.
 fn row_cell(
-    keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &rtdb_value::id::PlacementClass, id: &EntityId,
+    keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &rtdb_storage_encoding::id::PlacementClass, id: &EntityId,
     cells: Option<&StructFields<Value>>,
 ) -> Result<RowCell> {
     if class.is_home() {
@@ -562,7 +562,7 @@ impl ResolvedTransact {
     pub fn metadata(&self) -> &Metadata { &self.metadata }
 
     /// The placement classes it declares, which key its tables' rows from then on.
-    pub fn declared_placements(&self) -> BTreeMap<TableRef, rtdb_value::id::PlacementClass> {
+    pub fn declared_placements(&self) -> BTreeMap<TableRef, rtdb_storage_encoding::id::PlacementClass> {
         self.effects.iter().filter_map(|effect| match effect {
             Effect::Place { table, placement } => Some((table.clone(), placement.clone())),
             _ => None,

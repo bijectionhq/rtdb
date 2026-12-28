@@ -11,8 +11,8 @@ use std::{
 
 use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink, basis_ahead};
 use rtdb_crypto::row_iid::RowIidKey;
-use rtdb_value::hash::Digest;
-use {rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, Overload}, order_time::OrderTime, time::EventOp, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{DecisionScope, ScopeFilter, RowAccess, ScopeTagColumn}};
+use rtdb_storage_encoding::hash::Digest;
+use {rtdb_storage_encoding::{coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version}, order_time::OrderTime, time::EventOp, key_id::KeyId}, rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Overload}, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter, RowAccess, ScopeTagColumn}};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_history::change_positions::HashRangeIndex;
@@ -172,7 +172,7 @@ impl MemoryRead {
     ///
     /// ```compile_fail,E0505
     /// use rtdb_typed_memory::memory::MemoryRead;
-    /// use rtdb_value::aligned::AlignedFrameBuilder;
+    /// use rtdb_storage_encoding::aligned::AlignedFrameBuilder;
     /// fn release_early(read: MemoryRead, builder: &mut AlignedFrameBuilder) {
     ///     let row = read.aligned_page(0, "payload", builder).unwrap().frame().row(0).unwrap();
     ///     drop(read);
@@ -180,8 +180,8 @@ impl MemoryRead {
     /// }
     /// ```
     pub fn aligned_page<'a>(
-        &'a self, query: usize, column: &'a str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
-    ) -> Result<rtdb_typed_engine::read::AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
+        &'a self, query: usize, column: &'a str, builder: &'a mut rtdb_storage_encoding::aligned::AlignedFrameBuilder,
+    ) -> Result<rtdb_typed_engine::read::AlignedBinaryPage<'a>, rtdb_storage_encoding::aligned::FrameError> {
         rtdb_typed_engine::read::aligned_binary_page(&self.result.answers, query, column, builder)
     }
 }
@@ -474,7 +474,7 @@ struct TableExpiries {
 
 impl TableExpiries {
     fn posting((at, key): &(i64, Vec<u8>)) -> Vec<u8> {
-        let (place, id) = rtdb_value::place::split_key(key).expect("a typed expiry names a row");
+        let (place, id) = rtdb_storage_encoding::row_key::split_key(key).expect("a typed expiry names a row");
         rtdb_typed_model::seek::expires_key(&place, *at, id)
     }
 
@@ -1075,7 +1075,7 @@ impl ErasedAddresses {
         self.by_table.iter().filter(|(table, _)| rows.is_none_or(|rows| rows.table == **table)).flat_map(|(table, addresses)| {
             let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
             addresses.iter().filter_map(move |(key, _)| {
-                let (place, _) = rtdb_value::place::split_key(key)?;
+                let (place, _) = rtdb_storage_encoding::row_key::split_key(key)?;
                 if rows.is_some_and(|rows| !rows.admits_place(&place)) { return None; }
                 let (reads, may_read) = self.reads_row(table, visibility, &place, scope);
                 Some(IntervalErase { at, reads, may_read })
@@ -1129,7 +1129,7 @@ impl ErasedAddresses {
     /// Whether a row of `table` was removed that its reader may have seen, at a place that `reads` takes.
     fn hid_row(&self, table: &TableName, state: &State, scope: &ScopeFilter, reads: impl Fn(&[u8]) -> bool) -> bool {
         let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
-        self.of(table).any(|(key, _)| rtdb_value::place::split_key(key)
+        self.of(table).any(|(key, _)| rtdb_storage_encoding::row_key::split_key(key)
             .is_none_or(|(place, _)| reads(&place) && may_hold_erased(scope, visibility, &place, Some(self.names(table, scope)))))
     }
 }
@@ -1255,7 +1255,7 @@ impl KeyedHistory {
 }
 
 fn row_id_coordinate(keys: &RowIidKey, change: &RowChange) -> u32 {
-    rtdb_value::place::with_row_key(&change.place, &change.id, |key| keys.row_coordinate(&change.table.table_ref(), key))
+    rtdb_storage_encoding::row_key::with_row_key(&change.place, &change.id, |key| keys.row_coordinate(&change.table.table_ref(), key))
 }
 
 /// A live page reads the retained history. The exact upper bound of a sealed page must fit the hold at this observation.
@@ -1884,7 +1884,7 @@ impl MemoryDatabase {
     ) -> Result<Vec<Selected>> {
         if !matches!(told.action, ChangeAction::Erased) { return Ok(Vec::new()); }
         let RowChange { table, place, id, .. } = &stored.change;
-        let Some((held, events)) = self.history[&at].held_past_erase(table, &rtdb_value::place::row_key(place, id)) else { return Ok(Vec::new()) };
+        let Some((held, events)) = self.history[&at].held_past_erase(table, &rtdb_storage_encoding::row_key::row_key(place, id)) else { return Ok(Vec::new()) };
         let visibility = stored.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
         let origin = if access == RowAccess::All { PutOrigin::Again } else { PutOrigin::Unstated };
@@ -2386,7 +2386,7 @@ impl MemoryDatabase {
         let erased = ledger.closed_units(DatabaseId(self.id));
         let answers = self.answers.lock().expect("memory answer holds");
         let held = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
-        let check_erasure = |erasure: &AnswerErasure, _: rtdb_value::coord::Version| erasure.check(|unit| erased.contains(unit), |_, _| false);
+        let check_erasure = |erasure: &AnswerErasure, _: rtdb_storage_encoding::coord::Version| erasure.check(|unit| erased.contains(unit), |_, _| false);
         let (witness, filter) = RecordedAnswer::open_live_witness(
             handle, &held.body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
         )?;
@@ -2840,7 +2840,7 @@ impl StoredChange {
     /// An erase of one key: the marker that clears it over all valid time, then every slice it still holds.
     /// The marker keeps the surviving images only to admit a reader of one, who otherwise would keep the erased slice.
     fn erase(table: &TableName, key: &[u8], visibility: &Option<ScopeTagColumn>, surviving: Vec<Row>) -> Vec<Self> {
-        let Some((place, id)) = rtdb_value::place::split_key(key) else { return Vec::new() };
+        let Some((place, id)) = rtdb_storage_encoding::row_key::split_key(key) else { return Vec::new() };
         let change = |before, action| Self {
             series_ordinal: 0, removal: Default::default(), visibility: visibility.clone(),
             change: RowChange { table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action },
@@ -2870,7 +2870,7 @@ impl StoredChange {
         let (_, may_read) = ended.reads_row(&self.change.table, self.visibility.as_ref(), &self.change.place, scope);
         matches!(self.change.action, ChangeAction::Erased)
             && self.visibility.as_ref().is_some_and(|label| label.column != rtdb_typed_model::model::KEY_PREFIX)
-            && ended.of(&self.change.table).any(|(key, _)| *key == rtdb_value::place::row_key(&self.change.place, &self.change.id))
+            && ended.of(&self.change.table).any(|(key, _)| *key == rtdb_storage_encoding::row_key::row_key(&self.change.place, &self.change.id))
             && erase_notice(ErasedRow { reads: false, may_read, named: true, starts_empty }) == EraseNotice::End
     }
 
@@ -2944,7 +2944,7 @@ impl StoredChange {
         let first = entry.feed.partition_point(|event| event.row() < self.row());
         let mut own = entry.feed.iter().skip(first).take_while(|event| event.row() == self.row());
         let has_erased = own.any(|event| matches!(event.change.action, ChangeAction::Erased));
-        let key = rtdb_value::place::row_key(&self.change.place, &self.change.id);
+        let key = rtdb_storage_encoding::row_key::row_key(&self.change.place, &self.change.id);
         let newest = entry.state.tables.get(&self.change.table)
             .and_then(|table| table.rows.get(&key)?.last())
             .map(|event| event.version.version);
@@ -3067,15 +3067,15 @@ impl Table {
         let Some(places) = self.selected_places(predicate) else { return self.rows.values().for_each(visit) };
         for place in places {
             let range = rtdb_typed_model::operators::seek::place_rows(place);
-            for (_, events) in self.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_value::index_key::KeySpan::of(&range).reaches(key)) {
+            for (_, events) in self.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_storage_encoding::index_key::KeySpan::of(&range).reaches(key)) {
                 visit(events);
             }
         }
     }
 
     /// The keys of the rows that the `units` entries in `range` name.
-    fn posted_keys(&self, range: &rtdb_value::index_key::KeyRange) -> BTreeSet<Vec<u8>> {
-        self.unit_keys.range(range.0.clone()..).take_while(|entry| rtdb_value::index_key::KeySpan::of(range).reaches(entry))
+    fn posted_keys(&self, range: &rtdb_storage_encoding::index_key::KeyRange) -> BTreeSet<Vec<u8>> {
+        self.unit_keys.range(range.0.clone()..).take_while(|entry| rtdb_storage_encoding::index_key::KeySpan::of(range).reaches(entry))
             .filter_map(|entry| rtdb_typed_model::seek::unit_row(entry)).collect()
     }
 
@@ -3255,7 +3255,7 @@ impl Table {
 
     /// Lists the place of a row, unless a row before it did.
     fn list_place(&mut self, key: &[u8]) {
-        if let Some((place, _)) = rtdb_value::place::split_key(key) {
+        if let Some((place, _)) = rtdb_storage_encoding::row_key::split_key(key) {
             self.place_directory.entry(rtdb_typed_model::seek::places_key(&place))
                 .or_insert_with(|| place.to_vec());
         }

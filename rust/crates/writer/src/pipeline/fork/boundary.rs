@@ -51,11 +51,8 @@ use rtdb_log::{DatabaseLog, RootBasis, scoped_head::HeadObservation, seat::Stand
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_unit_store::publication::UploadTag;
-use rtdb_value::{
-    coord::{Lsn as RootLsn, Version, WriterEpoch},
-    error::{Anomaly, Result},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{Lsn as RootLsn, Version, WriterEpoch};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use super::{Projection, WriterCore, sealed_step::{PublishedEnd, masked_through, published_end}};
 use crate::pipeline::{AppendAuthority, erasure::HotTenure, flush::DROP_ATTEMPTS};
@@ -249,7 +246,7 @@ impl WriterCore {
         let frontier = rebuilt.frontier();
         // The sealed erase was finished before this root was derived.
         let told = self.erasure().told_through(version).await?;
-        crate::pipeline::flush::require_told_root(told, rtdb_value::coord::DatabaseId::from_uuid(self.options.database), frontier.0)?;
+        crate::pipeline::flush::require_told_root(told, rtdb_storage_encoding::coord::DatabaseId::from_uuid(self.options.database), frontier.0)?;
         let (root, written) = rebuilt.write(self.catalogs(), &meta, through, self.options.database).await?;
 
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root_publish.reader_lease_floor.0);

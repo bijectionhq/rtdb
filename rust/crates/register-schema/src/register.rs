@@ -172,7 +172,7 @@ pub fn check_component(component: &str) -> Result<()> {
 }
 
 pub fn valid_component(component: &str) -> bool {
-    rtdb_value::object::path::allowed(component.as_bytes(), false)
+    rtdb_storage_encoding::object::path::allowed(component.as_bytes(), false)
         && key_step::is_plain(component.as_bytes())
 }
 

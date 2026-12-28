@@ -12,7 +12,8 @@
 use rtdb_typed_model::{key_walk, read::primary_cmp};
 use std::cmp::Ordering;
 
-use rtdb_value::{algebra::cut, lex};
+use rtdb_storage_encoding::algebra::cut;
+use rtdb_value::lex;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

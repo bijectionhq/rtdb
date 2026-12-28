@@ -2,7 +2,7 @@ use rtdb_value::error::public;
 use super::*;
 use rtdb_effects::deterministic::{Seed, SeededEntropy};
 use rtdb_recovery_proof::{Generation, HeldRows, Window};
-use rtdb_value::coord::{Cut, Version};
+use rtdb_storage_encoding::coord::{Cut, Version};
 
 use rtdb_crypto::{SigningKey, signed::Signable as _};
 

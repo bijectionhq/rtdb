@@ -3,9 +3,9 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8};
-use rtdb_value::object::path::{allowed, below, is_name, reserved, starts};
+use rtdb_storage_encoding::object::path::{allowed, below, is_name, reserved, starts};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::object::path::{acceptable, child, name, normal, private_root};
+use rtdb_storage_encoding::object::path::{acceptable, child, name, normal, private_root};
 
 /// Validated relative object key within a provider namespace or disjoint space. Keys are ordered as their texts (`super::order`).
 #[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the text alone.")]

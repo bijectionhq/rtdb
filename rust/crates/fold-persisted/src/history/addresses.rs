@@ -1,4 +1,4 @@
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}}, rtdb_keys::lineage::LineageKeys};
+use {rtdb_storage_encoding::id::Iid, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}}, rtdb_keys::lineage::LineageKeys};
 
 use rtdb_catalog::TableOids;
 

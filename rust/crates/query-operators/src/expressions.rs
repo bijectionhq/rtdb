@@ -165,7 +165,7 @@ impl BatchCursor for BatchFilter {
         }
     }
 
-    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+    fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> {
         // The input has already advanced past every queued output morsel.
         if self.pending.is_empty() { self.input.remaining() } else { None }
     }
@@ -435,7 +435,7 @@ impl BatchCursor for BatchExpressions {
         project_batch(&self.programs, self.passthrough, &self.execution, &batch).map(Some)
     }
 
-    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+    fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> {
         crate::cursors::projected_bound(self.input.as_ref(), self.order)
     }
 }
@@ -673,7 +673,7 @@ impl BatchCursor for RetainedBatchState {
         self.input.skip_complete_pages(rows)
     }
 
-    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+    fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> {
         self.input.remaining()
     }
 }

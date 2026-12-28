@@ -345,7 +345,7 @@ mod tests {
     use rtdb_domain::names::CellName;
     use rtdb_wire::{rtdb_paths::QUERY as DATA_READ, grpc::database::{DatabaseTarget, target_database}};
     use rtdb_cell_records::routing::Candidate;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
     use std::{collections::BTreeMap, time::{Duration, UNIX_EPOCH}};
 
     #[test]

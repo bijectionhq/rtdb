@@ -106,7 +106,7 @@ impl WriterCore {
     }
 
     pub(in crate::pipeline) async fn expiry_page_at(
-        &self, head: &rtdb_fold_persisted::HeadState, cut: rtdb_value::coord::TimedCut,
+        &self, head: &rtdb_fold_persisted::HeadState, cut: rtdb_storage_encoding::coord::TimedCut,
         through: i64, after: Option<&ExpiryDeadline>,
     ) -> Result<Vec<ExpiryDeadline>> {
         let mut earliest = BTreeSet::new();
@@ -194,7 +194,7 @@ fn named_rows(keys: &[(Vec<u8>, bool)]) -> Result<Vec<(Vec<u8>, i64)>> {
     keys.iter().filter(|(_, live)| *live).map(|(key, _)| {
         let (place, at_micros, id) = seek::split_expires_key(key)
             .ok_or_else(|| sweep_error("Malformed folded automatic expiry key"))?;
-        Ok((rtdb_value::place::row_key(&place, id), at_micros))
+        Ok((rtdb_storage_encoding::row_key::row_key(&place, id), at_micros))
     }).collect()
 }
 

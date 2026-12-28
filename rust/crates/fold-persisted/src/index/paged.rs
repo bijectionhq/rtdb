@@ -16,7 +16,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_index::section::{Section, SignedEntry, front::{Front, RangeFront, Reading}, part::{RestartKey, SectionDirectory, SectionEnds, SectionOutline, SectionPart, restart_key}};
 use rtdb_unit_store::{cache::{BufferPool, CacheLease, DecodedLease}, decoded_page::ResidentOutline};
-use rtdb_value::{error::{Anomaly, Result as Answer}, index_key::{KeyRange, KeyRanges}};
+use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges};
+use rtdb_value::error::{Anomaly, Result as Answer};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod paged_step;

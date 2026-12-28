@@ -12,7 +12,8 @@ use author_step::UntypedPut;
 
 use rtdb_typed_engine::client_write::{clear_untyped, Admitted, Cleared};
 use rtdb_typed_model::model::UNITS;
-use rtdb_value::{error::{Anomaly, Result}, id::EntityId, key_id::untyped_row_keeps_units};
+use rtdb_storage_encoding::key_id::untyped_row_keeps_units;
+use rtdb_value::{error::{Anomaly, Result}, id::EntityId};
 
 use crate::{errors::invalid_record, record_effect::Effect};
 use super::super::{Cell, Effects, Row, RowEffect};

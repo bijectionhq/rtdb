@@ -22,6 +22,7 @@ verus = [
     "rtdb-ipc/verus",
     "rtdb-scratch/verus",
     "rtdb-unit-store/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -40,6 +41,7 @@ rtdb-index.workspace = true
 rtdb-ipc.workspace = true
 rtdb-scratch.workspace = true
 rtdb-unit-store.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 tokio.workspace = true
 tokio-util.workspace = true

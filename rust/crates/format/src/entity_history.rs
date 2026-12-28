@@ -13,7 +13,8 @@ use rtdb_columnar::builders::{
     FundedUInt8Builder, FundedUInt32Builder,
 };
 use rtdb_budget::{memory::MemoryBudget, paid::PaidVec};
-use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
+use rtdb_storage_encoding::{time::{EventHeader, EventOp, EventOrigin, EventPosition}, id::Iid};
+use rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use directory::{ENTRY_BYTES, HEADER_BYTES, MAX_RANGE_BYTES, MAX_ROOT_BYTES, ROWS_PER_RANGE};

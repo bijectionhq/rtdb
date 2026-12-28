@@ -16,7 +16,7 @@ use rtdb_typed_model::{
     owner_counter,
     submit::{EraseUnits, AtomicAdd, Key, Mutation, PutRow, Term},
 };
-use {rtdb_value::{coord::{DatabaseId, HOME_OWNER}, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
+use {rtdb_storage_encoding::{coord::{DatabaseId, HOME_OWNER}, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::ScopeTagColumn};
 
 pub(super) const KEY_PREFIX: &[u8] = b"home";
 pub(super) const UNIT: &[u8] = b"unit/subject-of-the-pairs";

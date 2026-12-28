@@ -24,7 +24,7 @@ use rtdb_log::PoolLog;
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use rtdb_trust::capability::PoolSigner;
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window as WriteWindow};
-use {rtdb_value::{coord::{Version, WriterEpoch}, error::ConflictKind, id::{EntityId, TableRef}, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::coord::{Version, WriterEpoch}, rtdb_value::{error::ConflictKind, id::{EntityId, TableRef}, value::Value}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 
 use super::{

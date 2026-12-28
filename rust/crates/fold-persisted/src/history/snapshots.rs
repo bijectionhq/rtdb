@@ -7,15 +7,14 @@ use rtdb_catalog::{ForkCap, publish::ForkEdge};
 use prost::Message;
 use rtdb_keys::names::LineageId;
 use rtdb_fold_core::ancestry::Ancestor;
-use rtdb_value::schema::{Schema, SchemaId};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_history::lineage::{fork_pins::{ForkPins, PinnedRoot}, restore::RestoreScopeChange};
+use rtdb_storage_encoding::{coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version}, id::Iid, record_reader::RecordReader};
 use rtdb_value::{
-    coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version},
     error::{Anomaly, Result},
-    id::{Iid, TableRef},
+    id::TableRef,
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
     ordered::{OrderedSet, StructFields},
-    record_reader::RecordReader,
     timestamp::Timestamp,
 };
 
@@ -1363,7 +1362,7 @@ pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::TimedCut;
+    use rtdb_storage_encoding::coord::TimedCut;
 
     use super::super::{Restore};
 
@@ -1371,7 +1370,7 @@ mod tests {
     fn catalog_head_recovers_the_exact_cut_between_punctures_and_root() -> Result<()> {
         use crate::sections::BATCH_SEAL_BYTES;
         use proto::flush_cut::Tip;
-        use rtdb_value::coord::DatabaseId;
+        use rtdb_storage_encoding::coord::DatabaseId;
 
         let punctured = vec![
             Punctured { issuer: DatabaseId([3; 16]), erase: Version(0) },
@@ -1690,7 +1689,7 @@ mod tests {
         assert!(HeadCut::try_decode(&proto::HeadCutSnapshot { basis: Some(basis_entry(cut.0.basis)), history_digest: Some(cut.1.to_vec()), system_time: None }.encode_to_vec()).is_err(),
             "a head cut without its system time is refused");
         let mut catalog = CatalogHead::default();
-        catalog.puncture(Punctured { issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2) });
+        catalog.puncture(Punctured { issuer: rtdb_storage_encoding::coord::DatabaseId([1; 16]), erase: rtdb_storage_encoding::coord::Version(2) });
         assert_eq!(CatalogHead::try_decode(&catalog.encode()?)?, catalog);
         Ok(())
     }

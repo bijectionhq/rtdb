@@ -8,7 +8,8 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_domain::placement::DbRef;
 use rtdb_log::{log_address, sealed_frame::{Lsn, SealedRestore}};
 use rtdb_frame_evidence::frame_facts::FrameFacts;
-use rtdb_value::{codec::{image, read_image}, coord::Version, error::Result, format_tag};
+use rtdb_storage_encoding::{coord::Version, format_tag};
+use rtdb_value::{codec::{image, read_image}, error::Result};
 use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -97,7 +98,7 @@ pub async fn keep_restore_opening(
     let at = address::publication_slot(database.as_u128(), db.db.as_u128(), &restore.opening.fields)
         .map(Lsn).ok_or_else(rtdb_log::seal_pack::malformed)?;
     let name = rtdb_unit_store::unit_name::UnitName::new(restore_opening_key(domain, database, at)?)?;
-    let restore = match sealing.put_unit(&name, &rtdb_value::page_layout::FIXED, restore.encode(facts)?.into()).await {
+    let restore = match sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, restore.encode(facts)?.into()).await {
         Ok(_) => restore,
         Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
             restore_opening(sealing, domain, &db, at, facts, replication).await?
@@ -112,7 +113,7 @@ pub async fn keep_restore_opening(
 
 pub(super) async fn keep(sealing: &UnitStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
     let name = rtdb_unit_store::unit_name::UnitName::new(key)?;
-    sealing.put_unit(&name, &rtdb_value::page_layout::FIXED, bytes).await?;
+    sealing.put_unit(&name, &rtdb_storage_encoding::page_layout::FIXED, bytes).await?;
     Ok(())
 }
 

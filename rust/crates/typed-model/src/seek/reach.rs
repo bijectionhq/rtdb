@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{index_key::{KeyRange, ordered_place, successor}, place::row_key_into};
+use rtdb_storage_encoding::{index_key::{KeyRange, ordered_component, successor}, row_key::row_key_into};
 
 use super::posting::changes_key;
 use super::row_postings::expires_key;
@@ -17,11 +17,11 @@ use crate::key_walk::{apart, bytes};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::big_endian;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::index_key::{below_successor, extends, extension_is_not_before, ordered_spec, signed_spec, signed_words, split_extends, words_split};
+use {rtdb_storage_encoding::index_key::{below_successor, extends, extension_is_not_before, ordered_spec, split_extends, words_split}, rtdb_value::signed_word::{signed_spec, signed_words}};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::lex;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::place::row_key_spec;
+use rtdb_storage_encoding::row_key::row_key_spec;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
@@ -103,7 +103,7 @@ proof fn place_begins(digest: Seq<u8>, at: Seq<u8>, place: Seq<u8>, id: Seq<u8>)
     if extends(key, front) {
         let suffix = key.skip(front.len() as int);
         assert(row_key_spec(place, id) =~= row_key_spec(at, suffix));
-        rtdb_value::place::one_row(place, id, at, suffix);
+        rtdb_storage_encoding::row_key::one_row(place, id, at, suffix);
         assert(place =~= at);
     }
 }
@@ -162,7 +162,7 @@ pub fn prefixed(prefix: Vec<u8>) -> KeyRange {
 pub fn changed_after(place: &[u8], since: u64) -> KeyRange {
     let from = since.saturating_add(1);
     let lo = changes_key(place, from, &[]);
-    let (_prefix, hi) = prefixed(ordered_place(place));
+    let (_prefix, hi) = prefixed(ordered_component(place));
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(lo@ =~= changes_key_spec(place@, from, Seq::empty()));
@@ -185,7 +185,7 @@ pub fn changed_after(place: &[u8], since: u64) -> KeyRange {
 pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange {
     let least = match from { Some(from) => from, None => i64::MIN };
     let lo = expires_key(place, least, &[]);
-    let (_prefix, end) = prefixed(ordered_place(place));
+    let (_prefix, end) = prefixed(ordered_component(place));
     let hi = match to {
         Some(to) => expires_key(place, to, &[]),
         None => end,
@@ -217,7 +217,7 @@ pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange
             ==> #[trigger] reaches(out, ordered_spec(key) + tail),
 ))]
 pub fn prefix_entries(prefix: &[u8]) -> KeyRange {
-    let mut encoded = ordered_place(prefix);
+    let mut encoded = ordered_component(prefix);
     #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         prefix_begins(prefix@, prefix@, Seq::empty());

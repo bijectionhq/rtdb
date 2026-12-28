@@ -5,14 +5,15 @@
 //! One that no record names refuses. [`missed_spans`], [`earliest_of`] and [`earliest_in`] are the walks: an entry that one of
 //! them passed over would let a read serve an erased row past the bound of its erase.
 //!
-//! Verus area `missed_erases`. That the map of the records is a map is its premise, as [`rtdb_value::keyed`] says.
+//! Verus area `missed_erases`. That the map of the records is a map is its premise, as [`rtdb_storage_encoding::keyed`] says.
 #![allow(unexpected_cfgs)]
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{keyed::Ascending, timestamp::Timestamp};
+use rtdb_storage_encoding::keyed::Ascending;
+use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::keyed::{Ordered, Shown, between};
+use rtdb_storage_encoding::keyed::{Ordered, Shown, between};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 

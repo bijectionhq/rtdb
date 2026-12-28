@@ -8,7 +8,8 @@ use rtdb_log::physical::Lsn;
 use rtdb_fold_persisted::{head::HeadState, persisted::{first_surviving_version_at_or_after, retention_version_at, surviving_data_time}};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{SuspensionFence, Version}, error::Result, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{SuspensionFence, Version};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

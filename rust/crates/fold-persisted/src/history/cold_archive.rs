@@ -14,14 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use prost::Message;
 use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{ColdArchiveRoot, ColdManifestSummary};
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, Result},
-    id::TableRef,
-    schema::{Schema, SchemaId},
-    timestamp::Timestamp,
-    key_id::KeyId,
-};
+use rtdb_storage_encoding::{coord::Version, schema::{Schema, SchemaId}, key_id::KeyId};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use super::cold_summary_fields::{summary as summary_fields, summary_message, SummaryFields, SummaryRow};
 use super::snapshots::{invalid, malformed, SNAPSHOT};
@@ -223,7 +217,7 @@ fn decode_summary(summary: wire::Summary) -> Result<ColdManifestSummary> {
 #[cfg(test)]
 mod tests {
     use rtdb_catalog::RunsThrough;
-    use rtdb_value::schema::Framed;
+    use rtdb_storage_encoding::schema::Framed;
 
     use super::*;
 

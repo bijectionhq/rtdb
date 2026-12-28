@@ -10,7 +10,7 @@ mod end_order_step;
 
 use sha2::{Digest, Sha256};
 
-use rtdb_value::format_tag;
+use rtdb_storage_encoding::format_tag;
 
 const STATEMENT: &[u8] = format_tag::named(b"rtdb/end-order-release/v1\0");
 const RECORD: &[u8] = format_tag::named(b"rtdb/end-order-record/v1\0");

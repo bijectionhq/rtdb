@@ -11,7 +11,7 @@ use {logkeeper_contract::{Checkpoint, CheckpointEvidence, Digest32, EMPTY_CHAIN,
 }};
 use rtdb_domain::placement::DbRef;
 use rtdb_frame_evidence::{ended::EndedIssuer, frame_header::FrameCoordinates};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 

@@ -20,7 +20,7 @@ use bijection_object_store::{Bucket, ObjectStore, VersionedObjects, Versioning, 
 use rtdb_blob::{StorageRoot, provider::{Driver, Provider, Storage, versions::VersionDriver}};
 use rtdb_blob::{Error, IoRegion, NamespaceId, ReadContext, Result, StageExpiry, Tag};
 use rtdb_outbound::AwsHttpClient;
-use rtdb_value::position::ObjectNamespace;
+use rtdb_storage_encoding::position::ObjectNamespace;
 use url::Url;
 
 use crate::{S3Config, acts, credential_port::S3CredentialPort};

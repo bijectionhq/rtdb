@@ -8,13 +8,10 @@ use rtdb_value::{
     big_endian,
     codec::{CanonicalCodec, Committed, split_tag},
     framing::Framing,
-    index_key::signed_order,
+    signed_word::signed_order,
 };
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{
-    codec::{Image, Pair, tagged, tagged_first, tagged_same},
-    index_key::signed_spec,
-};
+use rtdb_value::{codec::{Image, Pair, tagged, tagged_first, tagged_same}, signed_word::signed_spec};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

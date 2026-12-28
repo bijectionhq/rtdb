@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use {rtdb_value::{error::{Anomaly, Kind, Result, UnsupportedKind}, index_key::split_ordered_place}, rtdb_domain::scope::RowAccess};
+use {rtdb_storage_encoding::index_key::split_ordered_component, rtdb_value::error::{Anomaly, Kind, Result, UnsupportedKind}, rtdb_domain::scope::RowAccess};
 
 use rtdb_index::{
     derive::sliced_entry_key,
@@ -38,7 +38,7 @@ pub fn signed_corpus_delta<'a>(
         let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
         if time < slice.from || time >= slice.to { continue; }
         let key = sliced_entry_key(&entry.key).ok_or_else(corrupt_document)?;
-        let (place, rest) = split_ordered_place(key).ok_or_else(corrupt_document)?;
+        let (place, rest) = split_ordered_component(key).ok_or_else(corrupt_document)?;
         let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
         let delta = places.entry(place).or_default();
         count_part(delta, entry, sign, rest)?;
@@ -56,7 +56,7 @@ fn count_part(delta: &mut epochs::PartitionDelta, entry: &SignedEntry, sign: i12
 }
 
 fn count_document(delta: &mut epochs::PartitionDelta, entry: &SignedEntry, sign: i128, id: &[u8]) -> Result<()> {
-    let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_document)?;
+    let (_, tail) = split_ordered_component(id).ok_or_else(corrupt_document)?;
     if !tail.is_empty() { return Err(corrupt_document()); }
     let expiry = i64::from_be_bytes(*entry.payload.last_chunk::<8>().ok_or_else(corrupt_document)?);
     if epochs_step::expiry_is_bounded(expiry) { *delta.expiries.entry(expiry).or_default() += sign; }
@@ -66,8 +66,8 @@ fn count_document(delta: &mut epochs::PartitionDelta, entry: &SignedEntry, sign:
 }
 
 fn count_posting(delta: &mut epochs::PartitionDelta, sign: i128, term_and_id: &[u8]) -> Result<()> {
-    let (term, id) = split_ordered_place(term_and_id).ok_or_else(corrupt_posting)?;
-    let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_posting)?;
+    let (term, id) = split_ordered_component(term_and_id).ok_or_else(corrupt_posting)?;
+    let (_, tail) = split_ordered_component(id).ok_or_else(corrupt_posting)?;
     if !epochs_step::posting_key_valid(term.is_empty(), tail.is_empty()) { return Err(corrupt_posting()); }
     *delta.corpus.frequencies.entry(term).or_default() += sign;
     Ok(())
@@ -104,11 +104,11 @@ pub fn text_corpus_admission_error(access: RowAccess<'_>, error: Anomaly) -> Ano
 mod tests {
     use super::*;
     use rtdb_index::projection::VersionId;
-    use rtdb_value::index_key::{ordered_bytes, ordered_place};
+    use rtdb_storage_encoding::index_key::{ordered_bytes, ordered_component};
 
     fn corpus_entry(place: &[u8], term: Option<&[u8]>, sign: Sign, length: i64) -> SignedEntry {
         let version = VersionId { iid: [1; 16], system_from: 7, version: 0, ordinal: 1 };
-        let mut key = ordered_place(place);
+        let mut key = ordered_component(place);
         key.push(if term.is_some() { TEXT_TERM } else { TEXT_DOCUMENT });
         if let Some(term) = term { ordered_bytes(term, &mut key); }
         ordered_bytes(b"row", &mut key);

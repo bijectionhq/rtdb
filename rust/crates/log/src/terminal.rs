@@ -7,7 +7,7 @@
 
 use bytes::Bytes;
 use {logkeeper_proto::{Ending, Head, LossEvidence, Next, Versioned}, logkeeper_contract::{HeadVersion, Lsn}, logkeeper_law::Settlement as SealSettlement};
-use rtdb_value::format_tag;
+use rtdb_storage_encoding::format_tag;
 
 use crate::{
     proven_root::RootedCheckpoint, succession::{Succession, Successor}, terminal_memo::NonEmptyMemo,

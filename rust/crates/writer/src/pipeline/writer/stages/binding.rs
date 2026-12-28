@@ -73,7 +73,7 @@ fn the_recorded_request_must_be_original() {
     let database = [3; 16];
     let original = Receipt {
         key: request.key.clone(),
-        basis: rtdb_value::coord::Cut::new(database, 7),
+        basis: rtdb_storage_encoding::coord::Cut::new(database, 7),
         system_time: rtdb_value::timestamp::Timestamp(17),
         outcome: rtdb_tx_contract::transaction_api::settlement::Outcome::Then,
         replayed: false,

@@ -8,13 +8,13 @@
 #![allow(unexpected_cfgs)]
 
 use crate::{maintained::text_top_k::TextCorpusMode, model::{F64, Row, TableName}, read::AdapterOrigin};
-use rtdb_value::{float_bits, framing::Framing, hash::Digest, hashing::Hashing};
+use rtdb_storage_encoding::{hash::Digest, hashing::Hashing};
+use rtdb_value::{float_bits, framing::Framing};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::{
+use {rtdb_storage_encoding::hashing::sha256, rtdb_value::{
     big_endian,
     framing::{all, count_layout, count_word, each, each_push, framed_ends, framed_layout, half, half_binds, joined_layout, many_layout, word},
-    hashing::sha256,
-};
+}};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

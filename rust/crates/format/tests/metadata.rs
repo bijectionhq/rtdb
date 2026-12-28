@@ -120,7 +120,7 @@ fn metadata_counts_masked_struct_children_and_keeps_numeric_bounds() {
     let field = rtdb_columnar::to_field("doc", &ty).unwrap();
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
     let mut columns = Vec::new();
-    let root = rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]), &mut columns).unwrap();
+    let root = rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]), &mut columns).unwrap();
     assert_eq!(root, 1);
     assert_eq!(columns[0].field("count"), Some(&Value::I64(2)));
     assert_eq!(columns[0].field("root-col?"), Some(&Value::Bool(false)));
@@ -137,11 +137,11 @@ fn iid_metadata_builds_bloom_when_other_columns_do_not() {
     let field = rtdb_columnar::to_field("_iid", &ty).unwrap();
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
     let mut columns = Vec::new();
-    rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]), &mut columns).unwrap();
+    rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]), &mut columns).unwrap();
     let Value::Binary(bytes) = columns[0].field("bytes").unwrap().field("bloom").unwrap() else { panic!("IID bloom is required") };
     let bloom = BloomFilter::from_bytes(bytes).unwrap();
-    assert!(bloom.contains_cell(&field, array.as_ref(), 0, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32])).unwrap());
-    assert!(bloom.contains_cell(&field, array.as_ref(), 1, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32])).unwrap());
+    assert!(bloom.contains_cell(&field, array.as_ref(), 0, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).unwrap());
+    assert!(bloom.contains_cell(&field, array.as_ref(), 1, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).unwrap());
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
     let fields = BTreeMap::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
     let page = build_event_batch(&events, Some(fields.into()), None).unwrap();
     let memory = MemoryBudget::new(64 << 20);
-    let mut builder = MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+    let mut builder = MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
     let (nodes, leaves): (Vec<_>, Vec<_>) = (0..64).map(|_| builder.write_leaf_reserved(&page, &memory).unwrap()).unzip();
     branch_over(&mut builder, nodes);
     assert!(memory.used_bytes() < 8 << 20);
@@ -182,13 +182,14 @@ fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_format::batch::build_event_batch;
     use rtdb_format::metadata::MetadataBuilder;
-    use rtdb_value::{id::Iid, time::Interval};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::time::Interval;
 
     let document = BTreeMap::from([("nested".into(), Value::Struct(StructFields::from([("n".into(), Value::I64(5))])))]);
     let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::from_micros(0, 100).unwrap(), operation: StoredOperation::Put(document.clone().into()), recency: None };
     let fields = document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
     let batch = build_event_batch(&[event], Some(fields), None).unwrap();
-    let mut writer = MetadataBuilder::new(false, false, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+    let mut writer = MetadataBuilder::new(false, false, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
     let first = writer.write_leaf(&batch).unwrap();
     let second = writer.write_leaf(&batch).unwrap();
     writer.write_iid_branch([Some(first), None, None, Some(second)]).unwrap();
@@ -211,12 +212,13 @@ fn a_sliced_pages_temporal_bounds_are_those_of_its_own_rows() {
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_format::batch::build_event_batch;
     use rtdb_format::metadata::MetadataBuilder;
-    use rtdb_value::{id::Iid, time::Interval};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::time::Interval;
 
     let grain = 35 * 86_400_000_000;
     let event = |n: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n * grain, 100 * n * grain).unwrap(), operation: StoredOperation::DELETE, recency: None };
     let batch = build_event_batch(&[event(1), event(2), event(3), event(4)], None, None).unwrap().slice(1, 2);
-    let mut writer = MetadataBuilder::new(false, false, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+    let mut writer = MetadataBuilder::new(false, false, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
     writer.write_leaf(&batch).unwrap();
     let temporal = writer.finish(grain).unwrap().1.temporal_metadata.unwrap();
     assert_eq!((temporal.min_valid_from, temporal.max_valid_from, temporal.min_valid_to, temporal.max_valid_to),
@@ -232,7 +234,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
     use rtdb_format::metadata::MetadataBuilder;
     use rtdb_value::time::Interval;
 
-    let mut builder = MetadataBuilder::new(false, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+    let mut builder = MetadataBuilder::new(false, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
     let mut written = Vec::new();
     let mut leaves = Vec::new();
     for page in 0..64i64 {
@@ -262,7 +264,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
         let sku = statistics.root_column("sku").unwrap();
         assert_eq!(sku.count(), Some(1024));
         let bloom = rtdb_format::bloom::BloomFilter::from_bytes(sku.bloom().unwrap()).unwrap();
-        assert!(bloom.contains_value(&Value::Utf8(format!("sku-{}", page * 1024)), rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32])).unwrap());
+        assert!(bloom.contains_value(&Value::Utf8(format!("sku-{}", page * 1024)), rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32])).unwrap());
     }
     let present = |columns: &[Value]| columns.iter().map(|column| match column {
         Value::Struct(fields) => Value::Struct(fields.iter().filter(|(_, value)| !matches!(value, Value::Null)).map(|(key, value)| (key.clone(), value.clone())).collect()),
@@ -278,7 +280,8 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, metadata::MetadataBuilder, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
     use rtdb_ipc::write_file;
-    use rtdb_value::{error::{BusyKind, Kind}, id::Iid, time::Interval};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::{error::{BusyKind, Kind}, time::Interval};
 
     let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid::MIN, system_from: Timestamp(100), valid_time: Interval::ALL,
@@ -286,7 +289,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     let batch = copy_event_batch_with_recency(&[event], None, None, true).unwrap();
     let data = write_file(&batch.schema(), &[batch.clone(), batch.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = MemoryBudget::new(16 << 20);
-    let mut metadata = MetadataBuilder::new(true, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+    let mut metadata = MetadataBuilder::new(true, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
     let first = metadata.write_leaf(&batch).unwrap();
     let second = metadata.write_leaf(&batch).unwrap();
     metadata.write_recency_branch(vec![(Timestamp(100), first), (Timestamp::MAX, second)]).unwrap();
@@ -343,7 +346,8 @@ fn the_membership_of_a_page_covers_repeated_deletes_erases_and_both_iid_extremes
         run_index::RunIndexRef,
     };
     use rtdb_ipc::write_file;
-    use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
+    use rtdb_storage_encoding::id::{Iid, StatsSeed};
+    use rtdb_value::time::Interval;
 
     let event = |iid, operation| StoredEvent { position: None, origin: None, commit_position: 0,
         entity_key: None, iid, system_from: Timestamp(100), valid_time: Interval::ALL, operation, recency: None };
@@ -405,7 +409,8 @@ fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, metadata::MetadataBuilder, page_directory::PageDirectory};
     use rtdb_ipc::write_file;
-    use rtdb_value::{id::Iid, time::Interval};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::time::Interval;
 
     let published = |value: i64| {
         let put = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
@@ -414,7 +419,7 @@ fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
         let columns = StructFields::from([("v".into(), LogicalType::Scalar(ScalarType::I64))]);
         let batch = copy_event_batch_with_recency(&[put], Some(columns), None, true).unwrap();
         let data = write_file(&batch.schema(), &[batch.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
-        let mut metadata = MetadataBuilder::new(true, true, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+        let mut metadata = MetadataBuilder::new(true, true, rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]));
         metadata.write_leaf(&batch).unwrap();
         let metadata = metadata.finish(35 * 86_400_000_000).unwrap().0;
         let directory = PageDirectory::capture_bytes(&data, &MemoryBudget::new(16 << 20)).unwrap();
@@ -435,7 +440,8 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::copy_event_batch_with_recency, hll, metadata::MetadataBuilder, page_directory::PageDirectory};
     use rtdb_ipc::write_file;
-    use rtdb_value::{id::Iid, time::Interval};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::time::Interval;
 
     let put = |iid: u8, value: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([iid; 16]), system_from: Timestamp(100), valid_time: Interval::ALL,
@@ -445,7 +451,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     let second = copy_event_batch_with_recency(&[put(3, 20), put(4, 30)], Some(columns), None, true).unwrap();
     let data = write_file(&first.schema(), &[first.clone(), second.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = MemoryBudget::new(16 << 20);
-    let seed = rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]);
+    let seed = rtdb_storage_encoding::id::StatsSeed::from_subkey(&[0x5a; 32]);
     let mut metadata = MetadataBuilder::new(true, true, seed).sketching();
     let one = metadata.write_leaf(&first).unwrap();
     let two = metadata.write_leaf(&second).unwrap();
@@ -457,7 +463,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     let opened = MetadataFile::read_reserved(Cursor::new(index), Some((&published, length)), &memory).unwrap();
 
     let pages = [&first, &second].map(|page| hll::from_event_batch(page, 0..page.num_rows(), seed).unwrap()["v"].clone());
-    let expected = BTreeMap::from([("v".to_owned(), rtdb_value::hll::combine_hll_registers(&pages[0], &pages[1]).unwrap())]);
+    let expected = BTreeMap::from([("v".to_owned(), rtdb_storage_encoding::hll::combine_hll_registers(&pages[0], &pages[1]).unwrap())]);
     let sketches = opened.file.column_sketches().unwrap().expect("the run index carries the file's sketches");
     assert_eq!(sketches, expected);
     assert_eq!(hll::Hll::from_bytes(sketches["v"].clone()).unwrap().estimate().round(), 3.0);
@@ -469,7 +475,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
 }
 
 /// A test row's iid: a fixed digest of its integer id, spread as keyed iids are.
-fn doc_iid(id: i64) -> rtdb_value::id::Iid {
+fn doc_iid(id: i64) -> rtdb_storage_encoding::id::Iid {
     use sha2::Digest;
-    rtdb_value::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
+    rtdb_storage_encoding::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
 }

@@ -21,7 +21,8 @@ use rtdb_typed_model::{
     query::{Group, Query}, read::Described,
     submit::{Guard, HistoryWindow, Mutation, Refusal},
 };
-use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::timestamp::Timestamp;
 
 pub use checks::EventKind;
 pub use hosted::HostedCase;
@@ -595,7 +596,7 @@ impl Observations {
             .collect::<Vec<_>>();
         assert_eq!(actual_events, expected_events, "{}", vector.name);
         let expected_ranges = ranges.iter()
-            .map(|(place, mark)| (rtdb_value::place::place_key_range(place).expect("a valid place").0, self.receipt_position(mark)))
+            .map(|(place, mark)| (rtdb_storage_encoding::row_key::row_prefix_range(place).expect("a valid place").0, self.receipt_position(mark)))
             .collect::<BTreeMap<_, _>>();
         assert_eq!(actual.ranges, expected_ranges, "{}", vector.name);
         assert_eq!(actual.invalidated, invalidated.map(|mark| self.receipt_position(mark)), "{}", vector.name);

@@ -4,7 +4,7 @@
 
 use super::order::{self, Pending, prefix};
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::{
+use rtdb_storage_encoding::{
     coord::{TimedCut, Version},
     position::{TransactionKey, same_tx_basis},
 };

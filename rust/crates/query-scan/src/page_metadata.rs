@@ -14,15 +14,13 @@ use rtdb_format::{
 };
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_plan::{BinaryOp, Expr, Field, Scan, UnaryOp};
+use rtdb_storage_encoding::{id::StatsSeed, time::EventHeader, key_id::KeyId};
 use rtdb_value::{
     error::Result,
     flat_truth::mirrored,
-    id::StatsSeed,
     logical::{LogicalType, ScalarType},
-    time::EventHeader,
     timestamp::Timestamp,
     truth::Relation,
-    key_id::KeyId,
     value::Value,
     zone::{FixedOffset, ZoneId},
 };
@@ -985,12 +983,8 @@ mod tests {
             zone_map::{PageZoneMap, derive_zone_map_salt},
         };
         use rtdb_plan::{ColumnId, Field, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
-        use rtdb_value::{
-            id::{Iid, TableRef},
-            logical::{ListKind, LogicalType, ScalarType},
-            time::Interval,
-            timestamp::Timestamp,
-        };
+        use rtdb_storage_encoding::id::Iid;
+        use rtdb_value::{id::TableRef, logical::{ListKind, LogicalType, ScalarType}, time::Interval, timestamp::Timestamp};
 
         let seed = rtdb_keys::memory::stats_seed();
         let salt = derive_zone_map_salt(&[0x55; 32]);

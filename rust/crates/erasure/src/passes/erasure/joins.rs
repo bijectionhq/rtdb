@@ -13,7 +13,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::members::pushed;
+use rtdb_storage_encoding::algebra::members::pushed;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

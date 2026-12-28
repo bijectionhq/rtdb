@@ -25,7 +25,7 @@ use rtdb_store::{removable_family, register::{
     UpdateOutcome, WriteId, WriteSettlement, unsettled,
 }};
 use rtdb_trust::actor::{Purpose, digest, terminal_revocation};
-use {rtdb_value::{error::{Anomaly, Result}, hash::Digest as ActorDigest, ordered_hex::hex_bytes, timestamp::Timestamp}, rtdb_domain::{lapse::{WitnessedLower, lapsed}, retry_identity::{BoundedIdentity, INVALID_RETRY_IDENTITY, RetryIdentity}}};
+use {rtdb_storage_encoding::hash::Digest as ActorDigest, rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, timestamp::Timestamp}, rtdb_domain::{lapse::{WitnessedLower, lapsed}, retry_identity::{BoundedIdentity, INVALID_RETRY_IDENTITY, RetryIdentity}}};
 use serde::{Deserialize, Serialize};
 
 use super::{Disorder, KeyPage, ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
@@ -83,11 +83,11 @@ pub struct ReceiptBirth {
     feed_key: Vec<u8>,
     first_claim: u64,
     namespace: [u8; 32],
-    anchor: rtdb_value::id::Place,
+    anchor: rtdb_storage_encoding::id::Place,
 }
 
 impl ReceiptBirth {
-    pub fn new(database: Db, feed_key: Vec<u8>, first_claim: u64, namespace: [u8; 32], anchor: rtdb_value::id::Place) -> Result<Self> {
+    pub fn new(database: Db, feed_key: Vec<u8>, first_claim: u64, namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place) -> Result<Self> {
         let target = Self { database, feed_key, first_claim, namespace, anchor };
         if !target.valid() {
             return Err(not_admitted());
@@ -101,7 +101,7 @@ impl ReceiptBirth {
 
     pub fn first_claim(&self) -> u64 { self.first_claim }
     pub fn namespace(&self) -> [u8; 32] { self.namespace }
-    pub fn anchor(&self) -> rtdb_value::id::Place { self.anchor }
+    pub fn anchor(&self) -> rtdb_storage_encoding::id::Place { self.anchor }
 
     fn valid(&self) -> bool {
         step::names_a_feed(self.database.0.is_nil(), self.feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY)
@@ -905,7 +905,7 @@ mod tests {
         birth.birth_access = Some(TenantAccess::for_local(CellName::try_from("c1".to_owned()).unwrap(), "ada", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16])).unwrap());
         records.create_named(cell, database, &birth).await.unwrap().applied().unwrap();
         records.claim_route(cell, name, pool, database, false).await.unwrap();
-        ReceiptBirth::new(database, database.0.as_bytes().to_vec(), 7, [1; 32], rtdb_value::id::Place::Home).unwrap()
+        ReceiptBirth::new(database, database.0.as_bytes().to_vec(), 7, [1; 32], rtdb_storage_encoding::id::Place::Home).unwrap()
     }
 
     #[tokio::test]
@@ -948,8 +948,8 @@ mod tests {
         let owner = owner("ada", 2);
         let a = publish(&records, &cell, &pool, 1, "orders").await;
         let b = publish(&records, &cell, &pool, 2, "accounts").await;
-        let a = ReceiptBirth::new(a.database(), a.feed_key, 7, [1; 32], rtdb_value::id::Place::Home).unwrap();
-        let b = ReceiptBirth::new(b.database(), b.feed_key, 7, [1; 32], rtdb_value::id::Place::Home).unwrap();
+        let a = ReceiptBirth::new(a.database(), a.feed_key, 7, [1; 32], rtdb_storage_encoding::id::Place::Home).unwrap();
+        let b = ReceiptBirth::new(b.database(), b.feed_key, 7, [1; 32], rtdb_storage_encoding::id::Place::Home).unwrap();
         let (left, right) = tokio::join!(
             records.bind_receipt_birth(&cell, owner.clone(), a.clone(), &pool, Timestamp(0)),
             records.bind_receipt_birth(&cell, owner.clone(), b.clone(), &pool, Timestamp(0)),
@@ -1044,14 +1044,14 @@ mod tests {
         let cell = Cell::new("c1");
         let pool = Pool::new("p1");
         let original = publish(&records, &cell, &pool, 1, "orders").await;
-        let substitute = ReceiptBirth::new(original.database(), vec![9], 7, [1; 32], rtdb_value::id::Place::Home).unwrap();
+        let substitute = ReceiptBirth::new(original.database(), vec![9], 7, [1; 32], rtdb_storage_encoding::id::Place::Home).unwrap();
         let denied = records.bind_receipt_birth(&cell, owner("ada", 1), substitute, &pool, Timestamp(0)).await.unwrap_err();
         assert!(denied.prior_use_unknown());
         records.bind_receipt_birth(&cell, owner("ada", 1), original.clone(), &pool, Timestamp(0)).await.unwrap();
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 1)).await.unwrap(), None);
         assert_eq!(records.receipt_birth(&cell, &owner("basil", 2)).await.unwrap(), None);
 
-        let unavailable = ReceiptBirth::new(Db(Uuid::from_u128(2)), vec![1], 7, [1; 32], rtdb_value::id::Place::Home).unwrap();
+        let unavailable = ReceiptBirth::new(Db(Uuid::from_u128(2)), vec![1], 7, [1; 32], rtdb_storage_encoding::id::Place::Home).unwrap();
         let hidden = records.bind_receipt_birth(&cell, owner("basil", 1), original, &pool, Timestamp(0)).await.unwrap_err();
         let absent = records.bind_receipt_birth(&cell, owner("basil", 1), unavailable, &pool, Timestamp(0)).await.unwrap_err();
         assert_eq!((hidden.code, hidden.message), (absent.code, absent.message));

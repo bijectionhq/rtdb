@@ -3,7 +3,7 @@
 //! Each data file carries, beside its Bloom filter over the digests of the units its rows are attached to
 //! ([`super::SegmentUnits`]), the exact, ordered set of their 64-bit fingerprints, stored as one sealed sidecar object that
 //! only a Bloom hit reads. A fingerprint is the first eight bytes, little endian, of a unit's domain-separated digest
-//! ([`rtdb_value::key_id::KeyId`]), which is already a uniform hash, so a fingerprint collision only widens the set of files a removal pass
+//! ([`rtdb_storage_encoding::key_id::KeyId`]), which is already a uniform hash, so a fingerprint collision only widens the set of files a removal pass
 //! rewrites: the set is an exact superset of the units the file holds, never a subset.
 //!
 //! A derived file (an index section, a witness file) is built over the base rows of its trie and carries the set of its
@@ -18,12 +18,13 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::page_layout::FIXED;
+use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
-use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::PhysicalObjectName, stated::Stated, varint};
+use rtdb_storage_encoding::object::PhysicalObjectName;
+use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, stated::Stated, varint};
 #[cfg(any(test, feature = "test-support"))]
-use rtdb_value::key_id::KeyId;
+use rtdb_storage_encoding::key_id::KeyId;
 
 use super::{Admission, PublishedObject, proto::publication};
 

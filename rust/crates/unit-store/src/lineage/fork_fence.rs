@@ -5,11 +5,11 @@
 //! deleted while the lineage exists, so its `gating_gen` is monotonic for the family's life (H.19.0).
 
 use rtdb_value::error::public;
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use super::{*, unconfirmed_holds::UnconfirmedHolds};
 use rtdb_format::log_record::scope::{FreezeAttempt, SLOT_WINDOW_MAX, TURN_CAP};
 use rtdb_store::register::DEFAULT_CAS_BUDGET;
-use rtdb_value::coord::{Lsn, Version};
+use rtdb_storage_encoding::coord::{Lsn, Version};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drain_step;
@@ -245,10 +245,10 @@ impl SlotRecord {
 
     fn stamp_slot_write(slot: &mut Self, before: BTreeSet<FenceIdentity>) -> Result<()> {
         if !slot.is_sound() { return Err(malformed()); }
-        slot.version = rtdb_value::counter::next_u64(slot.version, malformed)?;
+        slot.version = rtdb_storage_encoding::counter::next_u64(slot.version, malformed)?;
         let after: BTreeSet<FenceIdentity> = slot.instances.iter().map(|instance| instance.identity).collect();
         if after != before {
-            slot.gating_gen = rtdb_value::counter::next_u64(slot.gating_gen, malformed)?;
+            slot.gating_gen = rtdb_storage_encoding::counter::next_u64(slot.gating_gen, malformed)?;
             for instance in &mut slot.instances {
                 if !before.contains(&instance.identity) {
                     instance.added_at = slot.gating_gen;

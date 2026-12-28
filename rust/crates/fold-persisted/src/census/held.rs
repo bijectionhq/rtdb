@@ -6,13 +6,14 @@
 //! for a replay. A restore holds the rows already and lays the calendar anew with [`schedule`].
 //!
 //! The Verus area `census_rows` proves it. That `imbl::OrdMap` is a map and `imbl::OrdSet` a set is its premise, as
-//! [`rtdb_value::keyed`] says.
+//! [`rtdb_storage_encoding::keyed`] says.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(all(verus_keep_ghost, fold_area))]
-use rtdb_value::keyed::{Contained, Tables};
-use rtdb_value::{keyed::{Members, Rows}, timestamp::Timestamp};
+use rtdb_storage_encoding::keyed::{Contained, Tables};
+use rtdb_storage_encoding::keyed::{Members, Rows};
+use rtdb_value::timestamp::Timestamp;
 #[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
 
@@ -106,7 +107,7 @@ pub(super) fn hold<K: Copy, R: ShownRow, Held: Rows<K, R>, Times: Members<(Times
 mod tests {
     use super::*;
     use crate::census::RowId;
-    use rtdb_value::id::Iid;
+    use rtdb_storage_encoding::id::Iid;
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct Line { now: bool, next: Option<i64> }

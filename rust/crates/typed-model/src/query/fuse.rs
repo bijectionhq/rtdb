@@ -268,7 +268,8 @@ mod tests {
     use crate::query::{RankedCursor, RankedPosition, ReadFootprint};
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::DerivedFootprint;
-    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_value::timestamp::Timestamp;
 
     #[test]
     fn both_zeros_disable_but_every_positive_finite_weight_contributes() {
@@ -667,7 +668,7 @@ mod tests {
             cut: cut.basis, generation: [1; 32], ranking: [2; 32],
             position: RankedPosition {
                 table: None, score: F64(1.0), cell: 0, key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"x".to_vec() },
-                version: rtdb_value::coord::Version(0), ordinal: 0, valid_from: 0,
+                version: rtdb_storage_encoding::coord::Version(0), ordinal: 0, valid_from: 0,
             },
         });
         let Answer::Fused { truncated, .. } = query.fuse_rank(cut, None, unranked, [window(&docs, &["x"]), continued]).unwrap()

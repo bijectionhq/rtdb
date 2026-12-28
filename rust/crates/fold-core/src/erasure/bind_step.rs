@@ -12,7 +12,8 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_value::{coord::Version, id::Iid, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::Version, id::Iid};
+use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 

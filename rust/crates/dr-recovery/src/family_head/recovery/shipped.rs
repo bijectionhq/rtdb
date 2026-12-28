@@ -9,7 +9,8 @@ mod shipped_step;
 
 use sha2::{Digest, Sha256};
 
-use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use rtdb_domain::storage_domain::StorageDomain;
 use crate::family_head::{FamilyAddress, FamilyWitnessRead};

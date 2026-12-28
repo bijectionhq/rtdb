@@ -11,12 +11,13 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-domain/verus", "rtdb-register-schema/verus", "rtdb-value/verus"]
+verus = ["rtdb-domain/verus", "rtdb-register-schema/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 async-trait.workspace = true
 rtdb-domain.workspace = true
 rtdb-register-schema.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 

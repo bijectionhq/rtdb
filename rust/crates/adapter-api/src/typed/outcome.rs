@@ -4,7 +4,8 @@ use rtdb_typed_model::submit::{
     AddResult, Evidence, Head,
     erasure_bytes,
 };
-use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, Version};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_wire::status::Status;
 
 use super::invalid;

@@ -3,7 +3,8 @@
 //! writer registers each pinned root with the domain's collector, and a `ForkReleased` drops the pin once the child
 //! has a registered root of its own or has been disposed.
 
-use rtdb_value::{coord::Lsn, error::{Anomaly, AnomalyCategory, Result}};
+use rtdb_storage_encoding::coord::Lsn;
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
 use imbl::OrdMap;

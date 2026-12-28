@@ -113,7 +113,7 @@ impl<'a> SortColumn<'a> {
     #[inline]
     #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of its page.")]
     pub(super) fn word(self, row: usize) -> Option<u64> {
-        use rtdb_value::index_key::signed_order;
+        use rtdb_value::signed_word::signed_order;
         let present = |nulls: Option<&NullBuffer>| flat_order_step::present(nulls.map(|nulls| nulls.is_valid(row)));
         match self {
             Self::Key(column) => key_word(column.cell(row)),
@@ -149,7 +149,7 @@ fn fixed_bytes(array: &FixedSizeBinaryArray, row: usize) -> Option<&[u8]> {
 fn key_word(cell: KeyCell<'_>) -> Option<u64> {
     match cell {
         KeyCell::Null => None,
-        KeyCell::I64(value) => Some(rtdb_value::index_key::signed_order(value)),
+        KeyCell::I64(value) => Some(rtdb_value::signed_word::signed_order(value)),
         KeyCell::Bool(value) => Some(flat_order_step::boolean_word(value)),
         KeyCell::Bytes(bytes) => Some(first_word(bytes)),
     }

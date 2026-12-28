@@ -15,9 +15,8 @@ use rtdb_columnar::ArrowCell;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_typed_model::{erase::row_ends::ShownEnd, filter::ValidSelect, model::EXPIRES, seek as index};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{
-    coord::TimedCut, error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::TimedCut;
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, timestamp::Timestamp};
 
 use crate::{HeadState, persisted::{KeySeek, seek_projected_with_zone_map, seek_ranges}};
 use expiry_entries_step::{EndSeen, end_seen, is_bounded, page_bound, row_bound, stated_end, states_end, typed_key, visible_with};

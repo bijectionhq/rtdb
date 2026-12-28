@@ -155,7 +155,7 @@ impl QueryWork {
         let mut work = Self::fused(components.enumerate().map(|(i, part)| {
             (join.left_rows_examined, join.right_rows_examined) =
                 work_step::join_rows(i, join.left_rows_examined, join.right_rows_examined, part.rows_examined);
-            if i != 0 { rtdb_value::counter::count(&mut join.right_probes); }
+            if i != 0 { rtdb_storage_encoding::counter::count(&mut join.right_probes); }
             part
         }));
         work.join = Some(join);

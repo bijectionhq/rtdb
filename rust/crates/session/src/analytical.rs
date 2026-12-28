@@ -4,10 +4,8 @@
 //! same cut, reader scope, and erasure mask digest. Its scan reads the identities of the slice, so the slices
 //! together read each row once.
 
-use rtdb_value::{
-    error::{Anomaly, Result},
-    id::Iid,
-};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -29,7 +27,7 @@ pub struct AnalyticalStatementSettings {
 /// Admitted identity, reader scope, and per-page answer release for a pool database opened
 /// on a disaggregated stateless analytical reader node.
 pub struct StatelessDatabaseGrant {
-    pub database_id: rtdb_value::coord::DatabaseId,
+    pub database_id: rtdb_storage_encoding::coord::DatabaseId,
     pub reader_scope: rtdb_domain::scope::ScopeFilter,
 }
 
@@ -66,7 +64,7 @@ pub trait StatelessAnalyticalPort: std::fmt::Debug + Send + Sync {
         &self,
         database: &str,
         principal: &rtdb_trust::principal::Principal,
-        cut: Option<rtdb_value::coord::Cut>,
+        cut: Option<rtdb_storage_encoding::coord::Cut>,
         read_filter: Option<&std::collections::BTreeSet<Vec<u8>>>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<OpenedStatelessRead>;

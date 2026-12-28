@@ -2,11 +2,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 
-use rtdb_value::{
-    coord::{Cut, DatabaseId, TimedCut},
-    timestamp::Timestamp,
-    key_id::KeyId,
-};
+use rtdb_storage_encoding::{coord::{Cut, DatabaseId, TimedCut}, key_id::KeyId};
+use rtdb_value::timestamp::Timestamp;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

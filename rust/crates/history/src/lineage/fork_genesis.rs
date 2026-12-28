@@ -4,7 +4,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::Result};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
+use rtdb_value::error::Result;
 
 use super::birth::{ForkPoint, ForkedBirth};
 

@@ -3,7 +3,8 @@
 use rtdb_journal::{CommitError, Expectation, Held, Journal, JournalDirectory, Kind, Position, Settlement, Write};
 use std::{io, num::NonZeroU64, sync::Arc};
 use crate::memory::{MemoryDatabase, RetentionPolicy, family::{WriterImage, WriterMode}};
-use rtdb_value::{codec::CanonicalCodec, coord::TimedCut, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::TimedCut;
+use rtdb_value::{codec::CanonicalCodec, timestamp::Timestamp};
 use super::{
     Checkpoint, DurableSession, Recovery, checkpoint_step, invalid, stored::CheckpointSequence,
     wal, local::{self, KeeperMedium},
@@ -257,7 +258,7 @@ pub struct Rotation {
     snapshot: MemoryDatabase,
     host_limit: usize,
     encoded: Option<Vec<u8>>,
-    eligible: Vec<rtdb_value::coord::Version>,
+    eligible: Vec<rtdb_storage_encoding::coord::Version>,
 }
 
 impl Rotation {
@@ -443,7 +444,7 @@ mod tests {
     use rtdb_typed_model::changes::ChangeCursor;
     use rtdb_typed_engine::suspension::{Standing, Writer};
     use crate::memory::family::{ManagedFamilies, transition::MemberWriter, register::WriterRegister};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     #[derive(Copy, Clone, Eq, PartialEq)]
     struct Initial([u8; 16]);

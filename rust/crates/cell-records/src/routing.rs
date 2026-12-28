@@ -2,7 +2,8 @@
 
 use std::pin::Pin;
 use rtdb_domain::names::PoolName;
-use rtdb_value::{coord::DatabaseId, error::Result};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::Result;
 
 /// One ranked advertisement. The client listener and the authenticated relay have distinct addresses.
 #[derive(Clone, Debug, PartialEq, Eq)]

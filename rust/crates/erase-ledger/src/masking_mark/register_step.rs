@@ -7,9 +7,9 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_store::register::Ruling;
-use rtdb_value::algebra::join;
+use rtdb_storage_encoding::algebra::join;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::join::mark_covers;
+use rtdb_storage_encoding::algebra::join::mark_covers;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

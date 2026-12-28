@@ -2,7 +2,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use rtdb_value::budget;
+use rtdb_storage_encoding::budget;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::budget;
 #[cfg(verus_keep_ghost)]

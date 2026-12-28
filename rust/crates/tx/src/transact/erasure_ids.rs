@@ -2,7 +2,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_typed_model::submit::erasure_at;
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 #[cfg(all(verus_keep_ghost, tx_area))]
 use crate::erasure::{fields, operation, valid, wire};
 #[cfg(all(verus_keep_ghost, tx_area))]

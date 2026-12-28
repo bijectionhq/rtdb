@@ -178,7 +178,7 @@ impl Page {
             let bytes = self.encode(parent);
             block(parent, self.ordinal)?.write(store, bytes.clone()).await?;
             *self = Self {
-                floor, ordinal: rtdb_value::counter::next_u64(self.ordinal, reach_limit)?,
+                floor, ordinal: rtdb_storage_encoding::counter::next_u64(self.ordinal, reach_limit)?,
                 previous: sha256(&bytes), children: Vec::new(),
             };
         }

@@ -8,7 +8,7 @@
 mod compartment_step;
 use compartment_step as step;
 
-use rtdb_value::key_id::KeyId;
+use rtdb_storage_encoding::key_id::KeyId;
 use sha2::{Digest as _, Sha256};
 
 use crate::names::{KeyringId, LineageId};

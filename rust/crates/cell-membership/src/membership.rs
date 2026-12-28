@@ -2028,9 +2028,9 @@ mod tests {
     /// What a binary that knows one schema reads and writes.
     fn one_schema() -> rtdb_history::admission::SchemaInventory {
         struct Known;
-        impl rtdb_value::schema::Schema for Known {
+        impl rtdb_storage_encoding::schema::Schema for Known {
             const NAME: &'static str = "rtdb.test.Known";
-            const ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId([8; 32]);
+            const ID: rtdb_storage_encoding::schema::SchemaId = rtdb_storage_encoding::schema::SchemaId([8; 32]);
             fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
             fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
         }

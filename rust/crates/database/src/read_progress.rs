@@ -161,8 +161,8 @@ impl MirrorEvidence {
 /// What one piece of work in flight reads under: the head it was opened at and the masks it holds.
 #[derive(Clone, Debug)]
 pub struct InflightBasis {
-    head: rtdb_value::coord::Cut,
-    restore: Option<rtdb_value::coord::Version>,
+    head: rtdb_storage_encoding::coord::Cut,
+    restore: Option<rtdb_storage_encoding::coord::Version>,
     masks: Arc<LineageErasures>,
 }
 
@@ -295,7 +295,7 @@ fn mirror_evidence_rejects_a_regressed_head_and_reports_records_above_the_mirror
 #[cfg(test)]
 #[test]
 fn a_new_closure_constrains_delivery_without_an_own_erase() {
-    let basis = InflightBasis { head: rtdb_value::coord::Cut::new([1; 16], 7), restore: None, masks: Arc::default() };
+    let basis = InflightBasis { head: rtdb_storage_encoding::coord::Cut::new([1; 16], 7), restore: None, masks: Arc::default() };
     assert_eq!(basis.ledger_deadline(&basis.masks).unwrap(), None);
     let mut masks = LineageErasures::default();
     masks.close_units([[1; 32]], Timestamp(50));
@@ -306,7 +306,7 @@ fn a_new_closure_constrains_delivery_without_an_own_erase() {
 #[cfg(test)]
 #[test]
 fn an_empty_erase_suffix_requires_the_captured_history() {
-    use rtdb_value::coord::{Cut, SpaceId, Version};
+    use rtdb_storage_encoding::coord::{Cut, SpaceId, Version};
     let store = rtdb_unit_store::memory::writer();
     let head = HeadState::empty(SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]),
         &store, rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),

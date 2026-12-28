@@ -1,4 +1,4 @@
-use rtdb_value::budget::Budget;
+use rtdb_storage_encoding::budget::Budget;
 
 use crate::persisted::page_choice;
 

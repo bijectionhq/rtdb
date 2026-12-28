@@ -11,15 +11,8 @@ use futures::stream::BoxStream;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_schema_vocab::index_declaration::{IndexDeclaration, IndexSpec, KindId};
 use rtdb_index::{router::CommittedRouter, section::{IndexRead, SectionKey}};
-use rtdb_value::{
-    error::Result,
-    coord::Version,
-    id::{Iid, TableRef},
-    index_key::KeyRange,
-    timestamp::Timestamp,
-    order::OrderBound,
-    time::TemporalBounds,
-};
+use rtdb_storage_encoding::{coord::Version, id::Iid, index_key::KeyRange, order::OrderBound};
+use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, time::TemporalBounds};
 
 use crate::{AccessClaim, BoundParameters, CandidateIids, ClaimProvider};
 

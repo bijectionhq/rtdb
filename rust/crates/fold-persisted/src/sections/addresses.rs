@@ -10,13 +10,8 @@ mod receipt_place;
 use std::collections::BTreeMap;
 
 use prost::Message;
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, Result},
-    id::{Iid, TableRef},
-    rows::climbs,
-    schema::{Schema, SchemaId},
-};
+use rtdb_storage_encoding::{coord::Version, id::Iid, rows::climbs, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use rtdb_domain::cell::Cell;
 
 use crate::{proto, schemas::{ROW_ADDRESSES_ID, ROW_ADDRESSES_NAME}};
@@ -372,7 +367,7 @@ mod tests {
 
     #[test]
     fn routing_without_writer_receipts_is_refused_under_the_current_schema() -> Result<()> {
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let addresses = RowAddresses::from_writer([4; 16], Version(9), vec![(address(Cell::Home, false), [1; 32])])?;
         let mut routing_only = addresses.to_proto()?;

@@ -17,7 +17,7 @@ use imbl::OrdMap;
 use crate::{PublishRecord, proto::publication};
 use crate::{Decision, account::{Grants, agrees}};
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
+use {rtdb_storage_encoding::coord::{Lsn, Version}, rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_storage_encoding::coord::SpaceId, rtdb_storage_encoding::hash::Digest};
 
 use rtdb_fold_core::publish::{self as rule, Verdict};
 
@@ -597,7 +597,7 @@ fn retires(file: &publication::File, retirement: &crate::Retirement) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::coord::SpaceId;
+    use rtdb_storage_encoding::coord::SpaceId;
 
     use super::*;
 
@@ -613,7 +613,7 @@ mod tests {
     }
 
     const PRODUCER: SpaceId = SpaceId([7; 32]);
-    fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([7; 32]), seq } }
+    fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([7; 32]), seq } }
     fn object(seq: u64) -> ObjectRef { ObjectRef { name: name(seq), digest: [seq as u8; 32] } }
     /// The record publishing `p`, each of whose outputs is a level-0 file.
     fn record(p: Publication) -> PublishRecord {
@@ -621,7 +621,7 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(rtdb_value::coord::Version(output.name.seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(rtdb_storage_encoding::coord::Version(output.name.seq)).unwrap().to_string()),
             ..Default::default()
         }).collect();
         PublishRecord::fixture(&p, outputs).unwrap()

@@ -6,7 +6,8 @@
 
 use std::collections::{BTreeMap, btree_map};
 
-use rtdb_value::{hash::Digest, timestamp::Timestamp};
+use rtdb_storage_encoding::hash::Digest;
+use rtdb_value::timestamp::Timestamp;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::btree::*};
 

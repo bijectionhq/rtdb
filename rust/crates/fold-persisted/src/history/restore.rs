@@ -18,7 +18,7 @@ use {rtdb_domain::cut_selection::{FloorHeld, floor_held}, rtdb_value::{error::{A
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
-use rtdb_value::coord::{Cut as Basis, TimedCut};
+use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut};
 
 use crate::{history::DbHead, meta::{Defined, Map}};
 use rtdb_catalog::ForkCap;
@@ -172,7 +172,7 @@ impl IndexHead {
     /// - `clear`: emptied, because nothing at the cap can still own it.
     ///
     /// Every row rewinds under the lineage's cap except those of the tables that survive a restore
-    /// ([`rtdb_value::id::survives_restore`]), which stay in place. A receipt is the evidence that its key was used: a lookup
+    /// ([`rtdb_storage_encoding::id::survives_restore`]), which stay in place. A receipt is the evidence that its key was used: a lookup
     /// answers one the restore undid as a redacted row (`Lineage::receipt_undone`). A copy under a retention hold is all that is
     /// left of a source whose erase stays applied. Fork claims are kept: a linked fork child keeps its fork pin and birth cut.
     /// The restore record is the durable end of every session and hold claim whose target lies in the undone interval
@@ -206,22 +206,22 @@ impl IndexHead {
             cold_index, // keep: cold manifests stay referenced, and the restore's cap clips each one whole
             instant_series, // rewind: drop RTDBTS04 blocks and cut-stamped retraction deltas committed after the restore cap
         } = self;
-        if !cold_index.lies_under(rtdb_value::coord::Version(at)) {
-            return Err(cold_index.past_marker(rtdb_value::coord::Version(at)));
+        if !cold_index.lies_under(rtdb_storage_encoding::coord::Version(at)) {
+            return Err(cold_index.past_marker(rtdb_storage_encoding::coord::Version(at)));
         }
         lineage.restore(restore)?;
         definitions.restore(position, changed);
-        global_generations.rewind(rtdb_value::coord::Version(position));
-        owner_counters.rewind(rtdb_value::coord::Version(position));
-        custody_edep.rewind(rtdb_value::coord::Version(position));
-        text_epochs.rewind(rtdb_value::coord::Version(position))?;
-        row_addresses.rewind(rtdb_value::coord::Version(position));
+        global_generations.rewind(rtdb_storage_encoding::coord::Version(position));
+        owner_counters.rewind(rtdb_storage_encoding::coord::Version(position));
+        custody_edep.rewind(rtdb_storage_encoding::coord::Version(position));
+        text_epochs.rewind(rtdb_storage_encoding::coord::Version(position))?;
+        row_addresses.rewind(rtdb_storage_encoding::coord::Version(position));
         *staging = staging.without_pending();
         fence_floors.0.reset_confirmations();
         retention.end_undone_claims(database, position, cap);
-        table_versions.advance_all(rtdb_value::coord::Version(at));
-        decided_through.decide(rtdb_value::coord::Version(at));
-        instant_series.rewind(rtdb_value::coord::Version(position))?;
+        table_versions.advance_all(rtdb_storage_encoding::coord::Version(at));
+        decided_through.decide(rtdb_storage_encoding::coord::Version(at));
+        instant_series.rewind(rtdb_storage_encoding::coord::Version(position))?;
         Ok(())
     }
 }
@@ -386,8 +386,8 @@ impl DbHead {
     /// The version of the newest `Restored` record this head folded, kept or evicted: the predecessor the next `Restored` names
     /// (engine audit A9). It is a version of the line, never the log position the record lies at, which the retained restore index
     /// resolves it to.
-    pub fn last_restore_marker(&self) -> Option<rtdb_value::coord::Version> {
-        self.index.lineage.last_restore_marker().map(rtdb_value::coord::Version)
+    pub fn last_restore_marker(&self) -> Option<rtdb_storage_encoding::coord::Version> {
+        self.index.lineage.last_restore_marker().map(rtdb_storage_encoding::coord::Version)
     }
 
     /// [`Lineage::newest_incarnation`].
@@ -440,8 +440,8 @@ impl DbHead {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::{TimedCut as Cut, Version};
-    use rtdb_value::coord::Cut as Basis;
+    use rtdb_storage_encoding::coord::{TimedCut as Cut, Version};
+    use rtdb_storage_encoding::coord::Cut as Basis;
 
     fn at(position: u64, time: i64) -> DbHead {
         DbHead::genesis([1; 16]).advance(Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) }).unwrap()
@@ -504,8 +504,8 @@ mod tests {
     #[test]
     fn a_restore_caps_every_file_before_its_record_and_keeps_the_fold_monotone() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(300), valid_time: None }));
-        assert_eq!(restored.lineage().inherited_cap(rtdb_value::coord::Version(11)), None, "a file admitted after the restore is its own");
+        assert_eq!(restored.lineage().inherited_cap(rtdb_storage_encoding::coord::Version(10)), Some(ForkCap { at: 10, position: 3, system_time: Timestamp(300), valid_time: None }));
+        assert_eq!(restored.lineage().inherited_cap(rtdb_storage_encoding::coord::Version(11)), None, "a file admitted after the restore is its own");
         assert_eq!(restored.lineage().restores(), &[restore(300)]);
         assert_eq!(restored.lineage().id(), rtdb_keys::names::LineageId([1; 16]), "a restore in place keeps its fork family");
         let tied = at(9, 900).restored(restore(900))?;
@@ -616,7 +616,7 @@ mod tests {
         let first = at(9, 900).restored(Restore {
             position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], scope_change: None, previous_marker: None,
         })?;
-        assert_eq!(first.last_restore_marker(), Some(rtdb_value::coord::Version(10)));
+        assert_eq!(first.last_restore_marker(), Some(rtdb_storage_encoding::coord::Version(10)));
         for p in 0..=4 {
             assert!(first.check_not_undone(p).is_ok(), "position {p} at or below cap stays readable");
         }
@@ -638,7 +638,7 @@ mod tests {
         let nested = after_first.restored(Restore {
             position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], scope_change: None, previous_marker: Some(10),
         })?;
-        assert_eq!(nested.last_restore_marker(), Some(rtdb_value::coord::Version(13)));
+        assert_eq!(nested.last_restore_marker(), Some(rtdb_storage_encoding::coord::Version(13)));
         assert_eq!(nested.lineage().restores()[0].previous_marker, None);
         assert_eq!(nested.lineage().restores()[1].previous_marker, Some(10));
         for p in 0..=2 {
@@ -662,7 +662,7 @@ mod tests {
         use crate::{history::control_section, sections::HistoryPin};
 
         let hold = |meta: &DbHead, name: &str, time: i64, after: Option<u64>, version: u64| meta.fold_control(&control_section(&HistoryPin {
-            name: name.into(), time, expires: time + 10_000, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
+            name: name.into(), time, expires: time + 10_000, after: after.map(rtdb_storage_encoding::coord::Version), original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
             settling: None, account: None,
         }), version);
         let mut meta = at(9, 900);
@@ -690,8 +690,8 @@ mod tests {
     /// above the cap before the restore keeps its pin.
     #[test]
     fn a_restore_ends_no_fork_claim() -> Result<()> {
-        let pinned = rtdb_history::lineage::ForkPinned::new(rtdb_value::coord::DatabaseId([5; 16]), rtdb_value::coord::Lsn(8), [5; 32]);
-        let forked = at(9, 900).fold_control(&rtdb_value::schema::Framed::encode(&pinned)?, 9)?;
+        let pinned = rtdb_history::lineage::ForkPinned::new(rtdb_storage_encoding::coord::DatabaseId([5; 16]), rtdb_storage_encoding::coord::Lsn(8), [5; 32]);
+        let forked = at(9, 900).fold_control(&rtdb_storage_encoding::schema::Framed::encode(&pinned)?, 9)?;
         let restored = forked.restored(restore(300))?;
         assert_eq!(restored.fork_pin(&[5; 16]), forked.fork_pin(&[5; 16]));
         Ok(())
@@ -720,7 +720,7 @@ mod tests {
     /// judged undone, through a checkpoint round trip as well.
     #[test]
     fn an_evicted_restore_still_judges_its_receipts_undone() -> Result<()> {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let mut meta = at(9, 900).restored(Restore {
             position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], scope_change: None, previous_marker: None,

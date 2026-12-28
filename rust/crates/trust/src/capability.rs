@@ -405,7 +405,7 @@ impl RootSet {
         if !policy::may_record_policy(digest != [0; 32], already) {
             return Err(invalid_transition());
         }
-        let version = rtdb_value::counter::next_u64(self.version, invalid_transition)?;
+        let version = rtdb_storage_encoding::counter::next_u64(self.version, invalid_transition)?;
         let next = Self { version, configured_policy: Some(PolicyRevision { digest, version }), ..self.clone() };
         if !next.valid() {
             return Err(invalid_transition());
@@ -432,7 +432,7 @@ impl RootSet {
         for row in accepted.rows() {
             carried.observe(row.clone())?;
         }
-        let version = rtdb_value::counter::next_u64(self.version, invalid_transition)?;
+        let version = rtdb_storage_encoding::counter::next_u64(self.version, invalid_transition)?;
         let next = Self { version, revocations: carried.rows().cloned().collect(), ..self.clone() };
         if !next.valid() {
             return Err(invalid_transition());

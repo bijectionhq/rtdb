@@ -1,5 +1,5 @@
 use rtdb_value::error::public;
-use {rtdb_value::object::ObjectName, rtdb_catalog::publish::Publication, rtdb_value::coord::Version};
+use {rtdb_storage_encoding::object::ObjectName, rtdb_catalog::publish::Publication, rtdb_storage_encoding::coord::Version};
 use rtdb_typed_model::{filter::{Predicate, ValidSelect}, submit::self as adapter};
 
 use super::*;
@@ -297,7 +297,8 @@ async fn an_ended_writer_never_tells_a_write_that_its_key_was_not_applied() {
 async fn publish_refuses_a_foreign_database_before_key_classification() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::PublicationId;
-    use rtdb_value::{coord::{DatabaseId, LogId}, error::IncorrectKind};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
+    use rtdb_value::error::IncorrectKind;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -318,7 +319,8 @@ async fn publish_refuses_a_foreign_database_before_key_classification() {
 async fn a_loss_successor_does_not_say_that_an_unknown_publication_was_not_applied() {
     use crate::test_support::{CHILD, Cell, DATABASE};
     use rtdb_tx::publication::PublicationId;
-    use rtdb_value::{coord::{DatabaseId, LogId}, error::ConflictKind};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
+    use rtdb_value::error::ConflictKind;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -346,7 +348,8 @@ async fn a_loss_successor_does_not_say_that_an_unknown_publication_was_not_appli
 async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
-    use rtdb_value::{coord::{DatabaseId, LogId}, error::PublicationMoveCause};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
+    use rtdb_value::error::PublicationMoveCause;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -386,7 +389,7 @@ async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
 async fn a_staged_part_gives_its_room_back_once_its_lease_is_over() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
-    use {rtdb_value::{coord::{DatabaseId, LogId}, error::{IncorrectKind, PublicationMoveCause}}, rtdb_domain::retry_identity::RetryIdentity};
+    use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::error::{IncorrectKind, PublicationMoveCause}, rtdb_domain::retry_identity::RetryIdentity};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -430,7 +433,7 @@ async fn a_staged_part_gives_its_room_back_once_its_lease_is_over() {
 async fn a_key_that_lost_a_part_takes_no_other_part() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
-    use {rtdb_value::{coord::{DatabaseId, LogId}, error::PublicationMoveCause}, rtdb_domain::retry_identity::RetryIdentity};
+    use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::error::PublicationMoveCause, rtdb_domain::retry_identity::RetryIdentity};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -483,7 +486,7 @@ async fn a_key_that_lost_a_part_takes_no_other_part() {
 async fn publish_requires_every_staged_leg_live_at_its_grant() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
-    use rtdb_value::coord::{DatabaseId, LogId};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -529,7 +532,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
         reservation::{AfterConflict, Limits, DecidingConflict, Footprint, Ticket, Turn},
         submit::Evidence,
     };
-    use rtdb_value::coord::{DatabaseId, LogId};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -611,7 +614,7 @@ async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
         let table = add.table.table_ref();
         let keys = snapshot.lineage_keys();
         let place = rtdb_tx::typed::placer::place_in(keys, snapshot.placement(&table), &add.key.prefix);
-        rtdb_tx::typed::placer::cell_in(keys, &table, place, &rtdb_value::place::row_key(&add.key.prefix, &add.key.suffix))
+        rtdb_tx::typed::placer::cell_in(keys, &table, place, &rtdb_storage_encoding::row_key::row_key(&add.key.prefix, &add.key.suffix))
     };
     let placed = PartKey { cell: PartCell::at(row_cell), name: b"placed".to_vec() };
     assert_ne!(placed.cell, PartCell::HOME);
@@ -640,7 +643,7 @@ async fn staged_global_expectations_follow_the_decider_and_bind_replay() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed_model::submit::{Evidence, GlobalRef, Guard, Mutation, Refusal, Submit};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -846,7 +849,7 @@ async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed_model::submit::{Evidence, HistoryWindow, Refusal};
-    use rtdb_value::coord::{DatabaseId, LogId};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -949,7 +952,7 @@ async fn recorded_publish_window_refusal_closes_stage_even_when_the_prepared_roo
 async fn staged_parts_survive_writer_replay_and_abandon_has_no_row_effects() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
-    use rtdb_value::coord::{DatabaseId, LogId};
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1032,7 +1035,7 @@ async fn a_staging_directory_is_charged_at_its_order_point_without_moving_the_ro
     use crate::test_support::{Cell, DATABASE};
     use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
     use rtdb_cow_tree::cow_page::{PageDigest, RootParts, RootRef};
-    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1602,7 +1605,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     let principal = [1; 32];
     let submission = |key: u8, ops| GuardedWrite::adapter(principal, Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*DATABASE.as_bytes())).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(*DATABASE.as_bytes())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(key).max(1); 16]).unwrap(), guards: Vec::new(), ops, within: None,
     });
     writer.apply_transaction(&submission(1, vec![Mutation::Define(adapter_definition())])).await.unwrap();
@@ -1680,7 +1683,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
     let (original, mut original_answer) = work(put(1, 1, "original"));
     let (retry, mut retry_answer) = work(put(1, 1, "original"));
     let mut elsewhere = put(1, 1, "original");
-    elsewhere.anchor = rtdb_value::id::Place::At([7; 4]);
+    elsewhere.anchor = rtdb_storage_encoding::id::Place::At([7; 4]);
     let (other, other_answer) = work(elsewhere);
     let (changed, mut changed_answer) = work(put(1, 2, "changed"));
     let mut staged = VecDeque::new();
@@ -1770,8 +1773,8 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
 fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {
     let publication = Publication {
         table_oid: 1,
-        base: rtdb_value::coord::Lsn(1),
-        inputs: (0..inputs).map(|seq| ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq }).collect(),
+        base: rtdb_storage_encoding::coord::Lsn(1),
+        inputs: (0..inputs).map(|seq| ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([1; 32]), seq }).collect(),
         tail: None,
         outputs: Vec::new(),
         absorbs_erase, horizon: None,
@@ -1799,7 +1802,7 @@ async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_po
     let Planned::Append(mut sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
     else { panic!("decide_one plans an append") };
     sample.materialize_entry().unwrap();
-    assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
+    assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_storage_encoding::schema::Schema>::NAME).is_some());
     assert!(places_version(writer.state().stream, &sample));
     for offset in [0, 9] {
         let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
@@ -1861,7 +1864,7 @@ async fn maintenance_reopens_after_each_control_and_speculative_write_lands() {
 async fn every_status_reports_a_key_still_being_decided_as_pending() {
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
     use rtdb_tx_contract::receipt::ReceiptMatch;
-    use rtdb_value::id::Place;
+    use rtdb_storage_encoding::id::Place;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

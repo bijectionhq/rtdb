@@ -94,7 +94,8 @@ mod tests {
     use rtdb_history::lineage::BirthStatement;
     use rtdb_store::register::Db;
     use rtdb_trust::{access::Access, capability::Coverage};
-    use rtdb_value::{error::Kind, id::Place, timestamp::Timestamp};
+    use rtdb_storage_encoding::id::Place;
+    use rtdb_value::{error::Kind, timestamp::Timestamp};
     use uuid::Uuid;
 
     use super::*;

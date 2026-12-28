@@ -27,7 +27,7 @@
 //! - A bucket's policy takes only the resources of its own bucket, so Terraform picks them out of the `member_`, `put_boundary` and
 //!   `partner_bucket` sections. In a key's own policy the key is `*`.
 
-use rtdb_value::object::path::KEY_HOME_PREFIX;
+use rtdb_storage_encoding::object::path::KEY_HOME_PREFIX;
 use rtdb_keys::{PoolKeyPurpose, due_signing::DUE_SIGNING, names::{DOMAIN_CONTEXT, directory}, session_state::SESSION_STATE};
 use rtdb_value::ordered_hex::hex_bytes;
 use serde_json::{Value, json};

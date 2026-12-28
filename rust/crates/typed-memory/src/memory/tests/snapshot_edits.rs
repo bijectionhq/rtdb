@@ -3,7 +3,7 @@ use crate::memory::{family::{Families, ManagedFamilies}, snapshot::encode_cut};
 use crate::durable::{FamilyDirectory, FamilyMetadata, ManagedCheckpoint};
 use std::{collections::BTreeMap, io};
 use rtdb_typed_model::{model::Value, query::{Answer, Projection, Query, Shape}, read::AdapterRow};
-use {rtdb_value::{coord::Version, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::{coord::Version, row_key::row_key}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::ScopeFilter};
 
 const KEY: [u8; 32] = [9; 32];
 const GENESIS: u64 = 2;

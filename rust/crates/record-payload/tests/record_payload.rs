@@ -8,7 +8,8 @@ use {logkeeper_contract::{
 use rtdb_keys::names::LineageId;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameAddress, FrameCoordinates, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening, record_leaf, restore_open_salt};
-use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
+use rtdb_value::timestamp::Timestamp;
 
 fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinates) -> FrameOpening {
     FrameOpening {
@@ -32,7 +33,7 @@ async fn salt(
 async fn record_keys_return_only_plaintext_and_punctured_ciphertext_stops_opening() {
     let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
-    let position = FrameAddress { stream: 0, version: rtdb_value::coord::Version(1), ordinal: 0 };
+    let position = FrameAddress { stream: 0, version: rtdb_storage_encoding::coord::Version(1), ordinal: 0 };
     let plain = b"record".as_slice();
     let payload = keys.payload(plain).unwrap();
     let opening = timed_opening(&payload, 10, FrameCoordinates::default());
@@ -48,7 +49,7 @@ async fn record_keys_return_only_plaintext_and_punctured_ciphertext_stops_openin
 
 #[test]
 fn a_frame_unit_names_its_database_stream_version_and_ordinal_and_never_its_log_position() {
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     let database = uuid::Uuid::from_u128(1);
     let name = record_object(database, FrameAddress { stream: 2, version: Version(0x41), ordinal: 1 }).unwrap();
     assert_eq!(name.as_str(), format!("log-records/{}/00000002/0000000000000041/00000001", database.simple()));
@@ -58,7 +59,7 @@ fn a_frame_unit_names_its_database_stream_version_and_ordinal_and_never_its_log_
 
 #[tokio::test]
 async fn a_payload_sealed_at_one_address_refuses_to_open_at_another_version_stream_ordinal_or_database() {
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let database = uuid::Uuid::from_u128(1);
     let sealed_at = FrameAddress { stream: 0, version: Version(7), ordinal: 0 };
@@ -81,7 +82,7 @@ async fn a_payload_sealed_at_one_address_refuses_to_open_at_another_version_stre
 
 #[tokio::test]
 async fn puncturing_one_home_frame_spares_the_other_frame_in_its_keyring() {
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
     let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
     let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
     let first = FrameAddress { stream: 0, version: Version(5), ordinal: 0 };
@@ -187,10 +188,10 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
     let plain = b"kept=secret-tenant-name;tenant_row=do-not-leak";
     let fields = RestoredControlFields {
         marker_position: Lsn(7),
-        marker_version: rtdb_value::coord::Version(7),
-        cap_position: rtdb_value::coord::Version(2),
+        marker_version: rtdb_storage_encoding::coord::Version(7),
+        cap_position: rtdb_storage_encoding::coord::Version(2),
         cap_time_micros: Some(200),
-        previous_marker: Some(rtdb_value::coord::Version(4)),
+        previous_marker: Some(rtdb_storage_encoding::coord::Version(4)),
         restore_time_micros: Some(700),
     };
     let payload = keys.payload(plain).unwrap();
@@ -228,7 +229,7 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
     assert_eq!(opened.restored_opening(fields).unwrap(), restored);
     assert_eq!(frame_opening.header.restore_digest().unwrap(), Some(opened.restore_digest(&fields).unwrap()));
 
-    let tampered = RestoredControlFields { previous_marker: Some(rtdb_value::coord::Version(3)), ..fields };
+    let tampered = RestoredControlFields { previous_marker: Some(rtdb_storage_encoding::coord::Version(3)), ..fields };
     assert_ne!(frame_opening.header.restore_digest().unwrap(), Some(opened.restore_digest(&tampered).unwrap()));
     assert!(!RestoredRecordOpening { fields: tampered, salt: salt_r }.verifies_commitment(&restore_commitment).unwrap());
     assert!(!RestoredRecordOpening { fields, salt: original_salt }.verifies_commitment(&restore_commitment).unwrap());

@@ -16,7 +16,7 @@ use std::{
 };
 
 use arrow_buffer::i256;
-use rtdb_value::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_place};
+use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_component};
 use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}, field::array as take};
 use sha2::{Digest, Sha256};
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
@@ -957,7 +957,7 @@ impl From<run_read::Read> for SignedEntry {
 }
 
 /// The key up to the end of its place, where the key has a place.
-fn place_prefix(key: &[u8]) -> Option<&[u8]> { key.strip_suffix(skip_ordered_place(key)?) }
+fn place_prefix(key: &[u8]) -> Option<&[u8]> { key.strip_suffix(skip_ordered_component(key)?) }
 
 /// The payload block an entry belongs to. A block opens at a place boundary or after 32 entries of one place.
 /// Unframed keys stand alone. A block never crosses a restart or a sealed section.
@@ -1523,7 +1523,7 @@ fn temporal_bounds(entry: &SignedEntry) -> Option<(ValidSlice, i64)> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::index_key::prefix_range;
+    use rtdb_storage_encoding::index_key::prefix_range;
 
     use super::*;
 
@@ -2314,10 +2314,10 @@ mod tests {
 
     #[test]
     fn cloned_section_shares_warm_zone_map_and_summary_blocks_and_a_view_holds_only_its_range() {
-        use rtdb_value::index_key::ordered_place;
+        use rtdb_storage_encoding::index_key::ordered_component;
 
         let make_temporal = |place: &[u8], suffix: u8, id: u8, from: i64, to: i64| {
-            let mut key = ordered_place(place);
+            let mut key = ordered_component(place);
             key.push(suffix);
             let mut item = entry(&key, id, 2, Sign::Plus, i128::from(id));
             item.version.encode(&mut item.key);
@@ -2343,18 +2343,18 @@ mod tests {
         assert_eq!(expected_a.min_valid_from, 100);
         assert_eq!(expected_a.max_valid_to, 279);
         assert!(expected_a.may_match(
-            Some(rtdb_value::zone_label::label_mask(&salt_a, &[b"us".to_vec()])),
+            Some(rtdb_storage_encoding::zone_label::label_mask(&salt_a, &[b"us".to_vec()])),
             Some(ValidSlice { from: 120, to: 130 }),
         ));
         assert!(!expected_a.may_match(
-            Some(rtdb_value::zone_label::label_mask(&salt_a, &[b"us".to_vec()])),
+            Some(rtdb_storage_encoding::zone_label::label_mask(&salt_a, &[b"us".to_vec()])),
             Some(ValidSlice { from: 300, to: 400 }),
         ));
 
         let mask = EraseMask::default();
         let whole = (Vec::new(), Vec::new());
-        let us_range = prefix_range(ordered_place(b"us"));
-        let empty_range = prefix_range(ordered_place(b"ap"));
+        let us_range = prefix_range(ordered_component(b"us"));
+        let empty_range = prefix_range(ordered_component(b"ap"));
         assert_eq!(read(&[section.clone()], 5, &mask).count(&us_range, None), read(&[cloned.clone()], 5, &mask).count(&us_range, None));
         assert_eq!(section.view(&whole).read_bytes(), section.read_bytes());
         assert_eq!(section.view(&empty_range).read_bytes(), 0);
@@ -2372,7 +2372,7 @@ mod tests {
         assert_eq!(view.clone().into_entries(), copied.entries());
         assert_eq!(view.encode(), copied.encode());
         assert_eq!(view.retaining(|_| true), copied);
-        let eu_range = prefix_range(ordered_place(b"eu"));
+        let eu_range = prefix_range(ordered_component(b"eu"));
         assert!(view.view(&eu_range).is_empty());
         assert_eq!(read(&[view.clone()], 5, &mask).count(&whole, None), read(&[copied.clone()], 5, &mask).count(&whole, None));
         // The shared map is the run's: it may keep a view it could have pruned, and never prunes one that matches.
@@ -2382,10 +2382,10 @@ mod tests {
 
     #[test]
     fn a_total_boundary_ignores_retracted_and_expired_slices() {
-        use rtdb_value::index_key::ordered_place;
+        use rtdb_storage_encoding::index_key::ordered_component;
 
         let make = |suffix: u8, id: u8, at: u64, sign: Sign, from: i64, to: i64, expiry: i64| {
-            let mut key = ordered_place(b"us");
+            let mut key = ordered_component(b"us");
             key.push(suffix);
             let mut item = entry(&key, id, at, sign, 1);
             item.version.encode(&mut item.key);
@@ -2410,7 +2410,7 @@ mod tests {
             make(6, 6, 1, Sign::Plus, 90, 220, 170),
         ]);
         let mask = EraseMask::default();
-        let us_range = prefix_range(ordered_place(b"us"));
+        let us_range = prefix_range(ordered_component(b"us"));
         let sections = [section];
         let reader = read(&sections, 5, &mask);
         let window = ValidSlice { from: 100, to: 101 };

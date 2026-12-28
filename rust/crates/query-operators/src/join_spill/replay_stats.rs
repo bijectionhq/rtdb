@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::counter::saturated;
+use rtdb_storage_encoding::counter::saturated;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

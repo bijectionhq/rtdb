@@ -21,7 +21,8 @@ use crate::lifecycle::OwnWrite;
 use rtdb_effects::plan::drive;
 use crate::maintenance::succession::OwedAtMove;
 use crate::maintenance::selected_move::{AdoptedHead, SelectedMove};
-use rtdb_value::{counter::next_u64, error::behind_what_stands};
+use rtdb_storage_encoding::counter::next_u64;
+use rtdb_value::error::behind_what_stands;
 
 /// The Move that the destination adopts: its two logs, the source head as it was checked and the fence that the head selects.
 struct MoveAdoption<'a> {

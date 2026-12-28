@@ -383,7 +383,7 @@ mod tests {
     use super::*;
     use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
     use super::layout::{CONTINUING, CONTROL_MARK, CONTROL_XACT, GENESIS, HEADER_VERSION, OFFSET, PLACED_CONTINUING};
-    use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version, WriterEpoch};
+    use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut, Version, WriterEpoch};
     use uuid::Uuid;
 
     fn created() -> Birth {

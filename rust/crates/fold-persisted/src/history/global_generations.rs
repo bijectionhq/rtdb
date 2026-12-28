@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use prost::Message;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_typed_model::submit::GlobalRef;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, hash::Digest, id::TableRef, schema::{Schema, SchemaId}};
+use rtdb_storage_encoding::{coord::Version, hash::Digest, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use super::{snapshots::{invalid, malformed}, value_line::{PastCut, ValueLine}};
 use crate::{proto, schemas::{GLOBAL_GENERATIONS_ID, GLOBAL_GENERATIONS_NAME, SET_GLOBALS_ID, SET_GLOBALS_NAME}};
@@ -160,7 +161,8 @@ impl super::DbHead {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_value::timestamp::Timestamp;
 
     use super::*;
     use rtdb_catalog::publish::ForkEdge;
@@ -212,7 +214,7 @@ mod tests {
         let restored = loaded.restored(rewind).unwrap();
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
         let child = DbHead::fork_child(&loaded, database, [2; 16], 2, Some(at(1)), ForkEdge {
-            predecessor: rtdb_catalog::page_names::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(2), frontier: Version(2), evidence: [5; 32],
+            predecessor: rtdb_catalog::page_names::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_storage_encoding::coord::Lsn(2), frontier: Version(2), evidence: [5; 32],
         }, HeadLimits::default());
         let child = child.unwrap();
         assert_eq!(child.named_generation(key, Version(2)), Some(Version(1)));

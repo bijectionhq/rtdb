@@ -10,7 +10,7 @@ use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, convert::Infallib
 
 use imbl::OrdMap;
 use rtdb_text::score::epoch::within_statistics_band;
-use {rtdb_value::{budget::Budget, coord::{TimedCut, Version}, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
+use {rtdb_storage_encoding::{budget::Budget, coord::{TimedCut, Version}}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -500,7 +500,7 @@ impl PlaceEpochs {
 
     /// Calculates the signed change from held source images to the new images of the written rows.
     pub fn replace_written_sources(
-        &self, rows: &BTreeSet<rtdb_value::id::Iid>, observed: SourceDeltas,
+        &self, rows: &BTreeSet<rtdb_storage_encoding::id::Iid>, observed: SourceDeltas,
     ) -> Result<SourceDeltas> {
         self.sources.as_ref().ok_or_else(invalid)?.replace_rows(rows, observed)
     }
@@ -1282,7 +1282,7 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::Cut;
+    use rtdb_storage_encoding::coord::Cut;
 
     fn cut(at: u64, clock: i64) -> TimedCut {
         TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) }
@@ -1350,7 +1350,7 @@ mod tests {
         assert_eq!(due, BTreeSet::from([None]));
         assert!(before.due_rows(199).is_empty());
         assert_eq!(before.due_rows(200), BTreeSet::from([old.iid]), "the row without a boundary is not read again");
-        let changes = before.replace_written_sources(&before.due_rows(200).into_iter().map(rtdb_value::id::Iid).collect(), SourceDeltas::new())?;
+        let changes = before.replace_written_sources(&before.due_rows(200).into_iter().map(rtdb_storage_encoding::id::Iid).collect(), SourceDeltas::new())?;
         assert_eq!(changes.keys().collect::<Vec<_>>(), [&old]);
         let after = before.apply_sources(cut(20, 200), changes, Version(0))?;
         assert!(after.due_partitions(200).is_empty());

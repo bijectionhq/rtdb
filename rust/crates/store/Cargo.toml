@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "rtdb-blob/verus", "rtdb-effects/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-primitives.workspace = true
@@ -20,6 +20,7 @@ rtdb-buggify.workspace = true
 logkeeper-law.workspace = true
 rtdb-blob.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 tokio.workspace = true
 uuid.workspace = true

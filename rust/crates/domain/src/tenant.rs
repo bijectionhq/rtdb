@@ -20,10 +20,10 @@ use renaming::{Kind as SelectorKind, Names, Renaming, rename};
 use tenant_step as step;
 pub(crate) use tenant_step::{PROVENANCE_VERSION, position_stands, recordable};
 
+use rtdb_storage_encoding::hashing::Hashing;
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     framing::Framing,
-    hashing::Hashing,
     ordered_hex::hex_bytes,
     uri::UriParts,
 };

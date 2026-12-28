@@ -304,7 +304,7 @@ pub fn object_name_key() -> crate::lineage::ObjectNameKey {
 
 /// The statistics seed of [`MEMORY_LINEAGE_SECRET`].
 #[allow(clippy::expect_used, reason = "HKDF-SHA256 gives up to 8160 bytes, and no other key may stand in for this one.")]
-pub fn stats_seed() -> rtdb_value::id::StatsSeed {
+pub fn stats_seed() -> rtdb_storage_encoding::id::StatsSeed {
     crate::lineage::derive_stats_seed(&MEMORY_LINEAGE_SECRET).expect("the memory lineage secret derives a seed")
 }
 
@@ -363,7 +363,7 @@ mod tests {
     async fn a_clone_of_a_local_key_service_sees_the_keys_the_original_creates_and_destroys() {
         let original = LocalKeyService::new(rtdb_effects::system::entropy());
         let (opened, retirement) = original.clone().with_retirement();
-        let generation = ServiceGeneration::token(rtdb_value::coord::SpaceId([1; 32]), 7);
+        let generation = ServiceGeneration::token(rtdb_storage_encoding::coord::SpaceId([1; 32]), 7);
         original.create(generation).await.unwrap();
         assert_eq!(opened.state(generation).await.unwrap(), GenerationState::Live);
         retirement.destroy_generation(generation).await.unwrap();

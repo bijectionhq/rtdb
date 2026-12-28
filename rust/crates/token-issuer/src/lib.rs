@@ -15,9 +15,9 @@ use {
 };
 use bijection_effects::Entropy;
 use {
-    rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
+    rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::coord::{Cut as Basis, PageToken}, rtdb_value::{error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp},
     rtdb_domain::claim::evidence::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier, MAX_CLAIM_PAYLOAD_BYTES},
-    rtdb_value::coord::SpaceId,
+    rtdb_storage_encoding::coord::SpaceId,
 };
 use rtdb_value::codec::{CanonicalCodec as _, image, read_image};
 use uuid::Uuid;
@@ -571,7 +571,7 @@ mod tests {
     async fn a_derived_read_token_refuses_tampering_and_a_foreign_database() {
         use rtdb_index::{section::{ContributorDigest, SectionKey, WideSummary}, total::Overflow};
         use rtdb_index_witness::witness::{DerivedFootprint, TotalWitness};
-        use {rtdb_value::{coord::TimedCut, id::TableRef, index_key::{ordered_place, prefix_range}}, rtdb_domain::scope::ScopeFilter};
+        use {rtdb_storage_encoding::{coord::TimedCut, index_key::{ordered_component, prefix_range}}, rtdb_value::id::TableRef, rtdb_domain::scope::ScopeFilter};
 
         let database = Uuid::from_u128(42);
         let kms = service().await;
@@ -580,7 +580,7 @@ mod tests {
         let basis = Basis::new(*database.as_bytes(), 13);
         let cut = TimedCut { basis, system_time: Timestamp(13) };
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
-        let ranges = (0..440).map(|member| prefix_range(ordered_place(format!("member{member:04}").as_bytes()))).collect();
+        let ranges = (0..440).map(|member| prefix_range(ordered_component(format!("member{member:04}").as_bytes()))).collect();
         let summary = TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse, ContributorDigest::default());
         let witness = WitnessEvidence::new(cut, 0, &ScopeFilter::Unrestricted, (),
             DerivedFootprint::summary(section, ranges, summary), Timestamp(13));

@@ -28,7 +28,7 @@ use rtdb_cell_registers::records::{
 use rtdb_cell::residency::Residency;
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
+use rtdb_storage_encoding::coord::{TerminalCut, Version, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 const NOT_FOUND: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/not-found", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
@@ -106,7 +106,7 @@ impl HeadAuthority for StubHeads {
         self.standings.lock().insert(db, (1, 0, Standing::default()));
         Ok(Born { version: 1, lsn: 0, writer_epoch: 1, birth_bytes: Vec::new(), loss_cut: None })
     }
-    async fn verify_fork_log_cut(&self, _: Db, _: rtdb_value::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
+    async fn verify_fork_log_cut(&self, _: Db, _: rtdb_storage_encoding::coord::TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
 
     async fn fork_birth(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn fork_time(&self, _minimum: rtdb_cell_registers::timing::ValidatedClockBounds) -> Result<rtdb_cell_registers::timing::ForkTimeWitness> {
@@ -227,7 +227,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: Uuid::from_u128(2),
-        cut_version: rtdb_value::coord::Version(0),
+        cut_version: rtdb_storage_encoding::coord::Version(0),
         cut_time_micros: None,
         capture_digest: [5; 32],
         sealed_batch: None,
@@ -289,7 +289,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
     let evidence = TerminalSealEvidenceRecord {
         database: db,
         successor: Uuid::from_u128(4),
-        cut_version: rtdb_value::coord::Version(0),
+        cut_version: rtdb_storage_encoding::coord::Version(0),
         cut_time_micros: None,
         capture_digest: [5; 32],
         sealed_batch: None,

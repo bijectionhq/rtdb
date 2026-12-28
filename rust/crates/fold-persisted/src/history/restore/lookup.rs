@@ -549,7 +549,7 @@ pub(super) fn done<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     fn link(cap: u64, marker: u64) -> RestoreLink {
         RestoreLink { cap: Version(cap), cap_time: None, marker: Version(marker), marker_commit: None }

@@ -2,7 +2,7 @@
 //! suspension that stands. `cell-records` owns the rest of the encoding and writes it under this tag.
 
 use super::step::standing_payload;
-use rtdb_value::coord::{Lsn, SuspensionFence, Version};
+use rtdb_storage_encoding::coord::{Lsn, SuspensionFence, Version};
 use serde::{Deserialize, de::IgnoredAny};
 
 /// The tag of an encoded Standing. An empty control is the default Standing. Version 3 states the version of each cut beside

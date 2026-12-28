@@ -23,7 +23,8 @@ use rtdb_database::{
 use rtdb_log::{PoolLog, log_error};
 use rtdb_cell_registers::standing::Standing;
 use rtdb_store::register::{Db, Pool};
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
 use tokio::sync::{OnceCell, Semaphore};
 
@@ -536,7 +537,8 @@ mod tests {
     async fn push_tailing_replica_wakes_immediately_on_verified_notification_and_ignores_unverified() {
         use std::time::{Duration, Instant};
         use rtdb_database::replica::QuorumProofRef;
-        use rtdb_value::{coord::{Cut, WriterEpoch}, id::TableRef};
+        use rtdb_storage_encoding::coord::{Cut, WriterEpoch};
+        use rtdb_value::id::TableRef;
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(0x501);
@@ -590,7 +592,8 @@ mod tests {
     async fn push_tailing_replica_falls_back_to_logkeeper_on_lagged_notifications_without_blocking_publisher() {
         use std::time::Duration;
         use rtdb_database::replica::QuorumProofRef;
-        use rtdb_value::{coord::WriterEpoch, id::TableRef};
+        use rtdb_storage_encoding::coord::WriterEpoch;
+        use rtdb_value::id::TableRef;
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(0x502);

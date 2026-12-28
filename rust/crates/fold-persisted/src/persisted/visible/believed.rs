@@ -11,7 +11,8 @@
 //! goes on to the newest put it may hold, because a delete does not name the row.
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_value::{time::{EventHeader, EventOp}, timestamp::Timestamp};
+use rtdb_storage_encoding::time::{EventHeader, EventOp};
+use rtdb_value::timestamp::Timestamp;
 
 use super::{gather, offered, start};
 
@@ -220,7 +221,8 @@ impl BelievedHistory {
 #[cfg(test)]
 mod tests {
     use rtdb_format::event::StoredOperation;
-    use rtdb_value::{id::Iid, position::TxId, time::{EventPosition, Interval}};
+    use rtdb_storage_encoding::{id::Iid, position::TxId, time::EventPosition};
+    use rtdb_value::time::Interval;
 
     use super::*;
 

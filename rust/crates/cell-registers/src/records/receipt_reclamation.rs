@@ -21,7 +21,8 @@ use std::{collections::BTreeSet, convert::Infallible, ops::ControlFlow};
 use rtdb_effects::plan::drive;
 use rtdb_register_schema::register::RegisterPrefix;
 use rtdb_store::register::{Attempts, Identified, PreparedDelete, SendOutcome, WriteId, WriteSettlement};
-use rtdb_value::{error::{Anomaly, Result}, page::Page};
+use rtdb_storage_encoding::page::Page;
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use self::receipt_reclamation_step::{self as reclamation_step, Visit};

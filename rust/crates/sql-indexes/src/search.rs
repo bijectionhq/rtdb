@@ -6,10 +6,10 @@ use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, Claim
 use rtdb_plan::index_read::{HeldSections, IndexAnswer, IndexReader, PartitionReadContext, ReadCharge, SideIndexPlugin};
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, SignedEntry}};
 use rtdb_text::{Analyzer, query::Query, score::weights::stored_length, spec::SearchSpec};
+use rtdb_storage_encoding::{id::Iid, index_key::{ordered_bytes, ordered_component, prefix_range}};
 use rtdb_value::{
     error::{Anomaly, Result},
-    id::{Iid, TableRef},
-    index_key::{ordered_bytes, ordered_place, prefix_range},
+    id::TableRef,
     order::{Direction, OrderKey, OwnedOrderKey, TotalF64},
     time::TemporalBounds,
     value::Value,
@@ -196,7 +196,7 @@ fn term_entries<'read, 'section>(
     read: &'read IndexRead<'section>, places: &'read [Vec<u8>], term: &'read str, bounds: TemporalBounds, now: i64,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
     place_entries(read, places, bounds, now, move |place| {
-        let mut prefix = ordered_place(place);
+        let mut prefix = ordered_component(place);
         prefix.push(TEXT_TERM);
         ordered_bytes(term.as_bytes(), &mut prefix);
         [prefix_range(prefix)]
@@ -207,7 +207,7 @@ fn document_entries<'read, 'section>(
     read: &'read IndexRead<'section>, places: &'read [Vec<u8>], bounds: TemporalBounds, now: i64,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
     place_entries(read, places, bounds, now, move |place| {
-        let mut prefix = ordered_place(place);
+        let mut prefix = ordered_component(place);
         prefix.push(TEXT_DOCUMENT);
         [prefix_range(prefix)]
     })
@@ -374,7 +374,7 @@ impl IndexReader for SearchReader {
         let payload = SearchClaimPayload::decode(&claim.payload)?;
         let ordinal = declaration.columns.iter().position(|column| column == &payload.column)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_CLAIM, "The search claim names an undeclared column"))?;
-        let range = prefix_range(ordered_place(b""));
+        let range = prefix_range(ordered_component(b""));
         let held = capture(partition, declaration, ordinal, &range).await?;
         let now = partition.index_clock();
         let admission = partition.partition.admission()?;
@@ -451,7 +451,8 @@ mod tests {
     fn signed_postings_retract_an_old_version_and_zero_scores_keep_a_sound_bound() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
         use rtdb_index::section::{EraseMask, Section};
-        use rtdb_value::{position::TxId, time::{EventPosition, Interval}, timestamp::Timestamp};
+        use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+        use rtdb_value::{time::Interval, timestamp::Timestamp};
 
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "docs"),
@@ -478,7 +479,7 @@ mod tests {
         };
         let body = format!("fox fox {}", "dog ".repeat(39));
         let events = [put(1, &body), put(2, "")];
-        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &wrote(&events, &[]), &rtdb_value::id::PlacementClass::Home).unwrap();
+        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &wrote(&events, &[]), &rtdb_storage_encoding::id::PlacementClass::Home).unwrap();
         let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 2, &mask);
@@ -526,7 +527,8 @@ mod tests {
         use rtdb_fold_persisted::index::{derive::version_of, sql::{derive_target, targets, write_entries}};
         use rtdb_format::event::{DeleteUnits, StoredEvent, StoredOperation};
         use rtdb_index::section::{EraseMask, Section};
-        use rtdb_value::{id::PlacementClass, position::TxId, time::{EventPosition, Interval}, timestamp::Timestamp};
+        use rtdb_storage_encoding::{id::PlacementClass, position::TxId, time::EventPosition};
+        use rtdb_value::{time::Interval, timestamp::Timestamp};
 
         let targets = targets(&IndexDeclaration {
             table: TableRef::new("public", "docs"), name: "by_body".into(), kind: SEARCH_KIND,

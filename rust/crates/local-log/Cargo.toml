@@ -24,6 +24,7 @@ logkeeper-local.workspace = true
 parking_lot.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-frame-evidence.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 sha2.workspace = true
 tokio.workspace = true

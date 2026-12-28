@@ -4,7 +4,7 @@ use arrow_array::RecordBatch;
 #[test]
 fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolution() {
     use rtdb_index::section::{SectionKey, Sign, SignedEntry};
-    use rtdb_value::{position::TxId, key_id::KeyId};
+    use rtdb_storage_encoding::{position::TxId, key_id::KeyId};
 
     let memory = MemoryBudget::new(1 << 24);
     let table = TableRef::new("app", "rows");
@@ -32,7 +32,7 @@ fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolutio
     let section = crate::index::HeadSection::default().applied(&entries);
     let index = SectionKey { table: table.clone(), identity: [8; 32], generation: 1 };
     let frozen = FrozenLive {
-        flushed: None, hi: TransactionKey { tx_id: TxId(1), system_time: at }, oldest: Some(rtdb_value::coord::Version(1)),
+        flushed: None, hi: TransactionKey { tx_id: TxId(1), system_time: at }, oldest: Some(rtdb_storage_encoding::coord::Version(1)),
         tables: [(table.clone(), Arc::new(live))].into_iter().collect(),
         sections: [(index.clone(), section)].into_iter().collect(),
         batches: BTreeMap::new(),
@@ -54,7 +54,7 @@ fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_keys::memory::lineage
 #[test]
 fn a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix() {
     use rtdb_index::section::SectionKey;
-    use rtdb_value::position::TxId;
+    use rtdb_storage_encoding::position::TxId;
 
     let memory = MemoryBudget::new(32 << 20);
     let config = TrieConfig::default();
@@ -124,7 +124,7 @@ fn block_pages_preserve_order_and_layout_across_live_batches() {
             let id = EntityId::Integer(id);
             StoredEvent {
                 position: None,
-                origin: Some(rtdb_value::time::EventOrigin([time as u8; 32])),
+                origin: Some(rtdb_storage_encoding::time::EventOrigin([time as u8; 32])),
                 commit_position: 0,
                 entity_key: None,
                 iid: test_iid(&table, &id),
@@ -137,7 +137,7 @@ fn block_pages_preserve_order_and_layout_across_live_batches() {
                 recency: recency.then_some(Timestamp(time * 100)),
             }
         }).enumerate().map(|(offset, mut event)| {
-            event.position = Some(EventPosition { transaction: rtdb_value::position::TxId(time), ordinal: offset as u64 });
+            event.position = Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(time), ordinal: offset as u64 });
             event
         }).collect::<Vec<_>>();
         let first = rows(0, 1, false);
@@ -179,7 +179,7 @@ fn block_relayout_remaps_redaction_tags_without_reordering_nested_values() {
         StoredOperation::Redacted,
     ];
     let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
-        position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
+        position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(1), ordinal: index as u64 }),
         origin: None,
         entity_key: None,
         iid: Iid([index as u8; 16]),
@@ -269,7 +269,7 @@ fn evolving_live_layouts_flush_with_column_bounded_scratch() {
 #[test]
 fn live_index_structural_sharing_preserves_batches_times_and_absorb_boundaries() {
     use rtdb_fold_core::temporal::time_map::TimeLookup;
-    use rtdb_value::position::TxId;
+    use rtdb_storage_encoding::position::TxId;
 
     let memory = MemoryBudget::new(64 << 20);
     let docs = TableRef::new("public", "docs");
@@ -325,7 +325,7 @@ fn live_index_structural_sharing_preserves_batches_times_and_absorb_boundaries()
     assert_eq!(frozen.batches().keys().copied().max(), Some(60));
 
     use crate::live::coverage::{Extent, decide};
-    let [own, other_database] = [1, 2].map(|id| rtdb_value::coord::DatabaseId([id; 16]));
+    let [own, other_database] = [1, 2].map(|id| rtdb_storage_encoding::coord::DatabaseId([id; 16]));
     let leaving = || decide(own, Extent { oldest: None, flushed: Some(60) }, &[], 60).leaving.unwrap();
     assert!(live.leave(other_database, leaving()).is_err(), "the cut is one of another database's line");
     assert_eq!(live.leave(own, leaving()).unwrap().unwrap().batches().len(), 60);
@@ -356,7 +356,7 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
     let memory = MemoryBudget::new(16 << 20);
     let table = TableRef::new("public", "docs");
     let event = |time: i64, operation| StoredEvent {
-        position: Some(EventPosition { transaction: rtdb_value::position::TxId(time), ordinal: 0 }),
+        position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(time), ordinal: 0 }),
         origin: None, entity_key: None, iid: Iid([time as u8; 16]), system_from: Timestamp(time), commit_position: 0,
         valid_time: Interval::ALL, operation, recency: None,
     };
@@ -376,7 +376,7 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
         assert_eq!(&events.read_event(0).unwrap(), event);
     }
     let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
-    erased.close_units([rtdb_value::key_id::KeyId::of(b"closed").0], Timestamp(3));
+    erased.close_units([rtdb_storage_encoding::key_id::KeyId::of(b"closed").0], Timestamp(3));
     let (masked, tombstones) = live.masking_erased(&erased, &memory).unwrap().expect("the closed unit is dropped");
     assert!(tombstones.is_empty() && !masked.carries_delete_units());
     assert_eq!(masked.row_count(), live.row_count());
@@ -440,25 +440,25 @@ fn a_row_with_a_cell_that_no_reader_decodes_is_kept_and_erased_like_any_other() 
 
 #[test]
 fn boundary_freezes_only_the_unabsorbed_head_and_rejoins_its_clock() {
-    use rtdb_value::position::TxId;
+    use rtdb_storage_encoding::position::TxId;
 
     let key = |n| TransactionKey { tx_id: TxId(n), system_time: Timestamp(224) };
     let base = LiveIndex::new(Some(key(64)), TrieConfig::default());
     let empty = base.boundary();
-    assert_eq!(empty.section(rtdb_value::coord::Lsn(12)).through_tx(), None);
+    assert_eq!(empty.section(rtdb_storage_encoding::coord::Lsn(12)).through_tx(), None);
     assert_eq!(empty.replay(Some(Version(64))), None);
     assert_eq!(base.boundary().replay(None), Some(None));
 
     let applied = |tx| base.apply(&StagedWrite::new(tx, Some(key(64)), BTreeMap::new()).unwrap()).unwrap();
     let live = applied(key(70));
     let cut = live.boundary();
-    assert_eq!(cut.section(rtdb_value::coord::Lsn(12)).through_tx(), Some(Version(70)));
+    assert_eq!(cut.section(rtdb_storage_encoding::coord::Lsn(12)).through_tx(), Some(Version(70)));
     assert_eq!(cut.replay(Some(Version(70))), Some(Some(key(70))));
     assert_eq!(live.boundary().replay(None), None);
     assert_eq!(live.boundary().replay(Some(Version(69))), None);
 
     let local = TransactionKey { system_time: Timestamp(225), ..key(70) };
-    let written = live.boundary().section(rtdb_value::coord::Lsn(12)).through_tx();
+    let written = live.boundary().section(rtdb_storage_encoding::coord::Lsn(12)).through_tx();
     assert_eq!(applied(local).boundary().replay(written), Some(Some(local)));
     assert_eq!(live.seal().absorb(key(70)).unwrap().boundary().replay(None), Some(None));
 
@@ -472,7 +472,7 @@ fn boundary_freezes_only_the_unabsorbed_head_and_rejoins_its_clock() {
 
 #[test]
 fn grouped_positions_match_singletons_across_receipt_only_gaps() {
-    use rtdb_value::position::TxId;
+    use rtdb_storage_encoding::position::TxId;
 
     let key = |n, t| TransactionKey { tx_id: TxId(n), system_time: Timestamp(t) };
     let base = LiveIndex::new(None, TrieConfig::default());
@@ -501,7 +501,7 @@ fn grouped_positions_match_singletons_across_receipt_only_gaps() {
 
 #[test]
 fn grouped_boundary_requires_the_exact_predecessor_and_keeps_later_writes() {
-    use rtdb_value::position::TxId;
+    use rtdb_storage_encoding::position::TxId;
 
     let key = |n, t| TransactionKey { tx_id: TxId(n), system_time: Timestamp(t) };
     let stage = |tx, prior| StagedWrite::new(tx, Some(prior), BTreeMap::new()).unwrap();
@@ -514,7 +514,7 @@ fn grouped_boundary_requires_the_exact_predecessor_and_keeps_later_writes() {
     assert!(sealed.apply(&stale).is_err());
     let last = stage(c, b);
     let grouped = base.apply_group(&[&first, &last]).unwrap();
-    let observed = grouped.boundary().section(rtdb_value::coord::Lsn(12)).through_tx();
+    let observed = grouped.boundary().section(rtdb_storage_encoding::coord::Lsn(12)).through_tx();
     assert_eq!(observed, Some(Version(72)));
     let pending = sealed.apply(&last).unwrap().absorb(b).unwrap();
     assert_eq!(pending.flushed(), Some(b));

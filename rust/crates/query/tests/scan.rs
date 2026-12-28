@@ -23,7 +23,8 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_value::{coord::Version, position::{TransactionKey, TxId}, id::{EntityId, Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::{coord::Version, position::{TransactionKey, TxId}, id::Iid};
+use rtdb_value::{id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 /// `context`'s statement rebuilt over the same catalog, memory, clock and options, traced by `tracer`.
@@ -61,7 +62,7 @@ fn record_fixture_batch(write: &mut TransactionBuffer<Snapshot>, at: u64, micros
 #[tokio::test]
 async fn a_flushed_commit_of_the_same_time_above_the_cut_is_left_out_by_id_as_by_the_scan() {
     use rtdb_fold_persisted::read::{over_bare_snapshot, read};
-    use rtdb_value::coord::{Cut, TimedCut};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
     let cut = |version| TimedCut { basis: Cut::new([0; 16], version), system_time: Timestamp(100) };
     for files in [1, 2] {
@@ -628,7 +629,7 @@ async fn trie_stats_admits_java_maximum_recency_with_date32_narrowing() {
     transaction.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();
     use rtdb_catalog::proto::publication;
-    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
 
     let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
     let object = |sequence| Some(publication::PhysicalObject {
@@ -769,7 +770,7 @@ async fn persist(state: &PartitionState, store: &Arc<UnitStore>) -> TrieKey {
 async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blooms: bool) -> TrieKey {
     use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
     use rtdb_fold_persisted::history::DbHead;
-    use rtdb_value::coord::SpaceId;
+    use rtdb_storage_encoding::coord::SpaceId;
 
     let frozen = state.freeze().unwrap();
     let hi = frozen.hi();
@@ -820,7 +821,7 @@ async fn publish_fixture_trie(
     statistics: Option<rtdb_format::trie::proto::TrieMetadata>,
 ) -> CatalogTrie {
     use rtdb_catalog::proto::publication;
-    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
@@ -1293,7 +1294,7 @@ async fn is_not_null_prunes_a_known_zero_root_through_direct_columns_and_identit
 #[tokio::test]
 async fn is_not_null_keeps_zero_count_pages_that_correct_delete_or_erase_matching_history() {
     use rtdb_plan::UnaryOp;
-    use rtdb_value::time::EventOp;
+    use rtdb_storage_encoding::time::EventOp;
 
     for operation in [EventOp::Put, EventOp::Delete, EventOp::Erase] {
         let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -1539,7 +1540,7 @@ async fn sql_scans_and_point_reads_serve_offloaded_cold_parquet_manifests_and_pr
     table_stats.insert(table(), live.block_metadata(seed).unwrap().0);
     let schema = state.snapshot().table_catalog().fold(&table_stats).unwrap();
     let catalog = rtdb_fold_persisted::catalog::BoundedCatalog::empty(
-        rtdb_value::coord::SpaceId([1; 32]),
+        rtdb_storage_encoding::coord::SpaceId([1; 32]),
         schema,
         Arc::clone(&store),
         state.snapshot().lineage_keys().object_names().clone(),

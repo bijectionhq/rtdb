@@ -17,16 +17,14 @@ use rtdb_typed_model::{
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
+use {rtdb_storage_encoding::hash::Digest, rtdb_storage_encoding::coord::Version};
 use {rtdb_domain::scope::{DecisionSupport, DecisionScope, support::{Basis, basis}}, rtdb_value::timestamp::Timestamp};
 use crate::submit::Predecessor;
 use crate::client_write::{self, Admitted};
 use rtdb_index::lifecycle::SectionCoverage;
 use crate::submit::SubmitWork;
 use crate::erase::{open_units::{open_in_ledger, Barred}};
-use rtdb_value::{
-    place::{row_key, split_key, with_row_key},
-};
+use rtdb_storage_encoding::row_key::{row_key, split_key, with_row_key};
 use sha2::{Digest as _, Sha256};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -1572,7 +1570,7 @@ fn resolve_unique_index<V: Predecessor>(
     def: &TableDef,
     index_name: &str,
     mutation: usize,
-) -> Result<(IndexDef, rtdb_value::hash::Digest, bool), Refusal> {
+) -> Result<(IndexDef, rtdb_storage_encoding::hash::Digest, bool), Refusal> {
     use rtdb_typed_model::{index_projection, model::IndexKind};
     let invalid = || Refusal::InvalidMutation { mutation };
     let time = overlay.view.time;

@@ -1,9 +1,7 @@
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::{model::{TableName, Value}, submit::{Capacity, Head, Refusal, WindowSide}};
-use rtdb_value::{
-    coord::{DatabaseId, LogCut, LogId, Version},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, Version};
+use rtdb_value::timestamp::Timestamp;
 
 use crate::RefusalKind;
 

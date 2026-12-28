@@ -9,12 +9,13 @@ mod erasure_step;
 use std::sync::Arc;
 
 use open::{Observation, OpenErases};
-use rtdb_value::coord::HOME_OWNER;
-use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::EraseBy};
+use rtdb_storage_encoding::coord::HOME_OWNER;
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::coord::EraseBy};
 use rtdb_index::{projection::Projection, section::SectionKey};
-use rtdb_value::{algebra::cut, error::Anomaly, id::TableRef};
+use rtdb_storage_encoding::algebra::cut;
+use rtdb_value::{error::Anomaly, id::TableRef};
 
-use rtdb_value::coord::{TimedCut as Cut, Version};
+use rtdb_storage_encoding::coord::{TimedCut as Cut, Version};
 
 use crate::{history::DbHead, meta::Map};
 
@@ -472,7 +473,7 @@ impl Erasure {
 #[cfg(test)]
 #[test]
 fn a_head_names_its_erases_between_two_positions() {
-    use rtdb_value::coord::Cut as Basis;
+    use rtdb_storage_encoding::coord::Cut as Basis;
 
     let mut erasure = Erasure::default();
     for (at, time) in [(3, 10), (5, 20), (9, 30)] {
@@ -484,11 +485,11 @@ fn a_head_names_its_erases_between_two_positions() {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::coord::Cut as Basis;
+    use rtdb_storage_encoding::coord::Cut as Basis;
 
     use super::*;
     use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
-    use rtdb_value::coord::{TimedCut as Cut, Version};
+    use rtdb_storage_encoding::coord::{TimedCut as Cut, Version};
 
     const INC: [u8; 16] = [3; 16];
 
@@ -529,7 +530,7 @@ mod tests {
 
     #[test]
     fn a_kept_count_snapshot_holds_the_admission_time_and_only_its_place_and_projection() {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
         let mut meta = erase(&DbHead::genesis(INC), 5, 100);
         meta.index_mut().erasure.kept_counts.insert((key.clone(), b"home".to_vec(), (Timestamp(100), 0)), 2);
@@ -595,7 +596,7 @@ mod tests {
     #[test]
     fn expiry_folded_counts_compact_only_below_the_retained_floor() {
         use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire, TableDef, TableName};
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let section = |on_expire, keeps_erased| {
             let def = TableDef {
@@ -644,7 +645,7 @@ mod tests {
     fn an_inherited_mask_settles_each_row_once_at_the_unchanged_row_cut() {
         use rtdb_index::{kept_total::KeptGroup, projection::{Kind, Ordered}};
         use rtdb_domain::cell::Cell;
-        use rtdb_value::index_key::{ordered_field, ordered_place, FieldValue};
+        use rtdb_storage_encoding::index_key::{ordered_field, ordered_component, FieldValue};
 
         let table = TableRef::new("app", "events");
         let projection = |group_by: Vec<String>, folds| Projection {
@@ -656,7 +657,7 @@ mod tests {
         let meta = erase(&DbHead::genesis(INC), 5, 120)
             .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap();
         let generation = meta.table(&table).unwrap().generation;
-        let mut key = ordered_place(b"one");
+        let mut key = ordered_component(b"one");
         assert!(ordered_field(&FieldValue::Int64(7), &mut key));
         let group = |projection, expiry_folded| MaskedGroup {
             projection, expiry_folded, group: KeptGroup::new(key.clone(), vec![]).unwrap(),
@@ -719,7 +720,7 @@ mod tests {
 
     #[test]
     fn unchanged_deadline_cannot_cover_a_missed_erase_or_advance_the_floor() -> Result<()> {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let mut history = Erasure::default();
         let at = |position| Cut { basis: Basis::new(INC, position), system_time: Timestamp(position as i64) };
@@ -740,7 +741,7 @@ mod tests {
 
     #[test]
     fn a_full_fold_refuses_every_reader_inside_a_compacted_span_after_restore() -> Result<()> {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         use sha2::Digest;
 
         let mut history = Erasure::default();
@@ -817,7 +818,7 @@ mod tests {
     #[test]
     fn a_kept_event_settles_once_per_place_and_its_ledger_is_durable() {
         use rtdb_index::kept_total::KeptEvent;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         let table = TableRef::new("app", "rows");
         let meta = erase(&DbHead::genesis(INC), 5, 100)
             .define(table.clone(), crate::meta::BranchTable::default(), Timestamp::MIN).unwrap();
@@ -852,7 +853,7 @@ mod tests {
     /// place applies no epoch change, so only the ledger moves.
     #[test]
     fn an_owners_corrections_settle_once_per_decision_and_owner() {
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
         let meta = erase(&DbHead::genesis(INC), 5, 100);
         let evidence = || crate::sections::TextEraseCorrections::new(meta.head(), Default::default()).unwrap();
         let once = meta.settle_owner_corrections(1, evidence(), Timestamp::MIN).unwrap();

@@ -9,10 +9,10 @@
 use std::collections::BTreeSet;
 
 use rtdb_catalog::proto::publication;
-use rtdb_value::object::published_object_key;
+use rtdb_storage_encoding::object::published_object_key;
 use rtdb_catalog::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, id::TableRef}, rtdb_storage_encoding::object::ObjectName, rtdb_storage_encoding::coord::SpaceId};
 
 use rtdb_fold_persisted::sketch::SketchCatalog;
 use rtdb_fold_core::erasure::ErasedSubjects;
@@ -295,7 +295,8 @@ pub async fn footprint(site: &Site<'_>, erased: &ErasedSubjects, index: &dyn Pag
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{id::Iid, timestamp::Timestamp};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::timestamp::Timestamp;
     use super::*;
 
     /// A page index routing every subject to the pages it names.
@@ -310,7 +311,7 @@ mod tests {
 
     fn sealed(pages: u32, sequence: u64) -> publication::PhysicalObject {
         publication::PhysicalObject {
-            name: Some(rtdb_value::object::PhysicalObjectName {
+            name: Some(rtdb_storage_encoding::object::PhysicalObjectName {
                 database_id: uuid::uuid!("00000000-0000-4000-8000-000000000001"),
                 sequence,
             }.history_name().into()),

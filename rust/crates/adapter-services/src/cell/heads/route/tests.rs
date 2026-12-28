@@ -179,7 +179,7 @@ async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
     let read_log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
     let ended = read_log.seal_terminal_at(head.version, LogEnding::Drop { through: Lsn(0) }, Lsn(0), Bytes::from(serde_json::json!({"predecessor": head.version.0}).to_string())).await.unwrap().into_head();
     let expected = ended.value.clone();
-    let observation = HeadObservation::from_parts(ended.clone(), rtdb_value::coord::WriterEpoch(head.version.0), ended.version, RecordedCut::default());
+    let observation = HeadObservation::from_parts(ended.clone(), rtdb_storage_encoding::coord::WriterEpoch(head.version.0), ended.version, RecordedCut::default());
     let id = Bytes::copy_from_slice(database.0.as_bytes());
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: id.clone(), head: Some(wire_head(&observation, head_end(&ended).unwrap().as_ref(), &db, &id).unwrap()), ..Default::default()
@@ -209,7 +209,7 @@ async fn pool_watch_preserves_the_selected_held_batch_and_refuses_a_missing_exac
     let selected = Bytes::from(serde_json::json!({"predecessor": hot.version.0, "held": held}).to_string());
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
     let ended = log.seal_held_terminal_at(hot.version, batch, Lsn(0), selected).await.unwrap().into_head();
-    let observed = HeadObservation::from_parts(ended.clone(), rtdb_value::coord::WriterEpoch(hot.version.0), ended.version, RecordedCut::default());
+    let observed = HeadObservation::from_parts(ended.clone(), rtdb_storage_encoding::coord::WriterEpoch(hot.version.0), ended.version, RecordedCut::default());
     let id = Bytes::copy_from_slice(database.0.as_bytes());
     let mut cursor = proto::PoolWatchDatabaseCursor {
         database_id: id.clone(), head: Some(wire_head(&observed, head_end(&ended).unwrap().as_ref(), &db, &id).unwrap()), ..Default::default()
@@ -298,7 +298,7 @@ async fn private_restore_retry() {
     use rtdb_fold_persisted::durable_roots::ColdImage;
     use rtdb_writer::recovery::Won;
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
     use crate::cell::test_support::hosted_cell::HostedCell;
     use rtdb_history::lineage::restore::RestoreScopeChange;
     use rtdb_value::timestamp::Timestamp;
@@ -375,7 +375,7 @@ async fn private_restore_retry() {
     let table = rtdb_typed_model::model::TableName::new("app", "rows").unwrap();
     let order = |key: u8, mutation| rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db.into_bytes())).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(db.into_bytes())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![mutation], within: None,
     };
     let define = rtdb_typed_model::submit::Mutation::Define(rtdb_typed_model::model::TableDef {
@@ -1797,7 +1797,8 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     use rtdb_frame_evidence::frame_header::FrameCoordinates;
     use rtdb_log::restorable_floor::RestorableFloor;
     use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth};
-    use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
+    use rtdb_value::timestamp::Timestamp;
     use rtdb_log::sealed_frame::SealedBirth;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
@@ -1854,7 +1855,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
 async fn imported(fixture: &Fixture, name: &str, n: u128) -> Db {
     use {rtdb_frame_evidence::frame_header::FrameCoordinates, rtdb_history::lineage::{Audience, AudienceSalt, Birth, BirthStatement, ForkPoint, ForkedBirth}};
     use rtdb_log::sealed_frame::SealedBirth;
-    use rtdb_value::coord::{Cut, TimedCut, Version};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
 
     let db = fixture.create(name, n).await;
     let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
@@ -2037,7 +2038,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     use rtdb_log::restorable_floor::RestorableFloor;
     use rtdb_history::lineage::Birth;
     use rtdb_log::sealed_frame::SealedBirth;
-    use rtdb_value::coord::WriterEpoch;
+    use rtdb_storage_encoding::coord::WriterEpoch;
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(DueStore::new(store.clone()));
@@ -2092,7 +2093,8 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     use proto::restorable_floor::Evidence;
     use rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
     use rtdb_log::{RootBasis, sealed_frame::SealedBirth, seat::{Continued, Seat}};
-    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
+    use rtdb_value::timestamp::Timestamp;
 
     let fixture = Fixture::new();
     let cell = Cell::new("cell");
@@ -2138,7 +2140,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let at = Lsn(succ_hot.value.recorded().0 + 1);
     succ_writer.send(at, vec![evidence_record_at(
         succ_writer.segment().id, b"loss-birth", Some(Birth::Forked(loss_birth)),
-        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(Lsn(0), rtdb_value::coord::Version(1)).unwrap(),
+        rtdb_frame_evidence::frame_header::FrameCoordinates::aligned_at(Lsn(0), rtdb_storage_encoding::coord::Version(1)).unwrap(),
     )]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(successor_log.frame_batch(succ_writer.segment(), at).await.unwrap()).unwrap();
     successor_log.scoped_heads().unwrap().publish_birth(&birth).await.unwrap();
@@ -2340,7 +2342,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
         history: Default::default(),
         through: end.end(), last_masking: Lsn(0), depth: 0, owed: Vec::new(),
         root_publish: rtdb_catalog::publish::RootPublish {
-            frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1),
+            frontier: rtdb_storage_encoding::coord::Version(1), through: rtdb_storage_encoding::coord::Lsn(1),
             root: [7; 32], chain: end.chain(), fold: [8; 32],
             t_through: rtdb_value::timestamp::Timestamp(9), reader_lease_floor: rtdb_value::timestamp::Timestamp(0),
             writer_history_floor: 0,
@@ -2574,8 +2576,8 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     writer.append(Lsn(4), vec![evidence_record(successor.id, &4_u64.to_be_bytes())], AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
     let fields = RestoredControlFields {
         marker_position: Lsn(5),
-        marker_version: rtdb_value::coord::Version(5),
-        cap_position: rtdb_value::coord::Version(2),
+        marker_version: rtdb_storage_encoding::coord::Version(5),
+        cap_position: rtdb_storage_encoding::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
         restore_time_micros: Some(502),

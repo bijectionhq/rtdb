@@ -11,7 +11,7 @@
 //! - **Absent at N = 1.** A database of one shard has no home, so nothing raises its ceiling, and its annex states none.
 
 use logkeeper_proto::{Head, Cause, SealSends, Versioned, WriteResult};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
 

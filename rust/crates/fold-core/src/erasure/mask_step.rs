@@ -9,7 +9,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::time::EventOp;
+use rtdb_storage_encoding::time::EventOp;
 
 /// What a physical pass leaves in place of an erased version, so the page keeps its row count and every address into it.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]

@@ -8,7 +8,8 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_contract::{ClusterId, Lsn, SegmentId};
-use rtdb_value::{codec::{CanonicalCodec, Committed}, coord::Version, framing::Framing};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{codec::{CanonicalCodec, Committed}, framing::Framing};
 
 use super::{
     coordinates::{FrameCoordinates, FrameStream},

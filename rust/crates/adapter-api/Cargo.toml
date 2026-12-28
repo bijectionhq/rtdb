@@ -24,6 +24,7 @@ verus = [
     "rtdb-recovery-proof/verus",
     "rtdb-trust/verus",
     "rtdb-typed-model/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
@@ -47,6 +48,7 @@ rtdb-history.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-trust.workspace = true
 rtdb-typed-model.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 rtdb-wire.workspace = true
 serde.workspace = true

@@ -5,9 +5,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::keyed::Members;
+use rtdb_storage_encoding::keyed::Members;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::keyed::Contained;
+use rtdb_storage_encoding::keyed::Contained;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -18,7 +18,8 @@ use rtdb_columnar::{
     BatchWork, ColumnBatch,
     gather::{GatherCustody, gather_rows},
 };
-use rtdb_value::{error::Result, logical::LogicalType, order::OrderBound};
+use rtdb_storage_encoding::order::OrderBound;
+use rtdb_value::{error::Result, logical::LogicalType};
 
 use crate::BatchShape;
 use crate::morsel::{MorselConfig, MorselOutcome, ScopedMorselWork, run_morsel_workers};

@@ -10,7 +10,7 @@ use super::{ended::Ended, instant};
 #[cfg(verus_keep_ghost)]
 use super::ended::{after, met, one};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::valid_coverage::{held, inside, separate};
+use rtdb_storage_encoding::valid_coverage::{held, inside, separate};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
@@ -453,7 +453,7 @@ proof fn reseals_one(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     const LEDGER: DatabaseId = DatabaseId([7; 16]);
 

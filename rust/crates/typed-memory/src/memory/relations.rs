@@ -15,7 +15,7 @@ use rtdb_typed_model::{
     workspace::{checked_add_bytes, checked_fields_bytes, checked_mul_bytes, Account, Hold, HoldAdmission},
 };
 use rtdb_budget::admission::Admission;
-use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+use {rtdb_storage_encoding::coord::TimedCut, rtdb_value::error::{Anomaly, Result}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 
 use super::{MemoryDatabase, purge};
 

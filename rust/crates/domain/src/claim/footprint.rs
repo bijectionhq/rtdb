@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::id::{Iid, TableRef};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::id::TableRef;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -215,7 +216,7 @@ mod tests {
 
     #[test]
     fn nested_footprint_encoding_preserves_the_outer_point_and_the_next_miss() {
-        use rtdb_value::place::{row_key, with_row_key};
+        use rtdb_storage_encoding::row_key::{row_key, with_row_key};
 
         let region = ClaimRegion::Row { table: TableRef::new("app", "rows"), iid: Iid::MAX, standing: true };
         let expected = ClaimFootprint::from_regions([region.clone()]);

@@ -5,7 +5,8 @@ use bijection_effects::Monotonic;
 use rtdb_identity::{Certified, PoolAddress, PoolRole, network_caps::CellChannel};
 use rtdb_net::NetStream;
 use rtdb_store::register::Db;
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, ForbiddenKind, Kind, Result, UnavailableKind, UnsupportedKind}};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::error::{Anomaly, Code, ForbiddenKind, Kind, Result, UnavailableKind, UnsupportedKind};
 use serde::{Deserialize, Serialize};
 
 use super::{Dialer, ExtensionProtocol};

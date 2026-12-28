@@ -218,7 +218,7 @@ impl Default for EraseInflight {
 /// The applied head and masks captured by work in flight.
 pub trait EraseBasis {
     /// Database, applied version and newest restore marker, independent of the selected row prefix.
-    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>);
+    fn erase_head(&self) -> (rtdb_storage_encoding::coord::Cut, Option<rtdb_storage_encoding::coord::Version>);
     fn erase_masks(&self) -> Arc<LineageErasures>;
 }
 
@@ -226,7 +226,8 @@ pub trait EraseBasis {
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_value::id::{Iid, TableRef};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::id::TableRef;
 
     use super::*;
     use crate::erasure::ErasedSubjects;

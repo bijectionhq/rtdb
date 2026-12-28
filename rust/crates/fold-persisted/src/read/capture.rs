@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{coord::TimedCut as Cut, error::{Anomaly, Result}, id::{StatsSeed, TableRef}, position::TransactionKey, timestamp::Timestamp}, rtdb_domain::cut_selection::FloorHeld};
+use {rtdb_storage_encoding::{coord::TimedCut as Cut, id::StatsSeed, position::TransactionKey}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::cut_selection::FloorHeld};
 
 use super::partition_share::PartitionShare;
 use super::{Read, ReadCut, check_erasure_pending, check_read_floor, read_prefix, session_floor};
@@ -118,7 +118,7 @@ impl Partition {
         self.read.meta().definitions().index_declaration(table, name, self.index_basis())
     }
 
-    fn index_basis(&self) -> rtdb_value::coord::Cut {
+    fn index_basis(&self) -> rtdb_storage_encoding::coord::Cut {
         self.read.meta().lookup_basis(self.read.cut().basis)
     }
 }
@@ -206,7 +206,7 @@ pub fn temporal_basis_for_read(read: &Read) -> Result<TemporalBasis> {
 #[derive(Clone, Debug)]
 pub struct AdmittedCut {
     head: HeadState,
-    selected: rtdb_value::coord::Cut,
+    selected: rtdb_storage_encoding::coord::Cut,
     basis: TemporalBasis,
     cap: Option<Timestamp>,
 }
@@ -243,7 +243,7 @@ impl AdmittedCut {
         ReadCut::answered_by(&self.head, self.selected, self.basis.cut())
     }
 
-    pub fn floor_held(&self, floor: rtdb_value::coord::Cut) -> FloorHeld<Anomaly> { session_floor(&self.head, self.cut(), floor) }
+    pub fn floor_held(&self, floor: rtdb_storage_encoding::coord::Cut) -> FloorHeld<Anomaly> { session_floor(&self.head, self.cut(), floor) }
 
     pub fn basis(&self) -> TemporalBasis {
         self.basis
@@ -261,18 +261,18 @@ impl AdmittedCut {
         self.head.snapshot().contains_table(table)
     }
 
-    pub fn row_iids(&self, table: &TableRef) -> rtdb_value::id::RowIids {
+    pub fn row_iids(&self, table: &TableRef) -> rtdb_storage_encoding::id::RowIids {
         self.head.snapshot().row_iids(table).unwrap_or_else(|_| {
-            rtdb_value::id::RowIids::new(
+            rtdb_storage_encoding::id::RowIids::new(
                 self.head.snapshot().iids(table),
-                rtdb_value::id::PlacementClass::Home,
+                rtdb_storage_encoding::id::PlacementClass::Home,
             )
         })
     }
 
     /// The effective system-time upper bound for scans under this cut, combining the cut time and any explicit cap.
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
-        self.basis.system_limit(rtdb_value::tighter_limit::tighter_limit(self.cap, extra_cap))
+        self.basis.system_limit(rtdb_storage_encoding::tighter_limit::tighter_limit(self.cap, extra_cap))
     }
 
     /// Fold-core temporal basis narrowed to `exclusive_cap` for one scan window.
@@ -310,7 +310,7 @@ impl AdmittedCut {
 }
 
 impl rtdb_fold_core::erasure::EraseBasis for AdmittedCut {
-    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+    fn erase_head(&self) -> (rtdb_storage_encoding::coord::Cut, Option<rtdb_storage_encoding::coord::Version>) {
         rtdb_fold_core::erasure::EraseBasis::erase_head(self.head())
     }
 
@@ -371,7 +371,7 @@ impl DatabaseCapture {
     }
 
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
-        self.basis.system_limit(rtdb_value::tighter_limit::tighter_limit(self.cap, extra_cap))
+        self.basis.system_limit(rtdb_storage_encoding::tighter_limit::tighter_limit(self.cap, extra_cap))
     }
 
     pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<TemporalBasis> {
@@ -380,15 +380,15 @@ impl DatabaseCapture {
 
     /// Lowers the system-time cap on the captured read; refuses below the history floor.
     pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
-        let effective = rtdb_value::tighter_limit::tighter_limit(self.cap, cap);
+        let effective = rtdb_storage_encoding::tighter_limit::tighter_limit(self.cap, cap);
         Ok(Self { read: self.read.with_system_time_cap(effective)?, cap: effective, ..self })
     }
 
-    pub fn iids(&self, table: &TableRef) -> Result<rtdb_value::id::TableIids> {
+    pub fn iids(&self, table: &TableRef) -> Result<rtdb_storage_encoding::id::TableIids> {
         self.read.snapshot().id_iids(table)
     }
 
-    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_value::id::RowIids> {
+    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_storage_encoding::id::RowIids> {
         self.read.snapshot().row_iids(table)
     }
 
@@ -424,7 +424,7 @@ mod tests {
     use super::*;
     use crate::history::DbHead;
     use crate::catalog::PageCache;
-    use rtdb_value::{coord::{SpaceId, Version}, position::TxId};
+    use rtdb_storage_encoding::{coord::{SpaceId, Version}, position::TxId};
     use crate::{live::TransactionBuffer, persisted::{BasisRequest, open_basis}};
 
     fn empty_head() -> (HeadState, Arc<BufferPool>) {
@@ -454,7 +454,7 @@ mod tests {
     fn placed_head() -> (HeadState, Arc<BufferPool>, TableRef) {
         let (head, storage) = empty_head();
         let table = TableRef::new("public", "orders");
-        let placed = std::collections::BTreeMap::from([(table.clone(), rtdb_value::id::PlacementClass::PartitionBy { column: "region".into() })]);
+        let placed = std::collections::BTreeMap::from([(table.clone(), rtdb_storage_encoding::id::PlacementClass::PartitionBy { column: "region".into() })]);
         (head.with_declared_placements(&placed).unwrap(), storage, table)
     }
 
@@ -511,7 +511,7 @@ mod tests {
         use rtdb_value::{ordered::StructFields, value::Value};
 
         let (head, storage) = empty_head();
-        let at = |version: u64| Cut { basis: rtdb_value::coord::Cut::new([7; 16], version), system_time: Timestamp(version as i64 * 10) };
+        let at = |version: u64| Cut { basis: rtdb_storage_encoding::coord::Cut::new([7; 16], version), system_time: Timestamp(version as i64 * 10) };
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
         let name = TableName::new("app", "t").unwrap();
         let table = name.table_ref();
@@ -552,7 +552,7 @@ mod tests {
     #[test]
     fn a_staged_extension_needs_one_database_and_restore_line() -> Result<()> {
         let (head, storage) = empty_head();
-        let at = |version| Cut { basis: rtdb_value::coord::Cut::new([7; 16], version), system_time: Timestamp(100) };
+        let at = |version| Cut { basis: rtdb_storage_encoding::coord::Cut::new([7; 16], version), system_time: Timestamp(100) };
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "orders");
         let stage = |snapshot: Snapshot, id| -> Result<_> {
@@ -643,7 +643,7 @@ mod tests {
     /// Negative control: the recorded time at the restore marker is 10, below the batch at 20 that a client may have seen.
     #[tokio::test]
     async fn a_restore_lowers_the_recorded_time_and_not_the_order_time() -> Result<()> {
-        use rtdb_value::order_time::OrderTime;
+        use rtdb_storage_encoding::order_time::OrderTime;
 
         let (head, storage) = empty_head();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
@@ -653,7 +653,7 @@ mod tests {
             let tx = TransactionKey { tx_id: TxId(version as i64), system_time: time };
             let buffer = TransactionBuffer::new(state.snapshot(), tx, Arc::clone(&memory))?;
             state.apply(&buffer.stage()?)?;
-            meta = meta.advance(Cut { basis: rtdb_value::coord::Cut { version: Version(version), ..head.cut().basis }, system_time: time })?;
+            meta = meta.advance(Cut { basis: rtdb_storage_encoding::coord::Cut { version: Version(version), ..head.cut().basis }, system_time: time })?;
         }
         let snapshot = state.snapshot().with_system_time_cap(None)?;
         let head = head.with_snapshot(snapshot);
@@ -703,7 +703,7 @@ mod tests {
             let tx = TransactionKey { tx_id: TxId(version as i64), system_time: time };
             let buffer = TransactionBuffer::new(state.snapshot(), tx, Arc::clone(&memory))?;
             state.apply(&buffer.stage()?)?;
-            meta = meta.advance(Cut { basis: rtdb_value::coord::Cut { version: Version(version), ..head.cut().basis }, system_time: time })?;
+            meta = meta.advance(Cut { basis: rtdb_storage_encoding::coord::Cut { version: Version(version), ..head.cut().basis }, system_time: time })?;
         }
         let snapshot = state.snapshot().with_system_time_cap(None)?;
         let head = head.with_meta(Arc::new(meta)).with_snapshot(snapshot).with_applied_version(Version(4));

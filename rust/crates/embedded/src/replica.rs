@@ -12,7 +12,7 @@ use rtdb_typed_model::{
     query::{Answer, Projection, Query, Shape}, submit::{GlobalRef, Mutation, PutRow, Submit, Term},
 };
 use rtdb_typed_memory::memory::MemoryDatabase;
-use {rtdb_value::{error::Anomaly, hash::Digest}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
+use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Anomaly, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
 use crate::{Decided, EmbeddedDatabase, Standalone, session::undelivered};
 use rtdb_client_api::{Database, Decision, SubmitError, require_log};

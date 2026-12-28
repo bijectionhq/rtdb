@@ -10,7 +10,8 @@
 use vstd::prelude::*;
 
 use rtdb_catalog::RunsThrough;
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::timestamp::Timestamp;
 
 use crate::proto::cold_archive_index::{SectionKey, Summary};
 

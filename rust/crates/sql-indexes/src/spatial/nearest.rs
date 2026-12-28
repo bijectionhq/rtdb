@@ -5,7 +5,8 @@ use super::*;
 use rtdb_geometry::predicates::{MAX_POINT_DISTANCE_METRES, prepared::{Preparation, PreparedGeometry}};
 use rtdb_index::spatial::{LeafRange, uncovered};
 use rtdb_plan::index_read::{HeldSections, OrderedEntry, OrderedStep, ReadCharge};
-use rtdb_value::order::{Direction, OrderBound, OrderKey, TotalF64};
+use rtdb_storage_encoding::order::OrderBound;
+use rtdb_value::order::{Direction, OrderKey, TotalF64};
 
 pub(super) async fn read(
     order_key: &Expr, payload: &SpatialClaimPayload, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>,
@@ -194,7 +195,7 @@ impl Rings {
         let filters: Vec<Vec<_>> = self.filters.iter().map(|list| list.iter().map(Atom::borrowed).collect()).collect();
         let read = self.held.read();
         let seeks = |place: &[u8]| {
-            let prefix = ordered_place(place);
+            let prefix = ordered_component(place);
             let residual = (lower == 0.0).then(|| prefix_range([prefix.as_slice(), &[GEOMETRY_RESIDUAL]].concat()));
             let cells = fresh.iter().map(move |span| {
                 let start = [prefix.as_slice(), &covering_key(span.first as i64)].concat();
@@ -222,7 +223,8 @@ mod tests {
     use super::*;
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind, spatial_index::{empty_key, point_key}};
     use rtdb_index::{projection::VersionId, section::{EraseMask, Section, Sign, Summary, ValidSlice}};
-    use rtdb_value::{index_key::ordered_bytes, spatial_geometry::SpatialValue};
+    use rtdb_storage_encoding::index_key::ordered_bytes;
+    use rtdb_value::spatial_geometry::SpatialValue;
 
     struct Sections {
         places: [Vec<u8>; 1],
@@ -237,7 +239,7 @@ mod tests {
 
     fn posting(id: u8, key: Option<i64>, zone: i128) -> SignedEntry {
         let version = VersionId { iid: [id; 16], system_from: 10, version: 0, ordinal: 1 };
-        let mut bytes = ordered_place(b"");
+        let mut bytes = ordered_component(b"");
         match key {
             Some(key) => bytes.extend_from_slice(&covering_key(key)),
             None => bytes.push(GEOMETRY_RESIDUAL),

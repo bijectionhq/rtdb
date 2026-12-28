@@ -6,7 +6,8 @@ use crate::invalid;
 use std::{collections::VecDeque, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::iid_bounds::child_ends;
-use rtdb_value::{id::Iid, error::Result};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::error::Result;
 
 use crate::page_range::{PageRange, pages_of_part};
 

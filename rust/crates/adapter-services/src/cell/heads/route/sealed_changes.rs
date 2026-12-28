@@ -8,7 +8,7 @@ use rtdb_frame_evidence::certificate::Selection;
 use rtdb_domain::cell::CellRange;
 use rtdb_typed_engine::interest::RegistryPin;
 use rtdb_typed_model::model::TableName;
-use rtdb_value::coord::{Cut, TimedCut, Version};
+use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
 use crate::protocol::decode::data::SealedChangeRange;
@@ -202,7 +202,7 @@ impl BoundHeads {
         let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
         let after = Version(request.after);
         let target = Version(range_step::target(request.through, u64::MAX));
-        if page_step::may_advance_home(owner.hint, rtdb_value::coord::HOME_OWNER)
+        if page_step::may_advance_home(owner.hint, rtdb_storage_encoding::coord::HOME_OWNER)
             && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
         {
             archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;

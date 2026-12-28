@@ -3,7 +3,7 @@
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, X7-r', X12, Amendment 7).
 
 use rtdb_value::error::public;
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -389,7 +389,7 @@ impl NodePoolDueWork {
         use rtdb_erase_ledger::erase_ledger;
         use rtdb_keys::keyrings::PublicationKeys;
         use rtdb_unit_store::publication::UploadTag;
-        use rtdb_value::coord::Version;
+        use rtdb_storage_encoding::coord::Version;
 
         let opener = self.databases.opener();
         let store = opener.store();
@@ -588,7 +588,7 @@ impl NodePoolDueWork {
 /// The router models the erase at `position` of `issuer` names, none where its entry names no router model.
 async fn erased_models(
     opener: &rtdb_writer::DatabaseOpener, issuer: Db, position: u64, entry: &rtdb_erase_ledger::erase_ledger::Entry,
-) -> Result<std::collections::BTreeSet<rtdb_value::id::Iid>> {
+) -> Result<std::collections::BTreeSet<rtdb_storage_encoding::id::Iid>> {
     use rtdb_erase_ledger::erase_ledger;
     let model_table = rtdb_index::generation::router_models_table();
     if !entry.tables.iter().any(|(table, _)| *table == model_table) { return Ok(Default::default()); }
@@ -599,9 +599,9 @@ async fn erased_models(
 /// A repeated retirement finds its issuer's witness under the same erase.
 fn owed_after_erase(
     after: &AfterErase, evidence: &rtdb_erasure::progress::EraseEvidence,
-    models: &std::collections::BTreeSet<rtdb_value::id::Iid>,
+    models: &std::collections::BTreeSet<rtdb_storage_encoding::id::Iid>,
 ) -> bool {
-    evidence.retired_routers(*after.database.as_bytes(), rtdb_value::coord::Version(after.position), models.iter().copied()).is_none()
+    evidence.retired_routers(*after.database.as_bytes(), rtdb_storage_encoding::coord::Version(after.position), models.iter().copied()).is_none()
 }
 
 /// Router retirement requires coverage of the issuer, judged landings, and the recovery copy.
@@ -1546,7 +1546,8 @@ mod tests {
 
     use rtdb_erasure::progress::EraseEvidence;
     use rtdb_index::generation::RouterRetirement;
-    use rtdb_value::{coord::Version, id::{Iid, TableRef}};
+    use rtdb_storage_encoding::{coord::Version, id::Iid};
+    use rtdb_value::id::TableRef;
 
     use super::*;
 
@@ -1555,7 +1556,7 @@ mod tests {
         use rtdb_cell_registers::standing::{SuspensionCut, SuspensionParty};
 
         let identity = SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner") };
-        let cut = SuspensionCut { head_version: 5, head_position: 9, cut_version: rtdb_value::coord::Version(9), time_micros: None, frame_digest: None };
+        let cut = SuspensionCut { head_version: 5, head_position: 9, cut_version: rtdb_storage_encoding::coord::Version(9), time_micros: None, frame_digest: None };
         let suspended = |relied_on| Standing::Live {
             service: Service::Suspended {
                 identity: identity.clone(), fence: cut, cut, verified_through: 9, non_erase_at: None, retired_through: 0,
@@ -1651,7 +1652,7 @@ mod tests {
             ports.due_reporter = Some(reporter.clone());
         }));
         let writer = logs.writer(issuer, 1).await.unwrap();
-        let (_, rtdb_value::coord::WriterEpoch(epoch)) = logs.observer(issuer).head_with_epoch().await.unwrap();
+        let (_, rtdb_storage_encoding::coord::WriterEpoch(epoch)) = logs.observer(issuer).head_with_epoch().await.unwrap();
         let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch, h: 0 };
         let held = [(b"hold".to_vec(), BTreeSet::from([[7; 32]]))].into();
         let fence = ForkFence::hold(issuer, issuer, [2; 32], attempt, held);

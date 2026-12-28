@@ -5,7 +5,8 @@ use futures::StreamExt;
 use rtdb_dr_export::image_export::{ExportCut, ExportedHistory};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_log::{DatabaseLog, physical::Lsn};
-use rtdb_value::{coord::{Cut, WriterEpoch}, error::Result, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Cut, WriterEpoch};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use crate::DatabaseOpener;
 use crate::test_support::{Cell, DATABASE};
 

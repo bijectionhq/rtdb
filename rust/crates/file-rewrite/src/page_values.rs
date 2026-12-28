@@ -14,7 +14,8 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bytes::Bytes;
 use rtdb_fold_core::erasure::Slot;
 use {
-    rtdb_value::{error::{Anomaly, Result}, time::Interval, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value},
+    rtdb_storage_encoding::id::{Iid, StatsSeed},
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp, value::Value},
     rtdb_columnar::frame_digest::frame_digest,
 };
 
@@ -399,7 +400,8 @@ fn without_evidence(column: &dyn Array, slotted: &[bool]) -> Result<ArrayRef> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields, time::EventOp};
+    use rtdb_storage_encoding::time::EventOp;
+    use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
     use super::*;
     use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -756,7 +758,7 @@ mod tests {
     #[test]
     fn a_governed_slot_keeps_no_entity_key() {
         let governed = |entity: &'static [u8], iid: Iid, at: i64, name: &str| StoredEvent {
-            entity_key: Some(Arc::from(entity)), origin: Some(rtdb_value::time::EventOrigin::at([2; 16], 1, rtdb_value::coord::Version(u64::try_from(at).unwrap()))),
+            entity_key: Some(Arc::from(entity)), origin: Some(rtdb_storage_encoding::time::EventOrigin::at([2; 16], 1, rtdb_storage_encoding::coord::Version(u64::try_from(at).unwrap()))),
             ..put(iid, at, name)
         };
         let batch = build_event_batch(&[governed(b"kept", Iid([1; 16]), 10, "alpha"), governed(b"erased identity", ERASED, 20, "secret")],

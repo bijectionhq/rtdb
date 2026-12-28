@@ -3,7 +3,8 @@
 use logkeeper_proto::{DurablePoint, Cause};
 use rtdb_log::{RootBasis, log_error, proven_root::{ProvenRoot, RootReadBack, RootedCheckpoint}, succession::Successor};
 use rtdb_store::register::Db;
-use rtdb_value::{coord::DatabaseId, error::Result};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::Result;
 
 /// The newest durable point of a lost database: its last checkpoint, whose root was read back, or its birth root.
 #[derive(Clone, Debug, PartialEq, Eq)]

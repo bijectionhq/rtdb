@@ -4,7 +4,8 @@
 //! each use of the key can check the bucket again.
 
 use rtdb_value::error::public;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_recovery_proof::{Bucket, Window, cell::LiveBucket, check_live_bucket};
 use rtdb_keys::DataKey;

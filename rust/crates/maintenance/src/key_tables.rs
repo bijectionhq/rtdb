@@ -2,7 +2,7 @@ use rtdb_catalog::{Admission, PublishRecord, Rewrite, proto::publication, record
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::DataFormat;
 use rtdb_format::table_keys::TrieKey;
-use rtdb_value::page_layout::{FIXED, Paging};
+use rtdb_storage_encoding::page_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::PARQUET_FILE;
 use rtdb_value::error::Result;
@@ -16,7 +16,8 @@ use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::index::{FileSection, file_section, read_section};
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_value::{calendar::CivilDate, id::{Iid, StatsSeed}, timestamp::Timestamp, key_id::KeyId};
+use rtdb_storage_encoding::{id::{Iid, StatsSeed}, key_id::KeyId};
+use rtdb_value::{calendar::CivilDate, timestamp::Timestamp};
 use rtdb_scratch::ScratchFile;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
@@ -41,7 +42,7 @@ struct StoredOutputs {
 fn rewrite_of(job: &CompactionJob, entry: &TableEntry) -> Rewrite {
     Rewrite {
         table_oid: entry.oid,
-        base: rtdb_value::coord::Lsn(job.base.0),
+        base: rtdb_storage_encoding::coord::Lsn(job.base.0),
         absorbs_erase: job.absorbs_erase,
         horizon: job.horizon,
         retry_floor: job.retry_floor,
@@ -533,8 +534,8 @@ mod tests {
             assert_eq!(of(7).count(), if limit == 0 { parts.len() } else { 1 });
             let mut sections = Vec::new();
             for run in of(7) {
-                let name: rtdb_value::object::ObjectName = run.object.as_ref().unwrap().name.clone().unwrap().try_into()?;
-                let object = ObjectKey::new(rtdb_value::object::published_object_key(name)?)?;
+                let name: rtdb_storage_encoding::object::ObjectName = run.object.as_ref().unwrap().name.clone().unwrap().try_into()?;
+                let object = ObjectKey::new(rtdb_storage_encoding::object::published_object_key(name)?)?;
                 sections.push(Section::decode(&store.read_object(&object, rtdb_store::ObjectRead::Whole).await?)?);
             }
             decoded.push(Section::merge(sections, i64::MIN)?.into_entries());

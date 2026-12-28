@@ -19,7 +19,8 @@ use std::sync::Arc;
 use rtdb_catalog::{ColdEraseSettlement, ColdManifestSummary, ColdPlan, PublishRecord};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::Version, error::Result, id::TableRef};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::Result, id::TableRef};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

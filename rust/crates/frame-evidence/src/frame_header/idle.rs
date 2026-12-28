@@ -4,7 +4,8 @@ use {logkeeper_law::{ClockBounds, SafeLowerBound}, logkeeper_contract::{
     EvidenceVerifier, SignerCredential, IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, SegmentHeader, SegmentId,
     SignedPosition, StoreIncarnation, ZERO_NONCE,
 }, logkeeper_proto::{ReadResult, Stamps}};
-use rtdb_value::{budget::ByteBudget, codec};
+use rtdb_storage_encoding::budget::ByteBudget;
+use rtdb_value::codec;
 use sha2::{Digest, Sha256};
 
 use super::{Result, malformed};

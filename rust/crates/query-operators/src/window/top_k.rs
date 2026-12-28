@@ -60,7 +60,7 @@ fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatc
 fn encode_numeric_key(order: WindowNumericOrderColumn, value: ScalarKey<'_>) -> Option<NumericKey> {
     let word = match value {
         ScalarKey::Null => None,
-        ScalarKey::Signed(value) if top_k_step::numeric_kind(order.float, false) => Some(rtdb_value::index_key::signed_order(value)),
+        ScalarKey::Signed(value) if top_k_step::numeric_kind(order.float, false) => Some(rtdb_value::signed_word::signed_order(value)),
         ScalarKey::Float(value) if top_k_step::numeric_kind(order.float, true) => {
             let normalized = rtdb_value::order::TotalF64::new(value);
             Some(rtdb_value::float_order::f64_key(normalized.get()))

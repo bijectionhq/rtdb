@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, TemporalBounds}, valid_coverage::ValidCoverage};
+use rtdb_storage_encoding::{time::{EventHeader, EventOp}, valid_coverage::ValidCoverage};
+use rtdb_value::{error::{Anomaly, Result}, time::TemporalBounds};
 
 use crate::temporal::{CalculatorState, basis::Basis, ceiling_size, shown_step::{Asked, each_uncovered}, temporal_step};
 

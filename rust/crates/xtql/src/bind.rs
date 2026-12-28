@@ -116,7 +116,7 @@ impl Bound {
 
 /// The first parameter that `index` leaves free.
 fn parameter_after(index: usize) -> Result<usize> {
-    rtdb_value::counter::next_usize(index, || error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))
+    rtdb_storage_encoding::counter::next_usize(index, || error(rtdb_plan::errors::QUERY_TOO_LARGE, "Parameter identifier space is exhausted"))
 }
 
 impl Compiler<'_, '_> {

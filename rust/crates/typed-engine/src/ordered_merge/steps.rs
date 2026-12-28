@@ -5,7 +5,8 @@
 //! files, and the page passes over it: it answers the same candidates as over the whole ranges.
 
 use rtdb_index::section::{ScanDirection, front::Reading};
-use rtdb_value::{error::Result, index_key::KeyRange};
+use rtdb_storage_encoding::index_key::KeyRange;
+use rtdb_value::error::Result;
 
 use super::{disordered, observed::OrderedRun, offered_suffix, step_parts::{grown, initial_keys, nearest, paired, parts, share}};
 
@@ -63,7 +64,7 @@ mod tests {
     use rtdb_index::{
         derive::ordered_keys, projection::VersionId, section::{EraseMask, IndexRead, Section, Sign, SignedEntry, Summary, ValidSlice, front::RangeFront},
     };
-    use rtdb_value::index_key::{ordered_bytes, successor};
+    use rtdb_storage_encoding::index_key::{ordered_bytes, successor};
 
     use super::*;
     use crate::ordered_merge::{OrderedMerge, step_parts::{FIRST_KEYS, LAST_KEYS, RANGE_KEYS}};

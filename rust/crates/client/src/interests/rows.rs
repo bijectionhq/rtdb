@@ -107,7 +107,7 @@ impl MultiFollower {
                         ChangeEvent::ErasedRange { id, .. } => id.as_slice(),
                         ChangeEvent::Unnamed { .. } => &[],
                     };
-                    (index as u64, rtdb_value::hash::ValueHash::hash_bytes_64(id, 0), event)
+                    (index as u64, rtdb_storage_encoding::hash::ValueHash::hash_bytes_64(id, 0), event)
                 }));
             }
             if page.commits.is_empty() { leg.pending = None; }

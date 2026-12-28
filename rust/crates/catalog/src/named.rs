@@ -3,7 +3,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{coord::Version, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::timestamp::Timestamp;
 
 /// A rewrite left out every row below this version, because a drop of the table hides them all.
 #[derive(Clone, Copy)]

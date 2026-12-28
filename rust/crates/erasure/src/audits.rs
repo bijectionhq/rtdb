@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::members::{pushed, taken_grows};
+use rtdb_storage_encoding::algebra::members::{pushed, taken_grows};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

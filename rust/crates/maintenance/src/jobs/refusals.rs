@@ -37,7 +37,7 @@ mod refusals_step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
 
 use bijection_effects::Tick;
-use {rtdb_value::{id::TableRef, object::ObjectName}, rtdb_reclaim::unit_evidence::holds_writes};
+use {rtdb_storage_encoding::object::ObjectName, rtdb_value::id::TableRef, rtdb_reclaim::unit_evidence::holds_writes};
 use uuid::Uuid;
 
 use super::refusal_step::{Blame, Wait, blame};
@@ -360,7 +360,7 @@ mod tests {
     const DATABASE: Uuid = Uuid::from_u128(1);
 
     fn name(sequence: u64) -> ObjectName {
-        rtdb_value::object::PhysicalObjectName { database_id: Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence }.history_name()
+        rtdb_storage_encoding::object::PhysicalObjectName { database_id: Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence }.history_name()
     }
 
     fn names(sequences: impl IntoIterator<Item = u64>) -> BTreeSet<ObjectName> { sequences.into_iter().map(name).collect() }

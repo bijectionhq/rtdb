@@ -18,7 +18,7 @@ use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_log::{DatabaseLog, log_error, no_head};
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_store::register::{Db, Pool};
 use rtdb_unit_store::lineage::ChildBirth;
 use rtdb_erase_ledger::failed_read::FailedRead;
@@ -264,7 +264,7 @@ mod tests {
                 cut: SealedCut { through: Lsn(7), chain: EMPTY_CHAIN, opaque_root_digest: [1; 32] }, proof: DurablePoint::Empty,
             },
         };
-        let observed = HeadObservation::from_parts(head, rtdb_value::coord::WriterEpoch(6), HeadVersion(8), RecordedCut::parked(Some(113), [5; 32]));
+        let observed = HeadObservation::from_parts(head, rtdb_storage_encoding::coord::WriterEpoch(6), HeadVersion(8), RecordedCut::parked(Some(113), [5; 32]));
 
         for (distance, version, other) in [(0, 7, 47), (40, 47, 7)] {
             let line = FrameCoordinates::aligned_at(Lsn(0), Version(distance)).unwrap();

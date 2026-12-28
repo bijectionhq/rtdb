@@ -10,7 +10,7 @@ use super::order;
 #[cfg(verus_keep_ghost)]
 use rtdb_tx_contract::receipt::Receipt;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::position::TransactionKey;
+use rtdb_storage_encoding::position::TransactionKey;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

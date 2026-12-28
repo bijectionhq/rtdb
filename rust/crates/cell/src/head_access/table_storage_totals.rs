@@ -2,7 +2,7 @@ use rtdb_fold_persisted::{census::TableTotals, durable_roots::{ColdRoot, StoredR
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_cell_registers::standing::{HeldSuspension, Standing};
 use rtdb_database::delivery::cleared::NoErasable;
-use rtdb_value::coord::TerminalCut;
+use rtdb_storage_encoding::coord::TerminalCut;
 use rtdb_value::timestamp::Timestamp;
 
 use super::*;

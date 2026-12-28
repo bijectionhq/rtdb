@@ -10,7 +10,7 @@ use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_domain::retry_identity::{RetryIdentity, same_slot};
-use rtdb_value::key_id::KeyId;
+use rtdb_storage_encoding::key_id::KeyId;
 
 use rtdb_typed_model::judge::judge_step::ReceiptStep;
 
@@ -382,7 +382,7 @@ impl TransactState {
                 ReceiptStep::Replay(original) => return Ok(Some(original.into_replay())),
                 ReceiptStep::KeyConflict => Refusal::KeyConflict,
                 ReceiptStep::KeyExpired => Refusal::KeyExpired,
-                ReceiptStep::RetryUnverifiable { position } => Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(position) },
+                ReceiptStep::RetryUnverifiable { position } => Refusal::RetryUnverifiable { position: rtdb_storage_encoding::coord::Version(position) },
             };
             Ok(Some(answer(key, self.head().cut(), Evidence::Unrecorded(refusal))))
         })
@@ -399,7 +399,7 @@ impl TransactState {
     }
 
     /// The physical `Iid` under which `rtdb$receipts` stores `(anchor, namespace, key)` in this head.
-    pub fn anchored_receipt_iid(&self, key: &RetryIdentity, namespace: Option<[u8; 32]>, anchor: Place) -> rtdb_value::id::Iid {
+    pub fn anchored_receipt_iid(&self, key: &RetryIdentity, namespace: Option<[u8; 32]>, anchor: Place) -> rtdb_storage_encoding::id::Iid {
         let table = rtdb_fold_core::temporal::time_map::receipts_table();
         let id = rtdb_fold_core::temporal::time_map::anchored_receipt_id(anchor, namespace, key.as_bytes());
         self.head().snapshot().iids(&table).at(anchor, &id)

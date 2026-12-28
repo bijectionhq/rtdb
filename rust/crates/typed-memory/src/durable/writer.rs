@@ -7,7 +7,7 @@ use bincode::Options as _;
 use {rtdb_frame_evidence::frame_header::DecisionKind, rtdb_history::history_pin::RaisedFloor};
 use rtdb_value::codec::{image, read_image};
 use rtdb_typed_model::{reservation::Order, submit::PreparedSubmission};
-use {rtdb_value::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{table_versions::{VersionExpectation, VersionRefusal}, scope::DecisionScope, lapse::WitnessedLower}};
+use {rtdb_storage_encoding::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, hash::Digest}, rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_domain::{table_versions::{VersionExpectation, VersionRefusal}, scope::DecisionScope, lapse::WitnessedLower}};
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
 use super::{Stamp, invalid, wal::{FinishError, Log, Medium, Stop}};

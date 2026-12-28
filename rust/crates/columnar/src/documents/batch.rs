@@ -440,7 +440,7 @@ impl ArrowDocuments {
         Ok(Some(Self { array: array.clone(), layout, source_bytes: Some(source_bytes) }))
     }
 
-    pub fn patch_parameter(&self, iids: &[rtdb_value::id::Iid], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    pub fn patch_parameter(&self, iids: &[rtdb_storage_encoding::id::Iid], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
         use arrow_schema::Field;
         if !batch_step::presence_len_matches(iids.len(), self.array.len()) {
             return Err(Anomaly::from_code(crate::errors::INVALID_IIDS, "Document and IID counts differ"));

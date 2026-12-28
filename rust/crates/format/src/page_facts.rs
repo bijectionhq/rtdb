@@ -10,7 +10,7 @@
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::join::join;
+use rtdb_storage_encoding::algebra::join::join;
 use rtdb_value::lex_native::compare;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -18,9 +18,9 @@ use vstd::prelude::*;
 use crate::label_slots::Stems;
 #[cfg(verus_keep_ghost)]
 use crate::label_slots::holds;
-use rtdb_value::tag_marks::{Tag, joined, tag_mark};
+use rtdb_storage_encoding::tag_marks::{Tag, joined, tag_mark};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::tag_marks::{mark, unions};
+use rtdb_storage_encoding::tag_marks::{mark, unions};
 use crate::zone_skip::{PageFacts, UnitTag};
 #[cfg(verus_keep_ghost)]
 use crate::zone_skip::{Names, Row, covers_row, describes};

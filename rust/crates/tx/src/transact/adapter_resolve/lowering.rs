@@ -163,7 +163,7 @@ impl Lowering<'_> {
             adapter::Write::Put { table, row } => self.lower_put(batch, table, row),
             adapter::Write::Delete { table, key, valid, units } => self.lower_delete(batch, table, key, valid, units),
             adapter::Write::Erase { table, key, permit, units, versions, ends_visible, expiries } =>
-                erase_posted(batch, table, key, units.iter().map(|unit| rtdb_value::key_id::KeyId::of(unit).0),
+                erase_posted(batch, table, key, units.iter().map(|unit| rtdb_storage_encoding::key_id::KeyId::of(unit).0),
                     versions, expiries, Some(*permit), *ends_visible, self.is_placed(table)),
             adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => Ok(batch),
             adapter::Write::EndExpiries { table, key, expiries } => Ok(self.lower_expiries(batch, table, key, expiries)),
@@ -173,13 +173,13 @@ impl Lowering<'_> {
         }
     }
 
-    fn placement_class(placement: lowering_w35_step::TablePlacement) -> Option<rtdb_value::id::PlacementClass> {
+    fn placement_class(placement: lowering_w35_step::TablePlacement) -> Option<rtdb_storage_encoding::id::PlacementClass> {
         use lowering_w35_step::TablePlacement;
         match placement {
             TablePlacement::Unplaced => None,
-            TablePlacement::Home => Some(rtdb_value::id::PlacementClass::Home),
-            TablePlacement::ByKey => Some(rtdb_value::id::PlacementClass::PartitionBy {
-                column: rtdb_value::id::KEY_PREFIX_COLUMN.into(),
+            TablePlacement::Home => Some(rtdb_storage_encoding::id::PlacementClass::Home),
+            TablePlacement::ByKey => Some(rtdb_storage_encoding::id::PlacementClass::PartitionBy {
+                column: rtdb_storage_encoding::id::KEY_PREFIX_COLUMN.into(),
             }),
         }
     }
@@ -304,7 +304,7 @@ fn row_op(table: &TableName, key: &[u8], edit: RowEdit, is_placed: bool) -> Lowe
         RowEdit::Put { valid, cells } => LoweredOp::Put { table: table.table_ref(), id: entity_id(key), valid, cells },
         RowEdit::Delete { valid, units } => LoweredOp::Delete {
             table: table.table_ref(), id: entity_id(key),
-            locality: rtdb_value::place::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(&place)),
+            locality: rtdb_storage_encoding::row_key::split_key(key).filter(|_| is_placed).map(|(place, _)| entity_id(&place)),
             valid, units,
         },
         RowEdit::Erase { versions, permit_digest, ends_visible } =>
@@ -413,7 +413,7 @@ fn refusal_accounts(writes: &[adapter::Write], parents: &TableName) -> Result<Ac
 }
 
 fn account(key: &[u8], accounts: &Accounts) -> Option<(bound::BoundId, u64, u64)> {
-    let (place, id) = rtdb_value::place::split_key(key)?;
+    let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
     let owner = u64::from_be_bytes(place.try_into().ok()?);
     if !step::legal_owner(owner) { return None; }
     let id = bound::BoundId::try_from(id).ok()?;

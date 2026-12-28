@@ -2,7 +2,7 @@
 
 //! What a seat lends as evidence that it owns the head of its database.
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

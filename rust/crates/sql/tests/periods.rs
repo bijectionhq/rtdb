@@ -10,7 +10,8 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_value::{time::Interval, logical::{LogicalType, TimeUnit}, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value as V};
+use rtdb_storage_encoding::position::{TransactionKey, TxId};
+use rtdb_value::{time::Interval, logical::{LogicalType, TimeUnit}, error::Result, id::TableRef, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {

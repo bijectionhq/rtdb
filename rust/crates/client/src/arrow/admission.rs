@@ -2,7 +2,7 @@
 use bytes::Bytes;
 use rtdb_adapter_api::{v1::tables as wire, evidence::retired_wire::Walked, typed::table_versions::cut_from_wire};
 use rtdb_typed_model::{filter::Keyset, model::{F64, Value}};
-use rtdb_value::coord::{DatabaseId, TimedCut, Version};
+use rtdb_storage_encoding::coord::{DatabaseId, TimedCut, Version};
 
 use super::{refusal::ReadError::{self, Protocol}, request_step::{self, CursorTerm, Scalar, write_term}};
 

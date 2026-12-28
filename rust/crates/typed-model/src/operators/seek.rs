@@ -12,7 +12,7 @@ use crate::{
 pub use crate::ordered_merge::observed::OrderedRun;
 use std::collections::BTreeSet;
 use rtdb_domain::scope::RowAccess;
-use rtdb_value::{index_key::{ordered_bytes, ordered_field, ordered_place, KeyRange, KeySpan, Scalar}, place::row_key};
+use rtdb_storage_encoding::{index_key::{ordered_bytes, ordered_field, ordered_component, KeyRange, KeySpan, Scalar}, row_key::row_key};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -28,7 +28,7 @@ mod window;
 pub fn place_rows(place: &[u8]) -> KeyRange { prefixed(row_key(place, &[])) }
 
 /// The keys of an index led by the ordered form of `place`.
-pub fn place_entries(place: &[u8]) -> KeyRange { prefixed(ordered_place(place)) }
+pub fn place_entries(place: &[u8]) -> KeyRange { prefixed(ordered_component(place)) }
 
 /// A scope on the place label can read ordered sections over an exact, fully admitted place selection.
 pub fn ordered_rows_admitted(predicate: &crate::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
@@ -1272,13 +1272,13 @@ mod tests {
             ordered_bytes(&[id], &mut bytes);
             bytes
         };
-        let suffix = &key(2, 3, 7)[ordered_place(place).len()..];
+        let suffix = &key(2, 3, 7)[ordered_component(place).len()..];
         for descending in [false, true] {
             let order = [field.clone(), rank.clone(), Column::Id].map(|column| OrderKey { column, descending });
             let mut plan = ordered_page(&parts_table(), &predicate, &order, None).unwrap();
             let runs = plan.ranges(place).collect::<Vec<_>>();
             assert_eq!(runs.len(), 3);
-            assert!(runs.iter().all(|run| run.suffix_start == ordered_place(place).len()));
+            assert!(runs.iter().all(|run| run.suffix_start == ordered_component(place).len()));
             let observed = observed(&runs, descending, Some((suffix, place.as_slice())));
             plan.after_candidate(suffix.to_vec(), place.to_vec());
             let remaining = plan.ranges(place).collect::<Vec<_>>();

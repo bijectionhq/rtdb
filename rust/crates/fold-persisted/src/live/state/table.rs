@@ -625,12 +625,12 @@ impl LiveTable {
         Ok(false)
     }
 
-    pub fn block_metadata(&self, seed: rtdb_value::id::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
+    pub fn block_metadata(&self, seed: rtdb_storage_encoding::id::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
         self.block_metadata_with_sketches(None, seed)
     }
 
     /// `seed` begins a fold; an extended `previous` keeps the seed it was begun with.
-    pub fn block_metadata_with_sketches(&self, previous: Option<(&rtdb_format::hll::EventSketches, u32)>, seed: rtdb_value::id::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
+    pub fn block_metadata_with_sketches(&self, previous: Option<(&rtdb_format::hll::EventSketches, u32)>, seed: rtdb_storage_encoding::id::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
         let (hlls, reservation) = if let Some((_, first)) = self.relation.first() {
             let budget = first.arrow_reservation().budget();
             let budget = budget.snapshot_budget().unwrap_or(budget);

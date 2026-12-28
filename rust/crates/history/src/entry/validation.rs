@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::placement::Entry;
-use rtdb_value::schema::Framed;
+use rtdb_storage_encoding::schema::Framed;
 use std::collections::BTreeSet;
 #[cfg(verus_keep_ghost)]
 use super::placement::{admitted, lookup};

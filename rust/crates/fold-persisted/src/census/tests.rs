@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_value::place::row_key;
+use rtdb_storage_encoding::row_key::row_key;
 use rtdb_value::{time::Interval, timestamp::Timestamp};
 
 use super::*;
@@ -194,7 +194,8 @@ fn census_valid_time_and_erase_transitions_match_a_recount_of_committed_history(
 fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_cut() -> Result<()> {
     use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_format::event::{StoredEvent, StoredOperation};
-    use rtdb_value::{id::{EntityId, Iid, TableRef}, position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{id::Iid, position::TxId, time::EventPosition};
+    use rtdb_value::id::{EntityId, TableRef};
 
     let table = TableRef::new("public", "docs");
     let keys = rtdb_keys::memory::lineage_keys();
@@ -257,7 +258,8 @@ fn census_native_secondary_index_bytes_measure_ordered_compound_ranked_and_reind
     use crate::meta::{BranchTable, IndexDefinition};
     use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
     use rtdb_format::event::{StoredEvent, StoredOperation};
-    use rtdb_value::{id::{EntityId, TableRef}, position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+    use rtdb_value::id::{EntityId, TableRef};
 
     let table = TableRef::new("public", "docs");
     let keys = rtdb_keys::memory::lineage_keys();

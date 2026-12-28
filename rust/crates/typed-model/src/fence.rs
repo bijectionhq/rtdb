@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::sync::Arc;
 
-use rtdb_value::{
+use rtdb_storage_encoding::{
     coord::{DatabaseId, Version},
     hash::Digest,
 };

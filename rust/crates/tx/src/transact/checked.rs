@@ -22,7 +22,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_typed_model::{client_write::posts_units, model::TableName};
-use rtdb_value::{coord::{Cut as Basis, DatabaseId}, error::{Anomaly, FaultKind, Kind, Result}};
+use rtdb_storage_encoding::coord::{Cut as Basis, DatabaseId};
+use rtdb_value::error::{Anomaly, FaultKind, Kind, Result};
 
 use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::Piece, held::Records, record_shape};
 use crate::{errors::{EVIDENCE_NOT_READ, invalid_record}, record_effect::Effect};
@@ -88,7 +89,7 @@ fn units_are_posted(effects: &[Effect]) -> Result<()> {
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
     let is_posted = |effect: &Effect| match effect {
         Effect::Put { table, cells, .. } => posting::put_units(
-            rtdb_value::key_id::attached(cells.get(rtdb_typed_model::model::UNITS), |_| ()).map(|listed| listed.len()),
+            rtdb_storage_encoding::key_id::attached(cells.get(rtdb_typed_model::model::UNITS), |_| ()).map(|listed| listed.len()),
             *table == receipts, posts_units(table),
         ),
         Effect::Delete { table, units, .. } | Effect::DeletePlaced { table, units, .. } =>
@@ -177,7 +178,7 @@ fn check_text_updates(before: &HeadState, tx: &ResolvedTransact) -> Result<()> {
     let receipt = &tx.receipt;
     if let Some(updates) = tx.text_writes() {
         use rtdb_fold_persisted::sections::TextWriteUpdates;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         if !record_shape::text_section_allowed(
             updates.cut() == receipt.timed_cut(),
@@ -194,7 +195,7 @@ fn check_text_erase(before: &HeadState, tx: &ResolvedTransact, has_erase: bool) 
     let receipt = &tx.receipt;
     if let Some(evidence) = tx.text_erase() {
         use rtdb_fold_persisted::sections::TextEraseCorrections;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let tables: BTreeSet<_> = tx.effects.iter().filter(|effect| effect.is_erase())
             .filter_map(Effect::written_table).collect();

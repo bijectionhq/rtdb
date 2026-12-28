@@ -42,7 +42,7 @@ pub(super) fn require_extension(root: &DbHead, suffix: Suffix<'_>) -> Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::id::{Iid, PlacementClass};
+    use rtdb_storage_encoding::id::{Iid, PlacementClass};
 
     fn iid(prefix: [u8; 4], fill: u8) -> Iid {
         let mut bytes = [fill; 16];

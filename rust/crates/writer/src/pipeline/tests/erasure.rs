@@ -254,7 +254,7 @@ async fn a_fork_arms_the_erase_job_of_each_issuer_of_its_chain_that_erased_anyth
 
 #[tokio::test(start_paused = true)]
 async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_masking_record() {
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let outcome = Collector::over(&cell.passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "{outcome:?}");

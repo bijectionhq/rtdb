@@ -394,7 +394,7 @@ mod tests {
         secrets.of(database.into_bytes()).lineage_secret().await
     }
 
-    async fn iid(secrets: &KeyHomeLineageSecrets, database: Uuid) -> rtdb_value::id::Iid {
+    async fn iid(secrets: &KeyHomeLineageSecrets, database: Uuid) -> rtdb_storage_encoding::id::Iid {
         LineageKeys::of(&*secrets.of(database.into_bytes())).await.unwrap().table(&TableRef::new("public", "docs")).of(&EntityId::Integer(1))
     }
 
@@ -446,7 +446,7 @@ mod tests {
         write_birth(&store, CHILD, ROOT).await.unwrap();
         let secrets = secrets(Arc::clone(&store)).await;
         secret(&secrets, ROOT).await.unwrap();
-        let state = FenceLeaseState::Opening { sent_through: rtdb_value::coord::Lsn(0) };
+        let state = FenceLeaseState::Opening { sent_through: rtdb_storage_encoding::coord::Lsn(0) };
         let lease = FenceLease { epoch: 1, seq: 1, state };
         lease.write(&store, ROOT, CHILD, None).await.unwrap().unwrap();
 
@@ -455,7 +455,7 @@ mod tests {
         assert!(FenceLease::read(&store, ROOT, CHILD).await.unwrap().is_none());
         lease.write(&store, ROOT, CHILD, None).await.unwrap().unwrap();
 
-        let root = rtdb_value::coord::DatabaseId::from_uuid(ROOT);
+        let root = rtdb_storage_encoding::coord::DatabaseId::from_uuid(ROOT);
         let condemned = CondemnedFamily::decide(root, rtdb_reclaim::FamilyEvidence::FoundedHere).unwrap();
         destroy_last_member(&store, &secrets, condemned).await.unwrap();
         assert!(database_destroyed(&store, &secrets, ROOT).await.unwrap());

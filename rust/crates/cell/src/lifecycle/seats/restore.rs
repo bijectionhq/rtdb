@@ -3,7 +3,8 @@
 use super::*;
 use crate::lifecycle::desk::HeadView;
 use rtdb_effects::plan::{drive, lent};
-use rtdb_value::{counter::next_u64, error::OutcomeEffect};
+use rtdb_storage_encoding::counter::next_u64;
+use rtdb_value::error::OutcomeEffect;
 use std::convert::Infallible;
 
 mod answer_run;
@@ -342,7 +343,7 @@ impl Seats {
         rtdb_log::checked_head(&log, &observed.head.value)?;
         Ok(HeadView {
             version: observed.head.version.0,
-            position: rtdb_value::coord::Lsn(observed.head.value.recorded().0),
+            position: rtdb_storage_encoding::coord::Lsn(observed.head.value.recorded().0),
             time_micros: observed.cut.time_micros,
             writer_epoch: observed.writer_epoch.0,
             standing: Standing::read_live(&log, &observed.head).await?,
@@ -379,7 +380,7 @@ impl Seats {
         };
         RestoreReceipt {
             predecessor: scope.clone(), successor: scope, restored: None,
-            marker_home_lsn: Some(rtdb_value::coord::Lsn(recorded.at)),
+            marker_home_lsn: Some(rtdb_storage_encoding::coord::Lsn(recorded.at)),
         }
     }
 
@@ -532,7 +533,7 @@ fn rewound_receipt(recorded: rtdb_writer::RecordedRestore) -> Result<RestoreRece
                 at: Version(restore.at),
                 cap_time_micros: scope.cut_time_micros,
             },
-            source_through: rtdb_value::coord::Lsn(restore.through),
+            source_through: rtdb_storage_encoding::coord::Lsn(restore.through),
             source_root: restore.root,
             proof,
             marker: recorded.marker,

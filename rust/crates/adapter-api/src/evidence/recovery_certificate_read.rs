@@ -7,10 +7,8 @@ use rtdb_crypto::cbor::{Reader, Writer};
 use rtdb_crypto::{SignatureAlgorithm, signed::{Signable, Signed, SigningDomain}};
 use rtdb_recovery_proof::{CertificateReadReport, HeadIdentity};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_value::{
-    coord::DatabaseId,
-    error::{Anomaly, IncorrectKind, Kind, Result},
-};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use rtdb_domain::{
     names::{CellName, PoolName},
 };

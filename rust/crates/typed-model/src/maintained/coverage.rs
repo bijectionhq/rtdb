@@ -3,7 +3,7 @@
 //! never construct a complete delta from a wake or a partial group.
 
 use std::collections::BTreeMap;
-use rtdb_value::keyed::SharedMap;
+use rtdb_storage_encoding::keyed::SharedMap;
 
 use super::counts::{CountPatch, count_patch, install_patch};
 

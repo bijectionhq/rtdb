@@ -22,6 +22,7 @@ verus = [
     "rtdb-log/verus",
     "rtdb-reclaim/verus",
     "rtdb-tx/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -41,6 +42,7 @@ rtdb-observe.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-tx.workspace = true
 rtdb-unit-store.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 uuid.workspace = true
 

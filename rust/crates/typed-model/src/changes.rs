@@ -3,7 +3,8 @@
 use rtdb_value::error::public;
 use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Bound, sync::Arc};
 
-use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
+use rtdb_value::timestamp::Timestamp;
 
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_index::derive::{Edit, Timeline};
@@ -235,7 +236,7 @@ pub fn range_completeness(
     let complete = cursor_order::complete_through(through.0, partial).map(Version);
     selection.partition_in.iter().filter_map(move |place| {
         let complete_through = complete?;
-        let (start, end) = rtdb_value::place::place_key_range(place)?;
+        let (start, end) = rtdb_storage_encoding::row_key::row_prefix_range(place)?;
         Some(RangeCompleteness { start, end, complete_through })
     })
 }
@@ -363,7 +364,7 @@ pub fn series_event_bytes(edit: &crate::instant::Edit) -> usize {
 
 /// A put retracts the previous sample and then appends. Closing the appended
 /// sample removes only its image. The original point and ordinal still apply.
-pub fn purge_series_event(edit: &mut crate::instant::Edit, closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool) {
+pub fn purge_series_event(edit: &mut crate::instant::Edit, closed: impl Fn(&rtdb_storage_encoding::key_id::KeyId) -> bool) {
     if let crate::instant::Op::Put(sample) = &edit.op && sample.is_erased(closed) { edit.forget_key(); }
 }
 
@@ -455,7 +456,7 @@ impl<Image> RowChange<Image> {
     pub fn coalescing_key(&mut self) -> Option<Vec<u8>> {
         self.before.clear();
         changes_step::coalescing_key_applicable(self.action.tag())
-            .then(|| rtdb_value::place::row_key(&self.place, &self.id))
+            .then(|| rtdb_storage_encoding::row_key::row_key(&self.place, &self.id))
     }
 
     fn matching_erased_address(mut self, visible: bool) -> MatchingPrecheck<Image> {

@@ -12,7 +12,7 @@ use std::{borrow::{Borrow, Cow}, cmp::Ordering, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::place::row_key;
+use rtdb_storage_encoding::row_key::row_key;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::truth::Relation;
 
@@ -425,7 +425,7 @@ impl<'a> From<&'a MembershipSelector> for MembershipSelectorRef<'a> {
 }
 
 impl MembershipSelectorRef<'_> {
-    pub fn key_range(self, place: &[u8]) -> rtdb_value::error::Result<rtdb_value::index_key::KeyRange> {
+    pub fn key_range(self, place: &[u8]) -> rtdb_value::error::Result<rtdb_storage_encoding::index_key::KeyRange> {
         use rtdb_value::error::Anomaly;
         let invalid = |detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail);
         let prefix = |tuple: &[Value]| crate::seek::ordered_prefix(place, tuple)
@@ -879,7 +879,7 @@ impl ErasedAddresses<'_> {
     /// it is admitted wherever the predicate does not pin keys (N13): an `Unchanged` guard then sees the erase, as
     /// `inherited_erase_touches` treats such a key, rather than reading the selection as unchanged.
     pub fn admits(&self, key: &[u8], valid: &ValidTime) -> bool {
-        let address = rtdb_value::place::split_key(key).map_or(Address::Unreadable, |(place, id)| self.address(&place, id));
+        let address = rtdb_storage_encoding::row_key::split_key(key).map_or(Address::Unreadable, |(place, id)| self.address(&place, id));
         let keyed = filter_step::erased_address_keyed(matches!(self.pinned, Pinned::Any), self.predicate.closed_places().is_some());
         may_hold(self.predicate.valid.admits(valid), address, keyed)
     }
@@ -1024,7 +1024,7 @@ mod tests {
             filter: Some(n(Compare::Ge, 2)),
         };
         let malformed = [0xff, 0xff, b'p'];
-        assert!(rtdb_value::place::split_key(&malformed).is_none());
+        assert!(rtdb_storage_encoding::row_key::split_key(&malformed).is_none());
         assert!(predicate.erased_addresses().admits(&malformed, &ValidTime::ALWAYS), "an unparsable key is never evidence of no change");
         assert!(!predicate.erased_addresses().admits(&row_key(b"q", b"a"), &ValidTime::ALWAYS), "another place");
         predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"a".to_vec()) });
@@ -1320,7 +1320,7 @@ mod witness_tests {
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
     use crate::summary_witness::SummaryWitness;
-    use {rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
+    use {rtdb_storage_encoding::coord::{Cut, TimedCut}, rtdb_value::timestamp::Timestamp, rtdb_domain::scope::ScopeFilter};
 
     #[test]
     fn only_a_condition_on_the_whole_answer_moves_the_expiry_instant() {

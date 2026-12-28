@@ -9,8 +9,8 @@ use rtdb_adapter_api::typed::rows::SubmitBatch;
 use rtdb_auth::{Right, RightSet, WritePath, WriteUse};
 use rtdb_tx_contract::premises::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
-use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
-use rtdb_value::reach::limit_of;
+use rtdb_storage_encoding::coord::{DatabaseId, LogId, SpeculativeGeneration};
+use rtdb_storage_encoding::reach::limit_of;
 use rtdb_wire::told::{field::present};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -123,12 +123,12 @@ pub fn receipt_submit(
     database: DatabaseId,
     receipt: &rtdb_typed_model::submit::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
-    use rtdb_value::coord::LogCut;
+    use rtdb_storage_encoding::coord::LogCut;
 
     let unavailable = || proto::Reason::Unavailable(proto::Empty {});
     let evidence = native_step::receipt(database.0, receipt.basis.database_id(), receipt.adapter.as_ref())
         .ok_or_else(unavailable)?;
-    let db_log = rtdb_value::coord::LogId::of(database);
+    let db_log = rtdb_storage_encoding::coord::LogId::of(database);
     let applied = tx::Head {
         cut: LogCut {
             log: db_log,
@@ -211,7 +211,7 @@ pub struct SubmitOrder {
     /// The versions a fresh decision requires.
     pub versions: Option<rtdb_domain::table_versions::VersionExpectation>,
     /// The digest the decision's signed commitment binds.
-    pub request: rtdb_value::hash::Digest,
+    pub request: rtdb_storage_encoding::hash::Digest,
 }
 
 impl DecodedSubmit {
@@ -371,7 +371,7 @@ fn commit_assignment(term: &proto::CommitTerm) -> Result<native_step::Assignment
         Term::CommitPosition(_) => None,
     };
     let column = term.column.as_str();
-    let target = native_step::commit_target(column == VALID_FROM, column == VALID_TO, column == EXPIRES, rtdb_value::id::reserved_column(&column));
+    let target = native_step::commit_target(column == VALID_FROM, column == VALID_TO, column == EXPIRES, rtdb_storage_encoding::id::reserved_column(&column));
     Ok(native_step::assignment(target, plus))
 }
 
@@ -531,7 +531,7 @@ mod tests {
 
     #[test]
     fn a_validated_receipt_binds_both_the_database_and_the_log() {
-        use rtdb_value::coord::{Cut, LogCut, Version};
+        use rtdb_storage_encoding::coord::{Cut, LogCut, Version};
         let database = DatabaseId([1; 16]);
         let other = DatabaseId([2; 16]);
         let receipt = |basis: DatabaseId, log, fences| tx::AdapterReceipt {
@@ -623,7 +623,7 @@ mod tests {
     fn typed_submit_round_trips_atomic_add_and_puts_across_tables() {
         use prost::Message;
         use rtdb_typed_model::{filter::{Predicate, ValidSelect}, model::{TableDef, Value}};
-        use rtdb_value::coord::{LogId, WriterEpoch};
+        use rtdb_storage_encoding::coord::{LogId, WriterEpoch};
 
         let database = DatabaseId([7; 16]);
         let db_log = LogId::of(database);
@@ -741,7 +741,7 @@ mod tests {
         assert_eq!(HistoryWindow::limits(Some(&endless)).unwrap_err().to_string(), "within.end is missing");
 
         let table = proto::Table { schema: "app".into(), name: "rows".into() };
-        let row = proto::RowId { table: Some(table), primary_key: rtdb_value::place::row_key(b"home", b"row").into() };
+        let row = proto::RowId { table: Some(table), primary_key: rtdb_storage_encoding::row_key::row_key(b"home", b"row").into() };
         let bound = |bound| Some(ValidTimeBound { bound });
         let retract = |from, to| lower_retract(&proto::Retract { row: Some(row.clone()), from, to, scope_keys: Vec::new() });
         let open = || bound(Some(Bound::Unbounded(proto::Empty {})));

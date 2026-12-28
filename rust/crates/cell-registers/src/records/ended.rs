@@ -303,7 +303,7 @@ mod tests {
         let (cell, db, parent) = (Cell::new("c1"), Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
         let birth = NamedRecord {
             feed_key: b"customer-key".to_vec(),
-            fork_source: Some(ForkSource { parent, cut: rtdb_value::coord::TerminalCut { position: 7, time_micros: None } }),
+            fork_source: Some(ForkSource { parent, cut: rtdb_storage_encoding::coord::TerminalCut { position: 7, time_micros: None } }),
             ..NamedRecord::new("orders", BirthStatement::new([0x5a; 32]).unwrap())
         };
         let at = EndedAt { head_version: 4, position: 9, unreadable_by_micros: Some(70), recorded_at_millis: 80, ..EndedAt::default() };

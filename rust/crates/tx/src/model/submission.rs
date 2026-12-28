@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use {rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}, rtdb_value::{error::Result, id::Place, timestamp::Timestamp}};
+use {rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}, rtdb_storage_encoding::id::Place, rtdb_value::{error::Result, timestamp::Timestamp}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

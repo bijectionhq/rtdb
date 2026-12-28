@@ -10,12 +10,13 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-domain/verus", "rtdb-history/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-domain.workspace = true
 rtdb-history.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 serde.workspace = true
 sha2.workspace = true

@@ -7,9 +7,9 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::index_key::compare_scalars;
+use rtdb_storage_encoding::index_key::compare_scalars;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::{decimal_order::{decimal_order, ten_to}, index_key::field::{Key, key, key_before}, lex, truth::Order};
+use {rtdb_storage_encoding::index_key::{Key, key, key_before}, rtdb_value::{decimal_order::{decimal_order, ten_to}, lex, truth::Order}};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

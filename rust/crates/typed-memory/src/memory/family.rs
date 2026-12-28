@@ -4,7 +4,8 @@
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, time::Duration};
 
 use bincode::Options;
-use rtdb_value::{codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind}, order_time::OrderTime, timestamp::Timestamp};
+use rtdb_storage_encoding::order_time::OrderTime;
+use rtdb_value::{codec::{CanonicalCodec, image}, error::{Anomaly, IncorrectKind, Kind}, timestamp::Timestamp};
 
 use std::sync::{Arc, Mutex, Weak};
 use super::{LocalClock, MemoryDatabase, retention_step};
@@ -297,12 +298,12 @@ impl Clone for Member {
 /// The histories of one family, whose engines share the erase ledger of `owner` and are each given once.
 fn member_histories(
     owner: &MemoryDatabase, group: &[&MemoryDatabase],
-) -> Result<BTreeMap<rtdb_value::coord::DatabaseId, Arc<super::purge::MemberHistory>>, Anomaly> {
+) -> Result<BTreeMap<rtdb_storage_encoding::coord::DatabaseId, Arc<super::purge::MemberHistory>>, Anomaly> {
     let mut histories = BTreeMap::new();
     for db in group {
         let member = db.member.as_ref().ok_or_else(super::snapshot::invalid)?;
         if !Arc::ptr_eq(&db.erasures, &owner.erasures)
-            || histories.insert(rtdb_value::coord::DatabaseId(db.id), member.snapshot_clone()).is_some()
+            || histories.insert(rtdb_storage_encoding::coord::DatabaseId(db.id), member.snapshot_clone()).is_some()
         { return Err(super::snapshot::invalid()); }
     }
     Ok(histories)
@@ -441,7 +442,7 @@ impl<A: FamilyWriters> FamilySet<A> {
     pub fn fork_members<'a>(
         &self, members: impl IntoIterator<Item = &'a MemoryDatabase>,
     ) -> Result<(Self, BTreeMap<Id, MemoryDatabase>), Anomaly> {
-        use rtdb_value::coord::DatabaseId;
+        use rtdb_storage_encoding::coord::DatabaseId;
 
         let mut directory = self.clone();
         let mut copies = BTreeMap::new();
@@ -701,7 +702,7 @@ impl MemoryDatabase {
         &self, id: Id, at: u64, token_key: [u8; 32], family: &mut super::purge::Family,
         now: Option<Timestamp>,
     ) -> Result<Self, Anomaly> {
-        let basis = self.open_retained(rtdb_history::basis::BasisSelector::Exact(rtdb_value::coord::Version(at)))?;
+        let basis = self.open_retained(rtdb_history::basis::BasisSelector::Exact(rtdb_storage_encoding::coord::Version(at)))?;
         let retained = basis.into_coverage();
         let inherited = retained.as_ref().time;
         let stamp = retention_step::child_stamp(inherited.map(|time| time.0), self.state.time.map(|time| time.0))

@@ -92,9 +92,9 @@ pub trait Driver: Send + Sync {
     async fn objects(&self) -> Result<Arc<dyn ObjectStore>>;
 }
 
-const UPLOAD: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-upload/v1\0");
+const UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-upload/v1\0");
 
-const FORK: &[u8] = rtdb_value::format_tag::named(b"rtdb/object-fork/v1\0");
+const FORK: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-fork/v1\0");
 
 #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 pub mod versions;
@@ -115,7 +115,7 @@ pub enum Storage {
     #[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
     Versioned {
         driver: Arc<dyn versions::VersionDriver>,
-        namespace: rtdb_value::position::ObjectNamespace,
+        namespace: rtdb_storage_encoding::position::ObjectNamespace,
     },
 }
 

@@ -18,9 +18,9 @@
 
 use super::quiet;
 use super::visit::{Replayed, Visited};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::join::mark_covers;
+use rtdb_storage_encoding::algebra::join::mark_covers;
 #[cfg(verus_keep_ghost)]
 use super::quiet::moves_to;
 #[cfg(verus_keep_ghost)]

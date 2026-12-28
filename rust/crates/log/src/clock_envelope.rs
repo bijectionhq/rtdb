@@ -9,7 +9,7 @@ use logkeeper_law::ClockBounds;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::clock_bounds::ClockBounds;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::join;
+use rtdb_storage_encoding::algebra::join;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

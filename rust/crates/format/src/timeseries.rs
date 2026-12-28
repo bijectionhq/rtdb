@@ -15,10 +15,8 @@
 use std::io::Cursor;
 
 pub use roaring::RoaringBitmap;
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, Result},
-};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 pub use rtdb_value::packed_bits::PackedBits;
@@ -26,7 +24,7 @@ use crate::packed_cells::PackedCells;
 
 use crate::page_facts::{facts_of_known, flags_of};
 use crate::zone_map::{PageZoneMap, salted_unit_tag, unit_mask};
-use rtdb_value::zone_label::label_mask;
+use rtdb_storage_encoding::zone_label::label_mask;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -1,6 +1,6 @@
 use super::*;
 
-use rtdb_value::id::{Locality, PlacedBy, locality};
+use rtdb_storage_encoding::id::{Locality, PlacedBy, locality};
 use std::borrow::Cow;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

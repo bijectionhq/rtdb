@@ -8,7 +8,7 @@ use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     submit::{EraseUnits, Instant, Mutation, PutRow, Submit, Term},
 };
-use {rtdb_value::{coord::{DatabaseId, LogId}, hash::Digest}, rtdb_domain::{retry_identity::RetryIdentity}};
+use {rtdb_storage_encoding::{coord::{DatabaseId, LogId}, hash::Digest}, rtdb_domain::{retry_identity::RetryIdentity}};
 
 pub const ID: [u8; 16] = [7; 16];
 pub const KEY: [u8; 32] = [9; 32];

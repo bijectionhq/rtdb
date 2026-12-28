@@ -3,8 +3,9 @@ use rtdb_format::event::StoredEvent;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_tx::transact::RecordRoom;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, position::TransactionKey, value::Value};
-use rtdb_value::id::RowIids;
+use rtdb_storage_encoding::{id::Iid, position::TransactionKey};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, value::Value};
+use rtdb_storage_encoding::id::RowIids;
 
 use super::{ResolveContext, check_table, check_writer_table};
 
@@ -28,7 +29,7 @@ impl<'a> TransactionWrites<'a> {
     pub(super) fn tx_key(&self) -> TransactionKey { self.buffer.tx_key() }
 
     /// The iids of `table` in the database this transaction writes.
-    pub(super) fn iids(&self, table: &TableRef) -> rtdb_value::id::TableIids { self.buffer.iids(table) }
+    pub(super) fn iids(&self, table: &TableRef) -> rtdb_storage_encoding::id::TableIids { self.buffer.iids(table) }
 
     /// How `table`'s rows are keyed in the database this transaction writes, under the placement class this
     /// transaction declares for it or its base holds (SHARD-v1 §7).

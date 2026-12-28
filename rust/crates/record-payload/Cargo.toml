@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "rtdb-blob/verus", "rtdb-frame-evidence/verus", "rtdb-keys/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-blob/verus", "rtdb-frame-evidence/verus", "rtdb-keys/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
@@ -19,6 +19,7 @@ rtdb-frame-evidence.workspace = true
 rtdb-keys.workspace = true
 # The page layout alone. A crate below the storage formats links no Parquet codec.
 rtdb-unit-store.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 bytes.workspace = true
 lz4_flex.workspace = true

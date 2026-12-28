@@ -3,12 +3,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_typed_engine::erase::dated_work::{admit, DatedUnitAdmission, OpenedDatedWork, Refusal, RequestIdentity};
-use rtdb_value::{
-    coord::{DatabaseId, TimedCut},
-    error::Result,
-    timestamp::Timestamp,
-    key_id::KeyId,
-};
+use rtdb_storage_encoding::{coord::{DatabaseId, TimedCut}, key_id::KeyId};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{Outcome, Receipt, ResolvedTransact, record_shape};
 use crate::errors::invalid_record;

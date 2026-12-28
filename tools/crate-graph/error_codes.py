@@ -71,7 +71,7 @@ VOCABULARY = {
         'the refusals of the decision that the writer runs'),
     'rtdb-typed-model': (('rtdb-client-api',),
         'the refusals of a typed request'),
-    'rtdb-value': (('rtdb-columnar', 'rtdb-domain', 'rtdb-index', 'rtdb-ipc', 'rtdb-seal'),
+    'rtdb-value': (('rtdb-columnar', 'rtdb-domain', 'rtdb-index', 'rtdb-ipc', 'rtdb-seal', 'rtdb-storage-encoding'),
         'the values, names and encodings that every crate above holds'),
     'rtdb-writer-index': (('rtdb-writer',),
         'the staging stock whose exhaustion suspends publication'),

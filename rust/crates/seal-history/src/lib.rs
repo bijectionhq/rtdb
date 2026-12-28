@@ -2,7 +2,8 @@
 #![forbid(unsafe_code)]
 
 use logkeeper_contract::{Digest32, Lsn, SegmentId};
-use rtdb_value::{coord::Version, error::Anomaly};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::Anomaly;
 
 pub enum HistoryStart<Seal> {
     After(Seal),

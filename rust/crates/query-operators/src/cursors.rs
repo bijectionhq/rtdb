@@ -66,8 +66,8 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
 }
 
 /// An output named _iid can alias an unrelated expression.
-pub(crate) fn projected_bound(input: &dyn BatchCursor, order: ProjectionOrder) -> Option<rtdb_value::order::OrderBound> {
-    use rtdb_value::order::OrderBound;
+pub(crate) fn projected_bound(input: &dyn BatchCursor, order: ProjectionOrder) -> Option<rtdb_storage_encoding::order::OrderBound> {
+    use rtdb_storage_encoding::order::OrderBound;
     let bound = bound_source(order, input)?.remaining()?;
     let (key, iid, direction) = primary_only(bound.key, bound.iid, bound.direction);
     Some(OrderBound { key, iid, direction })
@@ -100,7 +100,7 @@ impl BatchCursor for BatchProject {
         batch.project(&self.positions, &self.memory).map(Some)
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
+    fn remaining(&self) -> Option<rtdb_storage_encoding::order::OrderBound> {
         projected_bound(self.input.as_ref(), self.order)
     }
 }
@@ -108,7 +108,8 @@ impl BatchCursor for BatchProject {
 #[cfg(test)]
 mod remaining_tests {
     use super::*;
-    use rtdb_value::order::{Direction, OrderBound, OrderKey};
+    use rtdb_storage_encoding::order::OrderBound;
+    use rtdb_value::order::{Direction, OrderKey};
 
     struct BoundedInput(Option<OrderBound>);
 
@@ -134,7 +135,7 @@ mod remaining_tests {
 
     #[test]
     fn batch_project_forwards_remaining_only_when_order_key_survives() {
-        let bound = OrderBound::new(OrderKey::Int(42), Some(rtdb_value::id::Iid([5; 16])), Direction::ASC_NULLS_LAST);
+        let bound = OrderBound::new(OrderKey::Int(42), Some(rtdb_storage_encoding::id::Iid([5; 16])), Direction::ASC_NULLS_LAST);
         let memory = MemoryBudget::new(1 << 16);
         let dropped = BatchProject::new(Box::new(BoundedInput(Some(bound.clone()))), vec![0], Arc::clone(&memory));
         assert_eq!(dropped.remaining(), None);

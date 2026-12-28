@@ -6,7 +6,7 @@ use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
 use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 use rtdb_unit_store::lineage;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 use uuid::Uuid;
 
@@ -80,7 +80,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     use rtdb_cell_records::records::ControlFamily;
     use rtdb_cell_registers::records::{TerminalSealEvidenceRecord};
     use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, fixture_decisions};
-    use rtdb_value::coord::TerminalCut;
+    use rtdb_storage_encoding::coord::TerminalCut;
 
     let registers = DueStore::in_memory();
     let records = registers.control_records();
@@ -94,7 +94,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     let cut = TerminalCut { position: 5, time_micros: None };
     let decision = TerminalDecision::successor(successor, cut, [4; 32]);
     let evidence = TerminalSealEvidenceRecord {
-        database: db, successor: successor.0, cut_version: rtdb_value::coord::Version(cut.position), cut_time_micros: cut.time_micros,
+        database: db, successor: successor.0, cut_version: rtdb_storage_encoding::coord::Version(cut.position), cut_time_micros: cut.time_micros,
         capture_digest: [4; 32], sealed_batch: None,
         retain_for: 0, retain_until_micros: None,
     };

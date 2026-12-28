@@ -6,12 +6,8 @@ mod lineage_mask_step;
 mod lineage_mask_w50_step;
 
 use prost::Message;
-use rtdb_value::{
-    coord::{DatabaseId, Version},
-    error::{Anomaly, Result},
-    record_reader::RecordReader,
-    schema::{Schema, SchemaId},
-};
+use rtdb_storage_encoding::{coord::{DatabaseId, Version}, record_reader::RecordReader, schema::{Schema, SchemaId}};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     proto,
@@ -135,7 +131,7 @@ fn erase_mark(mark: Mark) -> rtdb_fold_core::erasure::EraseMark {
 }
 
 fn masked_subject_to_proto(
-    ((issuer_slot, table, iid), marks): (&(u32, rtdb_value::id::TableRef, rtdb_value::id::Iid), &InheritedEraseMarks),
+    ((issuer_slot, table, iid), marks): (&(u32, rtdb_value::id::TableRef, rtdb_storage_encoding::id::Iid), &InheritedEraseMarks),
 ) -> proto::MaskedSubjectEntry {
     fields::masked_subject_message(SubjectRow {
         issuer_slot: *issuer_slot,
@@ -147,7 +143,7 @@ fn masked_subject_to_proto(
 
 fn masked_subject_of_proto(
     subject: proto::MaskedSubjectEntry,
-) -> Result<((u32, rtdb_value::id::TableRef, rtdb_value::id::Iid), InheritedEraseMarks)> {
+) -> Result<((u32, rtdb_value::id::TableRef, rtdb_storage_encoding::id::Iid), InheritedEraseMarks)> {
     let missing = || invalid("A lineage mask subject requires its issuer slot, table, row and marks");
     let SubjectFields { issuer_slot, schema, table, row, through, exact, exact_count } = fields::masked_subject(subject);
     let exact = listed(exact_count, exact, "exact")?;
@@ -161,7 +157,7 @@ fn masked_subject_of_proto(
     let table = rtdb_value::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?);
     let row = row.as_deref().and_then(lineage_mask_step::identifier).ok_or_else(missing)?;
     let issuer_slot = issuer_slot.ok_or_else(missing)?;
-    Ok(((issuer_slot, table, rtdb_value::id::Iid(row)), InheritedEraseMarks { through, exact }))
+    Ok(((issuer_slot, table, rtdb_storage_encoding::id::Iid(row)), InheritedEraseMarks { through, exact }))
 }
 
 const MISSING_ROW_EVIDENCE: &str = "A lineage mask row requires every field of its evidence";
@@ -199,7 +195,7 @@ fn masked_groups(stored: Vec<proto::MaskedGroupEntry>, projections: &[[u8; 32]],
         if !lineage_mask_w50_step::accept_group(
             projections.contains(&projection),
             groups.iter().any(|held| held.projection == projection),
-            rtdb_value::index_key::split_ordered_place(group.key()).is_some_and(|(at, _)| at == place),
+            rtdb_storage_encoding::index_key::split_ordered_component(group.key()).is_some_and(|(at, _)| at == place),
         ) {
             return Err(invalid("A lineage mask row's group must be one of its projections, once, at its place"));
         }
@@ -221,15 +217,15 @@ mod tests {
                 row: [3; 16], version: rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(90), version: 8, ordinal: 1 }, deadline: Some(500), projections: vec![[7; 32], [8; 32]],
                 groups: vec![MaskedGroup {
                     projection: [8; 32], expiry_folded: true,
-                    group: rtdb_index::kept_total::KeptGroup::new(rtdb_value::index_key::ordered_place(b"eu"), vec![i128::MIN, 5]).unwrap(),
+                    group: rtdb_index::kept_total::KeptGroup::new(rtdb_storage_encoding::index_key::ordered_component(b"eu"), vec![i128::MIN, 5]).unwrap(),
                 }],
             }],
             subjects: MaskedTextSubjects::from([
-                ((0, rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::id::Iid([3; 16])), InheritedEraseMarks {
+                ((0, rtdb_value::id::TableRef::new("app", "rows"), rtdb_storage_encoding::id::Iid([3; 16])), InheritedEraseMarks {
                     through: Some(rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(80), version: 0, ordinal: 2 }),
                     exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(95), version: 0, ordinal: 4 }]),
                 }),
-                ((1, rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::id::Iid([3; 16])), InheritedEraseMarks {
+                ((1, rtdb_value::id::TableRef::new("app", "rows"), rtdb_storage_encoding::id::Iid([3; 16])), InheritedEraseMarks {
                     through: None,
                     exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(96), version: 0, ordinal: 1 }]),
                 }),
@@ -279,7 +275,7 @@ mod tests {
             LineageMask::try_decode(&frame.encode_to_vec())
         };
         assert!(regroup(&|group| group.projection = Some(vec![9; 32])).is_err(), "a group of no projection of the row");
-        assert!(regroup(&|group| group.ordered_group = Some(rtdb_value::index_key::ordered_place(b"us"))).is_err(), "a group at another place");
+        assert!(regroup(&|group| group.ordered_group = Some(rtdb_storage_encoding::index_key::ordered_component(b"us"))).is_err(), "a group at another place");
         assert!(regroup(&|group| { group.sums_i128[0].pop(); }).is_err(), "a coefficient of another width");
         let mut doubled = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
         let duplicate = doubled.rows[0].groups[0].clone();

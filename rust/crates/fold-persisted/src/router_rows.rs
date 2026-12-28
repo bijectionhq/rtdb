@@ -12,8 +12,12 @@ use rtdb_index::generation::{
 use rtdb_index::router::{CommittedRouter, RouterCalibration, RouterModel, invalid_record};
 use rtdb_index::section::SectionKey;
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_storage_encoding::{coord::{TimedCut, Version}, id::Iid, stretch::Stretch};
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::Result, id::{EntityId, Iid, TableRef}, ordered::StructFields, stretch::Stretch, timestamp::Timestamp,
+    error::Result,
+    id::{EntityId, TableRef},
+    ordered::StructFields,
+    timestamp::Timestamp,
     value::Value,
 };
 
@@ -33,7 +37,7 @@ pub fn router_key(id: &RouterGenerationId) -> Result<String> {
 pub fn generation_bounds(table: &TableRef) -> Result<(Vec<u8>, Vec<u8>)> {
     let table = serde_json::to_string(table).map_err(|_| invalid_record())?;
     let prefix = format!(r#"{{"scope":{{"table":{table},"#).into_bytes();
-    Ok(rtdb_value::index_key::prefix_range(prefix))
+    Ok(rtdb_storage_encoding::index_key::prefix_range(prefix))
 }
 
 /// The phase of a generation, and the version that its lifecycle row states.

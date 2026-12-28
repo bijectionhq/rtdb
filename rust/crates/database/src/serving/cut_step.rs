@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_read_at_a_position_answers_there_and_nowhere_else() {
-        let certified = ReplicaRead::from_read_index(rtdb_value::coord::Cut::new([1; 16], 7));
+        let certified = ReplicaRead::from_read_index(rtdb_storage_encoding::coord::Cut::new([1; 16], 7));
         assert_eq!(TypedCut::of_replica(certified, ()), TypedCut::CertifiedApplied(7, ()));
         for exact in [TypedCut::Exact(7), TypedCut::ExactApplied(7, ()), TypedCut::CertifiedApplied(7, ())] {
             assert_eq!(exact.exact(), Some(7));

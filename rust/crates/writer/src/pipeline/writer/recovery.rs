@@ -89,7 +89,7 @@ pub(in crate::pipeline) fn opened_from(
 /// it starts right after what Logkeeper's fence returned. The seat's segment is read before the round, so a roll in between
 /// only leaves an earlier end to check against.
 pub(in crate::pipeline) async fn claim_head(
-    log: &rtdb_log::segment_log::SegmentLog, epoch: rtdb_value::coord::WriterEpoch,
+    log: &rtdb_log::segment_log::SegmentLog, epoch: rtdb_storage_encoding::coord::WriterEpoch,
 ) -> Result<Option<cursor::Claim>> {
     let fenced = step::sealed_end(log.seat().ok_or_else(no_writer)?.stand().segment.genesis.base.0);
     let held = log.fresh_head().await.and_then(|head| head.held()).map_err(super::super::segment_log_error)?;
@@ -857,7 +857,7 @@ mod tests {
         let mut control = db.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let section = rtdb_fold_persisted::sections::HistoryWindow { micros: window.as_micros() as u64 };
         control.entry.sections = rtdb_history::Entry::new(vec![
-            rtdb_value::schema::Framed::encode(&section).unwrap(),
+            rtdb_storage_encoding::schema::Framed::encode(&section).unwrap(),
         ]).unwrap();
         let head = control.at;
         let version = control.version;

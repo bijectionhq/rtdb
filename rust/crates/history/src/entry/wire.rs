@@ -4,7 +4,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{schema::{Framed, SchemaId}, submessage};
+use rtdb_storage_encoding::schema::{Framed, SchemaId};
+use rtdb_value::submessage;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 

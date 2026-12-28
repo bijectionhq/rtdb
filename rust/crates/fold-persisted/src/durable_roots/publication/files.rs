@@ -20,10 +20,11 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{PublishRecord, UnitSet, proto::publication, put_unit_set, sealed_under};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_history::Entry;
-use rtdb_value::page_layout::FIXED;
+use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_scratch::ScratchFile;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, object::{ObjectName, PhysicalObjectName, published_object_key}};
+use rtdb_storage_encoding::object::{ObjectName, PhysicalObjectName, published_object_key};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::stored::{Claim, Name, Stored, all_stored, names_agree, stored};
 use crate::sections::CatalogPublish;
@@ -146,7 +147,7 @@ mod tests {
     use super::*;
 
     use rtdb_catalog::publish::Publication;
-    use rtdb_value::{coord::{Lsn, Version}, object::ObjectRef};
+    use rtdb_storage_encoding::{coord::{Lsn, Version}, object::ObjectRef};
     use uuid::Uuid;
 
     fn physical(sequence: u64) -> PhysicalObjectName {

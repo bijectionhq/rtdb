@@ -481,7 +481,7 @@ pub fn decode_view(wire: &wire::CellRecoveryView) -> Result<CellRecoveryView> {
                         width_micros: nonzero(live.width_micros)?,
                         window_micros: nonzero(live.window_micros)?,
                     },
-                    restorable_floor: rtdb_value::coord::Version(live.restorable_floor.ok_or_else(invalid)?),
+                    restorable_floor: rtdb_storage_encoding::coord::Version(live.restorable_floor.ok_or_else(invalid)?),
                 })
             })
             .collect::<Result<_>>()?,
@@ -645,7 +645,7 @@ pub(crate) mod tests {
                     width_micros: NonZeroU64::new(10).unwrap(),
                     window_micros: NonZeroU64::new(30).unwrap(),
                 },
-                restorable_floor: rtdb_value::coord::Version(2),
+                restorable_floor: rtdb_storage_encoding::coord::Version(2),
             })
             .collect();
         let view = CellRecoveryView {
@@ -804,9 +804,9 @@ pub(crate) mod tests {
             assert_eq!(cut.database(database).unwrap_err().code.public_code(), kind);
             assert_eq!(cut.database(first).unwrap().covered_version, 11, "one database takes no cut from another");
         };
-        view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(13);
+        view.live_buckets[1].restorable_floor = rtdb_storage_encoding::coord::Version(13);
         refused(&view, public::CUT_RETIRED.code());
-        view.live_buckets[1].restorable_floor = rtdb_value::coord::Version(12);
+        view.live_buckets[1].restorable_floor = rtdb_storage_encoding::coord::Version(12);
         view.now = Timestamp(40);
         assert!(verify_cell_cut(&decoded, "source", &view).is_err());
         view.now = Timestamp(39);

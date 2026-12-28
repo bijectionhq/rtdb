@@ -4,7 +4,7 @@
 //! under the stream map. `publish_rule` judges a whole publication. The steps in `publish_step` decide over bare numbers, and
 //! nothing outside this crate reaches them, so a log position gets there only by an explicit conversion at the caller.
 
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 use crate::publish_step;
 

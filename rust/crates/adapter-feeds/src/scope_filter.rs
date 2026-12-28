@@ -7,8 +7,8 @@ use {
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
-    rtdb_domain::scope::{ScopeGrant, ScopeFilter}, rtdb_value::{error::{ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
-    rtdb_value::coord::TimedCut as Cut,
+    rtdb_domain::scope::{ScopeGrant, ScopeFilter}, rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp},
+    rtdb_storage_encoding::coord::TimedCut as Cut,
 };
 
 use std::sync::Arc;
@@ -207,7 +207,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use rtdb_format::event::StoredOperation;
-    use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, value::Value};
+    use rtdb_storage_encoding::id::Iid;
+    use rtdb_value::{time::Interval, ordered::StructFields, value::Value};
 
     use super::*;
 

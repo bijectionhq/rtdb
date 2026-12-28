@@ -6,7 +6,7 @@ use rtdb_adapter_api::{evidence::retired_wire::CheckedReplyCodec, maintenance::v
 use rtdb_cell::{agent::Agent, control::ControlPlane, peer::{self, ExtensionProtocol, MAINTENANCE_ALPN}};
 use rtdb_identity::{Certified, PoolAddress, network_caps::CellChannel};
 use rtdb_trust::operator::Permit;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 use tonic::{Request, Response, Status, body::Body, metadata::{Ascii, MetadataValue}, server::NamedService};
 use crate::protocol::{decode::data::checked_codec, requirement::require_known_features, status::{WriteStatus, forbidden_status, unsupported_status}};
 use super::root_admin::{Connection, channel};

@@ -9,10 +9,18 @@ use rtdb_index::{section::{IndexRead, SignedEntry}, spatial::{COVERING_GEOMETRY,
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};
 use rtdb_plan::{AccessClaim, BinaryOp, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
 use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, SideIndexPlugin};
+use rtdb_storage_encoding::{
+    id::Iid,
+    index_key::{KeyRange, ordered_component, prefix_range, skip_ordered_field, split_ordered_component_cow, split_wide_field, successor},
+};
 use rtdb_value::{
-    error::{Anomaly, Result}, id::{Iid, TableRef},
-    index_key::{KeyRange, ordered_place, prefix_range, skip_ordered_field, split_instant, split_ordered_place_cow, split_wide_field, successor},
-    numeric, spatial_geometry::SpatialValue, time::TemporalBounds, value::Value,
+    error::{Anomaly, Result},
+    id::TableRef,
+    signed_word::split_instant,
+    numeric,
+    spatial_geometry::SpatialValue,
+    time::TemporalBounds,
+    value::Value,
 };
 
 use crate::common::{
@@ -519,7 +527,7 @@ fn region_cover(region: Location, predicate: Predicate, work: &mut GeometryWork)
 fn spatial_ranges<'cover>(
     place: &[u8], cover: Option<&'cover [rtdb_geometry::KeyRange]>,
 ) -> impl Iterator<Item = KeyRange> + use<'cover> {
-    let prefix = ordered_place(place);
+    let prefix = ordered_component(place);
     let whole = cover.is_none().then(|| prefix_range(prefix.clone()));
     let residual = cover.is_some().then(|| prefix_range([prefix.as_slice(), &[GEOMETRY_RESIDUAL]].concat()));
     cover.into_iter().flatten().map(move |range| {
@@ -537,7 +545,7 @@ fn home_range(cover: Option<&[rtdb_geometry::KeyRange]>) -> KeyRange {
             Some((lo, hi)) => (lo.min(range.0), hi.max(range.1)),
         })
     // The range without a cover holds every other, should there be none to hull.
-    }).unwrap_or_else(|| prefix_range(ordered_place(b"")))
+    }).unwrap_or_else(|| prefix_range(ordered_component(b"")))
 }
 
 fn spatial_entries<'read, 'section>(
@@ -569,7 +577,7 @@ fn check_posting_key(entry: &SignedEntry) -> Result<()> {
         PostingKind::Covering => split_instant(posting).ok_or_else(corrupt_posting)?.1,
         PostingKind::Corrupt => return Err(corrupt_posting()),
     };
-    let (iid, rest) = split_ordered_place_cow(id).ok_or_else(corrupt_posting)?;
+    let (iid, rest) = split_ordered_component_cow(id).ok_or_else(corrupt_posting)?;
     if !spatial_step::posting_id_step(iid.as_ref() == entry.version.iid.as_slice(), rest.len()) { return Err(corrupt_posting()); }
     Ok(())
 }
@@ -673,11 +681,11 @@ mod tests {
     fn spatial_filters_admit_only_the_first_in_scope_hit_and_keep_uncertain_comparisons() {
         use rtdb_format::ordered_index_key::float_order;
         use rtdb_index::{projection::VersionId, section::{Sign, Summary, ValidSlice}};
-        use rtdb_value::index_key::ordered_bytes;
+        use rtdb_storage_encoding::index_key::ordered_bytes;
 
         let version = VersionId { iid: [7; 16], system_from: 10, version: 0, ordinal: 1 };
         let posting = |body: &[u8], atom: AtomRef<'_>| {
-            let mut key = ordered_place(b"");
+            let mut key = ordered_component(b"");
             key.extend_from_slice(body);
             ordered_bytes(&version.iid, &mut key);
             version.encode(&mut key);
@@ -731,9 +739,13 @@ mod tests {
         use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
         use rtdb_index::section::{EraseMask, Section};
         use rtdb_plan::{ColumnId, Field, QualifiedTable, TableBinding};
+        use rtdb_storage_encoding::{id::PlacementClass, position::TxId, time::EventPosition};
         use rtdb_value::{
-            id::PlacementClass, logical::{LogicalType, ScalarType}, ordered::StructFields, position::TxId,
-            spatial_geometry::SpatialValue, time::{EventPosition, Interval}, timestamp::Timestamp,
+            logical::{LogicalType, ScalarType},
+            ordered::StructFields,
+            spatial_geometry::SpatialValue,
+            time::Interval,
+            timestamp::Timestamp,
         };
 
         let declaration = IndexDeclaration {
@@ -993,11 +1005,11 @@ mod tests {
     #[test]
     fn spatial_cover_seeks_only_covered_cells_and_residuals() {
         use rtdb_index::{projection::VersionId, section::{EraseMask, Section, Sign, Summary, ValidSlice}};
-        use rtdb_value::index_key::ordered_bytes;
+        use rtdb_storage_encoding::index_key::ordered_bytes;
 
         let posting = |place: &[u8], iid, cell: Option<i64>| {
             let version = VersionId { iid: [iid; 16], system_from: 10, version: 0, ordinal: 1 };
-            let mut key = ordered_place(place);
+            let mut key = ordered_component(place);
             match cell {
                 Some(cell) => key.extend_from_slice(&covering_key(cell)),
                 None => key.push(GEOMETRY_RESIDUAL),

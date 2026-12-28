@@ -8,12 +8,12 @@
 //! What it reads was acknowledged. So each value that a type of this workspace can hold reads back unchanged: a decoder
 //! builds it with the constructor its author used, never with a parser of text that a person writes.
 
+use rtdb_storage_encoding::{coord::{Cut, DatabaseId, Version}, id::{Iid, PlacementClass}};
 use rtdb_value::{
     calendar::{CalendarDate, CivilDate, DateUnit},
-    coord::{Cut, DatabaseId, Version},
     decimal_text::DecimalValue,
     error::{Anomaly, Result},
-    id::{EntityId, Iid, Keyword, PlacementClass, TableRef},
+    id::{EntityId, Keyword, TableRef},
     list_value::ListValue,
     logical::TimeUnit,
     ordered::StructFields,

@@ -5,7 +5,7 @@ mod router_step;
 
 use prost::Message as _;
 use rtdb_index::{activation_step, generation::{RouterGeneration, RouterGenerationId, RouterGenerationState}};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 
 use rtdb_tx_contract::proto;
 use crate::{
@@ -323,7 +323,7 @@ pub(in crate::transact) fn erased_row_places(view: &View<'_>, effects: &[Effect]
     Ok(rows)
 }
 
-fn collect_places(view: &View<'_>, table: &TableRef, iid: rtdb_value::id::Iid, places: &mut ErasedPlaces) -> Result<()> {
+fn collect_places(view: &View<'_>, table: &TableRef, iid: rtdb_storage_encoding::id::Iid, places: &mut ErasedPlaces) -> Result<()> {
     let shown = view.reads.shown(&db_writer::shown_read(view.meta(), view.head.snapshot(), table, iid))?;
     let class = view.head.snapshot().placement(table);
     let mut found = false;
@@ -428,7 +428,7 @@ fn append_taint(
     Ok(())
 }
 
-type AffectedModel = (EntityId, rtdb_value::id::Iid, Vec<rtdb_fold_core::erasure::EraseMark>);
+type AffectedModel = (EntityId, rtdb_storage_encoding::id::Iid, Vec<rtdb_fold_core::erasure::EraseMark>);
 
 fn affected_model(
     view: &View<'_>, samples: &ErasedSamples<'_>, events: &[rtdb_format::event::StoredEvent],
@@ -453,7 +453,7 @@ fn affected_model(
 /// Checks that `effects` are what [`erase_models`] writes at `at`: each learned model by its versions, after the taint of its
 /// lifecycle row. A follower reads no model, so it cannot tell which units trained one or whether one is missing.
 pub(in crate::transact) fn check_erased_models<'e>(
-    mut effects: impl Iterator<Item = &'e Effect>, at: Version, iid: impl Fn(&EntityId) -> rtdb_value::id::Iid,
+    mut effects: impl Iterator<Item = &'e Effect>, at: Version, iid: impl Fn(&EntityId) -> rtdb_storage_encoding::id::Iid,
 ) -> Result<()> {
     while let Some(lifecycle) = effects.next() {
         let model = effects.next().ok_or_else(invalid_record)?;
@@ -463,7 +463,7 @@ pub(in crate::transact) fn check_erased_models<'e>(
 }
 
 fn check_pair(
-    lifecycle: &Effect, model: &Effect, at: Version, resolve: Option<&dyn Fn(&EntityId) -> rtdb_value::id::Iid>,
+    lifecycle: &Effect, model: &Effect, at: Version, resolve: Option<&dyn Fn(&EntityId) -> rtdb_storage_encoding::id::Iid>,
 ) -> Result<RouterGeneration> {
     let Effect::Put { table, valid, cells } = lifecycle else { return Err(invalid_record()) };
     let Effect::EraseVersions { table: models, id, iid, versions, ends_visible, kept_counts } = model
@@ -499,7 +499,7 @@ fn check_versions(versions: &[rtdb_fold_core::erasure::EraseMark], ends: bool, k
 mod tests {
     use rtdb_fold_core::erasure::EraseMark;
     use rtdb_index::generation::{RouterGenerationId, RouterScope};
-    use rtdb_value::id::Iid;
+    use rtdb_storage_encoding::id::Iid;
 
     use super::*;
 

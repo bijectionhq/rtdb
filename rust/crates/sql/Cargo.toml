@@ -18,6 +18,7 @@ verus = [
     "rtdb-schema-vocab/verus",
     "rtdb-sql-syntax/verus",
     "rtdb-text/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -25,6 +26,7 @@ verus = [
 rtdb-budget.workspace = true
 rtdb-buggify.workspace = true
 rtdb-schema-vocab.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-lang.workspace = true
 rtdb-plan.workspace = true

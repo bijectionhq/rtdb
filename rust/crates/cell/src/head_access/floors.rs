@@ -30,7 +30,7 @@ use rtdb_seal_history::ChainEnd;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_lineage::{Birth, Parent};
 use rtdb_unit_store::lineage;
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 
 use super::*;

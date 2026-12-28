@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 
 use rtdb_typed_model::fence::FenceIssuer;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 use super::*;
 

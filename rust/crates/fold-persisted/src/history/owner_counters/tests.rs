@@ -1,5 +1,5 @@
 use rtdb_typed_model::owner_counter::Key;
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 
 use super::*;
 
@@ -89,7 +89,7 @@ fn folds_a_batch_once_and_preserves_every_amount_at_a_restore_cap() {
 #[test]
 fn a_head_restore_rewinds_counters_to_the_selected_version() -> Result<()> {
     use crate::history::restore::Restore;
-    use rtdb_value::coord::{Cut, TimedCut};
+    use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
     let advance = |head: &DbHead, version, time| {
         head.advance(TimedCut {
@@ -178,7 +178,7 @@ fn pages_past_a_parked_counter_and_refuses_stale_settlement_independently() {
         .unwrap_err();
     assert!(wrong_revision.is(&Kind::Incorrect(IncorrectKind::Invalid)));
     let retirement = settle(b.address.clone(), b.revision, Outcome::Retire);
-    let section = rtdb_value::schema::Framed::encode(&retirement)
+    let section = rtdb_storage_encoding::schema::Framed::encode(&retirement)
         .unwrap();
     counters
         .fold(
@@ -319,8 +319,8 @@ fn a_full_quota_refuses_a_new_counter_of_its_actor_alone() -> Result<()> {
         },
         ..add(0, 1)
     };
-    let head = DbHead::genesis(TENURE.database.0).advance(rtdb_value::coord::TimedCut {
-        basis: rtdb_value::coord::Cut::new(TENURE.database.0, 1),
+    let head = DbHead::genesis(TENURE.database.0).advance(rtdb_storage_encoding::coord::TimedCut {
+        basis: rtdb_storage_encoding::coord::Cut::new(TENURE.database.0, 1),
         system_time: Timestamp(4),
     })?;
     let every = adds((0..MAX_ACTOR_COUNTERS).map(scoped).collect());
@@ -335,8 +335,8 @@ fn a_full_quota_refuses_a_new_counter_of_its_actor_alone() -> Result<()> {
     let page = full.owner_counter_page(TENURE, Version(1), Timestamp(21), Timestamp(30), None);
     let first = &page.counters[0];
     let settled = full
-        .advance(rtdb_value::coord::TimedCut {
-            basis: rtdb_value::coord::Cut::new(TENURE.database.0, 2),
+        .advance(rtdb_storage_encoding::coord::TimedCut {
+            basis: rtdb_storage_encoding::coord::Cut::new(TENURE.database.0, 2),
             system_time: Timestamp(22),
         })?
         .with_owner_counter_edit(&settle(first.address.clone(), first.revision, Outcome::Retire))?;

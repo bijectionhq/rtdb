@@ -6,7 +6,8 @@ use rtdb_typed_model::{
     filter::{Keyset, ValidSelect}, model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime},
     read::AdapterOrigin, submit::Submit,
 };
-use rtdb_value::{coord::{Cut, DatabaseId, Version}, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version};
+use rtdb_value::timestamp::Timestamp;
 
 use super::*;
 use crate::{

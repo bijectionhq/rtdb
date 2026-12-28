@@ -82,7 +82,7 @@ use rtdb_cell_registers::records::{
 use rtdb_cell_registers::standing::{ReceiptKey, SuspensionId};
 use rtdb_cell::databases::catalog_name;
 use rtdb_cell::peer::{self, Verdict, node::NodeHandler, pool_dues::{AskedWindows, PeerPoolDues}};
-use rtdb_value::coord::{DatabaseId, TerminalCut};
+use rtdb_storage_encoding::coord::{DatabaseId, TerminalCut};
 use rtdb_cell::databases::WriterDatabases;
 use rtdb_host::assemble::assemble;
 use rtdb_host::config::NodeConfiguration;
@@ -1342,11 +1342,11 @@ impl Node {
             Some(tagged) => (
                 ReportPosition::sealed(
                     tagged.value.position.head_version,
-                    rtdb_value::coord::Lsn(tagged.value.position.sealed_lsn().unwrap_or_default().0.saturating_add(1)),
+                    rtdb_storage_encoding::coord::Lsn(tagged.value.position.sealed_lsn().unwrap_or_default().0.saturating_add(1)),
                 ),
                 tagged.value.set.clone(),
             ),
-            None => (ReportPosition::sealed(1, rtdb_value::coord::Lsn(1)), DueSet::empty()),
+            None => (ReportPosition::sealed(1, rtdb_storage_encoding::coord::Lsn(1)), DueSet::empty()),
         };
         if !set.entries.contains(&purpose) {
             set.entries.push(purpose);
@@ -1395,7 +1395,7 @@ impl Node {
                 let updated = DueReportRecord {
                     position: ReportPosition::sealed(
                         tagged.value.position.head_version,
-                        rtdb_value::coord::Lsn(tagged.value.position.sealed_lsn().unwrap_or_default().0.saturating_add(1)),
+                        rtdb_storage_encoding::coord::Lsn(tagged.value.position.sealed_lsn().unwrap_or_default().0.saturating_add(1)),
                     ),
                     set: remaining.clone(),
                 };
@@ -1625,7 +1625,7 @@ impl Node {
         });
         let receipt = handle.adapter_submit(handle.adapter_writer().await?.epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
             ops: declaration.into_iter().chain(writes).collect(), within: None,
         }, None, rtdb_domain::scope::DecisionScope::unrestricted()).await?.0;
@@ -1643,7 +1643,7 @@ impl Node {
         let handle = seat.handle();
         let submit = Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(), guards: vec![],
             ops: vec![Mutation::AddOwnerCounter(Add {
                 key: Key { window_end_micros: 1 << 60, scope: b"meter".to_vec() }, close_at_micros: (1 << 60) + 1, amount: 7,
@@ -1688,7 +1688,7 @@ impl Node {
         pass_writes().await;
         let (receipt, _) = writer.adapter_submit(bound.epoch, [7; 32], Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(db_id).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(db_id).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(uuid::Uuid::new_v4().into_bytes()).unwrap(),
             guards: vec![],
             ops: vec![Mutation::Erase(EraseUnits { units: [unit].into(), permit: [8; 32], requested_at: None })],

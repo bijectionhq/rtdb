@@ -35,7 +35,8 @@ use rtdb_fold_core::temporal::time_map::{batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Cut, Leaf, MemoryHashTrie, PageLimit, StoredNode, Summary, TrieConfig, cut_pages, summarize_derived};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{StatsSeed, TableRef}, coord::{DatabaseId, Version}, value::Value},
+    rtdb_storage_encoding::{id::StatsSeed, coord::{DatabaseId, Version}},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -243,7 +244,7 @@ impl Flush<'_> {
                 "A flush of {rows} rows for {database:?} writes {written}, and its file records {recorded:?} for {:?}", store.claims_for(),
             )))?;
         // Planned at the catalog position of the cut's own record, which at one stream is the version `through`.
-        let record = PublishRecord::flush(kept, table_oid, rtdb_value::coord::Lsn(through.0), file)?;
+        let record = PublishRecord::flush(kept, table_oid, rtdb_storage_encoding::coord::Lsn(through.0), file)?;
         Ok((record, objects))
     }
 }
@@ -357,16 +358,16 @@ pub async fn write_l0(
 }
 
 /// Notes the id of each damaged row of the page at `at`.
-fn note_unread(unread: &mut Vec<(usize, rtdb_value::id::Iid)>, at: usize, page: &arrow_array::RecordBatch, damaged: Vec<usize>) -> Result<()> {
+fn note_unread(unread: &mut Vec<(usize, rtdb_storage_encoding::id::Iid)>, at: usize, page: &arrow_array::RecordBatch, damaged: Vec<usize>) -> Result<()> {
     for row in damaged { unread.push((at, rtdb_format::batch::EventBatch::new(page.clone())?.iid(row)?)); }
     Ok(())
 }
 
 /// Tells an operator of the rows of a flushed file whose units cannot be read. Each is given with its page.
-fn tell_unread(table: &TableRef, data: rtdb_value::object::PhysicalObjectName, unread: &[(usize, rtdb_value::id::Iid)]) -> Result<()> {
+fn tell_unread(table: &TableRef, data: rtdb_storage_encoding::object::PhysicalObjectName, unread: &[(usize, rtdb_storage_encoding::id::Iid)]) -> Result<()> {
     if let Some((page, iid)) = unread.first() {
         // The row is stored as it is. A flush that refused it would stop every table of the database, and each erase with it.
-        tracing::error!(target: "rtdb::incident", %table, file = %rtdb_value::object::published_object_key(data.history_name())?,
+        tracing::error!(target: "rtdb::incident", %table, file = %rtdb_storage_encoding::object::published_object_key(data.history_name())?,
             columns = ?rtdb_domain::typed_tables::unit_columns(table), page, %iid, rows = unread.len(), code = rtdb_catalog::errors::INVALID_ROW.name,
             "A flushed file holds rows whose units cannot be read, this one first. Erase each by its id. Until then an erase by unit that searches the file stays open");
     }
@@ -542,11 +543,12 @@ fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
 mod tests {
     use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid};
     use rtdb_format::event::StoredOperation;
-    use rtdb_value::{ordered::StructFields, position::TxId, time::Interval};
+    use rtdb_storage_encoding::position::TxId;
+    use rtdb_value::{ordered::StructFields, time::Interval};
     use rtdb_store::ObjectRead;
     use rtdb_unit_store::unit_name::UnitName;
     use rtdb_blob::key::ObjectKey;
-    use rtdb_value::object::{ObjectName, ObjectRef, PhysicalObjectName, published_object_key};
+    use rtdb_storage_encoding::object::{ObjectName, ObjectRef, PhysicalObjectName, published_object_key};
     use super::*;
 
     /// The store key a published name resolves to, which is where its producer wrote it.
@@ -583,11 +585,11 @@ mod tests {
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
         use rtdb_catalog::CatalogEvent;
         use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootCovered, RootPublish};
-        use rtdb_value::{coord::Lsn, schema::Schema};
+        use rtdb_storage_encoding::{coord::Lsn, schema::Schema};
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite};
         use rtdb_catalog::TableCatalog;
-        use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
+        use {rtdb_storage_encoding::position::TransactionKey, rtdb_value::timestamp::Timestamp, rtdb_storage_encoding::coord::SpaceId};
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer_for(uuid::Uuid::from_bytes([1; 16]));
         let catalog = BoundedCatalog::empty(
@@ -733,7 +735,7 @@ mod tests {
         use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::history::DbHead;
-        use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
+        use {rtdb_storage_encoding::position::TransactionKey, rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::coord::SpaceId};
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer_for(uuid::Uuid::from_bytes([1; 16]));
         let memory = MemoryBudget::new(1 << 24);

@@ -13,7 +13,8 @@ use rtdb_budget::memory::MemoryBudget;
 pub use rtdb_session::IidRange;
 use rtdb_session::{PartitionSliceSpec, connection::CallerOwner, session::QueryBasis};
 use rtdb_session::portable::{PortableBinding, Sealed, SessionStateKeyring};
-use rtdb_value::{coord::Cut as LogCut, error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, position::TimeBasis, time::Interval, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::Cut as LogCut, position::TimeBasis};
+use rtdb_value::{error::{Anomaly, Code, IncorrectKind, Kind}, instant_text::Instant, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tonic::Status;
 
@@ -873,8 +874,8 @@ mod tests {
 
         let slices = PartitionSlice::disjoint_slices(4, erase_digest).unwrap();
         assert_eq!(slices.len(), 4);
-        assert_eq!(slices[0].iid_range.unwrap().start, rtdb_value::id::Iid::MIN);
-        assert_eq!(slices[3].iid_range.unwrap().end, rtdb_value::id::Iid::MAX);
+        assert_eq!(slices[0].iid_range.unwrap().start, rtdb_storage_encoding::id::Iid::MIN);
+        assert_eq!(slices[3].iid_range.unwrap().end, rtdb_storage_encoding::id::Iid::MAX);
 
         for slice in slices {
             let ticket = Ticket::PartitionRun(QueryRun {
@@ -975,7 +976,7 @@ mod tests {
             PartitionSlice {
                 index: 0,
                 count: 2,
-                iid_range: Some(IidRange { start: rtdb_value::id::Iid([9; 16]), end: rtdb_value::id::Iid([1; 16]) }),
+                iid_range: Some(IidRange { start: rtdb_storage_encoding::id::Iid([9; 16]), end: rtdb_storage_encoding::id::Iid([1; 16]) }),
                 erase_mask_digest: [0; 32],
             },
         ] {

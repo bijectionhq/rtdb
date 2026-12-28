@@ -224,7 +224,7 @@ mod tests {
     use rtdb_format::trie::TrieConfig;
     use rtdb_schema_vocab::index_declaration::IndexDeclaration;
     use rtdb_catalog::proto::publication;
-    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
 
     #[test]
     fn maintenance_keeps_intrinsic_history_and_retires_pack_of_still_active_sql_index() {

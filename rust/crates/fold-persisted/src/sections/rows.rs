@@ -4,7 +4,7 @@ mod rows_step;
 
 use prost::Message;
 use rtdb_format::table_keys::ObjectId;
-use rtdb_value::schema::{Schema, SchemaId};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn former_publication_batch_ids_are_refused_before_decoding() -> Result<()> {
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let batch = TxBatch { record: Default::default(), objects: Vec::new() };
         let current = Framed::encode(&batch)?;

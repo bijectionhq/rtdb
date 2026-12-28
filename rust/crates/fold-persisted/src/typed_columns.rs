@@ -17,8 +17,14 @@ use rtdb_typed_model::{
     client_write::{gate::Owner, owner}, model::{ColumnType, Defined, EXPIRES, KEY_PREFIX, TableName, UNITS},
 };
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_storage_encoding::coord::{TimedCut, Version};
 use rtdb_value::{
-    coord::{TimedCut, Version}, error::Result, id::TableRef, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value,
+    error::Result,
+    id::TableRef,
+    logical::LogicalType,
+    ordered::StructFields,
+    timestamp::Timestamp,
+    value::Value,
 };
 
 use crate::{
@@ -331,7 +337,7 @@ mod tests {
     #[test]
     fn a_cut_reaches_a_typed_table_from_its_first_definition_on() {
         use crate::meta::BranchTable;
-        use rtdb_value::coord::Cut;
+        use rtdb_storage_encoding::coord::Cut;
 
         let (typed, untyped) = (TableRef::new("app", "t"), TableRef::new("public", "t"));
         let defined = |at: u64, dropped| AppliedDefinition {

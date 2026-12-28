@@ -7,7 +7,7 @@
 
 use std::ops::Range;
 
-use rtdb_value::algebra::cut;
+use rtdb_storage_encoding::algebra::cut;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

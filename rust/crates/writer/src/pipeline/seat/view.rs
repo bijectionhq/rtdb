@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coord::WriterEpoch;
+use rtdb_storage_encoding::coord::WriterEpoch;
 
 use super::occupancy::SeatOccupancy;
 use super::phase::{Admits, Health, Occupant, Phase};

@@ -2,7 +2,8 @@ use std::{fmt::Debug, str::FromStr};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
-use rtdb_value::{time::{EventHeader, EventOp, EventPosition, Interval}, id::Iid, timestamp::Timestamp, position::TxId};
+use rtdb_storage_encoding::{time::{EventHeader, EventOp, EventPosition}, id::Iid, position::TxId};
+use rtdb_value::{time::Interval, timestamp::Timestamp};
 
 use super::{Disposition, KeyAdvance, advance, emission, erase_masks, retains_cell};
 

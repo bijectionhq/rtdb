@@ -2,7 +2,7 @@
 
 use rtdb_domain::cell::KeyHashRange;
 use rtdb_typed_model::changes::{KeyedSelection, LossReason, LostHistory};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use rtdb_wire::status::Status;
 
 use super::proto;

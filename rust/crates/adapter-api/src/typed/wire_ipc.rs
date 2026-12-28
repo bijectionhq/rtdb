@@ -348,7 +348,7 @@ impl ImageColumns<'_> {
         let valid = ValidTime::new(valid_start(micros_at(self.from, row)), micros_at(self.to, row))
             .ok_or_else(|| invalid("an empty typed valid-time range"))?;
         let columns = sparse_row(batch, row, data)?;
-        let (place, id) = rtdb_value::place::split_key(self.ids.value(row)).ok_or_else(|| invalid("invalid typed primary key"))?;
+        let (place, id) = rtdb_storage_encoding::row_key::split_key(self.ids.value(row)).ok_or_else(|| invalid("invalid typed primary key"))?;
         Ok(Row {
             id: id.to_vec(),
             place,
@@ -655,7 +655,7 @@ pub(super) fn encode_staged(staged: &Staged) -> Result<Bytes, Status> {
 }
 
 fn push_edits(columns: &mut Columns, entries: &[StagedEdit<'_>]) {
-    let ids: BinaryArray = entries.iter().map(|((place, id), _)| Some(rtdb_value::place::row_key(place, id))).collect();
+    let ids: BinaryArray = entries.iter().map(|((place, id), _)| Some(rtdb_storage_encoding::row_key::row_key(place, id))).collect();
     columns.required(ID, DataType::Binary, Arc::new(ids));
     let retracts: BooleanArray = entries.iter().map(|(_, row)| Some(row.is_none())).collect();
     columns.required(RETRACT_COL, DataType::Boolean, Arc::new(retracts));
@@ -756,7 +756,7 @@ impl StagedEdits {
             }
             self.count = bounded_sum(self.count, 1);
             if retracts.value(row) {
-                let (place, id) = rtdb_value::place::split_key(ids.value(row)).ok_or_else(|| invalid("invalid staged primary key"))?;
+                let (place, id) = rtdb_storage_encoding::row_key::split_key(ids.value(row)).ok_or_else(|| invalid("invalid staged primary key"))?;
                 self.retractions.push((place, id.to_vec()));
             } else {
                 self.additions.push(image.row(batch, row, data)?);

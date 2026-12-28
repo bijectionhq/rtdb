@@ -25,7 +25,7 @@
  "L-codec": {
   "base64": ["auth", "cell", "cell-registers", "client", "format", "grpc", "identity-aws", "pg-codec", "pgwire", "session", "trust", "unit-store", "value", "wire"],
   "bincode": ["fold-persisted", "index-witness", "tx-contract", "typed-engine", "typed-memory", "typed-model"],
-  "ciborium": ["erase-ledger", "erasure", "fold-persisted", "query-scan", "session", "value", "writer"],
+  "ciborium": ["erase-ledger", "erasure", "fold-persisted", "query-scan", "session", "storage-encoding", "writer"],
   "flatbuffers": ["arrow-ipc", "format", "ipc"],
   "lz4_flex": ["arrow-ipc", "record-payload"],
   "parquet": ["format"],
@@ -56,8 +56,8 @@
   "chrono": [],
   "crc32fast": ["read-tiers"],
   "half": ["columnar", "pg-codec", "value"],
-  "libm": ["cell-membership", "geometry", "lang", "text", "value"],
-  "num-bigint": ["lang", "pg-codec", "query-operators", "value", "xtql"],
+  "libm": ["cell-membership", "geometry", "lang", "storage-encoding", "text"],
+  "num-bigint": ["lang", "pg-codec", "query-operators", "storage-encoding", "value", "xtql"],
   "num-rational": ["geometry", "query-operators", "value", "xtql"],
   "num-traits": ["geometry", "lang", "pg-codec", "query-operators", "value", "xtql"],
   "regex": ["lang"],
@@ -73,7 +73,7 @@
   "arrow-data": ["arrow-ipc", "columnar", "format", "ipc", "query-scan"],
   "arrow-schema": ["adapter-api", "adapter-feeds", "arrow-ipc", "columnar", "cow-tree", "eval", "file-rewrite", "flight-sql", "fold-persisted", "format", "grpc-flight", "ipc", "lang", "maintenance", "native-api", "pg-codec", "pgwire", "plan", "query", "query-operators", "query-scan", "resolve", "session", "tx", "tx-contract", "typed-engine", "typed-model", "value"],
   "bytes": "*",
-  "imbl": ["catalog", "database", "fold-persisted", "history", "index", "text-epochs", "typed-memory", "value"],
+  "imbl": ["catalog", "database", "fold-persisted", "history", "index", "storage-encoding", "text-epochs", "typed-memory"],
   "indexmap": ["value"],
   "memmap2": ["unit-store"],
   "roaring": ["format"]

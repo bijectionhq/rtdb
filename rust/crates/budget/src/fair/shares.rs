@@ -10,9 +10,9 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{coord::DatabaseId, tally};
+use rtdb_storage_encoding::{coord::DatabaseId, tally};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::tally::{a_key_leaves, held, nothing_totals_nothing, stands, total};
+use rtdb_storage_encoding::tally::{a_key_leaves, held, nothing_totals_nothing, stands, total};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::btree::*};
 

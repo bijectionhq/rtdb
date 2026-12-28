@@ -3,7 +3,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{coord::{DatabaseId, Version}, proto_field::FieldError};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::proto_field::FieldError;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

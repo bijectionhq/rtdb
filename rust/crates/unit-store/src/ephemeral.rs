@@ -67,7 +67,7 @@ impl CustodyMount {
     pub fn is_of(&self, custody: &EphemeralCustody) -> bool { self.0.ptr_eq(&Arc::downgrade(&custody.inner)) }
 }
 
-const WITNESS_FENCE: &[u8] = rtdb_value::format_tag::named(b"rtdb/witness-fence/v1\0");
+const WITNESS_FENCE: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/witness-fence/v1\0");
 
 impl WitnessFence {
     pub fn key(database: Uuid) -> Result<ObjectKey> {
@@ -76,7 +76,7 @@ impl WitnessFence {
 
     pub fn decode(key: &ObjectKey, bytes: Option<&[u8]>) -> Result<Self> {
         let Some(bytes) = bytes else { return Ok(Self::default()) };
-        let stored::Fence { floor, generation } = rtdb_value::format_tag::body(WITNESS_FENCE, bytes)
+        let stored::Fence { floor, generation } = rtdb_storage_encoding::format_tag::body(WITNESS_FENCE, bytes)
             .and_then(|body| read_image(body).ok())
             .ok_or_else(|| Error::CorruptUnit { key: key.to_string(), reason: "invalid witness fence".into() })?;
         Ok(Self { floor, generation })

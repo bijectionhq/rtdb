@@ -24,11 +24,8 @@ use rtdb_tx::{decide::{DecisionContext, Dispatched, WriteContext, dispatch_reque
     WriteAuthority, GuardedWrite, TransactState}};
 use rtdb_tx_contract::identity::TxKey;
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_value::{
-    coord::{Cut as Basis, SpeculativeGeneration, TimedCut as Cut, Version},
-    error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{Cut as Basis, SpeculativeGeneration, TimedCut as Cut, Version};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result}, timestamp::Timestamp};
 
 use crate::pipeline::writer::Append;
 
@@ -101,13 +98,13 @@ struct ResolverContext {
     features: &'static [&'static str],
     authority: Option<([u8; 32], Option<rtdb_domain::scope::ScopeGrant>)>,
     visibility: Option<rtdb_domain::scope::DecisionScope>,
-    epoch: rtdb_value::coord::WriterEpoch,
+    epoch: rtdb_storage_encoding::coord::WriterEpoch,
     retention: std::time::Duration,
     erasure_bound: std::time::Duration,
 }
 
 impl ResolverContext {
-    fn matches(&self, write: WriteContext<'_>, epoch: rtdb_value::coord::WriterEpoch, durable: &TransactState) -> bool {
+    fn matches(&self, write: WriteContext<'_>, epoch: rtdb_storage_encoding::coord::WriterEpoch, durable: &TransactState) -> bool {
         let same_authority = self.authority.as_ref().map(|(namespace, labels)| (*namespace, labels.as_ref()))
             == write.authority.map(|scope| (scope.receipt_namespace, scope.labels));
         speculation_step::resolver_context_matches(
@@ -158,7 +155,7 @@ impl DecisionSnapshot {
     fn build_preresolved(
         &self, prepared: PreparedAppend, request: &GuardedWrite, reads: &ReadSet, keys: BTreeSet<ReadKey>,
         features: &'static [&'static str], authority: Option<WriteAuthority<'_>>,
-        visibility: Option<&rtdb_domain::scope::DecisionScope>, epoch: Option<rtdb_value::coord::WriterEpoch>,
+        visibility: Option<&rtdb_domain::scope::DecisionScope>, epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
     ) -> Result<Option<PreResolved>> {
         if epoch.is_none() {
             return Ok(None);
@@ -179,7 +176,7 @@ impl DecisionSnapshot {
     fn prefetch_write_context<'a>(
         &'a self, cut: Cut, features: &'static [&'static str], claims: &'a (dyn ClaimVerifier + Sync),
         authority: Option<WriteAuthority<'a>>, visibility: Option<&'a rtdb_domain::scope::DecisionScope>,
-        epoch: Option<rtdb_value::coord::WriterEpoch>,
+        epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
         replays: Option<&'a rtdb_tx::transact::answer_replay::AnswerReplays>,
     ) -> Result<DecisionContext<'a>> {
         let mut write = WriteContext::new(features, claims, authority).with_visibility(visibility);
@@ -199,7 +196,7 @@ impl DecisionSnapshot {
     fn dispatch_prefetch_round(
         &self, kernel: &Request, reads: &ReadSet, cut: Cut, features: &'static [&'static str],
         claims: &(dyn ClaimVerifier + Sync), authority: Option<WriteAuthority<'_>>,
-        visibility: Option<&rtdb_domain::scope::DecisionScope>, epoch: Option<rtdb_value::coord::WriterEpoch>,
+        visibility: Option<&rtdb_domain::scope::DecisionScope>, epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>,
         replays: Option<&rtdb_tx::transact::answer_replay::AnswerReplays>,
     ) -> Result<Option<Dispatched>> {
         let context = self.prefetch_write_context(cut, features, claims, authority, visibility, epoch, replays)?;
@@ -215,7 +212,7 @@ impl DecisionSnapshot {
     pub(crate) async fn prefetch(
         &self, request: &GuardedWrite, features: &'static [&'static str], claims: &(dyn ClaimVerifier + Sync),
         authority: Option<WriteAuthority<'_>>, visibility: Option<&rtdb_domain::scope::DecisionScope>,
-        epoch: Option<rtdb_value::coord::WriterEpoch>, buffers: &Arc<BufferPool>,
+        epoch: Option<rtdb_storage_encoding::coord::WriterEpoch>, buffers: &Arc<BufferPool>,
         admission: &mut Admission, repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
     ) -> Result<(ReadSet, Option<PreResolved>)> {
         if request.key.expired(self.durable.meta.effective_retry_floor()) {
@@ -506,7 +503,7 @@ impl SpeculativeHead {
     }
 
     /// The transaction key of the newest staged write, or the durable head's while nothing is staged.
-    pub(crate) fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
+    pub(crate) fn tx_basis(&self) -> Option<rtdb_storage_encoding::position::TransactionKey> {
         self.in_flight.entries().back().map(|last| last.write().tx_key())
             .or_else(|| self.durable.head().snapshot().tx_basis())
     }
@@ -530,7 +527,7 @@ impl SpeculativeHead {
 
     fn parallel_preresolved_eligible(
         &self, resolved: &PreResolved, reads: &ReadSet, request: &GuardedWrite, write_ctx: WriteContext<'_>,
-        epoch: rtdb_value::coord::WriterEpoch, staging_room: u64,
+        epoch: rtdb_storage_encoding::coord::WriterEpoch, staging_room: u64,
     ) -> bool {
         let window = rtdb_tx::time_window::TimeWindow::of(request);
         let has_bounds = window.not_before.is_some() || request.window.not_before.is_some() || request.window.before.is_some();
@@ -554,7 +551,7 @@ impl SpeculativeHead {
             .then_some(index)
     }
 
-    fn parallel_receipt_iid(resolved: &PreResolved) -> Option<rtdb_value::id::Iid> {
+    fn parallel_receipt_iid(resolved: &PreResolved) -> Option<rtdb_storage_encoding::id::Iid> {
         let receipts_table = rtdb_fold_core::temporal::time_map::receipts_table();
         resolved.append.write().tables().get(&receipts_table)
             .and_then(|w| w.batch())
@@ -571,11 +568,11 @@ impl SpeculativeHead {
         reads: &ReadSet,
         request: &GuardedWrite,
         write_ctx: WriteContext<'_>,
-        epoch: rtdb_value::coord::WriterEpoch,
+        epoch: rtdb_storage_encoding::coord::WriterEpoch,
         staging_room: u64,
         wave_identities: &BTreeSet<TxKey>,
         wave_footprints: &FootprintIndex,
-    ) -> Option<(TxKey, rtdb_value::id::Iid)> {
+    ) -> Option<(TxKey, rtdb_storage_encoding::id::Iid)> {
         if !self.parallel_preresolved_eligible(resolved, reads, request, write_ctx, epoch, staging_room) {
             return None;
         }
@@ -614,7 +611,7 @@ impl SpeculativeHead {
 
     fn serial_preresolved_eligible(
         &self, resolved: &PreResolved, reads: &ReadSet, request: &GuardedWrite, write: WriteContext<'_>,
-        epoch: rtdb_value::coord::WriterEpoch, staging_room: u64,
+        epoch: rtdb_storage_encoding::coord::WriterEpoch, staging_room: u64,
     ) -> bool {
         let window = rtdb_tx::time_window::TimeWindow::of(request);
         let allowed = speculation_step::rebind_window(
@@ -631,7 +628,7 @@ impl SpeculativeHead {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn judge_preresolved(
         &self, resolved: PreResolved, reads: &mut ReadSet, request: &GuardedWrite, request_matched: bool,
-        context: DecisionContext<'_>, epoch: rtdb_value::coord::WriterEpoch, staging_room: u64,
+        context: DecisionContext<'_>, epoch: rtdb_storage_encoding::coord::WriterEpoch, staging_room: u64,
     ) -> Result<Option<UnpublishedDecision>> {
         if !self.serial_preresolved_eligible(&resolved, reads, request, context.write, epoch, staging_room) {
             return Ok(None);
@@ -818,7 +815,7 @@ impl SpeculativeHead {
         let (batch, pending_meta) = self.in_flight.edit(n - 1);
         let installed = pending_meta.staging_root();
         let delta = rtdb_fold_persisted::history::StagingRootEdit::new(installed.clone(), edit.next.clone());
-        let delta = rtdb_value::schema::Framed::encode(&delta)?;
+        let delta = rtdb_storage_encoding::schema::Framed::encode(&delta)?;
         let meta = Arc::new(pending_meta.fold_control(&delta, position)?);
         let decision = decision.settle_erased_staging(batch, edit)?;
         *pending_meta = meta;
@@ -950,7 +947,7 @@ pub(crate) fn unread_status(error: Anomaly) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
+    use {rtdb_storage_encoding::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
     use rtdb_fold_persisted::catalog::PageCache;
     use rtdb_tx::{decide::WriteContext, request::PublicationRequest, transact::{CatalogEffect, Decision, Declaration, Effects, Lookup,
         RowEffect, Window}};
@@ -1124,7 +1121,7 @@ mod tests {
         }
     }
 
-    const EPOCH: rtdb_value::coord::WriterEpoch = rtdb_value::coord::WriterEpoch(7);
+    const EPOCH: rtdb_storage_encoding::coord::WriterEpoch = rtdb_storage_encoding::coord::WriterEpoch(7);
 
     fn judge_context() -> DecisionContext<'static> {
         let frame = Frame::at(Version(3)).granted(rtdb_tx::transact::GrantedTime {
@@ -1154,7 +1151,7 @@ mod tests {
         let mut admission = Admission::read(pipeline.durable().memory())?;
         let mut write = literal_put(5, 1);
         write.key = rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(110), [5; 16]).unwrap();
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 10 })?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 10 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         pipeline.fold_witness(Timestamp(100))?;
         let kernel = Request::Write(Box::new(write));
@@ -1231,11 +1228,11 @@ mod tests {
 
     async fn compare_rebound(request: GuardedWrite) -> Result<()> {
         use rtdb_fold_persisted::sections::TxBatch;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
@@ -1339,7 +1336,7 @@ mod tests {
     async fn judge_preresolved_declines_multi_row_put_when_any_row_is_touched() -> Result<()> {
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
@@ -1373,7 +1370,7 @@ mod tests {
     async fn judge_preresolved_excludes_clock_dependent_rows_and_guards() -> Result<()> {
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
@@ -1398,7 +1395,7 @@ mod tests {
     async fn judge_preresolved_declines_a_changed_guard_and_dispatch_sees_the_staged_put() -> Result<()> {
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
@@ -1662,10 +1659,10 @@ mod tests {
 
     #[tokio::test]
     async fn decide_kernel_stages_a_write_and_evaluates_publication() {
-        use {rtdb_value::object::ObjectName, rtdb_catalog::publish::Publication};
+        use {rtdb_storage_encoding::object::ObjectName, rtdb_catalog::publish::Publication};
         use rtdb_fold_core::erasure::LedgerMark;
         use rtdb_catalog::PublishRecord;
-        use rtdb_value::coord::Lsn;
+        use rtdb_storage_encoding::coord::Lsn;
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let mut head_state = speculative(&store);
@@ -1681,7 +1678,7 @@ mod tests {
 
         let batches = rtdb_fold_core::temporal::time_map::batches_table();
         let table_oid = head_state.durable().head().catalog().table_catalog().require_entry(&batches).unwrap().oid;
-        let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
+        let input = ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
         let record = PublishRecord::fixture(
             &Publication {
                 table_oid,
@@ -2031,7 +2028,7 @@ mod tests {
     ) -> GuardedWrite {
         let submit = rtdb_typed_model::submit::Submit {
             fence_lineage: None, blinding: None,
-            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId([1; 16])).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId([1; 16])).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
             guards,
             ops,
@@ -2044,7 +2041,7 @@ mod tests {
         store: &Arc<UnitStore>, valid_time: bool, expires: bool,
     ) -> Result<(SpeculativeHead, Arc<BufferPool>, Admission)> {
         let mut pipeline = speculative(store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(store), 1 << 20, rtdb_effects::system::monotonic()));
         let admission = Admission::read(pipeline.durable().memory())?;
@@ -2097,7 +2094,7 @@ mod tests {
 
     async fn compare_adapter_rebound(request: GuardedWrite) -> Result<()> {
         use rtdb_fold_persisted::sections::TxBatch;
-        use rtdb_value::schema::Schema;
+        use rtdb_storage_encoding::schema::Schema;
 
         let store = rtdb_unit_store::memory::writer();
         let (mut pipeline, buffers, mut admission) = setup_adapter_pipeline(&store, false, false).await?;

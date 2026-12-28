@@ -1,6 +1,6 @@
 //! Ordered feed positions and visibility of address-only change markers.
 
-use {rtdb_value::{coord::Version, id::TableRef}, rtdb_domain::scope::ScopeFilter};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::id::TableRef, rtdb_domain::scope::ScopeFilter};
 
 /// Where an event lies in the change order: its commit's version, then its opaque 32-byte event key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

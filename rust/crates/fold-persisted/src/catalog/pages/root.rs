@@ -7,9 +7,10 @@ use rtdb_catalog::proto::publication;
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TableSlug;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version},
+    rtdb_storage_encoding::coord::Version,
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest,
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef, ObjectSpace}, rtdb_storage_encoding::coord::SpaceId, rtdb_storage_encoding::hash::Digest,
 };
 use serde::Serialize;
 
@@ -21,7 +22,7 @@ use super::{
     census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encoded, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
 };
-use rtdb_value::schema::Schema;
+use rtdb_storage_encoding::schema::Schema;
 use rtdb_history::Entry;
 use rtdb_catalog::NoSuccessors;
 use crate::HeadExtension;
@@ -29,7 +30,7 @@ use crate::catalog::decision::{PageAllocation, PageLimit};
 use rtdb_history::admission::SchemaInventory;
 use rtdb_catalog::{TableCatalog, TableMeta};
 use super::extension::{missing_admission, required_extension, retired_layout};
-use rtdb_value::coord::Lsn;
+use rtdb_storage_encoding::coord::Lsn;
 use crate::history::{DbHead, IndexHead, InstantSeriesManifest};
 use super::series_catalog::SeriesCatalog;
 
@@ -897,7 +898,7 @@ impl BoundedCatalog {
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
     /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page
     /// names each by the digest storing it gives.
-    pub fn write_delta(&self, since: &BoundedCatalog, through: rtdb_value::coord::Lsn) -> Result<CatalogDelta> {
+    pub fn write_delta(&self, since: &BoundedCatalog, through: rtdb_storage_encoding::coord::Lsn) -> Result<CatalogDelta> {
         self.require_delta(since, through)?;
         let fresh = |page: &PageRef| self.fresh_page(since, page);
         let mut pages = Vec::new();

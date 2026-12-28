@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 #[cfg(verus_keep_ghost)]
 use vstd::{
     arithmetic::{div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound}, power2::{lemma2_to64, lemma2_to64_rest, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, pow2}},

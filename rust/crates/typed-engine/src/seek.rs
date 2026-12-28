@@ -1,14 +1,14 @@
 //! The indexes a typed table keeps beside its rows, so that guards, erasure by unit, expiry and reads seek the rows
 //! they name instead of scanning the table (`dev/doc/typed-tables.adoc`).
 //!
-//! A row's storage key leads with its place ([`rtdb_value::place::row_key`]), so the rows of one explicit place are one key range of the
+//! A row's storage key leads with its place ([`rtdb_storage_encoding::row_key::row_key`]), so the rows of one explicit place are one key range of the
 //! table itself.
 //! Four index tables sit beside each typed table, each an ordinary table whose binary entity ids are ordered keys:
 //!
 //! * `places`: one entry per place that ever held a row, keyed by the place's ordered form, so that a place family
 //!   names a key range of member places.
 //! * `units`: one entry per unit and row that ever carried it, keyed by the unit's digest
-//!   ([`rtdb_value::key_id::KeyId`]) then the row's storage key, so the index keeps no plaintext unit and an erase
+//!   ([`rtdb_storage_encoding::key_id::KeyId`]) then the row's storage key, so the index keeps no plaintext unit and an erase
 //!   ledger entry, which names a unit by that digest alone, seeks it in any database of the fork family.
 //!   Erasing a unit erases its entries.
 //!   A guard or read whose filter's top-level conjunction requires a unit ([`rtdb_typed_model::seek::sought_posting`]) seeks those entries, at every place at once, instead of the rows at its places.
@@ -39,7 +39,8 @@ use rtdb_typed_model::{
 use std::collections::BTreeSet;
 use rtdb_index::section::SectionKey;
 use rtdb_index_witness::witness::DerivedFootprint;
-use rtdb_value::{id::TableRef, index_key::{KeyRange, split_ordered_place}, key_id::KeyId, place::split_key};
+use rtdb_storage_encoding::{index_key::{KeyRange, split_ordered_component}, key_id::KeyId, row_key::split_key};
+use rtdb_value::id::TableRef;
 use super::page_note::{end_page, RunsRead};
 
 /// What an answer read from `runs` depends on. `end` is the suffix and the place of the first match that the page left out,
@@ -73,7 +74,7 @@ pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> V
 
 /// The place, the batch position and the row id a `changes` entry names.
 pub fn split_changes_key(key: &[u8]) -> Option<(Vec<u8>, u64, &[u8])> {
-    let (place, rest) = split_ordered_place(key)?;
+    let (place, rest) = split_ordered_component(key)?;
     let (position, id) = rest.split_first_chunk::<8>()?;
     Some((place, u64::from_be_bytes(*position), id))
 }
@@ -198,7 +199,7 @@ mod tests {
     use rtdb_typed_model::{
         filter::ValidSelect, operators::seek::place_entries, seek::{changes_key, entry_row, Posting, Step, unit_row},
     };
-    use rtdb_value::{index_key::KeySpan, place::row_key};
+    use rtdb_storage_encoding::{index_key::KeySpan, row_key::row_key};
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
 

@@ -1,6 +1,6 @@
 use rtdb_domain::typed_tables::IndexActivation;
 use rtdb_typed_model::submit::{BoundSeedPage, ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit};
-use {rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, ForbiddenKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
 use super::{GuardedWrite, Receipt, Role, TransactionOrder, WriterCore, WriterHandle, no_writer, plan_step, ports::AfterCutControl};
 

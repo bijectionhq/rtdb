@@ -13,13 +13,8 @@ use rtdb_ipc::fragment::FragmentBytes;
 use rtdb_format::{ encode_batch, iid_bounds::paths_of_length, metadata::iid_path::path_range};
 use rtdb_plan::{Scan, TemporalFilter, names_object};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{
-    error::{Anomaly, Result},
-    format_tag,
-    id::{Iid, TableRef},
-    position::TransactionKey,
-    time::{Interval, TemporalBounds},
-};
+use rtdb_storage_encoding::{format_tag, id::Iid, position::TransactionKey};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::{Interval, TemporalBounds}};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -164,7 +159,7 @@ impl ScanFragment {
     pub fn decode_wire(bytes: &[u8]) -> Result<Self> {
         let bytes = format_tag::body(FRAGMENT, bytes)
             .ok_or_else(|| invalid(rtdb_format::errors::FRAGMENT_DECODE, "The scan fragment has another format"))?;
-        let fragment: Self = rtdb_value::cbor_record::decode(bytes)
+        let fragment: Self = rtdb_storage_encoding::cbor_record::decode(bytes)
             .map_err(|error| invalid(rtdb_format::errors::FRAGMENT_DECODE, format!("Failed to decode scan fragment: {error}")))?;
         if fragment.scan.predicates.iter().any(|predicate| !portable(predicate)) {
             return Err(invalid(crate::errors::FRAGMENT_PREDICATE, "A scan fragment carries only portable predicates"));
@@ -249,7 +244,7 @@ mod tests {
             clamp_valid_time: false, access, predicates, nullness: Default::default(), includes_expired: false,
         };
         ScanFragment::of(
-            &scan, TriePrefix::new(vec![]).unwrap(), TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(1) },
+            &scan, TriePrefix::new(vec![]).unwrap(), TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(1), system_time: Timestamp(1) },
             None, TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }, "UTC",
         )
     }

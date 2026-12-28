@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-keys/test-support"]
-verus = ["bijection-effects/verus", "rtdb-domain/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-domain/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-dr-recovery/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-recovery-proof/verus", "rtdb-store/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-register-schema.workspace = true
@@ -36,6 +36,7 @@ rtdb-reclaim.workspace = true
 rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 rtdb-keys.workspace = true
 tracing.workspace = true

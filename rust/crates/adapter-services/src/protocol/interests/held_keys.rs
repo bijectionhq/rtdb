@@ -15,7 +15,8 @@ mod held_keys_step;
 use std::{cmp::Ordering, sync::Arc};
 
 use rtdb_typed_model::{filter::{Column, OrderKey}, model::{Row as Stored, Value}, query::equijoin::JoinKey};
-use rtdb_value::{id::Iid, text_lookup::under};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::text_lookup::under;
 #[cfg(all(verus_keep_ghost, interest_keys_model))]
 use rtdb_typed_model::query::equijoin::join_key::{copies, key_order_under, placed};
 #[cfg(all(verus_keep_ghost, interest_keys_model))]

@@ -161,7 +161,7 @@ impl ImportedHistory {
     }
 
     /// Refuses a proof of any other source, cut or birth than the ones at which the replacement was born.
-    fn require_birth(source: &rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth, born: &BornReplacement) -> Result<()> {
+    fn require_birth(source: &rtdb_storage_encoding::coord::TimedCut, proof: &DeclaredLossBirth, born: &BornReplacement) -> Result<()> {
         let binding = &proof.binding;
         let cut = ProvedCut {
             version: source.basis.version().0, covered: binding.covered_version, micros: source.system_time.0,
@@ -287,7 +287,7 @@ impl ReplacementHistory for ImportedHistory {
         self.records.sign_destroyed_region(&self.cell, destroyed, &self.founders.control).await
     }
 
-    async fn admit(&self, source: rtdb_value::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()> {
+    async fn admit(&self, source: rtdb_storage_encoding::coord::TimedCut, proof: &DeclaredLossBirth) -> Result<()> {
         let replacement = proof.binding.replacement_database;
         let born = self.births.read(&self.birth_key(replacement)?).await?
             .ok_or_else(|| fault("Only a born replacement can be admitted"))?.value;

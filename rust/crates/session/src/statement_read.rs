@@ -21,7 +21,8 @@ pub use rtdb_plan::Schema;
 use rtdb_plan::{QualifiedTable, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, Observation, QueryAdmission, QueryBinding, QueryContext, QueryCpu, QueryCursor, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, open_source};
 use rtdb_sql::DeferredStatementSyntax;
-use rtdb_value::{coord::Cut, error::{Anomaly, Result}, logical::LogicalType, id::TableRef, timestamp::Timestamp, value::Value};
+use rtdb_storage_encoding::coord::Cut;
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
@@ -361,7 +362,7 @@ impl Session {
             (statement_read_step::ExactCutRoute::PinnedExact, Some(cut)) => cut,
         };
         let basis = QueryBasis {
-            snapshot: rtdb_value::position::TimeBasis::default(),
+            snapshot: rtdb_storage_encoding::position::TimeBasis::default(),
             capture: None,
             resume_token: None,
             await_floor: None,

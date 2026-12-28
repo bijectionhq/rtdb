@@ -1,0 +1,356 @@
+//! Storage row identities, placement and statistics seeds.
+
+use rtdb_value::id::{EntityId, TableRef};
+use rtdb_value::error::{Anomaly, Result};
+use std::{any::Any, fmt, sync::Arc};
+
+impl Iid {
+    pub const MIN: Self = Self([0; 16]);
+    pub const MAX: Self = Self([u8::MAX; 16]);
+
+    pub fn from_slice(bytes: &[u8]) -> Result<Self> {
+        Self::exactly(bytes).map_err(|fault| {
+            Anomaly::from_code(rtdb_value::errors::INVALID_IID, fault.text()).with_context("length", bytes.len().into())
+        })
+    }
+
+    /// The 64-bit cell number a placed iid starts with (`iid[0..8]`, big-endian): its place, then its coordinate.
+    pub fn cell(&self) -> u64 {
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(&self.0[..8]);
+        u64::from_be_bytes(bytes)
+    }
+
+    /// The iid of a row derived from a base row that has its own iid (a witness row): the base row's cell
+    /// `iid[0..8]`, then eight bytes of the derived row's own digest, so routing the iid by its cell reaches the base
+    /// row's owner.
+    ///
+    /// **Uniqueness.** Within a place the iid carries 96 bits of identity, as a base row's does: the 32 bits of coordinate
+    /// the row shares with its base row, and 64 bits of its own digest. Two derived rows can collide only if their base rows
+    /// share a coordinate (probability `2^-32` per pair) and their own digests agree on all 64 bits (`2^-64` per pair), so a
+    /// pair collides with probability `2^-96`, the odds of two base rows of one place colliding on their 96 bits; the
+    /// derived rows of one base row share the cell and are told apart by the 64 bits alone, of which a base row has a handful.
+    #[allow(clippy::indexing_slicing, reason = "A digest of fewer than eight bytes must not become an identity.")]
+    pub fn derived(base: &Iid, digest: &[u8]) -> Self {
+        let mut bytes = [0; 16];
+        bytes[..8].copy_from_slice(&base.0[..8]);
+        bytes[8..].copy_from_slice(&digest[..8]);
+        Self(bytes)
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod id_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod iid;
+pub use iid::Iid;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod place;
+pub use place::Place;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placement_class;
+pub use placement_class::PlacementClass;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placement_rule;
+pub use placement_rule::{KEY_PREFIX_COLUMN, reserved_column};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod placing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_address;
+pub use placing::{Addressed, Keyed, Locality, PlacedBy, addressed, keyed, locality};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipts;
+pub use receipts::survives_restore;
+
+/// The table of the retry receipts. It has no index table.
+pub const RECEIPTS_TABLE: (&str, &str) = (receipts::RECEIPTS_SCHEMA, receipts::RECEIPTS_NAME);
+
+/// The refusal of a placement declaration that changes a table's class: a class, `Home` included, never changes once
+/// the table holds a declaration or a row.
+pub const PLACEMENT_IMMUTABLE: &str = "rtdb.place/immutable";
+/// The refusal of a write to a placed table that names no usable locality value: a put whose locality column is absent,
+/// null or of a type no id takes, or a delete or erase by id alone of a table placed by another column.
+pub const PLACEMENT_LOCALITY: &str = "rtdb.place/locality";
+
+/// Derives places and row keys for one table without exposing its key material.
+pub trait RowKeying: Send + Sync {
+    fn class(&self) -> &PlacementClass;
+    fn place(&self, locality: &EntityId) -> Place;
+    fn iid_at(&self, place: Place, id: &EntityId) -> Iid;
+
+    fn iid(&self, id: &EntityId) -> Iid {
+        self.iid_at(Place::Home, id)
+    }
+}
+
+impl PlacementClass {
+    /// Checks a catalog placement, including the marker emitted by a typed definition.
+    pub fn validate_catalog(&self) -> Result<()> { self.declarable_in_catalog().map_err(|fault| Anomaly::from_code(rtdb_value::errors::PLACEMENT_INVALID, fault.text())) }
+
+    /// Refuses [`rtdb_value::errors::PLACEMENT_INVALID`] for an empty locality column, an internal column other than `_id`, or an empty group
+    /// name. A SQL `PARTITION BY` goes through it; a typed definition's placement names no column, so [`KEY_PREFIX_COLUMN`]
+    /// is refused here like any internal column.
+    pub fn validate(&self) -> Result<()> { self.declarable().map_err(|fault| Anomaly::from_code(rtdb_value::errors::PLACEMENT_INVALID, fault.text())) }
+}
+
+/// Indexed rows must keep the same IID for every operation sharing those rows.
+pub trait IidReader {
+    fn iid(&self, row: u32) -> Result<Iid>;
+}
+
+impl IidReader for [Iid] {
+    fn iid(&self, row: u32) -> Result<Iid> {
+        Iid::of_row(self, row).map_err(|fault| Anomaly::from_code(rtdb_value::errors::TRIE_ROW, fault.text()))
+    }
+}
+
+impl IidReader for Vec<Iid> {
+    fn iid(&self, row: u32) -> Result<Iid> { self.as_slice().iid(row) }
+}
+
+impl fmt::Display for Iid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&rtdb_value::ordered_hex::hex_bytes(&self.0))
+    }
+}
+
+impl fmt::Debug for Iid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { fmt::Display::fmt(self, f) }
+}
+
+/// The keys the hashes of a lineage's value-derived statistics are taken under: the column HLL sketches of the
+/// catalog's sketch pages and the value blooms of trie meta files.
+/// Keyed, a sketch's registers and a bloom's bits are no function of the values alone, so they cannot confirm a guess
+/// at a value without the lineage secret.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct StatsSeed {
+    /// The 128-bit SipHash-2-4 key an HLL sketch's cell hash is taken under.
+    hll: (u64, u64),
+    /// The seeds of a value bloom's two hashes, xxHash32 then Murmur3.
+    pub bloom: (u32, u32),
+}
+
+impl fmt::Debug for StatsSeed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("StatsSeed(..)") }
+}
+
+impl StatsSeed {
+    pub fn from_subkey(bytes: &[u8; 32]) -> Self {
+        let word = |at| u64::from_be_bytes(id_step::seed_word(bytes, at));
+        let half = |at| u32::from_be_bytes(id_step::seed_half(bytes, at));
+        Self { hll: (word(0), word(8)), bloom: (half(16), half(20)) }
+    }
+
+    /// The hash an HLL sketch registers a cell under: SipHash-2-4, under the full 128-bit key, of the cell's canonical
+    /// unkeyed hash. A sketch's registers are then a pseudorandom function of the values under the lineage's secret,
+    /// however the values' own hash collides.
+    pub fn hll_hash(&self, canonical: i32) -> i32 {
+        use std::hash::Hasher;
+        #[allow(deprecated)]
+        let mut hasher = std::hash::SipHasher::new_with_keys(self.hll.0, self.hll.1);
+        hasher.write(&canonical.to_be_bytes());
+        id_step::low_word(hasher.finish()) as i32
+    }
+}
+
+/// Computes an IID in the selected table from a complete typed handle.
+pub trait HandleIids {
+    fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid;
+}
+
+/// Derives row identities and locality prefixes under one lineage without exposing key material.
+pub trait LineageKeying: Any + Send + Sync {
+    fn table_iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid;
+    fn place_prefix(&self, group: &str, locality: &EntityId) -> [u8; 4];
+
+    /// Tests whether two instances of the same implementation use the same IID key.
+    fn same_iid_key(&self, other: &dyn LineageKeying) -> bool;
+
+    fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
+        class.place(|group| self.place_prefix(group, locality))
+    }
+}
+
+/// The IIDs of one table in a lineage, keyed by its catalog name across all databases of the lineage.
+#[derive(Clone)]
+pub struct TableIids {
+    keying: Arc<dyn LineageKeying>,
+    table: TableRef,
+}
+
+impl TableIids {
+    pub fn new(keying: Arc<dyn LineageKeying>, table: TableRef) -> Self { Self { keying, table } }
+
+    pub fn table(&self) -> &TableRef { &self.table }
+
+    pub fn of(&self, id: &EntityId) -> Iid {
+        let mut integer = [0; 8];
+        let (tag, payload) = id.handle_parts(&mut integer);
+        self.of_handle(tag, payload)
+    }
+
+    /// The IID of a complete typed handle, split as `EntityId::handle_parts` splits it.
+    pub fn of_handle(&self, tag: u8, payload: &[u8]) -> Iid {
+        self.keying.table_iid(&self.table, tag, payload)
+    }
+
+    /// The IID of `id` at `place`: [`Self::of`] at `Home`, [`Self::placed`] elsewhere.
+    pub fn at(&self, place: Place, id: &EntityId) -> Iid {
+        Iid(row_address::of_row(place, &self.of(id).0))
+    }
+
+    /// A placed IID starts with its place and uses the first twelve bytes of the row's IID at `Home`.
+    pub fn placed(&self, place: [u8; 4], id: &EntityId) -> Iid {
+        Iid::placed(place, &self.of(id))
+    }
+
+    /// The place of a row under the table's placement class.
+    pub fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
+        self.keying.place_of(class, locality)
+    }
+}
+
+impl HandleIids for TableIids {
+    fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid { self.of_handle(tag, payload) }
+}
+
+impl PartialEq for TableIids {
+    fn eq(&self, other: &Self) -> bool {
+        id_step::keys_alike(self.table == other.table, Arc::ptr_eq(&self.keying, &other.keying),
+            self.keying.same_iid_key(other.keying.as_ref()))
+    }
+}
+
+impl Eq for TableIids {}
+
+impl fmt::Debug for TableIids {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TableIids").field("table", &self.table).finish_non_exhaustive()
+    }
+}
+
+/// How the rows of one table are keyed (SHARD-v1 §7): a home table's row by its `_id` alone, a placed table's by its
+/// `_id` at the place of its locality value, which is the `_id` itself for a table placed by id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowIids {
+    iids: TableIids,
+    class: PlacementClass,
+}
+
+impl RowIids {
+    pub fn new(iids: TableIids, class: PlacementClass) -> Self { Self { iids, class } }
+
+    pub fn table_iids(&self) -> &TableIids { &self.iids }
+
+    pub fn class(&self) -> &PlacementClass { &self.class }
+
+    /// The column other than `_id` whose value places a row: `None` for a home table and for a table placed by id,
+    /// whose rows' iids follow from `_id` alone.
+    pub fn locality_column(&self) -> Option<&str> { self.class.locality_column() }
+
+    /// The place of a row whose locality value is `locality`: `Home` for a home table (SHARD-v1 §7).
+    pub fn place(&self, locality: &EntityId) -> Place { self.iids.place_of(&self.class, locality) }
+
+    /// The iid of the row `id` whose locality value is `locality`. `None` only where the table is placed by another
+    /// column and `locality` is `None`; a home table and a table placed by id ignore `locality`.
+    pub fn of(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<Iid> {
+        match placing::locality(self.class.placed_by(), id, locality) {
+            Locality::Home => Some(self.iids.of(id)),
+            Locality::At(value) => Some(self.iids.at(self.iids.place_of(&self.class, value), id)),
+            Locality::Missing => None,
+        }
+    }
+}
+
+impl RowKeying for RowIids {
+    fn class(&self) -> &PlacementClass { self.class() }
+
+    fn place(&self, locality: &EntityId) -> Place { self.place(locality) }
+
+    fn iid_at(&self, place: Place, id: &EntityId) -> Iid { self.iids.at(place, id) }
+}
+
+impl RowIids {
+    /// Whether `stated` addresses the row `id` of a table placed by another column. Its place follows from `locality`
+    /// where the caller knows that. Elsewhere it is what `stated` says, and only the row's own bytes are compared.
+    /// A row of a home table or of a table placed by id has no stated address.
+    pub fn states(&self, id: &EntityId, locality: Option<&EntityId>, stated: Iid) -> bool {
+        if self.locality_column().is_none() { return false; }
+        let place = locality.map(|locality| self.place(locality));
+        row_address::is_stated(place, &self.iids.of(id).0, &stated.0)
+    }
+}
+
+#[cfg(test)]
+mod derived_tests {
+    use super::Iid;
+
+    #[test]
+    fn a_derived_iid_takes_its_base_row_s_cell_and_eight_bytes_of_its_own_digest() {
+        let base = Iid([1, 2, 3, 4, 5, 6, 7, 8, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee]);
+        let derived = Iid::derived(&base, &[9; 12]);
+        assert_eq!(derived.cell(), base.cell());
+        assert_eq!(derived.cell(), 0x0102_0304_0506_0708);
+        assert_eq!(derived.0[8..], [9; 8]);
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    #[test]
+    fn a_placed_iid_is_its_place_then_twelve_bytes_of_its_entity_digest() {
+        let home = Iid(std::array::from_fn(|byte| byte as u8));
+        let iid = Iid::placed([0xaa, 0xbb, 0xcc, 0xdd], &home);
+        assert_eq!(iid.to_string(), "aabbccdd000102030405060708090a0b");
+    }
+
+    #[test]
+    fn the_default_class_is_home_and_names_no_column() {
+        assert_eq!(PlacementClass::default(), PlacementClass::Home);
+        assert_eq!(Place::default(), Place::Home);
+        assert_eq!(PlacementClass::Home.column(), None);
+        assert!(PlacementClass::Home.validate().is_ok());
+    }
+
+    #[test]
+    fn a_class_names_its_column_and_group() {
+        let by = PlacementClass::PartitionBy { column: "customer".into() };
+        let group = PlacementClass::Group { name: "accounts".into(), column: "customer".into() };
+        assert_eq!((by.column(), by.group()), (Some("customer"), ""));
+        assert_eq!((group.column(), group.group()), (Some("customer"), "accounts"));
+        assert!(PlacementClass::PartitionBy { column: "_id".into() }.placed_by_id());
+        assert!(!by.placed_by_id());
+    }
+
+    #[test]
+    fn a_malformed_class_is_refused() {
+        for class in [
+            PlacementClass::PartitionBy { column: String::new() },
+            PlacementClass::PartitionBy { column: "_valid_from".into() },
+            PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() },
+            PlacementClass::Group { name: String::new(), column: "customer".into() },
+        ] {
+            assert_eq!(class.validate().unwrap_err().code, rtdb_value::errors::PLACEMENT_INVALID, "{class:?}");
+        }
+        assert!(PlacementClass::PartitionBy { column: "_id".into() }.validate().is_ok());
+    }
+
+    #[test]
+    fn a_typed_table_is_placed_by_the_place_its_keys_carry() {
+        let class = PlacementClass::PartitionBy { column: KEY_PREFIX_COLUMN.into() };
+        assert_eq!(class.validate().unwrap_err().code, rtdb_value::errors::PLACEMENT_INVALID, "no client names the key's place");
+        assert_eq!(class.validate_catalog(), Ok(()));
+        assert!(PlacementClass::Group { name: "family".into(), column: KEY_PREFIX_COLUMN.into() }.validate_catalog().is_err());
+        assert!(class.placed_by_key_place() && !class.placed_by_id());
+        assert!(!PlacementClass::PartitionBy { column: "customer".into() }.placed_by_key_place());
+        assert!(!PlacementClass::Home.placed_by_key_place());
+    }
+}

@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coord::{Cut, TimedCut, Version};
+use rtdb_storage_encoding::coord::{Cut, TimedCut, Version};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

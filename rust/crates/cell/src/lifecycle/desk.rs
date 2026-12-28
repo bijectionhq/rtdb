@@ -25,7 +25,7 @@ use rtdb_history::attachment::tenant_access::TenantAccess;
 use rtdb_identity::issuer_records::accounts::AccountRecords;
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccountPage, CellAccountState};
 use rtdb_store::register::CasOutcome;
-use rtdb_value::coord::{Lsn, TerminalCut, Version};
+use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version};
 use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -804,7 +804,7 @@ pub enum LifecycleReadAnswer {
         policy_floor: rtdb_cell_registers::timing::ValidatedClockBounds,
         effective_bounds: rtdb_cell_registers::timing::ValidatedClockBounds,
     },
-    RestoreTime { writer_epoch: u64, cut: rtdb_value::coord::TerminalCut },
+    RestoreTime { writer_epoch: u64, cut: rtdb_storage_encoding::coord::TerminalCut },
     /// `None` before the database's birth.
     ForkPoint(Option<Version>),
     Terminal(TerminalReplay),

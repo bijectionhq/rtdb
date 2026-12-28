@@ -5,7 +5,7 @@ use rtdb_typed_model::{
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::coord::TimedCut;
+use rtdb_storage_encoding::coord::TimedCut;
 
 pub mod join_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -37,7 +37,8 @@ mod tests {
         },
         workspace::Workspace,
     };
-    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+    use rtdb_storage_encoding::coord::Cut;
+    use rtdb_value::timestamp::Timestamp;
 
     fn def() -> TableDef {
         TableDef {

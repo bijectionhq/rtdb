@@ -29,7 +29,8 @@ pub mod replaced;
 pub mod succession_step;
 pub mod verified;
 
-use rtdb_value::{error::{Anomaly, Result}, object::path::is_name};
+use rtdb_storage_encoding::object::path::is_name;
+use rtdb_value::error::{Anomaly, Result};
 use serde::Serialize;
 
 pub use bucket::{Bucket, Generation, RegionalKey, Window, check_live_bucket};

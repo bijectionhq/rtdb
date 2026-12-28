@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_schema_vocab::index_declaration::IndexDeclaration;
-use {rtdb_schema_vocab::built_in_schema::BuiltInSchema, rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, key_id::UNITS}};
+use {rtdb_schema_vocab::built_in_schema::BuiltInSchema, rtdb_storage_encoding::{id::{PlacementClass, survives_restore}, key_id::UNITS}, rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef}};
 use rtdb_domain::typed_tables::{is_parent_table, is_units, untyped_may_write};
 use serde::{Deserialize, Serialize};
 use id_rule::Adoption;
@@ -57,7 +57,7 @@ impl SketchGeneration {
 /// Every sketch the table holds after it was taken from rows applied after `at`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SketchDrop {
-    pub at: rtdb_value::coord::Version,
+    pub at: rtdb_storage_encoding::coord::Version,
     pub through: rtdb_value::timestamp::Timestamp,
 }
 
@@ -69,7 +69,7 @@ impl TableMeta {
     }
 
     /// Whether the table's sketches may still hold a version that the restore marked at `undone` undid.
-    pub fn sketches_hold_undone(&self, undone: Option<rtdb_value::coord::Version>) -> bool {
+    pub fn sketches_hold_undone(&self, undone: Option<rtdb_storage_encoding::coord::Version>) -> bool {
         sketch_drop::holds_undone(self.sketches_dropped.map(|last| last.at.0), undone.map(|marker| marker.0))
     }
 
@@ -82,7 +82,7 @@ impl TableMeta {
         let mut hlls = self.hlls.clone();
         for (name, bytes) in &delta.hlls {
             hlls.insert(name.clone(), match hlls.get(name) {
-                Some(previous) => rtdb_value::hll::combine_hll_registers(previous, bytes)?, None => bytes.clone(),
+                Some(previous) => rtdb_storage_encoding::hll::combine_hll_registers(previous, bytes)?, None => bytes.clone(),
             });
         }
         let mut declared_columns = self.declared_columns.clone();
@@ -165,7 +165,7 @@ pub struct DefinitionKey {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct DefinitionRow {
     pub relation: String,
-    pub iid: rtdb_value::id::Iid,
+    pub iid: rtdb_storage_encoding::id::Iid,
 }
 
 /// A definition version the registry holds: its ordinal, the row that put it, and the system time a later event on
@@ -300,7 +300,7 @@ impl TableCatalog {
     pub fn placement(&self, table: &TableRef) -> &PlacementClass {
         static HOME: PlacementClass = PlacementClass::Home;
         static BOUND_PARENT: std::sync::LazyLock<PlacementClass> = std::sync::LazyLock::new(|| {
-            PlacementClass::PartitionBy { column: rtdb_value::id::KEY_PREFIX_COLUMN.into() }
+            PlacementClass::PartitionBy { column: rtdb_storage_encoding::id::KEY_PREFIX_COLUMN.into() }
         });
         if is_parent_table(table) {
             return &BOUND_PARENT;
@@ -313,7 +313,7 @@ impl TableCatalog {
         self.placements.iter().filter_map(|(table, class)| Some((self.entries.get(table)?.oid, class.clone()))).collect()
     }
 
-    /// Records `table`'s placement class in place. Refuses [`rtdb_value::id::PLACEMENT_IMMUTABLE`] where the table already holds another class.
+    /// Records `table`'s placement class in place. Refuses [`rtdb_storage_encoding::id::PLACEMENT_IMMUTABLE`] where the table already holds another class.
     pub fn hold_placement(&mut self, table: &TableRef, class: &PlacementClass) -> Result<()> {
         match registry_step::hold_placement_action(
             class.is_home(), self.placements.get(table) == Some(class), self.placements.contains_key(table),
@@ -326,7 +326,7 @@ impl TableCatalog {
         }
     }
 
-    /// This registry with `table` placed by `class`. Refuses [`rtdb_value::id::PLACEMENT_IMMUTABLE`] where the table holds another class;
+    /// This registry with `table` placed by `class`. Refuses [`rtdb_storage_encoding::id::PLACEMENT_IMMUTABLE`] where the table holds another class;
     /// the writer refused that change before it staged the write, so a fold meeting it is reading another history.
     pub fn with_placement(&self, table: &TableRef, class: &PlacementClass) -> Result<Self> {
         let mut next = self.clone();
@@ -615,7 +615,7 @@ impl TableCatalog {
     }
     /// This registry after a `SketchesDropped` at `at` that names `table` through `through`: its column sketches
     /// dropped, and the drop recorded. A table the registry holds no statistics for has no sketch to drop.
-    pub fn with_sketches_dropped(&self, table: &TableRef, at: rtdb_value::coord::Version, through: rtdb_value::timestamp::Timestamp) -> Self {
+    pub fn with_sketches_dropped(&self, table: &TableRef, at: rtdb_storage_encoding::coord::Version, through: rtdb_value::timestamp::Timestamp) -> Self {
         let mut next = self.clone();
         if let Some(meta) = next.tables.get_mut(table) {
             meta.hlls.clear();
@@ -641,7 +641,7 @@ impl TableCatalog {
     /// restore marked at `undone` undid a version, since an erase names only the versions that stand, and where an `earlier`
     /// table of its name left rows, since an erase before this one may have taken their postings and not named them.
     pub fn unnamed_sketches<'a>(
-        &'a self, t_e: rtdb_value::timestamp::Timestamp, undone: Option<rtdb_value::coord::Version>, earlier: impl Fn(&TableRef) -> bool + 'a,
+        &'a self, t_e: rtdb_value::timestamp::Timestamp, undone: Option<rtdb_storage_encoding::coord::Version>, earlier: impl Fn(&TableRef) -> bool + 'a,
     ) -> impl Iterator<Item = &'a TableEntry> + 'a {
         self.entries.values().filter(move |entry| self.tables.get(&entry.table).is_some_and(|meta| {
             registry_step::unnamed_sketch_needs_drop(
@@ -663,7 +663,7 @@ impl TableCatalog {
             meta.sketched = meta.sketched.changed();
             for (name, sketch) in sketches {
                 let joined = match meta.hlls.get(name) {
-                    Some(previous) => rtdb_value::hll::combine_hll_registers(previous, sketch)?,
+                    Some(previous) => rtdb_storage_encoding::hll::combine_hll_registers(previous, sketch)?,
                     None => sketch.clone(),
                 };
                 meta.hlls.insert(name.clone(), joined);
@@ -722,7 +722,7 @@ pub fn built_in_schema(name: &str) -> Option<BuiltInSchema> {
     }
 }
 
-fn oid_after(oid: u32) -> Result<u32> { rtdb_value::counter::next_u32(oid, ids_exhausted) }
+fn oid_after(oid: u32) -> Result<u32> { rtdb_storage_encoding::counter::next_u32(oid, ids_exhausted) }
 
 fn ids_exhausted() -> Anomaly { invalid("Table OID space exhausted") }
 
@@ -732,7 +732,8 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crat
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
+    use rtdb_storage_encoding::{id::Iid, coord::Version};
+    use rtdb_value::{id::TableRef, timestamp::Timestamp};
 
     use super::*;
     use rtdb_fold_core::erasure::{LineageErasures, ErasedSubjects};

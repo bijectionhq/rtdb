@@ -9,7 +9,8 @@ use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_log::Witnessed;
 use rtdb_lineage::Birth;
 use rtdb_unit_store::lineage::{Ancestry, fence_forks};
-use rtdb_value::{coord::DatabaseId, error::Result};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::error::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 

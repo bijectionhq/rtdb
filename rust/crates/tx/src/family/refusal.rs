@@ -2,11 +2,8 @@
 
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed_model::submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Refusal, WindowSide};
-use rtdb_value::{
-    coord::Version as LogVersion,
-    error::{Anomaly, Result},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::Version as LogVersion;
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind};
 use rtdb_tx_contract::proto;

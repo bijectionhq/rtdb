@@ -11,7 +11,8 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::history_pin::{FloorClamp, FloorHolder};
 use rtdb_tx::floor::FloorRaise;
 use rtdb_unit_store::lineage;
-use rtdb_value::{coord::Version, error::Remedy, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::Remedy, timestamp::Timestamp};
 
 use super::*;
 
@@ -48,7 +49,7 @@ impl WriterCore {
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
         if needs_record(raised_to, in_force, head.meta.raised_floor().map(|raised| raised.position)) {
             let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, Version(raised_to)).await?;
-            let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?;
+            let section = rtdb_storage_encoding::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?;
             head.meta.fold_control(&section, head.meta.head().basis.position())?;
             self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
         }

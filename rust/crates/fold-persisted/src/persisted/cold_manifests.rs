@@ -13,12 +13,8 @@ use rtdb_catalog::{
     CatalogTrie, ColdArchiveRoot, ColdManifest, ColdManifestSummary, ColdRunEntry, ForkCap, load_cold_manifest,
 };
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{
-    coord::Version,
-    error::Result,
-    id::{Iid, TableRef},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::Version, id::Iid};
+use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
 
 use super::read_set::file_choice::reaches;
 use crate::snapshot::Snapshot;
@@ -176,12 +172,12 @@ mod tests {
     use rtdb_blob::key::ObjectKey;
     use rtdb_catalog::{TableCatalog, TrieCatalog, publish::ForkEdge, put_cold_manifest};
     use rtdb_format::{table_keys::TrieKey, trie::TrieConfig};
-    use rtdb_value::{
-        calendar::CivilDate,
+    use rtdb_storage_encoding::{
         coord::{Cut as Basis, Lsn, SpaceId, TimedCut, Version},
         position::TxId,
-        time::{EventHeader, EventOp, EventPosition, Interval},
+        time::{EventHeader, EventOp, EventPosition},
     };
+    use rtdb_value::{calendar::CivilDate, time::Interval};
 
     use super::*;
     use crate::{

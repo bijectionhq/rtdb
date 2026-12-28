@@ -4,7 +4,7 @@
 mod premises_step;
 
 use rtdb_typed_model::fence::{FenceClaim, FenceIncarnation};
-use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_domain::table_versions::VersionExpectation};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::timestamp::Timestamp, rtdb_domain::table_versions::VersionExpectation};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FencePremises {
@@ -30,7 +30,7 @@ pub enum LiveWitness {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FreshPremises<'a> {
     /// The live speculative generation the decision must be made in.
-    pub generation: Option<rtdb_value::coord::SpeculativeGeneration>,
+    pub generation: Option<rtdb_storage_encoding::coord::SpeculativeGeneration>,
     /// The versions that the head the decision is made over must carry (spec/writer.allium `TableVersions`).
     pub versions: Option<&'a VersionExpectation>,
 }

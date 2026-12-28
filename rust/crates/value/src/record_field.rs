@@ -1,6 +1,6 @@
 //! What a reader checks of the values in a decoded record: an exact width, and entries in their one order.
 //!
-//! [`crate::record_reader::RecordReader`] turns a failed check into the owner's refusal.
+//! The storage record reader turns a failed check into the owner's refusal.
 
 #![allow(unexpected_cfgs)]
 

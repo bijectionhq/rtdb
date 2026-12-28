@@ -18,7 +18,8 @@ use std::{
 use rtdb_crypto::row_iid::RowIidKey;
 use rtdb_index::read_token::TokenPayload;
 use rtdb_read_token::TokenSealer;
-use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::error::Anomaly;
 use sha2::{Digest as _, Sha256};
 
 use super::{

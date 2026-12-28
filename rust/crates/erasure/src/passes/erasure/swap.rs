@@ -7,7 +7,8 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, ops::ControlFl
 
 use rtdb_catalog::proto::publication;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, TableTries};
-use rtdb_value::{id::StatsSeed, object::ObjectName, value::Value};
+use rtdb_storage_encoding::{id::StatsSeed, object::ObjectName};
+use rtdb_value::value::Value;
 use super::plan::{SourceCut, Visited};
 use super::retractions::{Beside, ViewVersions};
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
@@ -1452,7 +1453,7 @@ fn rand_landing() -> Result<[u8; 16]> {
 
 #[tokio::test]
 async fn partial_swap_protects_the_entire_metadata_replacement_or_refuses_cleanup() {
-    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_storage_encoding::object::PhysicalObjectName;
     let store = rtdb_unit_store::memory::writer();
     let key = ObjectKey::new("data/test/patches/00000000000000000000000000000001/0000000000000001-x.meta").unwrap();
     let successor = Successor { patch: key.to_string(), page: 0, scope: [1; 16], segment: 1 };

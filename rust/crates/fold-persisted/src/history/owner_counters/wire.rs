@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_typed_model::{fence::FenceActor, owner_counter::Key};
-use rtdb_value::{coord::DatabaseId, schema::SchemaId};
+use rtdb_storage_encoding::{coord::DatabaseId, schema::SchemaId};
 
 use super::*;
 use super::step::Action;

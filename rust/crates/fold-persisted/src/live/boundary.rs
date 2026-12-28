@@ -4,8 +4,8 @@
 #![allow(unexpected_cfgs)]
 
 use crate::sections::FlushCut;
-use rtdb_value::coord::{Lsn, Version};
-use rtdb_value::position::{TransactionKey, same_tx_basis};
+use rtdb_storage_encoding::coord::{Lsn, Version};
+use rtdb_storage_encoding::position::{TransactionKey, same_tx_basis};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -1,6 +1,7 @@
 //! Check that erase by unit can reach every row inherited from a parent.
 
-use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{DbHead, snapshots::{invalid, unread}};
 use crate::schemas::{INDEX_ROWS_ID, INDEX_ROWS_NAME};

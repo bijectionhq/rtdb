@@ -9,7 +9,7 @@
 //! tag. No helper can reissue a consumed marker, even with content tags.
 
 use super::*;
-use rtdb_value::format_tag;
+use rtdb_storage_encoding::format_tag;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_step;

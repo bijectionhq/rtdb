@@ -11,7 +11,8 @@ use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, Cells, Raw};
 use {
     rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}},
-    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, order::OrderKey, gather::{Gather, gather}, tree::agree, value::Value, zone::ZoneId},
+    rtdb_storage_encoding::id::StatsSeed,
+    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, order::OrderKey, gather::{Gather, gather}, tree::agree, value::Value, zone::ZoneId},
 };
 
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};

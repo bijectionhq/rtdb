@@ -22,7 +22,7 @@ use rtdb_typed_model::{
 };
 use rtdb_typed_engine::read::AnswerWitness;
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
-use {rtdb_value::{coord::{DatabaseId, LogId, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogId, Version}, rtdb_value::timestamp::Timestamp, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 
 const NUM_PLACES: usize = 2;
 const NUM_ENTITIES: u8 = 8;

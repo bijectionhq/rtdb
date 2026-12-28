@@ -6,7 +6,8 @@
 
 use std::{collections::BTreeSet, sync::{Mutex, PoisonError}};
 
-use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::DatabaseId;
+use rtdb_value::timestamp::Timestamp;
 
 #[path = "unexplained_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

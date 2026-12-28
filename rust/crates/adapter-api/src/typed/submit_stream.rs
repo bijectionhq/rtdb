@@ -4,7 +4,7 @@
 //! a caller can classify any answer as durable. A caller that also requires a certified
 //! writer checks the returned reply with `crate::evidence::reply::ReplyVerifier`.
 use rtdb_typed_model::submit::decision::RefusalClass;
-use rtdb_value::coord::{DatabaseId, SpeculativeGeneration};
+use rtdb_storage_encoding::coord::{DatabaseId, SpeculativeGeneration};
 use rtdb_wire::status::Status;
 
 use crate::evidence::same_database;

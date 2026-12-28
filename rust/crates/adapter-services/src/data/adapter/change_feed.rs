@@ -166,7 +166,7 @@ impl FeedPort {
         (advances, invalid)
     }
 
-    fn invalidation(&self, id: InterestId, cause: rtdb_value::coord::TimedCut) -> proto::WitnessInvalidated {
+    fn invalidation(&self, id: InterestId, cause: rtdb_storage_encoding::coord::TimedCut) -> proto::WitnessInvalidated {
         proto::WitnessInvalidated {
             drains_rows: None,
             id,

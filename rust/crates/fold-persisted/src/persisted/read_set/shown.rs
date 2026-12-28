@@ -106,7 +106,8 @@ impl Reader<'_> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{position::TxId, time::{EventPosition, Interval}};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
+    use rtdb_value::time::Interval;
 
     use super::*;
 

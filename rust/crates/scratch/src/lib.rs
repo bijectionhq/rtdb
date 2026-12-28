@@ -30,7 +30,7 @@ use std::{
 };
 
 use bijection_effects::Entropy;
-use rtdb_value::page_layout::{FIXED_PAGE_BYTES, PageLayout};
+use rtdb_storage_encoding::page_layout::{FIXED_PAGE_BYTES, PageLayout};
 use rtdb_seal::{
     Binding, Frames, KeyMaterial, KeySource, SINGLE_CHUNK_OVERHEAD, Sealed,
 };

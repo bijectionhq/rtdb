@@ -11,7 +11,8 @@ use rtdb_adapter_api::typed::table_versions::cut_to_wire;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_embedded::{DriveError, EmbeddedConfig, EmbeddedDatabase, OpenError, WhenAbsent};
 use rtdb_domain::scope::ScopeFilter;
-use rtdb_value::{coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::DatabaseId, hash::Digest};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use crate::{errors, fault::{Answer, Effect, Fault, Standing}, handles::{Handle, Reply, Room}, keystore::Bridge, wire};
 
 pub(crate) use cursor::TypedCursor;

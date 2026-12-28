@@ -11,7 +11,8 @@ use tower::Service;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::{peer::idle_owner::{IdleOwnerTransport, FORBIDDEN, HOME_UNREACHABLE, UNKNOWN_CALL}, seat::Seat};
 use rtdb_grpc::request_body::RequestMemory;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_wire::error_codec::decode_anomaly;
 use tonic::transport::Endpoint;
 

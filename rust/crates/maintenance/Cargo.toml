@@ -33,6 +33,7 @@ verus = [
     "rtdb-tx/verus",
     "rtdb-typed-model/verus",
     "rtdb-unit-store/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
@@ -50,6 +51,7 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-schema-vocab.workspace = true
 rtdb-tx.workspace = true
 rtdb-typed-model.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-scratch.workspace = true
 rtdb-unit-store.workspace = true

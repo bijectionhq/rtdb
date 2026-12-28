@@ -86,7 +86,7 @@ mod candidate_tests {
         use std::collections::BTreeSet;
         use rtdb_plan::{CandidateIids, IidScope};
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_value::id::Iid;
+        use rtdb_storage_encoding::id::Iid;
         let memory = MemoryBudget::new(4096);
         let id = |n| Iid([n; 16]);
         let ids = [id(1), id(9)];

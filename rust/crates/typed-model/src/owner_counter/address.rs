@@ -8,7 +8,7 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::Serialize;
 
@@ -16,10 +16,10 @@ use crate::fence::FenceActor;
 #[cfg(verus_keep_ghost)]
 use crate::fence::actors_are_ordered;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{
+use {rtdb_storage_encoding::lawful_keys::databases_are_ordered, rtdb_value::{
     byte_order_keys::{byte_order, byte_strings_are_ordered, byte_strings_compare_lexicographically, two_byte_strings},
-    lawful_keys::{databases_are_ordered, lawful_through},
-};
+    lawful_keys::lawful_through,
+}};
 #[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{

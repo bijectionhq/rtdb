@@ -1,5 +1,6 @@
 //! Request-dependent evidence for a page. Callers project borrowed physical
 //! identities and decide which payloads and staged origins they may disclose.
+use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use std::collections::BTreeSet;
 
 use super::{
@@ -7,7 +8,7 @@ use super::{
     RankedCursor, RankedHitKey, RankedPageOrder, SpatialArea, VectorServed,
     answer_admission as bounds, fusion_score, valid_weights,
 };
-use crate::model::{F64, MAX_ANSWER_ROWS, TableName};
+use crate::model::{F64, TableName};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_admission_step;

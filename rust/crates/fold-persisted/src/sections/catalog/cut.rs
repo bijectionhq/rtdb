@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coord::{Lsn, Version};
+use rtdb_storage_encoding::coord::{Lsn, Version};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

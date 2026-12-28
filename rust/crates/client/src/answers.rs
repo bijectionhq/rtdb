@@ -13,7 +13,7 @@ use rtdb_adapter_api::{
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
 use rtdb_typed_model::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Evidence, Head, Refusal}};
-use {rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 use tonic::Status;
 
 use crate::evidence::HandleEvidence;

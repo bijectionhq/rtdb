@@ -906,7 +906,7 @@ mod tests {
         let full = base_scan(vec![field.clone()]);
         let RelationNode::Scan(scan) = full.node() else { unreachable!() };
         let mut points = scan.clone();
-        let iid = rtdb_value::id::Iid([1; 16]);
+        let iid = rtdb_storage_encoding::id::Iid([1; 16]);
         points.access.restrict([iid].into());
         let points = Arc::new(Relation::scan(points).unwrap());
         let order = vec![crate::SortExpr { expr: field.expression(), descending: false, nulls_first: false }];

@@ -201,7 +201,7 @@ impl WriterTenures for PoolTenures {
                 Ok(kept) => kept,
                 Err(error) => { refused = Some(error); continue; }
             };
-            let end = rtdb_value::counter::next_u64(statement.through, || fault("A writer tenure reaches no end"))?;
+            let end = rtdb_storage_encoding::counter::next_u64(statement.through, || fault("A writer tenure reaches no end"))?;
             match &mut proven {
                 // Every statement here holds the cut, so what they agree on holds it too.
                 Some(tenure) => {

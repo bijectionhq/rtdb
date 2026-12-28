@@ -1,7 +1,7 @@
 use rtdb_cell_records::records::CreateOnlyScope;
 use crate::standing::ReceiptKey;
 use rtdb_register_schema::register::{GrantClass, ScopeKind, WriteDiscipline};
-use rtdb_value::coord::Version;
+use rtdb_storage_encoding::coord::Version;
 use super::*;
 use std::sync::Arc;
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
@@ -279,9 +279,9 @@ fn receipt_key_enforces_watermark_and_skew() {
 #[test]
 fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
     struct Known;
-    impl rtdb_value::schema::Schema for Known {
+    impl rtdb_storage_encoding::schema::Schema for Known {
         const NAME: &'static str = "rtdb.test.Known";
-        const ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId([8; 32]);
+        const ID: rtdb_storage_encoding::schema::SchemaId = rtdb_storage_encoding::schema::SchemaId([8; 32]);
         fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
         fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
     }
@@ -293,12 +293,12 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
         .unwrap();
     let unknown = rtdb_history::admission::AdmittedSchemas::default()
         .apply(
-            rtdb_history::admission::SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_value::schema::SchemaId([9; 32])),
+            rtdb_history::admission::SchemaAdmitted::from_single("rtdb.test.Unknown", rtdb_storage_encoding::schema::SchemaId([9; 32])),
             &{
                 struct Unknown;
-                impl rtdb_value::schema::Schema for Unknown {
+                impl rtdb_storage_encoding::schema::Schema for Unknown {
                     const NAME: &'static str = "rtdb.test.Unknown";
-                    const ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId([9; 32]);
+                    const ID: rtdb_storage_encoding::schema::SchemaId = rtdb_storage_encoding::schema::SchemaId([9; 32]);
                     fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
                     fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
                 }

@@ -108,7 +108,7 @@ pub const PATCH_PARAMETERS: Code = Code::new(
     "rtdb.tx/patch-parameters",
     Kind::Fault(FaultKind::Internal),
 );
-pub const PLACEMENT_LOCALITY: Code = Code::new(rtdb_value::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));
+pub const PLACEMENT_LOCALITY: Code = Code::new(rtdb_storage_encoding::id::PLACEMENT_LOCALITY, Kind::Incorrect(IncorrectKind::Invalid));
 pub const LOCALITY_UNKEYED: Code = Code::new(
     "rtdb.resolve/locality-unkeyed",
     Kind::Fault(FaultKind::Internal),

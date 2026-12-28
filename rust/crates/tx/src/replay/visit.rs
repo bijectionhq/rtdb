@@ -16,10 +16,10 @@
 //! (`verification/rtdb/dependencies/segment_collection/proof.rs` `replayed_takeover`).
 
 use super::replay_order;
-use rtdb_value::algebra::join;
+use rtdb_storage_encoding::algebra::join;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::join::{higher_mark, mark_covers};
-use rtdb_value::coord::DatabaseId;
+use rtdb_storage_encoding::algebra::join::{higher_mark, mark_covers};
+use rtdb_storage_encoding::coord::DatabaseId;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

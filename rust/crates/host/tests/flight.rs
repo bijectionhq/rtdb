@@ -276,7 +276,7 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
     for (key, ops) in [(1, vec![define]), (2, vec![put(b"brief", 1, Some(expires)), put(b"lasting", 2, None)])] {
         let submit = Submit {
             fence_lineage: None, blinding: None, guards: vec![], within: None, ops,
-            database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes(),
+            database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         };
         handle.adapter_submit(epoch, [7; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
@@ -309,7 +309,7 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     let seat = running.seat(DEFAULT_DATABASE);
     let handle = seat.handle().as_ref();
     let epoch = handle.adapter_writer().await.unwrap().epoch;
-    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes();
+    let database_id = rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(running.database_id(DEFAULT_DATABASE))).bytes();
     let table = TableName::new("app", "notes").unwrap();
     let column = |name: &str, nullable, backfill| ColumnDef { name: name.into(), ty: ColumnType::Int64, nullable, backfill };
     let define = |columns| Mutation::Define(TableDef {

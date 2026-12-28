@@ -4,7 +4,7 @@
 //! position. Compute offsets relative to the run, including its append
 //! point, without ever constructing a successor of the last LSN.
 
-use rtdb_value::algebra::cut;
+use rtdb_storage_encoding::algebra::cut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

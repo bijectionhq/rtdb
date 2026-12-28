@@ -6,7 +6,7 @@ use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
 };
-use {rtdb_value::{coord::{DatabaseId, LogId}, id::TableRef}, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogId}, rtdb_value::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 use uuid::Uuid;
 
 use crate::pipeline::WriterCore;

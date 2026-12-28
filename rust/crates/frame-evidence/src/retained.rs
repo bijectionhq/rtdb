@@ -5,7 +5,8 @@
 use std::future::Future;
 
 use logkeeper_contract::Lsn;
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::{DatabaseId, Version};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{chain_page::{ChainPage, ClaimedEnd, Refused, RestoreChainStart, VerifiedChainEnd}, retained_step as step};
 use crate::frame_header::RestoredControlFields as Fields;

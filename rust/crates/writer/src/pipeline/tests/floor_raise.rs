@@ -3,7 +3,7 @@
 
 use rtdb_erasure::Reclamation;
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_value::coord::TimedCut;
+use rtdb_storage_encoding::coord::TimedCut;
 
 use super::*;
 use rtdb_history::history_pin::{FloorClamp, FloorHolder};
@@ -133,7 +133,7 @@ async fn withdrawing_during_retention_leaves_the_floor_and_logged_cut_for_the_su
 async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
     use rtdb_fold_persisted::sections::HistoryFloorRaised;
     use rtdb_frame_evidence::frame_header::FrameCoordinates;
-    use rtdb_value::schema::Framed;
+    use rtdb_storage_encoding::schema::Framed;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -152,7 +152,7 @@ async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
 async fn a_replayed_fork_pin_holds_the_authenticated_version_instead_of_its_root_lsn() {
     use rtdb_history::lineage::ForkPinned;
     use rtdb_reclaim_ledger::collection::CollectionRecords;
-    use rtdb_value::{coord::{DatabaseId, Lsn}, schema::Framed};
+    use rtdb_storage_encoding::{coord::{DatabaseId, Lsn}, schema::Framed};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -301,7 +301,7 @@ async fn a_release_stands_when_the_floor_can_not_advance_past_it() {
 #[tokio::test]
 async fn a_cursor_renewal_across_two_reseats_keeps_one_account_slot() {
     use rtdb_history::history_pin::{CursorPinCommand::{Acknowledge, Enroll}, PinAccount, refused_account};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -335,7 +335,7 @@ async fn a_cursor_renewal_across_two_reseats_keeps_one_account_slot() {
 async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat() {
     use rtdb_history::history_pin::CursorPinCommand::{Acknowledge, Enroll};
     use rtdb_log::restorable_floor::RetainedHistory;
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -450,7 +450,7 @@ async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
     let position = target.basis.position();
     let authority = writer.authority().unwrap();
     let section = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::HistoryFloorRaised {
-        position: rtdb_value::coord::Version(position),
+        position: rtdb_storage_encoding::coord::Version(position),
         time: target.system_time.0,
     }).unwrap();
     writer.writes().append_sections(authority, section).await.unwrap();
@@ -824,7 +824,7 @@ async fn no_floor_passes_the_fence_of_a_standing_suspension() {
     let epoch = writer.authority().unwrap().epoch.0;
     writer.seat.admission.suspension = crate::WriterAdmission::Suspended {
         scope: rtdb_log::ScopeRef { database_id: rtdb_store::register::Db(DATABASE), writer_epoch: epoch },
-        fence: Some(rtdb_value::coord::SuspensionFence { at: rtdb_value::coord::Lsn(fence.basis.position()), version: rtdb_value::coord::Version(fence.basis.position()), time_micros: Some(fence.system_time.0) }),
+        fence: Some(rtdb_storage_encoding::coord::SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(fence.basis.position()), version: rtdb_storage_encoding::coord::Version(fence.basis.position()), time_micros: Some(fence.system_time.0) }),
         retired_through: 0,
     };
     let held = writer.fork_history().project_floor(through, Duration::ZERO, None).await.unwrap();

@@ -12,11 +12,8 @@ use std::{future::Future, sync::Arc, time::Duration};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rtdb_client_api::CommitProof;
 use rtdb_domain::names::CellName;
-use rtdb_value::{
-    coord::{Cut, DatabaseId, Version},
-    error::Anomaly,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use rtdb_wire::{admin::v1 as proto, grpc::database::target_database};
 use tonic::{Request, Response, Status, metadata::AsciiMetadataValue};
 

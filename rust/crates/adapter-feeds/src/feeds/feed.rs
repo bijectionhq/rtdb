@@ -8,7 +8,7 @@ use rtdb_domain::scope::{ScopeGrant, ScopeFilter, RowAccess};
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use {rtdb_value::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
+use {rtdb_storage_encoding::coord::TimedCut as Cut, rtdb_history::lineage::RestoreMark};
 /// Progress of the attachment whose applied cut bounds a change page.
 #[async_trait::async_trait]
 pub trait AttachmentProgress: Send {
@@ -33,7 +33,8 @@ use rtdb_typed_model::changes::{
 };
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches, recorded_position};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::{Interval, NewestEvent}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
+    rtdb_storage_encoding::{id::Iid, time::NewestEvent, coord::{Cut as Basis, Version}},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_budget::memory::MemoryBudget,
 };
 use tokio::time::Instant;
@@ -284,7 +285,7 @@ fn image_at(history: &[StoredEvent], valid_at: Timestamp) -> Option<(Arc<StructF
 
 #[test]
 fn change_rows_close_the_previous_image_and_open_the_written_one() {
-    use rtdb_value::id::Iid;
+    use rtdb_storage_encoding::id::Iid;
 
     let table = TableRef::new("public", "facts");
     let id = EntityId::Integer(2);

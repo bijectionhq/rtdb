@@ -13,7 +13,7 @@ mod removal_pace_step;
 use std::{collections::BTreeMap, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
 use bijection_effects::Tick;
-use rtdb_value::object::ObjectName;
+use rtdb_storage_encoding::object::ObjectName;
 use uuid::Uuid;
 
 use super::standing_step::measured_rate;

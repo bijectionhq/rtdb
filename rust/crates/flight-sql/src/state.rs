@@ -84,7 +84,7 @@ pub(crate) fn placement_changed() -> Status {
 
 pub(crate) enum PlacementOwner<D> {
     Catalog(Weak<D>),
-    Stateless(rtdb_value::coord::DatabaseId),
+    Stateless(rtdb_storage_encoding::coord::DatabaseId),
 }
 
 pub(crate) struct ResourceOwner<D> {

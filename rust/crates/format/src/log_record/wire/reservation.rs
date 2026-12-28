@@ -114,7 +114,7 @@ fn stock(turn: WireReserved) -> Result<([u8; 32], i64, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
 
     #[test]
     fn replay_requires_a_positive_sequence_and_lease_but_allows_predecessor_zero() {

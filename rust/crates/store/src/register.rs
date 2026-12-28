@@ -24,7 +24,8 @@ use rtdb_register_schema::register::{GrantClass, MAX_REGISTER_KEY_BYTES};
 use logkeeper_primitives::{settle_tagged_mutation, settled_tagged_write};
 /// The send-doubt latch and settlement verdicts every identified register mutation shares, whatever store carries it.
 pub use logkeeper_primitives::{Attempt, MutationSends, Sent, TaggedSettlement};
-use rtdb_value::{error::{Anomaly, Result}, page::{Page, PageSize}};
+use rtdb_storage_encoding::page::{Page, PageSize};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 pub use rtdb_blob::{DeleteOutcome, ListContinuation, ListingWalk};

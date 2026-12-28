@@ -13,7 +13,7 @@ use rtdb_typed_model::{
 };
 use stage_rights_step as step;
 
-use {rtdb_domain::scope::DecisionScope, rtdb_value::{place::row_key, timestamp::Timestamp}};
+use {rtdb_domain::scope::DecisionScope, rtdb_storage_encoding::row_key::row_key, rtdb_value::timestamp::Timestamp};
 
 use super::{replaced::{label, may_edit, Edit, Standing}, write_gate::{may_change, Written}};
 

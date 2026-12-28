@@ -14,7 +14,8 @@ use rtdb_columnar::{Column, ColumnBatch, FundedBatch, page_holds_only_rows};
 use rtdb_format::{batch::funded_put_batch, batch_ipc::encode_batch, ipc::ArrowFile};
 use rtdb_ipc::fragment::FragmentBytes;
 use rtdb_ipc::RecordSpans;
-use rtdb_value::{id::Iid, time::{EventHeader, EventOp, Interval}, timestamp::Timestamp};
+use rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOp}};
+use rtdb_value::{time::Interval, timestamp::Timestamp};
 
 /// What `a + b` leaves under the null of a row whose `a` is this number and whose `b` is null.
 const SECRET: f64 = 731_904.265_625;

@@ -13,7 +13,7 @@ mod plain;
 mod sections_step;
 mod text_erase;
 mod text_writes;
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 pub(crate) use catalog::opened_base;
 pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FOLD_ENCODER, FlushCut, Removed, RootPublish, SketchesDropped};
 pub use plain::{HistoryFloorRaised, HistoryPinRequestRefused, HistoryWindow, Punctured, RootCovered};
@@ -26,13 +26,9 @@ use std::collections::BTreeSet;
 
 use prost::Message;
 use sections_step::{EntryGap, PinGap, Together};
-use rtdb_value::schema::{Schema, SchemaId};
-use rtdb_value::{
-    coord::Version,
-    error::{Anomaly, Result},
-    proto_field::FieldError,
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::schema::{Schema, SchemaId};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::{Anomaly, Result}, proto_field::FieldError, timestamp::Timestamp};
 
 use crate::{
     proto,
@@ -251,7 +247,7 @@ pub struct CensusSnapshot {
 
 impl CensusSnapshot {
     pub fn base(digest: [u8; 32]) -> Self {
-        Self { entries: vec![PersistedCensus { shard: rtdb_value::coord::HOME_OWNER, digest }] }
+        Self { entries: vec![PersistedCensus { shard: rtdb_storage_encoding::coord::HOME_OWNER, digest }] }
     }
 
     pub(crate) fn base_digest(&self) -> Result<[u8; 32]> {
@@ -328,7 +324,7 @@ fn unread(error: FieldError) -> Anomaly { invalid(format!("A section does not de
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::coord::DatabaseId;
+    use rtdb_storage_encoding::coord::DatabaseId;
 
     use super::*;
 
@@ -345,7 +341,7 @@ mod tests {
 
     #[test]
     fn a_cursorless_history_pin_requires_its_exact_current_descriptor() -> Result<()> {
-        use rtdb_value::schema::Framed;
+        use rtdb_storage_encoding::schema::Framed;
 
         let pin = HistoryPin {
             name: "nightly".into(), time: 150, expires: 350,

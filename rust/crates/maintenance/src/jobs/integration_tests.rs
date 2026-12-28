@@ -9,8 +9,8 @@ use rtdb_fold_persisted::index::{FileSection, file_section};
 use rtdb_index::section::SectionKey;
 use rtdb_catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
-use rtdb_value::object::PhysicalObjectName;
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_catalog::publish::Publication};
+use rtdb_storage_encoding::object::PhysicalObjectName;
+use {rtdb_storage_encoding::coord::Version, rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_storage_encoding::coord::SpaceId, rtdb_catalog::publish::Publication};
 
 fn name(seq: u64) -> ObjectName {
     PhysicalObjectName { database_id: uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7]), sequence: seq }.history_name()
@@ -39,7 +39,7 @@ fn publish_files(mut catalog: BoundedCatalog, files: Vec<publication::File>) -> 
     let table = TableRef::new("public", "foo");
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Version(index as u64);
-        let publication = Publication { table_oid: catalog.table_catalog().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(), tail: Some((flushed, Version(flushed.0 + 1))),
+        let publication = Publication { table_oid: catalog.table_catalog().entry(&table).unwrap().oid, base: rtdb_storage_encoding::coord::Lsn(flushed.0), inputs: Vec::new(), tail: Some((flushed, Version(flushed.0 + 1))),
             outputs: vec![ObjectRef::try_from(&file).unwrap()], absorbs_erase: None, horizon: None };
         let record = PublishRecord::fixture(&publication, vec![file]).unwrap();
         catalog = catalog.step(Version(flushed.0 + 2), &CatalogEvent::Publish(record)).unwrap();
@@ -121,7 +121,7 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
 async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
     let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
     let input = jobs[0].inputs()[0].trie();
-    assert_eq!(input.data_key().as_str(), rtdb_value::object::published_object_key(name(1)).unwrap());
+    assert_eq!(input.data_key().as_str(), rtdb_storage_encoding::object::published_object_key(name(1)).unwrap());
 }
 
 #[tokio::test]
@@ -168,13 +168,13 @@ async fn historical_consolidation_replans_until_published_without_certifying_a_p
     output.trie_key = Some(job.output().to_string());
     let publication = Publication {
         table_oid: before.table_catalog().entry(&table).unwrap().oid,
-        base: rtdb_value::coord::Lsn(before.at().0), inputs: job.names().collect(), tail: None,
+        base: rtdb_storage_encoding::coord::Lsn(before.at().0), inputs: job.names().collect(), tail: None,
         outputs: vec![ObjectRef::try_from(&output).unwrap()],
         absorbs_erase: None, horizon: None,
     };
     let record = PublishRecord::fixture(&publication, vec![output]).unwrap();
     let (taints, _) = Taint::erased(Version(7), Timestamp(0),
-        vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
+        vec![(table.clone(), rtdb_storage_encoding::id::Iid([0; 16]), 0)]);
     let raced = before.step(Version(7), &taints[0]).unwrap();
     assert_eq!(raced.decide(Version(8), &record), BoundedCatalogDecision::Table(Decision::ErasedSincePlan(Version(7))));
 
@@ -231,7 +231,7 @@ impl rtdb_catalog::Successors for PatchedAtSeven {
 async fn only_a_full_cold_file_that_an_erase_patched_is_rewritten_alone() {
     let table = TableRef::new("public", "foo");
     let files: Vec<_> = (1..=4).map(|seq| historical_file_of(seq, if seq == 4 { 10 } else { TARGET })).collect();
-    let (taints, _) = Taint::erased(Version(7), Timestamp(0), vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
+    let (taints, _) = Taint::erased(Version(7), Timestamp(0), vec![(table.clone(), rtdb_storage_encoding::id::Iid([0; 16]), 0)]);
     let erased = catalog(files).step(Version(7), &taints[0]).unwrap();
     let patched = async |files: &[u64]| {
         let files = files.iter().map(|seq| name(*seq)).collect();
@@ -263,7 +263,7 @@ async fn historical_consolidation_respects_intervening_sources_size_and_erase_fe
     let before = catalog(files);
     assert_eq!(available_jobs(&before).await.unwrap().len(), 1);
     let (taints, _) = Taint::erased(Version(7), Timestamp(0),
-        vec![(TableRef::new("public", "foo"), rtdb_value::id::Iid([0; 16]), 0)]);
+        vec![(TableRef::new("public", "foo"), rtdb_storage_encoding::id::Iid([0; 16]), 0)]);
     let erased = before.step(Version(7), &taints[0]).unwrap();
     assert!(available_jobs(&erased).await.unwrap().is_empty());
 }
@@ -281,7 +281,7 @@ async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
 async fn an_explicit_raise_prunes_even_disjoint_partitions_and_stops_offering_the_job_after_publication() {
     let table = TableRef::new("public", "foo");
     let time = Timestamp(25);
-    let control = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised {
+    let control = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised {
         position: Version(2), time: time.0,
     }).unwrap();
     let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]).fold_control(&control, 3).unwrap();
@@ -296,7 +296,7 @@ async fn an_explicit_raise_prunes_even_disjoint_partitions_and_stops_offering_th
     let output = file(3, 1, &[]);
     let publication = Publication {
         table_oid: before.table_catalog().entry(&table).unwrap().oid,
-        base: rtdb_value::coord::Lsn(before.at().0), inputs: pruning.names().collect(), tail: None,
+        base: rtdb_storage_encoding::coord::Lsn(before.at().0), inputs: pruning.names().collect(), tail: None,
         outputs: vec![ObjectRef::try_from(&output).unwrap()],
         absorbs_erase: None, horizon: pruning.horizon(),
     };
@@ -310,13 +310,13 @@ async fn an_explicit_raise_prunes_even_disjoint_partitions_and_stops_offering_th
 async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let catalog = catalog(vec![file(1, 0, &[]), file(2, 1, &[]), file(3, 2, &[1])]);
     let table = TableRef::new("public", "foo");
-    let (taints, _notice) = Taint::erased(Version(5), rtdb_value::timestamp::Timestamp(0), vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
+    let (taints, _notice) = Taint::erased(Version(5), rtdb_value::timestamp::Timestamp(0), vec![(table.clone(), rtdb_storage_encoding::id::Iid([0; 16]), 0)]);
     let erased = catalog.step(Version(5), &taints[0]).unwrap();
     assert!(available_jobs(&erased).await.unwrap().is_empty());
 
     let recent = file(4, 0, &[]);
     let publication = Publication {
-        table_oid: erased.table_catalog().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(5), inputs: Vec::new(), tail: Some((Version(3), Version(6))),
+        table_oid: erased.table_catalog().entry(&table).unwrap().oid, base: rtdb_storage_encoding::coord::Lsn(5), inputs: Vec::new(), tail: Some((Version(3), Version(6))),
         outputs: vec![ObjectRef::try_from(&recent).unwrap()], absorbs_erase: None, horizon: None,
     };
     let publish = PublishRecord::fixture(&publication, vec![recent]).unwrap();
@@ -336,7 +336,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 async fn per_reason_planners_do_not_schedule_erasure_alone_rewrites_above_level_zero() {
     let catalog = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]);
     let table = TableRef::new("public", "foo");
-    let (taints, _notice) = Taint::erased(Version(5), rtdb_value::timestamp::Timestamp(0), vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
+    let (taints, _notice) = Taint::erased(Version(5), rtdb_value::timestamp::Timestamp(0), vec![(table.clone(), rtdb_storage_encoding::id::Iid([0; 16]), 0)]);
     let erased = catalog.step(Version(5), &taints[0]).unwrap();
     assert!(available_jobs_erasing(&erased, None, None).await.unwrap().is_empty(),
         "tainted files above level 0 wait for ordinary merges or fork-cap rewrites rather than erasure-alone jobs");
@@ -372,13 +372,13 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 /// A child forked at the parent's position `at` of a root whose head is at system time 200, capped at the parent's
 /// cut at position 1, system time 100.
 fn capped_fold(at: u64) -> rtdb_fold_persisted::history::DbHead {
-    use rtdb_value::coord::TimedCut as Cut;
+    use rtdb_storage_encoding::coord::TimedCut as Cut;
     use rtdb_fold_persisted::{history::DbHead, meta::HeadLimits};
-    use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_catalog::publish::ForkEdge};
+    use {rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::timestamp::Timestamp, rtdb_catalog::publish::ForkEdge};
     const PARENT: [u8; 16] = [3; 16];
     let parent = DbHead::genesis(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };
-    let lineage = ForkEdge { predecessor: SpaceId([3; 32]), through: rtdb_value::coord::Lsn(at), frontier: rtdb_value::coord::Version(at), evidence: [7; 32] };
+    let lineage = ForkEdge { predecessor: SpaceId([3; 32]), through: rtdb_storage_encoding::coord::Lsn(at), frontier: rtdb_storage_encoding::coord::Version(at), evidence: [7; 32] };
     DbHead::fork_child(&parent, PARENT, [4; 16], at, Some(cut), lineage, HeadLimits::default()).unwrap()
 }
 
@@ -433,7 +433,7 @@ async fn the_publication_of_a_slots_rewrite_is_a_cap_rewrite() {
     let [job] = jobs.as_slice() else { panic!("expected one rewrite of the slot") };
     let published = |key: TrieKey| {
         let output = publication::File { trie_key: Some(key.to_string()), ..file(50, 1, &[]) };
-        let publication = Publication { table_oid: capped.table_catalog().entry(job.table()).unwrap().oid, base: rtdb_value::coord::Lsn(job.base().0),
+        let publication = Publication { table_oid: capped.table_catalog().entry(job.table()).unwrap().oid, base: rtdb_storage_encoding::coord::Lsn(job.base().0),
             inputs: job.names().collect(), tail: None, outputs: vec![ObjectRef::try_from(&output).unwrap()],
             absorbs_erase: None, horizon: None };
         PublishRecord::fixture(&publication, vec![output]).unwrap()
@@ -458,7 +458,7 @@ async fn a_tainted_fork_input_requires_the_masked_route() {
     assert_eq!(available_jobs(&capped).await.unwrap().len(), 1);
 
     let table = TableRef::new("public", "foo");
-    let (taints, _notice) = Taint::erased(Version(3), rtdb_value::timestamp::Timestamp(0), vec![(table, rtdb_value::id::Iid([0; 16]), 0)]);
+    let (taints, _notice) = Taint::erased(Version(3), rtdb_value::timestamp::Timestamp(0), vec![(table, rtdb_storage_encoding::id::Iid([0; 16]), 0)]);
     let tainted = capped.step(Version(3), &taints[0]).unwrap();
     assert!(available_jobs(&tainted).await.unwrap().is_empty());
 }
@@ -526,7 +526,7 @@ async fn a_later_roll_up_of_a_slot_leaves_a_table_that_every_head_can_open() {
             publication::File { trie_key: Some(key.to_string()), ..file(seq, 1, &[]) }
         }).collect();
         let publication = Publication {
-            table_oid: before.table_catalog().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(before.at().0),
+            table_oid: before.table_catalog().entry(&table).unwrap().oid, base: rtdb_storage_encoding::coord::Lsn(before.at().0),
             inputs: job.names().collect(), tail: None, outputs: outputs.iter().map(|file| ObjectRef::try_from(file).unwrap()).collect(),
             absorbs_erase: None, horizon: None,
         };

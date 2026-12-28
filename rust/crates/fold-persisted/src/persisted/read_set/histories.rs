@@ -78,7 +78,7 @@ pub async fn retained_table_history<T: Send>(
         };
         let bytes = if document { batch.borrow_event(row)?.document_allocation_bound()? } else { 0 };
         charge.hold(step::event_charge(EVENT_OVERHEAD, bytes))?;
-        rtdb_value::rows::push_under(&mut rows, header.iid, event);
+        rtdb_storage_encoding::rows::push_under(&mut rows, header.iid, event);
         Ok(())
     };
     visit_history(&reader, storage, table, &mut retain).await?;

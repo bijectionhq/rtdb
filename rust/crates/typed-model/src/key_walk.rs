@@ -9,9 +9,10 @@ use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
-use rtdb_value::{index_key::successor, lex_native};
+use rtdb_storage_encoding::index_key::successor;
+use rtdb_value::lex_native;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::index_key::{below_successor, extends, extension_is_not_before};
+use rtdb_storage_encoding::index_key::{below_successor, extends, extension_is_not_before};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -420,7 +421,7 @@ mod tests {
     fn a_condition_on_an_id_keeps_exactly_the_keys_that_meet_it() {
         let keys: [&[u8]; 6] = [b"a", b"ab", b"ab\0", b"abc", b"ac", b"b"];
         let kept = |range: &(Vec<u8>, Vec<u8>)| keys.iter().copied()
-            .filter(|key| rtdb_value::index_key::KeySpan::of(range).holds(key))
+            .filter(|key| rtdb_storage_encoding::index_key::KeySpan::of(range).holds(key))
             .collect::<Vec<_>>();
         let whole = || (Vec::new(), Vec::new());
         let cases: [(KeyIs, fn(&[u8]) -> bool); 5] = [

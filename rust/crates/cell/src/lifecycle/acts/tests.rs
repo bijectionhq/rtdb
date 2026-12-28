@@ -233,7 +233,7 @@ impl HeadAuthority for Trace {
         let state = self.standing.lock();
         assert_eq!(state.0, expected_version);
         Ok(ResumeCut {
-            cut: SuspensionCut { head_version: state.0, head_position: state.1, cut_version: rtdb_value::coord::Version(state.1), time_micros: None, frame_digest: None },
+            cut: SuspensionCut { head_version: state.0, head_position: state.1, cut_version: rtdb_storage_encoding::coord::Version(state.1), time_micros: None, frame_digest: None },
             sealed: None,
         })
     }
@@ -313,7 +313,7 @@ impl HeadAuthority for Trace {
             SealOp::Suspend { expected_version, identity } => {
                 assert_eq!(state.0, expected_version);
                 state.0 += 1;
-                let cut = SuspensionCut { head_position: state.1, cut_version: rtdb_value::coord::Version(state.1), head_version: state.0, time_micros: None, frame_digest: None };
+                let cut = SuspensionCut { head_position: state.1, cut_version: rtdb_storage_encoding::coord::Version(state.1), head_version: state.0, time_micros: None, frame_digest: None };
                 state.2 = state.2.suspend_at(identity, cut, None)?;
                 self.events.lock().push(format!("seal:v{}", state.0));
             }
@@ -501,12 +501,12 @@ impl HeadAuthority for Trace {
     async fn head_view(&self, _db: Db) -> Result<Option<HeadView>> {
         self.require_visible_head()?;
         let (version, position, standing) = self.standing.lock().clone();
-        Ok(Some(HeadView { version, position: rtdb_value::coord::Lsn(position), time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
+        Ok(Some(HeadView { version, position: rtdb_storage_encoding::coord::Lsn(position), time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
     }
 
     async fn basis_view(&self, _db: Db) -> Result<Option<HeadView>> {
         let (version, position, standing) = self.standing.lock().clone();
-        Ok(Some(HeadView { version, position: rtdb_value::coord::Lsn(position), time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
+        Ok(Some(HeadView { version, position: rtdb_storage_encoding::coord::Lsn(position), time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
     }
 
     async fn loss_successor_status(&self, _lost: Db, successor: Db, _seals_at: Option<u64>) -> Result<LossSuccessorStatus> {
@@ -1738,7 +1738,7 @@ async fn accepting_quarantine_reseats_above_an_interrupted_resume_epoch() {
     let db = Db(Uuid::from_u128(54));
     let evidence = quarantine_evidence(db);
     let (trace, acts, _) = quarantined_harness(&evidence).await;
-    let fence = SuspensionCut { head_version: 4, head_position: 10, cut_version: rtdb_value::coord::Version(10), time_micros: None, frame_digest: None };
+    let fence = SuspensionCut { head_version: 4, head_position: 10, cut_version: rtdb_storage_encoding::coord::Version(10), time_micros: None, frame_digest: None };
     let identity = SuspensionId { database_id: db.0, writer_epoch: 3, retry_key: b"suspend".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
     let selected = ResumeSelection {
         order: test_resume_order(1), pool: Pool::new("p1"), fence, cut: fence,

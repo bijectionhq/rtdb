@@ -2,12 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::index_key::{
-    FieldValue, KeyRange, OrderedField, ordered_bytes, ordered_field, ordered_place, prefix_range, retained_field, split_ordered_field,
+use rtdb_storage_encoding::index_key::{
+    FieldValue, KeyRange, OrderedField, ordered_bytes, ordered_field, ordered_component, prefix_range, retained_field, split_ordered_field,
     split_retained_field,
 };
 use rtdb_text::Analyzer;
-use rtdb_value::{error::{Anomaly, Result}, time::RowVersion};
+use rtdb_storage_encoding::time::RowVersion;
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest as _, Sha256};
 
 use super::answer_rules::{self, Operand, Posting};
@@ -223,7 +224,7 @@ pub fn vector_generation_range(place: &[u8], generation: u64) -> KeyRange {
 }
 
 pub fn vector_generation_prefix(place: &[u8], generation: u64) -> Vec<u8> {
-    let mut prefix = ordered_place(place);
+    let mut prefix = ordered_component(place);
     prefix.extend_from_slice(&generation.to_be_bytes());
     prefix
 }
@@ -456,7 +457,7 @@ impl Projection {
     /// The key prefix of a place's entries: the ordered place, then each partition field's ordered value. `None` where
     /// a partition value is of a type no key holds, so the version derives no entry.
     fn prefix(&self, row: &dyn RowImage) -> Option<Vec<u8>> {
-        let mut prefix = ordered_place(row.place());
+        let mut prefix = ordered_component(row.place());
         for partition in &self.partitions {
             if !row.append_ordered_field(partition, &mut prefix) { return None; }
         }
@@ -820,7 +821,7 @@ mod tests {
         let low = ordered.derive(&version(1, [("rank", Owned::Int(1))]), &FlatRouting);
         let high = ordered.derive(&version(2, [("rank", Owned::Int(2))]), &FlatRouting);
         assert_eq!(low.entries.len(), 1);
-        assert!(low.entries[0].0.starts_with(&ordered_place(b"tenant")));
+        assert!(low.entries[0].0.starts_with(&ordered_component(b"tenant")));
         assert!(low.entries[0].0 < high.entries[0].0);
     }
 

@@ -7,7 +7,7 @@ use rtdb_typed_model::{
     query::{AggregateFragment, Answer, FuseComponent, FuseRank, JoinRight, Projection, Query, RankedHitKey, RankedPage, Shape, Staged, effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking}, row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage}},
     read::{AdapterOrigin, AdapterRow, primary_order},
 };
-use rtdb_value::coord::Cut;
+use rtdb_storage_encoding::coord::Cut;
 use rtdb_wire::status::Status;
 
 use super::{Slot, invalid};
@@ -72,7 +72,7 @@ impl Slot<'_> {
     fn contributors(&self, request: &count_contributors::Request, count: u64, decoded: &DecodedAnswer) -> bool {
         let Some(page) = &decoded.count_contributors else { return false };
         count_contributors::admits_page(count, request.after.as_ref(), &page.contributors, page.next.as_ref(),
-            |c| (rtdb_value::place::row_key(&c.place, &c.id), c.valid.from()))
+            |c| (rtdb_storage_encoding::row_key::row_key(&c.place, &c.id), c.valid.from()))
             && page.contributors.iter().all(|c| self.request.predicate.admits_place(&c.place)
                 && c.columns.keys().all(|column| request.columns.contains(column))
                 && c.occurrence.as_ref().is_none_or(|o| committed(self.cut, o.database, o.position)))

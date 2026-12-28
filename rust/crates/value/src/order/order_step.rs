@@ -3,7 +3,7 @@
 //! Covers Arrow row bounds, dense/sparse union child indexing, `TimestampTzRange`
 //! arity validation, IEEE-754 negative-zero bit recognition (`f16`/`f32`/`f64`),
 //! predicate null and cross-family byte dispatch, extremum tie-breaking,
-//! decimal coefficient emptiness, and `OrderBound::precedes` classification.
+//! and decimal coefficient emptiness.
 //!
 //! `verification/verus/w10_ffcv_steps` mounts this file and `rust/crates/value` verifies it in place.
 
@@ -97,14 +97,6 @@ pub fn cross_family_bytes(left_rank: u8, right_rank: u8) -> bool {
 ))]
 pub fn extremum_needs_zeros(is_equal: bool) -> bool {
     is_equal
-}
-
-/// Whether a candidate `(key, iid)` strictly precedes an `OrderBound` (`Ordering::Less`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> is_less,
-))]
-pub fn bound_precedes(is_less: bool) -> bool {
-    is_less
 }
 
 /// Whether a big-endian decimal coefficient byte slice is empty and represents zero.

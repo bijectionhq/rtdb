@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::coord::Cut as Basis;
+use rtdb_storage_encoding::coord::Cut as Basis;
 
 /// Where a read of a database may be served, decided once from its request by [`ReadConsistency::of`]: the database's
 /// writer, or a followed replica that has applied through the read's cut.

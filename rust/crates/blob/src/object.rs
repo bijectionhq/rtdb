@@ -4,7 +4,8 @@ mod object_step;
 use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use bytes::Bytes;
-use rtdb_value::{format_tag, position::PhysicalObjectVersion, timestamp::Timestamp};
+use rtdb_storage_encoding::{format_tag, position::PhysicalObjectVersion};
+use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

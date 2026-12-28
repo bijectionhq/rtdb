@@ -14,12 +14,8 @@ use prost::Message;
 use rtdb_index::section::SectionKey;
 use rtdb_text_epochs::epochs::{PartitionDelta, PlaceEpochs, PublishedCorrection, TextLabel};
 use serde::{Deserialize, Serialize};
-use rtdb_value::{
-    coord::{Cut, TimedCut, Version},
-    error::{Anomaly, Result},
-    schema::{Schema, SchemaId},
-    timestamp::Timestamp,
-};
+use rtdb_storage_encoding::{coord::{Cut, TimedCut, Version}, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use crate::{proto, schemas::{TEXT_SAMPLE_PUBLISHED_ID, TEXT_SAMPLE_PUBLISHED_NAME}};
@@ -159,7 +155,8 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{id::TableRef, schema::Framed};
+    use rtdb_storage_encoding::schema::Framed;
+    use rtdb_value::id::TableRef;
 
     #[test]
     fn a_text_sample_round_trips_with_and_without_corrections() {

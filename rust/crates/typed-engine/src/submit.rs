@@ -21,7 +21,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use parking_lot::Mutex;
 use sha2::Digest as _;
 
-use rtdb_value::{coord::Version, counter::count, hash::Digest, timestamp::Timestamp};
+use rtdb_storage_encoding::{coord::Version, counter::count, hash::Digest};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_domain::retry_identity::RetryIdentity;
 
 use rtdb_index::lifecycle::SectionCoverage;

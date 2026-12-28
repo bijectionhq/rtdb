@@ -376,7 +376,7 @@ pub(crate) mod tests {
     use rtdb_typed_model::purge::{
         DurableSettlement, MemberDischarge, PurgeEvidence, SurfaceLine, SurfaceState, destroyed_log_line,
     };
-    use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
+    use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
 
     const WINDOWS: RetirementWindows = RetirementWindows {
         w_floor: Duration::from_secs(12), skew_ceil: Duration::from_secs(2),
@@ -465,7 +465,7 @@ pub(crate) mod tests {
         entry.tables.push((models.clone(), 1));
         let subjects = ErasedSubjects {
             t_e: entry.t_e, version: 8, versions: Default::default(),
-            tables: [(models, [(rtdb_value::id::Iid([2; 16]), 0)].into())].into(),
+            tables: [(models, [(rtdb_storage_encoding::id::Iid([2; 16]), 0)].into())].into(),
         };
         let digest = erase_ledger::family_mask_digest(issuer, &entry.units, &subjects);
         archive.evidence.family_mask_digest = Some(digest);
@@ -475,7 +475,7 @@ pub(crate) mod tests {
             digest: [3; 32], settled: Some(Timestamp(20)),
         });
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
-        let line = |id| router_line(archive.erased, archive.evidence.audit, Some(Timestamp(20)), [rtdb_value::id::Iid([id; 16])].into_iter());
+        let line = |id| router_line(archive.erased, archive.evidence.audit, Some(Timestamp(20)), [rtdb_storage_encoding::id::Iid([id; 16])].into_iter());
         *archive.evidence.surfaces.last_mut().unwrap() = line(3);
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
         *archive.evidence.surfaces.last_mut().unwrap() = line(2);

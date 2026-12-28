@@ -13,7 +13,7 @@ use rtdb_client_api::{
 };
 use rtdb_client_api::RaisedFloor;
 use rtdb_typed_model::{query::join_read::JOIN_FEATURE, read::UNWITNESSED_READ_FEATURE, submit::Submit};
-use {rtdb_value::{coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, OutcomeEffect, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::table_versions::VersionExpectation};
+use {rtdb_storage_encoding::coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version}, rtdb_value::{error::{Anomaly, IncorrectKind, Kind, OutcomeEffect, UnsupportedKind}, timestamp::Timestamp}, rtdb_domain::table_versions::VersionExpectation};
 use rtdb_wire::grpc::database::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
 

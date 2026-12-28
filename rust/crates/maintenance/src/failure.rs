@@ -3,7 +3,7 @@ use rtdb_file_rewrite::findings::{MissedUnits, OutsideBounds};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, object::{ObjectName, PhysicalObjectName, published_object_key}, key_id::KeyId}, rtdb_reclaim::unit_evidence::Evidence};
+use {rtdb_storage_encoding::{object::{ObjectName, PhysicalObjectName, published_object_key}, key_id::KeyId}, rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef}, rtdb_reclaim::unit_evidence::Evidence};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -62,7 +62,7 @@ pub struct UnjudgedRow {
 }
 
 impl UnjudgedRow {
-    pub(crate) fn new(page: usize, iid: rtdb_value::id::Iid, column: Option<String>) -> Self {
+    pub(crate) fn new(page: usize, iid: rtdb_storage_encoding::id::Iid, column: Option<String>) -> Self {
         Self { page: failure_step::page_number(page), iid: iid.to_string(), column, elsewhere: None }
     }
 }
@@ -593,7 +593,7 @@ mod tests {
     #[test]
     fn a_failed_write_is_blamed_on_the_files_with_a_damaged_cell_unless_it_says_what_to_do() {
         let name = PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence: 7 }.history_name();
-        let row = UnjudgedRow::new(3, rtdb_value::id::Iid([7; 16]), Some("uri".to_owned()));
+        let row = UnjudgedRow::new(3, rtdb_storage_encoding::id::Iid([7; 16]), Some("uri".to_owned()));
         let file = UnaccountedFile::holding(name, &"l00-rc-b07".parse().unwrap(), Some(5), row).unwrap();
         let unread = std::slice::from_ref(&file);
         assert_eq!(UnaccountedFile::refused_by(&UnaccountedFile::blamed(crate::invalid("no such type"), unread)), [file.clone()]);
@@ -621,13 +621,13 @@ mod tests {
         let shown = RefusedFile { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), file: files[0].clone() }.to_string();
         assert!(shown.contains(&files[0].file) && shown.contains("records 5 rows") && shown.contains("read 4"), "{shown}");
 
-        let refused = UnaccountedFile::unjudged(name, &"l00-rc-b07".parse().unwrap(), Some(5), UnjudgedRow::new(3, rtdb_value::id::Iid([7; 16]), None));
+        let refused = UnaccountedFile::unjudged(name, &"l00-rc-b07".parse().unwrap(), Some(5), UnjudgedRow::new(3, rtdb_storage_encoding::id::Iid([7; 16]), None));
         let received: Anomaly = serde_json::from_slice(&serde_json::to_vec(&refused).unwrap()).unwrap();
         let [unjudged] = &UnaccountedFile::refused_by(&received)[..] else { panic!("one file is refused") };
         let shown = RefusedFile { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), file: unjudged.clone() }.to_string();
         for part in [unjudged.file.as_str(), "Page 3", "public/docs", &"07".repeat(16), "whose units"] { assert!(shown.contains(part), "{part}: {shown}"); }
         let row = UnjudgedRow {
-            elsewhere: Some("older".to_owned()), ..UnjudgedRow::new(3, rtdb_value::id::Iid([7; 16]), Some("during".to_owned()))
+            elsewhere: Some("older".to_owned()), ..UnjudgedRow::new(3, rtdb_storage_encoding::id::Iid([7; 16]), Some("during".to_owned()))
         };
         let refused = UnaccountedFile::unjudged(name, &"l00-rc-b07".parse().unwrap(), Some(5), row);
         let [unread] = &UnaccountedFile::refused_by(&refused)[..] else { panic!("one file is refused") };

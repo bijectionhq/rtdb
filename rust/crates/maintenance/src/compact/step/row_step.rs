@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::time::EventOp;
+use rtdb_storage_encoding::time::EventOp;
 use super::{cohort_step::Action, merge_step as merge, resolution_step::Cohort, visit_step as visit};
 use crate::compact::same_time_step::stays_whole;
 #[cfg(verus_keep_ghost)]

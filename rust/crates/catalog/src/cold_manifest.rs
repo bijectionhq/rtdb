@@ -22,7 +22,7 @@ use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, table_keys::TrieKey};
-use rtdb_value::page_layout::FIXED;
+use rtdb_storage_encoding::page_layout::FIXED;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{
     cache::BufferPool,
@@ -30,16 +30,14 @@ use rtdb_unit_store::{
     unit_name::UnitName,
     unit_store::UnitStore,
 };
-use rtdb_value::{
+use rtdb_storage_encoding::{
     budget::ByteBudget,
     coord::Version,
-    error::{Anomaly, Result},
     id::Iid,
     object::{ObjectName, ObjectSpace, PhysicalObjectName},
-    timestamp::Timestamp,
     key_id::KeyId,
-    varint,
 };
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, varint};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -75,8 +73,8 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdSource {
     pub descriptor: Vec<u8>,
-    pub source_catalog: rtdb_value::coord::SpaceId,
-    pub producer: rtdb_value::coord::SpaceId,
+    pub source_catalog: rtdb_storage_encoding::coord::SpaceId,
+    pub producer: rtdb_storage_encoding::coord::SpaceId,
     pub admitted: Version,
     /// The metadata object the descriptor resolved to, through the successors of the database that derived them, when
     /// the index sections a successor manifest recorded on it were derived (S6 in `spec/index.allium`). `None` until a
@@ -533,9 +531,9 @@ impl ColdManifestSummary {
     }
 
     /// The object this summary names, as a publication names it.
-    pub fn object(&self) -> Result<rtdb_value::object::ObjectName> {
-        self.manifest_key.as_str().parse::<rtdb_value::object::PhysicalObjectName>()
-            .map(rtdb_value::object::PhysicalObjectName::history_name)
+    pub fn object(&self) -> Result<rtdb_storage_encoding::object::ObjectName> {
+        self.manifest_key.as_str().parse::<rtdb_storage_encoding::object::PhysicalObjectName>()
+            .map(rtdb_storage_encoding::object::PhysicalObjectName::history_name)
             .map_err(|_| corrupt("a manifest is not a publication object"))
     }
 
@@ -816,8 +814,8 @@ fn decode_entry_source(rest: &mut &[u8]) -> Result<Option<ColdSource>> {
     match cold_manifest_step::option_tag_kind(tag) {
         cold_manifest_step::OptionTagKind::None => Ok(None),
         cold_manifest_step::OptionTagKind::Some => {
-            let source_catalog = rtdb_value::coord::SpaceId(read_fixed(rest)?);
-            let producer = rtdb_value::coord::SpaceId(read_fixed(rest)?);
+            let source_catalog = rtdb_storage_encoding::coord::SpaceId(read_fixed(rest)?);
+            let producer = rtdb_storage_encoding::coord::SpaceId(read_fixed(rest)?);
             let admitted = Version(read_u64(rest)?);
             let len = usize::try_from(varint::read(rest, corrupt)?).map_err(corrupt)?;
             let (body, tail) = rest.split_at_checked(len).ok_or_else(|| corrupt("truncated source"))?;
@@ -1045,8 +1043,8 @@ mod tests {
         let followed = Arc::new(hot_descriptor(&hist_key(1, 10), 2));
         let view = CatalogTrie::published(&followed).unwrap().metadata_key();
         let source = |sections_view: Option<ObjectKey>| ColdSource {
-            descriptor: original.descriptor_body(), source_catalog: rtdb_value::coord::SpaceId([1; 32]),
-            producer: rtdb_value::coord::SpaceId([1; 32]), admitted: Version(3), sections_view,
+            descriptor: original.descriptor_body(), source_catalog: rtdb_storage_encoding::coord::SpaceId([1; 32]),
+            producer: rtdb_storage_encoding::coord::SpaceId([1; 32]), admitted: Version(3), sections_view,
         };
 
         let read = source(Some(view.clone())).read_through(Arc::clone(&followed)).unwrap();
@@ -1069,8 +1067,8 @@ mod tests {
             &trie, Timestamp(0), Timestamp(1), Timestamp(0), Timestamp(1), None, Version(0),
         ).unwrap();
         run.source = Some(ColdSource {
-            descriptor: file.descriptor_body(), source_catalog: rtdb_value::coord::SpaceId([1; 32]),
-            producer: rtdb_value::coord::SpaceId([2; 32]), admitted: Version(11),
+            descriptor: file.descriptor_body(), source_catalog: rtdb_storage_encoding::coord::SpaceId([1; 32]),
+            producer: rtdb_storage_encoding::coord::SpaceId([2; 32]), admitted: Version(11),
             sections_view: Some(ObjectKey::new("~objects/view.arrow").unwrap()),
         });
         let manifest = ColdManifest::new(vec![run.clone()]).unwrap();

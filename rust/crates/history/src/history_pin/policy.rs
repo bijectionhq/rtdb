@@ -4,7 +4,8 @@
 
 use super::{history_pin_follow_step, history_pin_order_step, history_pin_w29_step};
 use crate::pin_charge;
-use rtdb_value::{coord::Version, error::LimitKind, timestamp::Timestamp};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::{error::LimitKind, timestamp::Timestamp};
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]

@@ -6,7 +6,7 @@
 //! It stores no capture whose bytes differ from the fixture's under the same fold encoder.
 //! The recapture commit records the format changes it incorporates.
 
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_storage_encoding::coord::HOME_OWNER;
 use crate::pipeline::tests::differential::{self, WIDER, WORKLOADS, Workload};
 
 #[tokio::test]

@@ -165,7 +165,7 @@ impl WritePort<'_> {
     /// The receipt under `key` in receipt `namespace` its request anchored at `anchor`, read at the shard owning that
     /// place (SHARD-v1 §7).
     pub async fn tx_status_at(
-        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken,
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         cancellation.run_until_cancelled(async {
             self.0.placed.tx_status_at(key, Some(namespace), anchor).await
@@ -180,18 +180,18 @@ impl WritePort<'_> {
         cancellation.run_until_cancelled(async {
             match anchor {
                 Some(anchor) => self.0.placed.tx_status_anchored(key, Some(namespace), anchor).await,
-                None => self.0.placed.tx_status_at(key, Some(namespace), rtdb_value::id::Place::Home).await,
+                None => self.0.placed.tx_status_at(key, Some(namespace), rtdb_storage_encoding::id::Place::Home).await,
             }
         }).await.ok_or_else(interrupted)?
     }
 
-    pub(crate) fn place_of(&self, anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> rtdb_value::id::Place {
+    pub(crate) fn place_of(&self, anchor: Option<&rtdb_tx_contract::transaction_api::request::Anchor>) -> rtdb_storage_encoding::id::Place {
         self.0.placed.handle().place_of(anchor)
     }
 
     /// Refuses unless the log holds the receipt that the request with `fingerprint` got under `key`. It decides nothing.
     pub(crate) async fn require_recorded(
-        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], place: rtdb_value::id::Place, fingerprint: [u8; 32],
+        &self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], place: rtdb_storage_encoding::id::Place, fingerprint: [u8; 32],
         cancellation: &CancellationToken,
     ) -> Result<()> {
         cancellation.run_until_cancelled(self.0.placed.handle().require_recorded(key, namespace, place, fingerprint))
@@ -207,7 +207,7 @@ impl Writer for WritePort<'_> {
         self.transact(request, cancellation).await
     }
 
-    async fn tx_status_at(&self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, cancellation: &CancellationToken) -> Result<Receipt> {
+    async fn tx_status_at(&self, key: &rtdb_domain::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_storage_encoding::id::Place, cancellation: &CancellationToken) -> Result<Receipt> {
         self.tx_status_at(key, namespace, anchor, cancellation).await
     }
 }

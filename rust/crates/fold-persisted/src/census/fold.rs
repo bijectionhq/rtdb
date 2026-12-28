@@ -5,7 +5,8 @@ use std::sync::Arc;
 use imbl::{OrdMap, OrdSet};
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_format::event::StoredEvent;
-use rtdb_value::{error::Result, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
+use rtdb_storage_encoding::id::Iid;
+use rtdb_value::{error::Result, id::TableRef, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{Aggregate, Contribution, CountedChange, RowSize, RowTimeline, held, totals_mismatch};
@@ -51,7 +52,7 @@ pub struct CensusFold {
     rows: OrdMap<RowId, Row>,
     due: OrdSet<(Timestamp, RowId)>,
     #[serde(skip)]
-    deferred_cut: Option<rtdb_value::coord::TimedCut>,
+    deferred_cut: Option<rtdb_storage_encoding::coord::TimedCut>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,13 +288,13 @@ impl CensusFold {
     /// Marks this fold, copied from a parent past `cut`, as not yet the child's census. An unwritten child reads its
     /// census at `cut` on demand, and its genesis names the persisted census that replaces this fold before any record
     /// folds over it.
-    pub fn defer_boundary(&mut self, cut: rtdb_value::coord::TimedCut) {
+    pub fn defer_boundary(&mut self, cut: rtdb_storage_encoding::coord::TimedCut) {
         self.time = cut.system_time;
         self.deferred_cut = Some(cut);
     }
 
     /// The cut whose census this fold still owes, if any.
-    pub fn deferred_boundary(&self) -> Option<rtdb_value::coord::TimedCut> {
+    pub fn deferred_boundary(&self) -> Option<rtdb_storage_encoding::coord::TimedCut> {
         self.deferred_cut
     }
 

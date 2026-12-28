@@ -21,7 +21,7 @@ impl CollectionRecords<'_> {
         &self, database: Uuid, epoch: u64, checkpoint: &Checkpoint, object: &Passthrough, bytes: Bytes,
     ) -> Result<ParkedObject> {
         self.claim(database, Claimant::WriterEpoch {
-            epoch: rtdb_value::coord::WriterEpoch(epoch), projected: rtdb_value::coord::Version(0), expires: 0,
+            epoch: rtdb_storage_encoding::coord::WriterEpoch(epoch), projected: rtdb_storage_encoding::coord::Version(0), expires: 0,
         }, None, object.key().clone()).await?;
         object.write(self.store, bytes).await?;
         Ok(ParkedObject::written(database.as_u128(), epoch, checkpoint))

@@ -718,7 +718,7 @@ impl Drop for EmbeddedLog {
 mod tests {
     use super::*;
     use crate::{own_installation, site};
-    use rtdb_value::coord::Version;
+    use rtdb_storage_encoding::coord::Version;
 
     const ID: [u8; 16] = [8; 16];
     const KEY: [u8; 32] = [5; 32];

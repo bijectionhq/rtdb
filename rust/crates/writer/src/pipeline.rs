@@ -12,10 +12,10 @@ use rtdb_catalog::{Limits, UnpublishedBudget};
 use rtdb_log::physical::{Lsn, Cause};
 use rtdb_tx::transact::{TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
-use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment_log_error, next}};
+use {rtdb_storage_encoding::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment_log_error, next}};
 
 use rtdb_fold_persisted::catalog::roots::Catalogs;
 
@@ -387,7 +387,7 @@ pub struct WriterCore {
 
 /// A census snapshot the writer stored before the log record that names it.
 pub(in crate::pipeline) struct StoredCensus {
-    pub(in crate::pipeline) digest: rtdb_value::hash::Digest,
+    pub(in crate::pipeline) digest: rtdb_storage_encoding::hash::Digest,
     keys: Vec<rtdb_blob::key::ObjectKey>,
     ring: rtdb_keys::names::KeyringId,
     at: Lsn,
@@ -510,7 +510,7 @@ impl WriterCore {
         let writer_epoch = self.authority()?;
         if self.history_window()? == window { return Ok(()); }
         let micros = pipeline_step::saturating_duration_micros(window.as_micros());
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?;
         let meta = &self.require_prefix()?.transactions.head().meta;
         meta.fold_control(&section, meta.head().basis.position())?;
         self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
@@ -568,7 +568,7 @@ impl WriterCore {
     /// committed there, then removes the unprojected placeholder claim so post-erase `review_images` sees the exact
     /// projection version while superseded snapshots remain collectable in the live writer epoch.
     pub(in crate::pipeline) async fn claim_committed_census(
-        &self, version: rtdb_value::coord::Version, census: &StoredCensus,
+        &self, version: rtdb_storage_encoding::coord::Version, census: &StoredCensus,
     ) -> Result<()> {
         rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref())
             .commit_log_tail(self.options.database, census.at, version, Some(census.ring), &census.keys).await
@@ -583,7 +583,7 @@ impl WriterCore {
         self.erasure_work().refresh_ledgers_now().await?;
         let Some(birth) = self.counted_head()?.birth_census(&self.buffers, &self.options.memory).await? else { return Ok(None) };
         let stored = self.persist_census_snapshot(epoch, at, &birth.census).await?;
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored.digest))?;
+        let section = rtdb_storage_encoding::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot::base(stored.digest))?;
         Ok(Some(StoredBirthCensus { section, stored, gone: birth.gone }))
     }
 
@@ -1104,7 +1104,7 @@ pub struct FollowedServices {
 
 impl FollowedServices {
     /// Whether the ledgers read here hold the erase that the database's own log records at `erase`.
-    pub fn masks_own_erase(&self, erase: rtdb_value::coord::Version) -> bool {
+    pub fn masks_own_erase(&self, erase: rtdb_storage_encoding::coord::Version) -> bool {
         self.erasure_reader.reading().is_some_and(|read| read.erasures().hold_erase_at(&[], erase.0))
     }
 
@@ -1131,7 +1131,7 @@ pub struct FollowerSeed {
 /// Binds the commitment a decision of the wire request `request` signs. Whoever knows the salt can test guesses of an erased
 /// outcome, so it is drawn at random and never derived from the request.
 fn bind_decision(
-    entropy: &dyn bijection_effects::Entropy, request: Option<rtdb_value::hash::Digest>,
+    entropy: &dyn bijection_effects::Entropy, request: Option<rtdb_storage_encoding::hash::Digest>,
 ) -> Result<Option<rtdb_typed_model::submit::decision::Binding>> {
     let Some(request) = request else { return Ok(None) };
     let mut salt = [0; 32];

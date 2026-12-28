@@ -1,15 +1,15 @@
 //! The step of a bounded selection: which rows stay among the first `limit`.
 //!
-//! The kept rows are a heap with the last of them at the root ([`rtdb_value::algebra::heap`] under the reversed order), so
+//! The kept rows are a heap with the last of them at the root ([`rtdb_storage_encoding::algebra::heap`] under the reversed order), so
 //! a row is refused or it takes the root's place. While fewer than `limit` rows are kept they stand in no order.
 //! `verification/verus/top_rows` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::algebra::heap;
+use rtdb_storage_encoding::algebra::heap;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::heap::{Order, all_valid, chained, comparable, compares, lawful, least, matches_order, no_later, ordered_from, reads, root_is_least};
+use rtdb_storage_encoding::algebra::heap::{Order, all_valid, chained, comparable, compares, lawful, least, matches_order, no_later, ordered_from, reads, root_is_least};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

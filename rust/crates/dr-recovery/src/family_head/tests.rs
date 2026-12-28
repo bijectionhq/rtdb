@@ -8,7 +8,8 @@ use super::erase_seal::{
     TargetClosure, TargetEvidence,
     activation_for_test,
 };
-use rtdb_value::{coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch}, timestamp::Timestamp, key_id::KeyId};
+use rtdb_storage_encoding::{coord::{DatabaseId, LogId, Lsn, Version, WriterEpoch}, key_id::KeyId};
+use rtdb_value::timestamp::Timestamp;
 use std::collections::BTreeSet;
 
 use super::recovery::family_state::{FamilyEraseEffect, FamilyHeads, RegionalFamilyMaterial, RegionalMedium};

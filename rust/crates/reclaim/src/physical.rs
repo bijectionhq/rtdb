@@ -109,8 +109,8 @@ pub fn classify_deadline_incident(verdict: DeadlineVerdict) -> Option<IncidentKi
 
 /// The retirement deadline for a folded erase: `Timestamp::MIN` if its legal deadline has elapsed,
 /// its open deadline if still due, or `None` when unknown.
-pub fn retirement_deadline(deadline: rtdb_value::coord::EraseBy) -> Option<Timestamp> {
-    use rtdb_value::coord::EraseBy;
+pub fn retirement_deadline(deadline: rtdb_storage_encoding::coord::EraseBy) -> Option<Timestamp> {
+    use rtdb_storage_encoding::coord::EraseBy;
     let folded = match deadline {
         EraseBy::Passed => step::FoldedDeadline::Passed,
         EraseBy::Due(time) => step::FoldedDeadline::Due(time.0),
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn retirement_preserves_due_times_and_distinguishes_elapsed_from_unknown() {
-        use rtdb_value::coord::EraseBy;
+        use rtdb_storage_encoding::coord::EraseBy;
 
         assert_eq!(retirement_deadline(EraseBy::Passed), Some(Timestamp::MIN));
         assert_eq!(retirement_deadline(EraseBy::Unknown), None);

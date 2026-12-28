@@ -18,7 +18,7 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use rtdb_value::budget::BoundedVec;
+use rtdb_storage_encoding::budget::BoundedVec;
 
 pub use crate::residency::admission_step::{Activation, Budgets, Decision, Pace, Paced, Short, decide};
 use crate::residency::admission_step::{Turn, turn};

@@ -1,6 +1,7 @@
 = Logical types and physical encodings
 
-Defines shared value, identity, time, budget and error contracts.
+Defines public wire values, entity handles, time intervals, canonical encodings and typed errors.
+RTDB keeps its page layouts, index keys, history positions, sketches and planner rules in the internal `rtdb-storage-encoding` crate.
 Logical types are passive immutable values.
 `LogicalType::run_end_encoded` replaces the outer run-end width while preserving nested child encodings and nullability.
 Null and bottom types reject run-end encoding.

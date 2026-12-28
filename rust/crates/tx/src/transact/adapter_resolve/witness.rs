@@ -91,11 +91,11 @@ fn is_put(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperati
 
 #[test]
 fn a_row_shows_its_reader_the_images_that_each_commit_ended_or_put() {
-    use rtdb_value::{position::TxId, time::EventPosition};
+    use rtdb_storage_encoding::{position::TxId, time::EventPosition};
     let at = Cut { basis: Basis::new([1; 16], 4), system_time: Timestamp(4) };
     let event = |position: u64, (from, to): (i64, i64), operation| StoredEvent {
         position: Some(EventPosition { transaction: TxId(position as i64), ordinal: 0 }), origin: None, entity_key: None,
-        iid: rtdb_value::id::Iid([1; 16]), system_from: Timestamp(position as i64), commit_position: 0,
+        iid: rtdb_storage_encoding::id::Iid([1; 16]), system_from: Timestamp(position as i64), commit_position: 0,
         valid_time: Interval::from_micros(from, to).unwrap(), operation, recency: None,
     };
     let put = |position, valid, label: u8| event(position, valid, StoredOperation::Put(rtdb_value::ordered::StructFields::from([
@@ -258,7 +258,7 @@ fn captured_basis(
     })
 }
 
-type ReplayRequest<'a> = Option<(&'a super::answer_replay::AnswerReplays, &'a (Vec<u8>, rtdb_value::hash::Digest))>;
+type ReplayRequest<'a> = Option<(&'a super::answer_replay::AnswerReplays, &'a (Vec<u8>, rtdb_storage_encoding::hash::Digest))>;
 
 pub(super) fn answer_changed(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
@@ -706,7 +706,7 @@ impl WitnessRead<'_, '_> {
             if access.admits_cell(label.and_then(|column| stored.get(column))));
         if place_selection {
             let images: Vec<_> = histories.iter()
-                .filter(|(key, _)| rtdb_value::place::split_key(key).is_some())
+                .filter(|(key, _)| rtdb_storage_encoding::row_key::split_key(key).is_some())
                 .flat_map(|(_, events)| row_images(&unmasked_generation(view, table, generation, events), at, witness_step::unplaced_at(latest, since), predicate.valid, reads))
                 .collect();
             first_woken(&images, since)
@@ -771,7 +771,7 @@ impl WitnessRead<'_, '_> {
         let carries_at = |place: &[u8]| total.as_ref().is_some_and(|total| total.carries_at(place));
         if entry.sign != rtdb_index::section::Sign::Minus { return None; }
         let deadline = *deadlines.get(&entry.version)?;
-        let (place, _) = split_ordered_place(&entry.key)?;
+        let (place, _) = split_ordered_component(&entry.key)?;
         if !carries_at(&place) { return None; }
         let identity = rtdb_index::kept_total::KeptEvent {
             database: view.cut.basis.database_id(), ended_at: entry.at, owner: 0,
@@ -824,7 +824,7 @@ impl WitnessRead<'_, '_> {
             // An entry says that the selection takes its row. A row at a named place is judged by its images above.
             let asked = Asked { selected: true, timed: false, grows: predicate.grows() };
             let new_member = writes.values().flatten().any(|entry| {
-                split_ordered_place(&entry.key).is_some_and(|(place, _)| touches(&witness.footprint().parts_at(&place), asked))
+                split_ordered_component(&entry.key).is_some_and(|(place, _)| touches(&witness.footprint().parts_at(&place), asked))
             });
             (position, (writes, new_member))
         }).collect();
@@ -985,7 +985,7 @@ impl WitnessRead<'_, '_> {
 }
 
 /// The positions at which the definition of a typed table, at `definition` in the registry, changed after `since`.
-fn definition_changes(view: &View<'_>, definition: rtdb_value::id::Iid, since: Cut) -> Result<Vec<Option<u64>>> {
+fn definition_changes(view: &View<'_>, definition: rtdb_storage_encoding::id::Iid, since: Cut) -> Result<Vec<Option<u64>>> {
     Ok(view.reads.point(&cells::definitions(), definition)?.iter().filter(|event| event_after(event, since)).map(event_version).collect())
 }
 
@@ -1024,7 +1024,7 @@ fn inherited_erases(view: &View<'_>, table: &TableRef, selection: &Predicate, si
 }
 
 /// Where the places that `selection` names lie. `None` where it names not all of them, or where another column places the rows.
-fn named_cells(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Option<BTreeSet<rtdb_value::id::Place>> {
+fn named_cells(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Option<BTreeSet<rtdb_storage_encoding::id::Place>> {
     let snapshot = view.head.snapshot();
     let class = snapshot.placement(table);
     let places = selection.closed_places().filter(|_| class.placed_by_key_place())?;
@@ -1032,7 +1032,7 @@ fn named_cells(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Opti
 }
 
 /// The rows that `selection` pins. `None` where it pins none, or where the id of one cannot be read.
-fn pinned_rows(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Option<BTreeSet<rtdb_value::id::Iid>> {
+fn pinned_rows(view: &View<'_>, table: &TableRef, selection: &Predicate) -> Option<BTreeSet<rtdb_storage_encoding::id::Iid>> {
     selection.pinned_keys()?.iter().map(|key| view.reads.entity_iid(table, &entity_id(key))).collect::<Result<_>>().ok()
 }
 
@@ -1059,7 +1059,7 @@ fn history_erases<'a>(
     let mut erases = Vec::new();
     for key in keys {
         let iid = view.reads.entity_iid(table, &entity_id(key))?;
-        let place = rtdb_value::place::split_key(key).map(|(place, _)| place);
+        let place = rtdb_storage_encoding::row_key::split_key(key).map(|(place, _)| place);
         let found = match (boundaries.and_then(|rows| rows.get(&iid)), masks) {
             (Some(boundaries), _) => entry_erases(meta, boundaries, since),
             (None, Some(masks)) => mask_erases(masks, iid, since),
@@ -1086,7 +1086,7 @@ fn entry_erases(
 
 /// The erases of one row after `since` that only the masks hold. Locally staged marks are already on this history and have no
 /// ledger entry yet.
-fn mask_erases(masks: &ErasedIids, iid: rtdb_value::id::Iid, since: Version) -> Vec<(Option<u64>, Option<u64>)> {
+fn mask_erases(masks: &ErasedIids, iid: rtdb_storage_encoding::id::Iid, since: Version) -> Vec<(Option<u64>, Option<u64>)> {
     let whole = masks.mark(iid).map(|mark| mark.version);
     let exact = masks.exact().filter(|(erased, ..)| *erased == iid).map(|(_, _, (_, at))| at);
     whole.into_iter().chain(exact).filter(|at| witness_step::is_later(*at, since.0)).map(|at| (Some(at), Some(at))).collect()
@@ -1137,7 +1137,7 @@ fn membership_commits(
     };
     let mut erases = inherited_erases(view, table, &predicate, at.basis.version());
     let mut keys = changed_rows(view, &name, &predicate, at.basis.version())?;
-    keys.retain(|key| rtdb_value::place::split_key(key).is_some());
+    keys.retain(|key| rtdb_storage_encoding::row_key::split_key(key).is_some());
     let histories = changed_points(view, table, keys, at.basis.version())?;
     let visibility = view.meta().visibility(table);
     erases.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);

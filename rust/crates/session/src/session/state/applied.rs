@@ -5,7 +5,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::{instant_text::Instant, position::TransactionKey, timestamp::Timestamp};
+use rtdb_storage_encoding::position::TransactionKey;
+use rtdb_value::{instant_text::Instant, timestamp::Timestamp};
 
 /// Whether the history through `head` holds every transaction up to `requested`. Nothing is before the first instant of
 /// the log, so an empty history covers that.
@@ -24,7 +25,7 @@ pub(super) fn head_covers(head: Option<TransactionKey>, requested: Instant) -> b
 #[cfg(test)]
 #[test]
 fn a_head_covers_its_own_microsecond_and_no_nanosecond_after_it() {
-    use rtdb_value::position::TxId;
+    use rtdb_storage_encoding::position::TxId;
     let head = |micros| Some(TransactionKey { tx_id: TxId(1), system_time: Timestamp(micros) });
     let at = |seconds, nanos| Instant::new(seconds, nanos).unwrap();
     assert!(head_covers(head(1_000_001), at(1, 1_000)));

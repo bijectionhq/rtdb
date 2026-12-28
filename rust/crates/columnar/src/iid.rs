@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, Int16Array, Int32Array, Int64Array, RunArray, builder::FixedSizeBinaryBuilder, make_array, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_schema::DataType;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, IidReader}, logical::{LogicalType, RunEndWidth, ScalarType}};
+use rtdb_storage_encoding::id::{Iid, IidReader};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, RunEndWidth, ScalarType}};
 
 use crate::{RunEnds, values_funded::values_funded_step as step};
 

@@ -207,7 +207,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
     }).collect();
     Submit {
         fence_lineage: None, blinding: None,
-        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
+        database_id: rtdb_storage_encoding::coord::LogId::of(rtdb_storage_encoding::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(index as u8).wrapping_add(1).max(1); 16]).unwrap(),
         guards: Vec::new(), ops, within: None,
     }
@@ -229,7 +229,7 @@ pub fn request(write: Write, index: usize) -> Option<GuardedWrite> {
         Write::Flush | Write::Park | Write::Restore(_) => return None,
     };
     Some(GuardedWrite {
-        adapter: None, request_digest: None, request_memory: None, anchor: rtdb_value::id::Place::Home, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(index as u8).wrapping_add(1).max(1); 16]).unwrap(), require: vec![],
+        adapter: None, request_digest: None, request_memory: None, anchor: rtdb_storage_encoding::id::Place::Home, key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(index as u8).wrapping_add(1).max(1); 16]).unwrap(), require: vec![],
         window: Window::default(), guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
     })
 }
@@ -813,7 +813,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     use rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
     use rtdb_record_payload::RecordKeys;
-    use rtdb_value::schema::Schema;
+    use rtdb_storage_encoding::schema::Schema;
 
     let (cell, _) = run(workload).await?;
     let logs = cell.logs();
@@ -861,7 +861,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
             // Genesis frames carry the Beacon as their record (SHARD-v1 §11; `rtdb_tx::log_entry::decode_body`).
             OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) | OpenedBody::Imported(_, sections)
             | OpenedBody::Forked { sections, .. } => {
-                assert!(sections.section(<rtdb_fold_persisted::history::custody_edep::CustodyEdep as rtdb_value::schema::Schema>::NAME).is_none());
+                assert!(sections.section(<rtdb_fold_persisted::history::custody_edep::CustodyEdep as rtdb_storage_encoding::schema::Schema>::NAME).is_none());
             }
 
         }

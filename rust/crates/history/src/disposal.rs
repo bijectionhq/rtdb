@@ -2,7 +2,8 @@
 //! RTDB checks identity, lineage, restore and fence, then keeps the exact statement with the first order.
 //! A statement permitting one target need not authorize disposal of its relatives or an unreadable range.
 //! Why the data may go, and what the owner read to be sure of it, is the owner's. RTDB keeps its digest alone.
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_storage_encoding::coord::Version;
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 #[path = "disposal_step.rs"]

@@ -5,7 +5,7 @@
 //! covered are two types, so that neither can stand for the other. `verification/verus/pack_walk` mounts this file.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::span_walk::SpanWalk;
+use rtdb_storage_encoding::span_walk::SpanWalk;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -10,11 +10,11 @@ use rtdb_adapter_feeds::retained_batches::{AppliedBatch, FeedHistory};
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_adapter_feeds::read_capture::CapturedHead;
-use rtdb_value::coord::TimedCut as Cut;
+use rtdb_storage_encoding::coord::TimedCut as Cut;
 use rtdb_adapter_feeds::scope_filter::{admit_scoped, event_visible, scoped_batch_rows, scope_column_at_cut};
 use rtdb_adapter_feeds::read_files::{DatabaseFiles, ScopedCut};
 use rtdb_domain::scope::ScopeFilter;
-use {rtdb_domain::scope::ScopeGrant, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Cut as Basis}};
+use {rtdb_domain::scope::ScopeGrant, rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_history::attachment::read_selector::ReadSelector;
 

@@ -11,7 +11,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-proto/verus", "bijection-object-store/verus", "rtdb-frame-evidence/verus", "logkeeper-contract/verus", "rtdb-value/verus"]
+verus = ["logkeeper-proto/verus", "bijection-object-store/verus", "rtdb-frame-evidence/verus", "logkeeper-contract/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-proto.workspace = true
@@ -21,6 +21,7 @@ logkeeper.workspace = true
 logkeeper-contract.workspace = true
 rtdb-domain.workspace = true
 rtdb-log.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 uuid.workspace = true

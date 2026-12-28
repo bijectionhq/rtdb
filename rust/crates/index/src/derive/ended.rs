@@ -10,7 +10,7 @@
 mod ended_step;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::valid_coverage::separate;
+use rtdb_storage_encoding::valid_coverage::separate;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

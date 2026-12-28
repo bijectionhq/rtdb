@@ -15,7 +15,7 @@ use crate::ordered_merge::page::{apart, entry};
 #[cfg(verus_keep_ghost)]
 use crate::ordered_merge::selection::{position_before, Position};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::index_key::within;
+use rtdb_storage_encoding::index_key::within;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

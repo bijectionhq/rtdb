@@ -98,7 +98,7 @@ pub fn order_groups(
     let mut groups = sort_complete_groups(groups, width, order)?;
     let from = match after {
         None => whole_answer::Position::First,
-        Some(after) => whole_answer::Position::After(rtdb_value::rows::first(groups.len(),
+        Some(after) => whole_answer::Position::After(rtdb_storage_encoding::rows::first(groups.len(),
             |at| groups.get(at).is_some_and(|group| compare_key(&group.key, after).is_eq()))),
     };
     let (start, end, cursor) = whole_answer::positioned_page(groups.len(), from, size)

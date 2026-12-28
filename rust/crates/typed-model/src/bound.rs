@@ -49,7 +49,7 @@ pub mod timeline;
 use std::collections::BTreeSet;
 
 use ledger::{BlockRow, BoundRow, Mode, decode_blocks, encode_blocks};
-use rtdb_value::place::row_key;
+use rtdb_storage_encoding::row_key::row_key;
 use sha2::{Digest as _, Sha256};
 
 pub use bound_key::BoundKey;
@@ -194,7 +194,7 @@ pub fn generation_range(place: &[u8], prefix: &[u8; GENERATION_PREFIX]) -> (Vec<
 /// `None` for a key no ledger row has.
 pub fn end_key(table: &TableName, key: &[u8]) -> Option<Vec<u8>> {
     if !is_bound_table(table) { return None; }
-    let (place, id) = rtdb_value::place::split_key(key)?;
+    let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
     let kind = match table.name.as_str() {
         PARENTS => bound_step::LedgerTableKind::Parents,
         BLOCKS => bound_step::LedgerTableKind::Blocks,
@@ -207,7 +207,7 @@ pub fn end_key(table: &TableName, key: &[u8]) -> Option<Vec<u8>> {
 
 /// The generation an end row's key names.
 pub fn ended_generation(key: &[u8]) -> Option<[u8; GENERATION_PREFIX]> {
-    let (place, id) = rtdb_value::place::split_key(key)?;
+    let (place, id) = rtdb_storage_encoding::row_key::split_key(key)?;
     if place != BOUND_PLACE { return None; }
     id.try_into().ok()
 }

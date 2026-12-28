@@ -24,7 +24,7 @@ use rtdb_value::{codec::image, error::{Anomaly, Result}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_value::object::PhysicalObjectName;
+use rtdb_storage_encoding::object::PhysicalObjectName;
 
 use rtdb_budget::prefetch::prefetch_read_l1;
 use rtdb_ipc::{arrow_tail::footer_in, block_header, file_block};

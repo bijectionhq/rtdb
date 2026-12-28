@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-domain/verus", "rtdb-index/verus", "rtdb-text/verus", "rtdb-value/verus"]
+verus = ["rtdb-domain/verus", "rtdb-index/verus", "rtdb-text/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 arrow-buffer.workspace = true
@@ -18,6 +18,7 @@ imbl.workspace = true
 rtdb-domain.workspace = true
 rtdb-index.workspace = true
 rtdb-text.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 sha2.workspace = true

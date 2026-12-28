@@ -18,7 +18,7 @@ use rtdb_index::generation::RouterRetirement;
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::ordered_hex::{hex_bytes, parse_hex_bytes, parse_u64_hex16};
-use rtdb_value::{coord::Version, id::Iid};
+use rtdb_storage_encoding::{coord::Version, id::Iid};
 use crate::audits::{Audits, answers_each};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -547,7 +547,7 @@ fn fault(message: impl std::fmt::Display) -> Anomaly {
 }
 
 /// The version of a progress record. Its name digests these bytes with the rest.
-const PROGRESS: &[u8] = rtdb_value::format_tag::named(b"rtdb/erase-progress/v1\0");
+const PROGRESS: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/erase-progress/v1\0");
 
 fn canonical_bytes(value: &EraseProgress) -> Result<(Vec<u8>, [u8; 32])> {
     let mut bytes = PROGRESS.to_vec();
@@ -862,9 +862,9 @@ fn verify_and_decode(key: &ObjectKey, expected_digest: [u8; 32], bytes: &[u8]) -
     if actual != expected_digest {
         return Err(fault(format!("Erase-progress unit {} digest does not match its value", key.as_str())));
     }
-    let bytes = rtdb_value::format_tag::body(PROGRESS, bytes)
+    let bytes = rtdb_storage_encoding::format_tag::body(PROGRESS, bytes)
         .ok_or_else(|| fault(format!("Erase-progress unit {} has another format version", key.as_str())))?;
-    rtdb_value::cbor_record::decode(bytes).map_err(fault)
+    rtdb_storage_encoding::cbor_record::decode(bytes).map_err(fault)
 }
 
 #[cfg(test)]
