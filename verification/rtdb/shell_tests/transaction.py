@@ -3005,15 +3005,12 @@ class TransactionShellTests(ShellCase):
              "if resolved { crate::errors::binding_replan() } else { error }", "error"),
             ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
              "bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)", "true"),
-            ("Stage parks outside the ordering loop under the same deadline as Publish",
-             "let mut reordering = super::Reordering::new(super::binding_caller_end(None, admission.grant));",
+            ("Stage retries only a missing answer lookup under its original grant deadline",
+             "let mut reordering = super::Reordering::new(super::reorder_caller_end(None, admission.grant));",
              "let mut reordering = super::Reordering::new(None);"),
-            ("Stage parks outside the ordering loop under the same deadline as Publish",
-             "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n"
-             "                    self.reorder(&mut reordering, &mut applied, error).await?;\n"
-             "                }\n                Err(error) if super::Reordering::looks_up(&error)",
-             "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
-             "                Err(error) if super::Reordering::looks_up(&error)"),
+            ("Stage retries only a missing answer lookup under its original grant deadline",
+             "Err(error) if super::Reordering::looks_up(&error) => self.look_up(&mut reordering, &looked_up, error).await?,",
+             "Err(error) if super::Reordering::looks_up(&error) => return Err(error),"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
 
@@ -3172,6 +3169,10 @@ class TransactionShellTests(ShellCase):
              "!scope.contains(cell)", "false"),
             ("Publish rechecks every opened part's cell range before preparing settlement",
              "            part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved(PublicationMoveCause::Placement))?;\n", ""),
+            ("publication commands use the ordered after-cut actor queue",
+             "self.call_publication(|reply| AfterCutControl::PublishParts", "self.call_control(|reply| AfterCutControl::PublishParts"),
+            ("publication commands use the ordered after-cut actor queue",
+             "self.call_keyed(|reply| AfterCutControl::AbandonParts", "self.call_control(|reply| AfterCutControl::AbandonParts"),
             ("publication commands use the ordered after-cut actor queue",
              "self.call_keyed(|reply| AfterCutControl::StagePart", "self.call_control(|reply| AfterCutControl::StagePart"),
             ("a request that the writer never answered says what is known of its key",

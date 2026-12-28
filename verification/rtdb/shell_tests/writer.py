@@ -4986,13 +4986,17 @@ class WriterShellTests(ShellCase):
         for law, original, mutants in (
 
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
-             "turn: turn.clone(), require_turn_support, write_admission: write_admission.clone(),\n                generation_lease: generation_lease.clone(), adoption: probes.evidence(),\n                looked_up: Arc::clone(&looked_up), reply,", ("turn: Default::default(), require_turn_support, write_admission: write_admission.clone(),\n                generation_lease: generation_lease.clone(), adoption: probes.evidence(),\n                looked_up: Arc::clone(&looked_up), reply,",)),
+             "turn: turn.clone(), require_turn_support,", ("turn: Default::default(), require_turn_support,",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
-             "Err(error) => self.reorder(&mut reordering, &mut applied, error).await?,",
-             ("Err(error) => return Err(error),",)),
+             "if let super::Attempt::Answered(result) = self.finish_attempt(\n"
+             "                result, &mut reordering, &mut applied, &looked_up,\n"
+             "            ).await? {\n                return result;\n            }",
+             ("return result;",)),
             ("the writer decides a Publish under the turn it queued (SHARD-v2 R40)",
-             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, write_admission, generation_lease, adoption, Some(looked_up))",
-             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), require_turn_support, write_admission, generation_lease, adoption, Some(looked_up))",)),
+             "db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, Some(looked_up))",
+             ("db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, Default::default(), require_turn_support, Some(looked_up))",)),
+            ("the writer decides a Publish under the turn it queued (SHARD-v2 R40)",
+             "db.write_view().submit_seal(receipt, requirement)", ("db.write_view().submit_seal(receipt, CommitRequirement::Standard)",)),
             ("a single-log Publish is decided under its turn, as a submission is (SHARD-v2 R40)",
              ".await\n            .with_turn(turn);", (".await;",)),
         ):
