@@ -35,6 +35,18 @@ QUARANTINE = '## Logkeeper quarantine\n**Quarantined crates.** ' + ', '.join(f'`
 
 
 class Architecture(unittest.TestCase):
+    def test_log_stream_is_root_or_test_only(self):
+        dep = dict(name='rtdb-log', kind=None, features=['stream'])
+        for root in ('rtdb-host', 'rtdb-deploy'):
+            self.assertEqual(ideal.stream_problems({root: dict(dependencies=[dep])}), [])
+        library = dict(dependencies=[dep])
+        self.assertTrue(ideal.stream_problems({'rtdb-cell-custody': library}))
+        dep.update(kind='dev')
+        self.assertFalse(ideal.stream_problems({'rtdb-cell-custody': library}))
+        dep.update(kind=None, features=[], rename='journal')
+        library['features'] = {'transport': ['journal?/stream']}
+        self.assertTrue(ideal.stream_problems({'rtdb-cell-custody': library}))
+
     def test_adapter_services_production_edges_reach_the_protocol_rule(self):
         packages = {name: package() for name in ideal.MAP}
         implementation_crates = ('cell-membership', 'keys', 'store', 'writer')

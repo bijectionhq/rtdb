@@ -18,11 +18,11 @@ use std::{
 };
 
 use {bijection_effects::Monotonic, bijection_object_store::Objects, logkeeper::{KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts}};
-use {logkeeper_contract::{EvidenceVerifier, KeyDigest, Member, Replication, Zone}, logkeeper_proto::SegmentKeys};
+use {logkeeper_contract::{EvidenceVerifier, KeyDigest, Member, Replication, Zone}, logkeeper_proto::{Cause, SegmentKeys}};
 use rtdb_domain::{names::CellName, placement::{PoolId, Scope}};
 
 #[cfg(any(test, feature = "stream"))]
-use {logkeeper::KeeperDirectory, logkeeper_proto::{LocalSingleKeeperVerifier, Cause}, crate::scoped_head::read_error};
+use {logkeeper::KeeperDirectory, logkeeper_proto::LocalSingleKeeperVerifier, crate::scoped_head::read_error};
 
 use crate::log_address;
 use crate::scoped_head::{LogRecords, ScopedHeadRegisters};
@@ -209,12 +209,13 @@ struct ClientParts {
 }
 
 impl ClientParts {
-    /// A client over `register`. With keepers from hints it can place no segment until [`Self::refresh`] read them.
+    /// A client over `register`. With keepers from hints it can place no segment until the host has refreshed them.
     fn client(&self, register: Arc<dyn Objects>) -> Result<Log, String> {
         let (cluster, group) = (log_address::cluster(&self.cell), log_address::group_id(&self.pool));
         let standard = |port: &Arc<dyn KeeperPort>, placement: &Placement| {
             let keepers = KeeperSet::new(tier_step::initial_members(match placement {
                 Placement::Static(members) => Some(members.clone()),
+                #[cfg(any(test, feature = "stream"))]
                 Placement::Hints(_) => None,
             }));
             Log::new(
@@ -231,6 +232,7 @@ impl ClientParts {
                 ),
             }.map(Log::without_maintenance),
             KeeperBoundary::Standard { port, placement } => standard(port, placement),
+            #[cfg(any(test, feature = "stream"))]
             KeeperBoundary::LocalSingleKeeper { identity, directory, .. } => Log::new_local_single_keeper(
                 identity.clone(), directory.discovery().clone(), Arc::clone(&register), Arc::clone(&self.segment_keys),
                 KeeperSet::new(Vec::new()), self.config.clone(), self.ports.clone(),
@@ -239,6 +241,7 @@ impl ClientParts {
     }
 
     /// The hints that name the keepers of these clients, or none for a configured set.
+    #[cfg(any(test, feature = "stream"))]
     fn directory(&self) -> Option<&Arc<KeeperDirectory>> {
         match self.keepers.as_ref() {
             KeeperBoundary::Reader(super::read_only::Reader { placement: Placement::Hints(directory), .. })
@@ -253,6 +256,7 @@ impl ClientParts {
     /// retires nothing: the live log does that.
     async fn staged(self, register: Arc<dyn Objects>) -> Result<Arc<Log>, Cause> {
         let log = self.client(register).map_err(|_| Cause::InvalidBasis)?.without_maintenance();
+        #[cfg(any(test, feature = "stream"))]
         if let Some(directory) = self.directory() {
             directory.refresh(&log).await.map_err(read_error)?;
         }

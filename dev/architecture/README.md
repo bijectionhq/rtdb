@@ -300,7 +300,8 @@ The host assembles certificate identity with the keeper transport.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 The provider drivers in `bijection-object-store` interpret HTTP answers.
-The `stream` feature of `rtdb-log` adds keeper discovery and loopback transport for host, deployment and cell custody.
+The `stream` feature of `rtdb-log` adds keeper discovery and loopback transport for host and deployment.
+Only Assembly and Artifacts may enable it outside tests.
 Static in-process placement and log evidence require neither.
 The native providers share it over `rtdb-outbound`, and each reads for itself whether a refusal names a missing object.
 `rtdb-cow-tree` owns the immutable copy-on-write page codec, and page traversal and editing through separate page reader and store ports.

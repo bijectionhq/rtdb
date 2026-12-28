@@ -164,7 +164,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let opened_media = storage.opened.clone();
     let logs = LogkeeperLogs::over(&identity, &storage.domain, log, heads, records, limits, scale, keeper_verifier,
         segment_keys, None, None, runtime.frame_facts(), &effects, Some(claims.clone()))?;
-    if let Err(error) = logs.refresh_keepers().await {
+    if let Err(error) = logs.tier().refresh_keepers().await.map_err(rtdb_log::log_error) {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
     claims.open().await?;
@@ -257,7 +257,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     {
         let (logs, cancellation) = (Arc::clone(&logs), cancellation.clone());
-        driver.spawn(async move { logs.run_keepers(cancellation).await; Ok(()) });
+        driver.spawn(async move { crate::process::run_keepers(&logs, cancellation).await; Ok(()) });
     }
     driver.watch(server_driver.export());
     driver.spawn(server_driver.run());

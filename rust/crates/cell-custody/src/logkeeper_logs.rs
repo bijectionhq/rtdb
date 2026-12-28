@@ -87,7 +87,7 @@ impl KeeperWrites {
 /// mTLS with the node's certificate, written under the cell's limits.
 ///
 /// Keepers are chosen from the hints they advertise themselves at `hint/<cluster>/<zone>/b<prefix>/` in the registers
-/// store ([`LogkeeperLogs::refresh_keepers`]), never from a configured list: a node reads the leaves of its own few hash
+/// store (refreshed by the host), never from a configured list: a node reads the leaves of its own few hash
 /// points in each of the cell's zones, a segment's members are the better loaded of two rendezvous candidates per zone
 /// among their eligible hints, and the transport dials the address each hint names, learned by the cell's one
 /// [`logkeeper::KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
@@ -117,9 +117,6 @@ pub struct LogkeeperLogs {
     /// Shows other nodes of the pool that its keepers take a new segment. `None` in a process that keeps no log.
     keeper_probe: Option<Arc<NodeProbe>>,
 }
-
-/// How often a node re-reads the keeper hints.
-const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 
 pub fn register_append_metrics(
     metrics: &dyn rtdb_observe::registry::Registry, cell: &rtdb_store::register::Cell, pool: &Pool, capacity: Arc<AppendCapacity>,
@@ -270,36 +267,20 @@ impl LogkeeperLogs {
         Ok(())
     }
 
-    /// Re-reads the leaves of this node's hash points in the cell's keeper hints.
-    /// The transport dials the learned addresses until their hints expire.
-    /// Returns how many are eligible.
-    pub async fn refresh_keepers(&self) -> Result<usize> {
-        self.tier.refresh_keepers().await.map_err(rtdb_log::log_error)
-    }
+    /// The process refreshes its keeper hints on this tier.
+    pub fn tier(&self) -> &LogTier { &self.tier }
 
     /// The one client of this process, which every pool log shares.
     pub fn client(&self) -> Result<Arc<logkeeper::Log>> {
         self.tier.log().map_err(tier_error)
     }
 
-    /// Refreshes keeper hints until cancelled.
-    /// A failed read keeps the last hints.
-    pub async fn run_keepers(&self, cancellation: tokio_util::sync::CancellationToken) {
-        loop {
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return,
-                _ = self.tier.monotonic().sleep(KEEPER_HINTS_EVERY) => {}
-            }
-            if tracing::enabled!(tracing::Level::DEBUG) && let Some(totals) = self.append_capacity.try_totals() {
-                tracing::debug!(cell = %self.cell_id.as_str(), pool = %self.own.name.as_str(),
-                    ack_groups = totals.groups, overlapping_ack_groups = totals.overlapping_groups,
-                    submit_ack_groups = totals.submit_groups, acked_submits = totals.submits,
-                    ack_elapsed_ns = %totals.elapsed.as_nanos(), "Cumulative keeper client acknowledgements");
-            }
-            if let Err(error) = self.refresh_keepers().await {
-                tracing::warn!(code = %error.code.name, "The keeper hints could not be read; segments go on the last ones read");
-            }
+    pub fn report_acknowledgements(&self) {
+        if tracing::enabled!(tracing::Level::DEBUG) && let Some(totals) = self.append_capacity.try_totals() {
+            tracing::debug!(cell = %self.cell_id.as_str(), pool = %self.own.name.as_str(),
+                ack_groups = totals.groups, overlapping_ack_groups = totals.overlapping_groups,
+                submit_ack_groups = totals.submit_groups, acked_submits = totals.submits,
+                ack_elapsed_ns = %totals.elapsed.as_nanos(), "Cumulative keeper client acknowledgements");
         }
     }
 

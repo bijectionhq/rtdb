@@ -113,6 +113,22 @@ pub struct NodeDomain {
     pub cold_tier_policy: Option<rtdb_maintenance::ColdTierPolicy>,
 }
 
+/// A failed refresh leaves the previous hints in place.
+pub(crate) async fn run_keepers(logs: &LogkeeperLogs, cancellation: tokio_util::sync::CancellationToken) {
+    const KEEPER_HINTS_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+    loop {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return,
+            _ = logs.tier().monotonic().sleep(KEEPER_HINTS_EVERY) => {}
+        }
+        logs.report_acknowledgements();
+        if let Err(error) = logs.tier().refresh_keepers().await.map_err(rtdb_log::log_error) {
+            tracing::warn!(code = %error.code.name, "The keeper hints could not be read; segments go on the last ones read");
+        }
+    }
+}
+
 /// The one resolver of the process, which [`LogkeeperLogs::over`] makes with the verifier of its log.
 pub(crate) fn root_resolver(logs: &rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>) -> Result<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>> {
     logs.parent_roots.clone().ok_or_else(|| Anomaly::from_code(rtdb_cell_registers::errors::LOG_TIER_INPUT, "The logs of the process name no resolver of roots"))
@@ -751,7 +767,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         domain.storage.recovery_history.clone(),
         Some(admission.clone() as Arc<dyn rtdb_log::database_scope::CellWriteFence>),
         runtime.frame_facts(), &effects, readers.clone().map(|readers| readers as Arc<dyn rtdb_log::served::PoolClaims>))?;
-    if let Err(error) = logs.refresh_keepers().await {
+    if let Err(error) = logs.tier().refresh_keepers().await.map_err(rtdb_log::log_error) {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }
     if let Some(readers) = &readers {
@@ -831,7 +847,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
         });
     }
     // The store admission asks the keepers for the time, so their addresses are followed from the start.
-    driver.watch(async move { logs.run_keepers(cancellation).await });
+    driver.watch(async move { crate::process::run_keepers(&logs, cancellation).await });
     driver.hold(certification);
     Ok((handle, driver))
 }

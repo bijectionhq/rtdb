@@ -450,6 +450,22 @@ def from_logkeeper(dep):
             or '/bijectionhq/logkeeper' in (dep.get('source') or ''))
 
 
+def stream_problems(packages):
+    problems = []
+    for src, package in packages.items():
+        if MAP.get(src) in ROOTS:
+            continue
+        for dep in package['dependencies']:
+            if dep['name'] != 'rtdb-log' or dep['kind'] == 'dev':
+                continue
+            alias = dep.get('rename') or dep['name']
+            forwarded = {f'{alias}/stream', f'{alias}?/stream'}
+            if 'stream' in dep.get('features', ()) or any(
+                    forwarded.intersection(items) for items in package.get('features', {}).values()):
+                problems.append(f'{src} enables rtdb-log/stream outside a process root')
+    return problems
+
+
 def inversions(packages):
     return {(dep['kind'] or 'normal', src, dep['name'])
             for src, package in packages.items() if src in MAP
@@ -857,7 +873,7 @@ def check_main(meta):
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())
                 + check_conformance_manifest(tomllib.loads((REPO / 'rust/crates/conformance/Cargo.toml').read_text()))
                 + check_value_surface((REPO / 'rust/crates/value/src/lib.rs').read_text())
-                + check_lock_edges(packages, locked) + third_party.check(packages))
+                + check_lock_edges(packages, locked) + third_party.check(packages) + stream_problems(packages))
     for problem in problems:
         print('crate-graph:', problem)
     return int(bool(problems))

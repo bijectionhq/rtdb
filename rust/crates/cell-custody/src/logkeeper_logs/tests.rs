@@ -261,7 +261,7 @@ async fn logs_of_node(
     let logs = super::LogkeeperLogs::over(&identity, &rtdb_domain::storage_domain::StorageDomain::new(logkeeper_testkit::TEST_SCOPE).unwrap(), keepers_boundary, store.clone(), records, LIMITS,
         rtdb_log::keeper::Scale::default(), keepers.identities(), keys, None, None, &rtdb_frame_evidence::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects(), None).unwrap();
-    assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
+    assert_eq!(logs.tier().refresh_keepers().await.unwrap(), 6);
     (logs, me)
 }
 

@@ -60,7 +60,7 @@ rtdb-fold-persisted.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
-rtdb-log = { workspace = true, features = ["stream"] }
+rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-served.workspace = true
 rtdb-store.workspace = true
@@ -86,7 +86,7 @@ rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
+rtdb-log = { workspace = true, features = ["test-fixtures", "sim", "stream"] }
 rtdb-unit-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 
