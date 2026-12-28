@@ -1107,9 +1107,9 @@ class WriterShellTests(ShellCase):
     def test_adapter_erase_admission(self):
         shell = "unit-binding-retirement"
         law = "Every erase names a nonempty set of scope keys"
-        self.check_rejected_replacements(shell, law, "!erase.scope_keys.is_empty()", ("true",))
+        self.check_rejected_replacements(shell, law, "append_step::erase_scope_present(erase.scope_keys.len())", ("true",))
         self.check_forbidden_replacements(
-            shell, "The adapter no longer decodes proposed unit bindings", "!erase.scope_keys.is_empty()",
+            shell, "The adapter no longer decodes proposed unit bindings", "append_step::erase_scope_present(erase.scope_keys.len())",
             ("BoundUnit::from_bytes(&erase.proposed_unit);",),
         )
 

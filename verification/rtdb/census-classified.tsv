@@ -585,11 +585,11 @@ rust/crates/adapter-api/src/typed/answer.rs	vector_route	shell	Typed answer code
 rust/crates/adapter-api/src/typed/answer.rs	vector_served	shell	Typed answer codec: maps wire fields, refuses by the verdicts of answer_step and builds the answer
 rust/crates/adapter-api/src/typed/append.rs	admitted_bytes	shell	erases_fit and submit_append_bytes measure; refuses what exceeds the envelope
 rust/crates/adapter-api/src/typed/append.rs	admitted_records	shell	names the charge of each kind of choice; record_counts adds up and SubmitRecords::within decides
-rust/crates/adapter-api/src/typed/append.rs	answer_recipe_bytes	shell	copies the fields of one form to the other
-rust/crates/adapter-api/src/typed/append.rs	arm_erases	shell	selects the erases of both arms
+rust/crates/adapter-api/src/typed/append.rs	answer_recipe_bytes	shell	Projects the recipe length from a query guard and zero from every other guard.
+rust/crates/adapter-api/src/typed/append.rs	arm_erases	shell	Iterates the erase operations in the submitted mutations.
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_columnar	shell	charges each mutation or guard under the append budget
-rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_with	shell	projects both arms and looks up each put's row for charge_row, leaving missing references to transaction lowering
+rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_with	shell	Looks up each put row for charge_row and leaves missing references to transaction lowering.
 rust/crates/adapter-api/src/typed/append.rs	decode_rows	shell	decodes the rows and charges them
 rust/crates/adapter-api/src/typed/append.rs	decode_rows_columnar	shell	decodes the rows and charges them
 rust/crates/adapter-api/src/typed/append.rs	erases_fit	shell	with_erase adds up and piece_fits decides; reads the encoded length of each erase
@@ -605,10 +605,10 @@ rust/crates/adapter-api/src/typed/append.rs	operation_bytes	shell	refuses by nam
 rust/crates/adapter-api/src/typed/append.rs	permit	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	require	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	submission	shell	forwards the encoded length and shared meter to measure in submission mode
-rust/crates/adapter-api/src/typed/append.rs	submit_append_bytes	shell	sums answer recipe lengths across the guard group and both arms for operation_fits and submission_bytes
+rust/crates/adapter-api/src/typed/append.rs	submit_append_bytes	shell	Sums the guard recipe lengths for operation_fits and submission_bytes.
 rust/crates/adapter-api/src/typed/append.rs	table	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	unique	shell	refuses by name what append_step does not admit
-rust/crates/adapter-api/src/typed/append.rs	well_formed	shell	refuses a mutation without an operation and runs the four tables of shapes
+rust/crates/adapter-api/src/typed/append.rs	well_formed	shell	Projects tables and permits by mutation kind, delegates unique and series checks, and passes the erase key count to erase_scope_present.
 rust/crates/adapter-api/src/typed/changes.rs	admit_event	shell	Projects the row action and wire claims for admit_delivery and changes_step::event_evidence.
 rust/crates/adapter-api/src/typed/changes.rs	admit_invalidation	shell	Requires the registered witness, explicit row obligation and decoded cut before passing told_through coverage to notice_admitted.
 rust/crates/adapter-api/src/typed/changes.rs	admit_page	shell	Streams each group into Window::admit, checks each range with range_agrees and passes the encoded size to within_limits.

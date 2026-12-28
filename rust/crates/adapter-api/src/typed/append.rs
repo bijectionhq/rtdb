@@ -39,33 +39,27 @@ fn mutations(
 /// Validate each operation once before charging its encoded size.
 fn well_formed(mutation: &proto::Mutation) -> Result<(), Status> {
     use proto::mutation::Op;
-    match &mutation.op {
-        Some(Op::Define(def)) => table(def.table.as_ref())?,
-        Some(Op::RequireUnique(condition)) => unique(condition)?,
-        Some(Op::DropTable(drop)) => {
-            table(drop.table.as_ref())?;
-            permit(&drop.permit_digest)?;
+    let op = mutation.op.as_ref().ok_or_else(|| invalid_request_status("missing adapter mutation"))?;
+    match op {
+        Op::Define(proto::TableDef { table: name, .. })
+        | Op::Put(proto::Put { table: name, .. })
+        | Op::AtomicAdd(proto::AtomicAdd { table: name, .. }) => table(name.as_ref()),
+        Op::DeleteRow(proto::Delete { row, .. }) | Op::Retract(proto::Retract { row, .. }) =>
+            table(row.as_ref().and_then(|row| row.table.as_ref())),
+        Op::DropTable(proto::DropTable { table: name, permit_digest })
+        | Op::Floor(proto::Floor { table: name, permit_digest, .. }) => {
+            table(name.as_ref())?;
+            permit(permit_digest)
         }
-        Some(Op::Put(put)) => table(put.table.as_ref())?,
-        Some(Op::DeleteRow(delete)) => table(delete.row.as_ref().and_then(|row| row.table.as_ref()))?,
-        Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
-        Some(Op::InstantSeries(edit)) => { super::instant_edit(edit)?; }
-        Some(Op::AtomicAdd(d)) => table(d.table.as_ref())?,
-        Some(Op::Erase(erase)) => {
-            require(
-                !erase.scope_keys.is_empty(),
-                "an erase names at least one unit",
-            )?;
-        }
-        Some(Op::Floor(floor)) => {
-            table(floor.table.as_ref())?;
-            permit(&floor.permit_digest)?;
-        }
-        Some(Op::PutRows(_) | Op::DeleteRows(_) | Op::EraseRows(_) | Op::Declare(_)) =>
-            return Err(invalid_request_status("Unexpected statement mutation")),
-        None => return Err(invalid_request_status("missing adapter mutation")),
+        Op::RequireUnique(condition) => unique(condition),
+        Op::InstantSeries(edit) => super::instant_edit(edit).map(|_| ()),
+        Op::Erase(erase) => require(
+            append_step::erase_scope_present(erase.scope_keys.len()),
+            "an erase names at least one unit",
+        ),
+        Op::PutRows(_) | Op::DeleteRows(_) | Op::EraseRows(_) | Op::Declare(_) =>
+            Err(invalid_request_status("Unexpected statement mutation")),
     }
-    Ok(())
 }
 
 fn guard(guard: &proto::Guard) -> Result<(), AppendEnvelopeError> {
@@ -374,6 +368,15 @@ fn charge_named_rows_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erase_scope_requires_a_key_and_no_table_permit() {
+        let erase = |scope_keys| proto::Mutation {
+            op: Some(proto::mutation::Op::Erase(proto::EraseScope { scope_keys })),
+        };
+        assert!(well_formed(&erase(Vec::new())).is_err());
+        assert!(well_formed(&erase(vec![Bytes::from_static(b"scope")])).is_ok());
+    }
 
     #[test]
     fn a_batch_is_whole_unless_it_expects_versions() {

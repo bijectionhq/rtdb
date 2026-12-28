@@ -382,7 +382,7 @@
       ],
       "require": {
         "the append charge counts guards and mutations": "let \\(guard_count, mutation_count\\) = \\(request\\.guards\\.len\\(\\), request\\.mutations\\.len\\(\\)\\);",
-        "atomic adds require a table": "Some\\(Op::AtomicAdd\\(d\\)\\) => table\\(d\\.table\\.as_ref\\(\\)\\)\\?"
+        "atomic adds require a table": "Op::AtomicAdd\\(proto::AtomicAdd \\{ table: name, \\.\\. \\}\\) => table\\(name\\.as_ref\\(\\)\\),"
       }
     },
     {

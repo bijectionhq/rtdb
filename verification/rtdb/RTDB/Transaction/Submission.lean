@@ -22,6 +22,14 @@ theorem every_removal_precedes_the_put {index removed : Nat} (old : index < remo
 def leaseCovers (attached reserved : Nat) : Prop :=
   ∀ stable : Nat, stable + attached + 99 ≤ stable + reserved + 99
 
+def eraseScopePresent (keys : Nat) : Prop := 0 < keys
+
+theorem erase_names_a_key {α : Type} {keys : List α} (accepted : eraseScopePresent keys.length) :
+    ∃ key rest, keys = key :: rest := by
+  cases keys with
+  | nil => simp [eraseScopePresent] at accepted
+  | cons key rest => exact ⟨key, rest, rfl⟩
+
 def withinLimit (bytes limit : Nat) : Prop := bytes ≤ limit
 
 theorem lease_covers (attached reserved : Nat) :

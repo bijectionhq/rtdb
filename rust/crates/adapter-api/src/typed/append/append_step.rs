@@ -103,6 +103,13 @@ pub(super) fn both(left: bool, right: bool) -> bool {
     left && right
 }
 
+/// An erase always names at least one opaque scope key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (keys > 0)))]
+// lean-link: submit_order = RTDB.Transaction.Submission.eraseScopePresent
+pub(super) fn erase_scope_present(keys: usize) -> bool {
+    keys != 0
+}
+
 /// Whether a list or name holds something and no more than its limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == within(count as int, limit as int),

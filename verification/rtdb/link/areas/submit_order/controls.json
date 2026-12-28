@@ -1,5 +1,12 @@
 [
   {
+    "name": "erase_allows_an_empty_scope",
+    "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "find": "out == (keys > 0)",
+    "replace": "out == (keys >= 0)",
+    "theorem": "link_erase_scope_present"
+  },
+  {
     "name": "exclusive_upper_bound_is_too_late",
     "file": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "find": "late_time_spec(upper: i64, assigned: i64) -> bool {\n    upper <= assigned",

@@ -276,6 +276,7 @@
         "rtdb_adapter_api::typed::answer::answer_step::system_column": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::terms_fit": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::answer::answer_step::unwitnessed": "rust/crates/adapter-api/src/typed/answer_step.rs",
+        "rtdb_adapter_api::typed::append::append_step::erase_scope_present": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::both": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::charge_row": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::counted_within": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -461,6 +462,13 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs"
       },
       "controls": {
+        "adapter_erase_scope_present": {
+          "function": "rtdb_adapter_api::typed::append::append_step::erase_scope_present",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    keys != 0\n}",
+          "replace": "    keys > 1\n}",
+          "defect": "Refuses a single-key erase as if its scope were empty."
+        },
         "adapter_event_key_mode": {
           "function": "rtdb_adapter_api::typed::changes::changes_step::event_key_mode",
           "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",

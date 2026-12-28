@@ -57,6 +57,7 @@
     "proof::predicates_step::tier_holds": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::draws_points": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::draws_area": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::append_step::erase_scope_present": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::permit_digest": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::charge_row": "rust/crates/adapter-api/src/typed/append/append_step.rs",
     "proof::append_step::submission_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -79,6 +80,23 @@
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
   },
   "controls": {
+    "adapter_erase_scope_present": {
+      "defect": "Refuses a single-key erase as if its scope were empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    keys != 0\n}",
+          "replace": "    keys > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "erase_scope_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "hold_capture_pending_edit_is_stable": {
       "defect": "The walk can proceed while a child edit is still pending.",
       "mutate": [
