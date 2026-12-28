@@ -39062,7 +39062,7 @@ rust/crates/typed-model/src/index_projection.rs	typed_recipe	shell	typed index d
 rust/crates/typed-model/src/index_projection.rs	typed_value	shell	typed image and covered field adapter over the index codecs
 rust/crates/typed-model/src/index_projection.rs	unmaintained	shell	typed index declaration adapter over projection_step and index encodings
 rust/crates/typed-model/src/index_projection.rs	vector_dimensions	shell	typed index declaration adapter over projection_step and index encodings
-rust/crates/typed-model/src/instant.rs	admits_put	shell	passes the marks of a sample to instant_step::put_stands and each unit to is_client_unit
+rust/crates/typed-model/src/instant.rs	admits_put	shell	Passes label and expiry facts to instant_step::put_stands, the unit set to admitted_row_units and each unit length through has_key to instant_step::key_fits.
 rust/crates/typed-model/src/instant.rs	at_commit	shell	sets the times of the sample; instant_step::committed_expiry gives the expiry
 rust/crates/typed-model/src/instant.rs	begun_by	shell	one lookup of the last displaced interval that begins by an instant
 rust/crates/typed-model/src/instant.rs	covers	shell	passes the extent to instant_step::reaches
@@ -39073,7 +39073,6 @@ rust/crates/typed-model/src/instant.rs	forget	shell	carries out what edit_keeps 
 rust/crates/typed-model/src/instant.rs	forget_key	shell	clears the key and turns a put into the removal of its instant
 rust/crates/typed-model/src/instant.rs	forget_sample	shell	sets the extent that instant_step::kept_extent gives and clears the key
 rust/crates/typed-model/src/instant.rs	into_row	shell	copies a sample into a row; instant_step::next_instant gives the end of its instant
-rust/crates/typed-model/src/instant.rs	is_client_unit	shell	reads the kinds of a unit; instant_step::unit_stands decides
 rust/crates/typed-model/src/instant.rs	lost_key	shell	passes the marks of the edit to instant_step::key_is_lost
 rust/crates/typed-model/src/instant.rs	masks	shell	passes the interval to masks::masked
 rust/crates/typed-model/src/instant.rs	names_no_series	shell	compares the series with the erased one

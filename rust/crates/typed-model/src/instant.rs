@@ -162,7 +162,7 @@ impl Edit {
     fn admits_put(&self, row: &Sample) -> bool {
         instant_step::put_stands(row.label == self.label, row.expires_after_micros, row.expires_micros)
             && admitted_row_units(&row.units)
-            && row.units.iter().all(|unit| is_client_unit(unit))
+            && row.units.iter().all(|unit| has_key(unit))
     }
 
     pub fn at_commit(&self, time: i64) -> Option<Self> {
@@ -184,10 +184,6 @@ impl Edit {
 }
 
 fn has_key(bytes: &[u8]) -> bool { instant_step::key_fits(bytes.len(), MAX_KEY_BYTES) }
-
-fn is_client_unit(unit: &[u8]) -> bool {
-    has_key(unit)
-}
 
 /// Disjoint inclusive ranges avoid needing a successor for i64::MAX.
 #[derive(Debug)]
