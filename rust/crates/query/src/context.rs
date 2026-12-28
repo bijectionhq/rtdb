@@ -153,11 +153,7 @@ pub(crate) fn operator_evidence_enabled(context: &QueryContext) -> bool {
     context_step::operator_evidence_active(context.tracing.parent.is_some(), context.tracing.query_tracer().is_some())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ScanDemand {
-    Rows,
-    AdmissionOnly,
-}
+pub(crate) use rtdb_query_operators::materialized::ScanDemand;
 
 #[derive(Clone)]
 pub struct QueryContext {

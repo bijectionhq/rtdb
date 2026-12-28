@@ -83,7 +83,14 @@ rule SpatialCandidatesNarrowExactResolution {
     -- A non-null location without a derivable cover contributes a residual posting subject to the same inline tests.
     -- An operation without a usable cover visits every indexed non-null location.
     -- Exact refinement rechecks all SQL predicates on the resolved rows at the same cut.
+    -- An inner or left join without an equality key may use a positive spatial conjunct connecting the two inputs.
+    -- The right index must claim that conjunct with the left geometry as a parameter of the current probe.
+    -- A claim on an independent right predicate alone cannot establish this access path.
+    -- Each probe keeps the right scan's temporal bounds and visibility and rechecks the full join condition on each resolved occurrence.
+    -- Only the candidate search reverses a directional spatial_match when the indexed geometry is its second operand.
+    -- EXPLAIN identifies the dependent join and the right side-index scan.
     -- A bounded ascending distance sort with nulls last may seek expanding covers around a fixed geometry.
+    -- A parameterized limit permits this ordering without granting a literal posting cutoff.
     -- A primary point lookup takes precedence even when the keys become known only at parameter binding.
     -- When the keys are known at planning, EXPLAIN shows the point lookup without a spatial claim.
     -- A positive DWithin or within_distance conjunct for the same column and target caps the final ring at its inclusive radius and excludes nulls.

@@ -34,10 +34,18 @@
 -- A full turn forms a band or cap, and the whole Earth is represented by two hemispheres in a collection.
 -- A hole excludes its polar interior from the latitude bounds, and taking the envelope of an envelope band preserves its boundary.
 -- ST_GeomFromWKB admits ISO WKB as WGS84 XY and ST_AsWKB exports canonical geometry bytes without position metadata.
+-- EXPLAIN chooses scan access from the statement's admitted index providers and the declarations common to its captured partitions.
+-- It reports the chosen access without opening scans, and EXPLAIN ANALYZE records the paths the execution actually opens.
+-- A parameterized fetch requests bounded order, but a parameter in either the offset or fetch leaves the posting count unknown.
 -- A bounded sort may request ordered candidates through a filter, but a filter removes permission to stop at a posting count.
 -- A zero fetch requests no bounded index ordering.
 -- With zero offset it opens its input and applies scan admission, including deadlines, scope, partition ownership, visibility and historical column types.
 -- Such a scan reads no rows or side-index postings.
+-- A materialized reference under this demand admits its input without polling it, retaining pages or opening spill replay.
+-- A later reference that needs rows materializes the binding once and shares that replay with other readers.
+-- Expressions evaluated when a VALUES table opens still run at open.
+-- A non-equality inner or left join may bind left columns as parameters of a right spatial scan.
+-- Only pairs for which the entire ON condition is true match, and each left row without a match produces one null extension in a left join.
 -- Top-K reuses vacated source slots and charges survivor gathering during compaction and fallback.
 -- A sort that preserves semantic page boundaries reads to the end of its input before emitting its limited prefix, even when a remaining-order bound would let an ordinary Top-K heap stop early.
 -- Primitive joins link null build rows in the reserved ordinal array and follow them only under the join's null equality rule.

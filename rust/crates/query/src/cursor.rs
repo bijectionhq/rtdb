@@ -414,9 +414,18 @@ impl PreparedQuery {
             None if context.tracing.parent.is_none() => context,
             span => Arc::clone(&context).under_span(span.as_ref().map(|span| span.context())),
         };
-        if let QueryOutput::Plan(plan) = &self.output {
+        if let QueryOutput::Plan(prepared) = &self.output {
+            let plan = if self.relation().dependencies().is_empty() {
+                Arc::clone(prepared)
+            } else {
+                let claimed = self.claimed_relation(&context)?;
+                let access = PhysicalNode::lower_with_scan_paths(claimed, &|scan| {
+                    crate::point_read::access_path::AccessPathSelection::planned(scan, &context.catalog)
+                });
+                rtdb_plan::ExplainPlan::with_access(&self.physical, &access, &context.memory)?
+            };
             let reservation = context.memory.reserve(plan.copy_bound()?)?;
-            let mut cursor = QueryCursor::from_report_rows(&plan.schema, ReportRows::Plan { plan: Arc::clone(plan), _reservation: reservation }, context, None)?;
+            let mut cursor = QueryCursor::from_report_rows(&plan.schema, ReportRows::Plan { plan: Arc::clone(&plan), _reservation: reservation }, context, None)?;
             cursor.query_span = query_span;
             cursor.plan_reservation = self._plan_reservation.clone();
             return Ok(cursor);
@@ -443,13 +452,21 @@ impl PreparedQuery {
         Ok(QueryCursor { schema, runtime_schema: runtime_schema.output(), position: Position::At(PositionedInput::new(input)), context, sample, trace, query_span, plan_reservation: self._plan_reservation.clone() })
     }
 
-    fn emit_runtime_schema(&self, context: &QueryContext, types: &[LogicalType]) -> Result<Arc<EmittedRelation>> {
-        if context.side_indexes().is_empty() {
-            return self.emit(types, &context.memory, EmissionMode::Execution);
-        }
+    fn claimed_relation(&self, context: &QueryContext) -> Result<Arc<Relation>> {
+        if context.side_indexes().is_empty() { return Ok(Arc::clone(self.relation())); }
         let declarations = collect_index_declarations(&context.catalog);
         let providers = context.side_indexes().claim_providers();
-        let claimed = rtdb_plan::attach_claims(Arc::clone(self.relation()), &providers, &declarations)?;
+        rtdb_plan::side_index::attach_claims_where(Arc::clone(self.relation()), &providers, &declarations, &|scan| {
+            let name = &scan.table.name;
+            let Ok(database) = context.catalog.database(&name.database) else { return false; };
+            scan.nullness.is_empty()
+                && !database.snapshots().any(|snapshot| context.visibility().restricts_table(snapshot.label_column(&name.table).is_some()))
+                && crate::point_read::access_path::AccessPathSelection::planned(scan, &context.catalog) != rtdb_plan::ScanPath::Points
+        })
+    }
+
+    fn emit_runtime_schema(&self, context: &QueryContext, types: &[LogicalType]) -> Result<Arc<EmittedRelation>> {
+        let claimed = self.claimed_relation(context)?;
         if Arc::ptr_eq(&claimed, self.relation()) {
             self.emit(types, &context.memory, EmissionMode::Execution)
         } else {

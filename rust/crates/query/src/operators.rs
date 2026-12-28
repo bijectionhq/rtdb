@@ -400,7 +400,7 @@ async fn open_column_table(expr: &Expr, execution: Execution) -> Opened {
 
 async fn open_reference(binding: &rtdb_plan::MaterializedBinding, execution: Execution) -> Opened {
     let scope = execution.bindings.as_ref().ok_or_else(|| invalid(crate::errors::MISSING_RELATION, "Reference has no lexical binding"))?;
-    Ok(Some(scope.open_columns(binding).await?))
+    Ok(Some(scope.open_columns(binding, execution.context.scan_demand).await?))
 }
 
 async fn open_unnest(
@@ -798,9 +798,30 @@ async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Ar
     }
     let reservation = state_reservation(runtime, &execution)?;
     let schema = bound.schema().clone();
-    let Some(input) = open_batch_cursor(bound, execution.child(0), None).await? else { return Ok(None); };
+    use rtdb_query_operators::materialized::{BindingInput, BindingScope, ScanDemand};
+    let source = execution.child(0);
+    let needs_demand = bound.relation().nodes().iter().any(|node| matches!(node.node(),
+        RelationNode::Scan(_) | RelationNode::Reference { .. }));
+    let input = if needs_demand && body.relation().nodes().iter().any(|node| {
+        matches!(node.node(), RelationNode::Reference { binding: used } if used.name == binding.name)
+    }) {
+        BindingInput::Deferred(Box::new(move |demand| {
+            let bound = Arc::clone(&bound);
+            let mut source = source.clone();
+            if demand == ScanDemand::AdmissionOnly {
+                source.context = source.context.for_scan_admission();
+            }
+            Box::pin(async move {
+                open_batch_cursor(bound, source, None).await?
+                    .ok_or_else(|| invalid(crate::errors::MATERIALIZED_BINDING, "Materialized input cannot open as Arrow"))
+            })
+        }))
+    } else {
+        let Some(input) = open_batch_cursor(bound, source, None).await? else { return Ok(None); };
+        BindingInput::Opened(input)
+    };
     let context = &execution.context;
-    let scope = rtdb_query_operators::materialized::BindingScope::columns(Arc::clone(binding), input, schema, execution.bindings.clone(), context.clone())?;
+    let scope = BindingScope::columns(Arc::clone(binding), input, schema, execution.bindings.clone(), context.clone())?;
     let mut body_execution = execution.child(1);
     body_execution.bindings = Some(Arc::clone(&scope));
     let body = open_batch_cursor(body, body_execution, None).await?

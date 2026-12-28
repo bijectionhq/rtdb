@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{future::Future, pin::Pin, sync::Arc};
 
 use async_lock::Mutex;
 use async_trait::async_trait;
@@ -21,6 +21,21 @@ pub trait MaterializedWork: BatchWork + Send {
     async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader>;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ScanDemand {
+    Rows,
+    AdmissionOnly,
+}
+
+type Opening = Pin<Box<dyn Future<Output = Result<BoxBatchCursor>> + Send>>;
+
+/// Sources such as VALUES have open-time semantics even without a reader.
+/// A scan or a lexical reference needs the demand of the reading branch.
+pub enum BindingInput {
+    Opened(BoxBatchCursor),
+    Deferred(Box<dyn Fn(ScanDemand) -> Opening + Send + Sync>),
+}
+
 pub struct BindingScope {
     binding: Arc<ReplayBinding>,
     parent: Option<Arc<Self>>,
@@ -29,7 +44,7 @@ pub struct BindingScope {
 impl BindingScope {
     pub fn columns(
         definition: Arc<MaterializedBinding>,
-        input: BoxBatchCursor,
+        input: BindingInput,
         schema: Schema,
         parent: Option<Arc<Self>>,
         context: Arc<dyn MaterializedWork>,
@@ -46,9 +61,13 @@ impl BindingScope {
         }))
     }
 
-    pub async fn open_columns(&self, definition: &MaterializedBinding) -> Result<BoxBatchCursor> {
+    pub async fn open_columns(&self, definition: &MaterializedBinding, demand: ScanDemand) -> Result<BoxBatchCursor> {
         let binding = self.find(definition)?;
         let context = &binding.context;
+        if demand == ScanDemand::AdmissionOnly {
+            binding.admit().await?;
+            return Ok(crate::single_batch(None, Arc::clone(context)));
+        }
         match binding.replay().await? {
             Replay::Memory(replay) => Ok(Box::new(MemoryReference { replay, context: Arc::clone(context), next: 0 })),
             Replay::Spill(file) => Ok(Box::new(ColumnReference::new(&file, context, definition.relation.schema().len()).await?)),
@@ -80,17 +99,36 @@ enum Replay { Memory(Arc<PaidVec<ColumnBatch>>), Spill(Arc<SpillFile>) }
 
 struct ReplayBinding {
     definition: Arc<MaterializedBinding>,
-    state: Mutex<ReplayState<(BoxBatchCursor, Schema), Replay, Anomaly>>,
+    state: Mutex<ReplayState<(BindingInput, Schema), Replay, Anomaly>>,
     context: Arc<dyn MaterializedWork>,
     _reservation: Arc<MemoryReservation>,
 }
 
 impl ReplayBinding {
+    /// Opening a zero-prefix reference checks the same scans without taking the
+    /// input away from a later reference that needs its rows.
+    async fn admit(&self) -> Result<()> {
+        self.context.check_cancelled()?;
+        match &mut *self.state.lock().await {
+            ReplayState::Unopened((BindingInput::Deferred(open), _)) => drop(open(ScanDemand::AdmissionOnly).await?),
+            ReplayState::Settled(Err(error)) => return Err(error.clone()),
+            ReplayState::Unopened((BindingInput::Opened(_), _)) | ReplayState::Settled(Ok(_)) => {}
+        }
+        Ok(())
+    }
+
     async fn replay(&self) -> Result<Replay> {
         self.context.check_cancelled()?;
         let mut state = self.state.lock().await;
-        if let Some((input, schema)) = begin_replay(&mut *state, cancelled()) {
-            *state = ReplayState::Settled(self.write(input, schema).await);
+        if let Some((source, schema)) = begin_replay(&mut *state, cancelled()) {
+            let opened = match source {
+                BindingInput::Opened(input) => Ok(input),
+                BindingInput::Deferred(open) => open(ScanDemand::Rows).await,
+            };
+            *state = ReplayState::Settled(match opened {
+                Ok(input) => self.write(input, schema).await,
+                Err(error) => Err(error),
+            });
         }
         match &*state {
             ReplayState::Settled(answer) => answer.clone(),

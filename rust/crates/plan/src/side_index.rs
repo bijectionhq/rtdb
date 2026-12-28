@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bound_reach::{OrderStep, child_order, literal_rows, scan_rows};
 use crate::column_need::order_source;
-use crate::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SortExpr, TableBinding};
+use crate::{ApplyKind, ColumnId, Expr, Field, JoinKind, NamedExpr, Relation, RelationNode, ScalarId, SortExpr, TableBinding};
 
 /// The shape of a side-index access claim placed on a `Scan`.
 ///
@@ -101,7 +101,17 @@ pub fn attach_claims(
     providers: &[&dyn ClaimProvider],
     declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
 ) -> Result<Arc<Relation>> {
-    attach_claims_inner(relation, providers, declarations, None, false)
+    attach_claims_where(relation, providers, declarations, &|_| true)
+}
+
+/// Applies the same planner with the scan restrictions of a captured catalog.
+pub fn attach_claims_where(
+    relation: Arc<Relation>,
+    providers: &[&dyn ClaimProvider],
+    declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
+    eligible: &impl Fn(&crate::Scan) -> bool,
+) -> Result<Arc<Relation>> {
+    attach_claims_inner(relation, providers, declarations, eligible, None, false)
 }
 
 fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
@@ -117,6 +127,7 @@ fn attach_claims_inner(
     relation: Arc<Relation>,
     providers: &[&dyn ClaimProvider],
     declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
+    eligible: &impl Fn(&crate::Scan) -> bool,
     order: Option<(&[SortExpr], Option<usize>)>,
     bounded_sort: bool,
 ) -> Result<Arc<Relation>> {
@@ -125,7 +136,17 @@ fn attach_claims_inner(
         let step = match relation.node() {
             RelationNode::Sort { order_by, .. } => OrderStep::Sort(order_by.as_slice(), None),
             RelationNode::SortLimit { order_by, offset, fetch, .. } => {
-                OrderStep::Sort(order_by.as_slice(), literal_top_k(offset.as_ref(), fetch.as_ref()))
+                let count = literal_top_k(offset.as_ref(), fetch.as_ref());
+                let has_fetch = match fetch {
+                    Some(Expr::Parameter { .. }) => true,
+                    Some(Expr::Literal(value)) => rtdb_value::numeric::integer(value).is_some_and(|n| n > 0),
+                    _ => false,
+                };
+                if has_fetch && count.is_none() {
+                    OrderStep::BoundedWithoutCount(order_by.as_slice())
+                } else {
+                    OrderStep::Sort(order_by.as_slice(), count)
+                }
             }
             RelationNode::Filter { .. } => OrderStep::Filter,
             RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. }
@@ -134,7 +155,7 @@ fn attach_claims_inner(
                 crate::bound_reach::projected_order_step(translated.as_deref())
             }
             RelationNode::Scan(scan) => {
-                let declared = declarations.get(&scan.table.name).map(Vec::as_slice);
+                let declared = declarations.get(&scan.table.name).filter(|_| eligible(scan)).map(Vec::as_slice);
                 return claim_scan(&relation, scan, providers, declared, order, bounded_sort);
             }
             RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. }
@@ -147,10 +168,132 @@ fn attach_claims_inner(
         };
         let bounded_sort = crate::bound_reach::bounded_sort_step(&step, bounded_sort);
         let request = child_order(order, step);
-        crate::with_children(&relation, |child| {
-            attach_claims_inner(Arc::clone(child), providers, declarations, request, bounded_sort)
-        })
+        let planned = crate::with_children(&relation, |child| {
+            attach_claims_inner(Arc::clone(child), providers, declarations, eligible, request, bounded_sort)
+        })?;
+        if let RelationNode::Join { left, right, kind, condition: Some(condition) } = planned.node()
+            && let Some(probe) = spatial_join(left, right, *kind, condition, providers, declarations, eligible)?
+        {
+            return Ok(probe);
+        }
+        Ok(planned)
     })
+}
+
+/// A dependent scan must be nominated by the joining conjunct itself.
+/// An independent claim on the right would repeat the same lookup for every left row.
+fn spatial_join(
+    left: &Arc<Relation>, right: &Arc<Relation>, kind: JoinKind, condition: &Expr,
+    providers: &[&dyn ClaimProvider], declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
+    eligible: &impl Fn(&crate::Scan) -> bool,
+) -> Result<Option<Arc<Relation>>> {
+    let kind = match kind {
+        JoinKind::Inner => ApplyKind::Inner,
+        JoinKind::Left => ApplyKind::Left,
+        _ => return Ok(None),
+    };
+    let Some(provider) = providers.iter().copied().find(|p| p.kind() == KindId::literal("spatial")) else { return Ok(None); };
+    let mut source = right;
+    let mut projections = Vec::new();
+    while let RelationNode::Rename { input, expressions, .. } | RelationNode::Project { input, expressions } = source.node() {
+        if !expressions.iter().all(NamedExpr::is_positional) { return Ok(None); }
+        projections.push((source, expressions));
+        source = input;
+    }
+    let RelationNode::Scan(scan) = source.node() else { return Ok(None); };
+    let Some(declared) = declarations.get(&scan.table.name) else { return Ok(None); };
+    if !scan.table.source().is_stored() || scan.access.points().is_some() || !scan.nullness.is_empty()
+        || !declared.iter().any(|d| d.kind == provider.kind()) || !eligible(scan) || condition.is_volatile()
+    {
+        return Ok(None);
+    }
+    let terms = crate::conjuncts(condition.clone());
+    if terms.iter().any(|term| crate::key_side_of(term, left.schema(), right.schema()).is_some()) { return Ok(None); }
+    // A new outer row changes the meaning of an existing depth reference.
+    // RowCopy retains field ids instead of column expressions.
+    let mut unsupported = false;
+    for expr in source.expressions().into_iter().chain([condition]) {
+        expr.visit(&mut |part| unsupported |= matches!(part, Expr::Correlated { .. } | Expr::RowCopy(_)));
+    }
+    if unsupported { return Ok(None); }
+
+    let first = condition.parameter_count().max(source.parameter_count());
+    let mut arguments = Vec::new();
+    let mut slots = BTreeMap::new();
+    for id in condition.referenced_columns() {
+        if let Some(field) = left.schema().get(id) {
+            let Some(index) = first.checked_add(arguments.len()) else { return Ok(None); };
+            slots.insert(id, index);
+            arguments.push((index, field.expression()));
+        }
+    }
+    let mut exact = condition.clone();
+    exact.rewrite(&mut |expr| {
+        let Expr::Column { id, data_type } = expr else { return; };
+        if let Some(&index) = slots.get(id) {
+            *expr = Expr::Parameter { index, data_type: data_type.clone() };
+        } else {
+            for (_, layer) in &projections {
+                if let Some(named) = layer.iter().find(|named| named.field.id == *id)
+                    && let Expr::Column { id: input, .. } = &named.expr
+                {
+                    *id = *input;
+                }
+            }
+        }
+    });
+    let probes = crate::conjuncts(exact.clone()).into_iter()
+        .filter_map(|term| spatial_probe(term, first)).collect::<Vec<_>>();
+    if probes.is_empty() { return Ok(None); }
+    let context = ClaimContext {
+        table: &scan.table, columns: &scan.columns, predicates: &probes, order_by: None,
+        bounded_sort: false, top_k: None, points: false, declarations: declared,
+    };
+    let Some(claim) = select_claim(&[provider], &context) else { return Ok(None); };
+    let mut scan = scan.clone();
+    scan.access.set_claim(Some(claim));
+    scan.predicates.push(exact);
+    let mut dependent = Arc::new(Relation::scan(scan)?);
+    for (parent, _) in projections.into_iter().rev() {
+        dependent = crate::with_children(parent, |_| Ok(Arc::clone(&dependent)))?;
+    }
+    let schema = kind.result_schema(left.schema(), right.schema(), None)?;
+    Ok(Some(Arc::new(Relation::new(schema, RelationNode::Apply {
+        input: Arc::clone(left), dependent, arguments, kind, output: None,
+    })?)))
+}
+
+/// The spatial provider handles both argument orders of ST predicates.
+/// SPATIAL_MATCH names the indexed value first, so reverse only its candidate test.
+fn spatial_probe(mut term: Expr, first: usize) -> Option<Expr> {
+    use rtdb_value::value::Value;
+    let Expr::Call { dispatch, args, .. } = &mut term else { return None; };
+    let scalar = dispatch.scalar_id();
+    if !matches!(scalar, ScalarId::StIntersects | ScalarId::StContains | ScalarId::StWithin
+        | ScalarId::StCovers | ScalarId::StCoveredBy | ScalarId::StTouches | ScalarId::StCrosses
+        | ScalarId::StOverlaps | ScalarId::StEquals | ScalarId::StDWithin | ScalarId::SpatialMatch)
+    {
+        return None;
+    }
+    let [a, b, tail @ ..] = args.as_mut_slice() else { return None; };
+    let capture = |expr: &Expr| matches!(expr, Expr::Parameter { index, .. } if *index >= first);
+    if scalar == ScalarId::SpatialMatch {
+        let [op, ..] = tail else { return None; };
+        if matches!(b, Expr::Literal(Value::Utf8(name)) if name == "within_distance") {
+            std::mem::swap(b, op);
+        }
+        if capture(a) && matches!(b, Expr::Column { .. }) {
+            let Expr::Literal(Value::Utf8(name)) = op else { return None; };
+            *name = match name.as_str() {
+                "contains" => "within", "within" => "contains",
+                "covers" => "covered_by", "covered_by" => "covers",
+                "intersects" | "equals" | "touches" | "crosses" | "overlaps" | "within_distance" => name.as_str(),
+                _ => return None,
+            }.to_owned();
+            std::mem::swap(a, b);
+        }
+    }
+    ((capture(a) && matches!(b, Expr::Column { .. })) || (capture(b) && matches!(a, Expr::Column { .. }))).then_some(term)
 }
 
 fn claim_scan(
@@ -407,6 +550,119 @@ mod tests {
     }
 
     #[test]
+    fn parameterized_distance_order_has_a_fetch_without_a_posting_count() {
+        struct Distance;
+        impl ClaimProvider for Distance {
+            fn kind(&self) -> KindId { KindId::literal("spatial") }
+
+            fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
+                let [key] = context.order_by.unwrap() else { panic!() };
+                let Expr::Call { dispatch, args, .. } = &key.expr else { panic!() };
+                assert_eq!(dispatch.scalar_id(), ScalarId::StDistance);
+                assert!(matches!(args.as_slice(), [Expr::Column { .. }, Expr::Parameter { index: 0, .. }]));
+                assert!(context.bounded_sort);
+                assert_eq!(context.top_k, None);
+                vec![AccessClaim {
+                    kind: self.kind(), declaration_name: "geo".into(), declaration_generation: 1,
+                    shape: ClaimShape::Ordered { order_key: key.expr.clone(), descending: false, nulls_first: false },
+                    cost: 15, payload: vec![],
+                }]
+            }
+        }
+
+        let table = QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "places") };
+        let declaration = IndexDeclaration {
+            table: table.table.clone(), name: "geo".into(), kind: Distance.kind(),
+            columns: vec!["shape".into()], partition_columns: vec![], generation: 1, spec: vec![],
+        };
+        let shape = Field {
+            id: ColumnId(1), name: "shape".into(), data_type: LogicalType::Scalar(ScalarType::Binary),
+            qualifier: None, qualified_only: false, unnamed: false,
+        };
+        let input = Arc::new(Relation::scan(Scan {
+            table: TableBinding::new(table.clone(), None, StructFields::from([("shape".into(), shape.data_type.clone())])),
+            columns: vec![shape.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+            clamp_valid_time: false, access: ScanAccess::default(), predicates: vec![],
+            nullness: Default::default(), includes_expired: false,
+        }).unwrap());
+        let target = Expr::Parameter { index: 0, data_type: shape.data_type.clone() };
+        let expr = Expr::call(ScalarId::StDistance, vec![shape.expression(), target]).unwrap();
+        let sorted = Arc::new(Relation::new(input.schema().clone(), RelationNode::SortLimit {
+            input, order_by: vec![SortExpr { expr, descending: false, nulls_first: false }],
+            offset: None, fetch: Some(Expr::Parameter { index: 1, data_type: LogicalType::Scalar(ScalarType::I64) }),
+        }).unwrap());
+        let attached = attach_claims(sorted, &[&Distance], &BTreeMap::from([(table, vec![declaration])])).unwrap();
+        let RelationNode::SortLimit { input, .. } = attached.node() else { panic!() };
+        let RelationNode::Scan(scan) = input.node() else { panic!() };
+        assert!(matches!(scan.access.claim().map(|claim| &claim.shape), Some(ClaimShape::Ordered { .. })));
+    }
+
+    #[test]
+    fn spatial_apply_needs_a_join_probe_and_preserves_the_sql_parameter_scope() {
+        use crate::{BinaryOp, Schema};
+
+        let field = |id| Field {
+            id: ColumnId(id), name: "shape".into(), data_type: LogicalType::Scalar(ScalarType::Binary).maybe(),
+            qualifier: None, qualified_only: false, unnamed: false,
+        };
+        let (outer, stored, alias) = (field(1), field(2), field(3));
+        let table = QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "places") };
+        let declaration = IndexDeclaration {
+            table: table.table.clone(), name: "geo".into(), kind: KindId::literal("spatial"),
+            columns: vec!["shape".into()], partition_columns: vec![], generation: 1, spec: vec![],
+        };
+        let provider = StaticProvider {
+            kind: declaration.kind.clone(),
+            claim: Some(AccessClaim {
+                kind: declaration.kind.clone(), declaration_name: declaration.name.clone(), declaration_generation: 1,
+                shape: ClaimShape::Narrow, cost: 25, payload: vec![],
+            }),
+        };
+        let declarations = BTreeMap::from([(table.clone(), vec![declaration])]);
+        let left = Arc::new(Relation::empty(Schema::new(vec![outer.clone()]).unwrap()));
+        let scan = Arc::new(Relation::scan(Scan {
+            table: TableBinding::new(table, None, StructFields::from([("shape".into(), stored.data_type.clone())])),
+            columns: vec![stored.clone()], valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
+            clamp_valid_time: false, access: ScanAccess::default(), predicates: vec![],
+            nullness: Default::default(), includes_expired: false,
+        }).unwrap());
+        let right = Arc::new(scan.project(vec![NamedExpr { field: alias.clone(), expr: stored.expression() }]).unwrap());
+        let join = |kind, condition| Arc::new(Relation::join(Arc::clone(&left), Arc::clone(&right), kind, Some(condition)).unwrap());
+        for (kind, expected) in [(JoinKind::Inner, ApplyKind::Inner), (JoinKind::Left, ApplyKind::Left)] {
+            for scalar in [ScalarId::StIntersects, ScalarId::StDWithin] {
+                let mut args = vec![outer.expression(), alias.expression()];
+                let distance = scalar == ScalarId::StDWithin;
+                if distance { args.push(Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::F64) }); }
+                let on = Expr::call(scalar, args).unwrap();
+                let original = join(kind, on.clone());
+                let planned = attach_claims(Arc::clone(&original), &[&provider], &declarations).unwrap();
+                assert_eq!(planned.schema(), original.schema());
+                assert_eq!(planned.parameter_indices(), original.parameter_indices());
+                let RelationNode::Apply { arguments, kind, dependent, .. } = planned.node() else { panic!() };
+                assert_eq!(*kind, expected);
+                let slot = usize::from(distance);
+                assert_eq!(arguments, &vec![(slot, outer.expression())]);
+                let RelationNode::Project { input, .. } = dependent.node() else { panic!() };
+                let RelationNode::Scan(scan) = input.node() else { panic!() };
+                assert_eq!(scan.access.claim(), provider.claim.as_ref());
+                assert!(matches!(scan.valid_time, TemporalFilter::All) && matches!(scan.system_time, TemporalFilter::All));
+                let [Expr::Call { args, .. }] = scan.predicates.as_slice() else { panic!() };
+                assert_eq!(args[0], Expr::Parameter { index: slot, data_type: outer.data_type.clone() });
+                assert_eq!(args[1], stored.expression());
+
+                let equality = Expr::binary(BinaryOp::Eq, outer.expression(), alias.expression());
+                for condition in [Expr::binary(BinaryOp::And, on.clone(), equality),
+                                  Expr::binary(BinaryOp::Or, on.clone(), Expr::Literal(Value::Bool(true)))] {
+                    let plan = attach_claims(join(JoinKind::Inner, condition), &[&provider], &declarations).unwrap();
+                    assert!(matches!(plan.node(), RelationNode::Join { .. }));
+                }
+                let without_provider = attach_claims(original, &[], &declarations).unwrap();
+                assert!(matches!(without_provider.node(), RelationNode::Join { .. }));
+            }
+        }
+    }
+
+    #[test]
     fn attach_claims_propagates_sort_limit_order_through_project_to_scan() {
         let body_field = Field {
             id: ColumnId(0),
@@ -486,6 +742,17 @@ mod tests {
         table.database = "xtdb".into();
         let declarations = BTreeMap::from([(table, vec![declaration])]);
         let RelationNode::SortLimit { input, order_by, offset, fetch } = top_k.node() else { panic!() };
+        let parameter = Expr::Parameter { index: 1, data_type: LogicalType::Scalar(ScalarType::I64) };
+        for (skip, take) in [(offset.clone(), Some(parameter.clone())), (Some(parameter), fetch.clone())] {
+            let sorted = Arc::new(Relation::new(input.schema().clone(), RelationNode::SortLimit {
+                input: Arc::clone(input), order_by: order_by.clone(), offset: skip, fetch: take,
+            }).unwrap());
+            let attached = attach_claims(sorted, &[&provider], &declarations).unwrap();
+            let RelationNode::SortLimit { input, .. } = attached.node() else { panic!() };
+            let RelationNode::Project { input, .. } = input.node() else { panic!() };
+            let RelationNode::Scan(scan) = input.node() else { panic!() };
+            assert_eq!(scan.access.claim().unwrap().payload, [0, 1]);
+        }
         let filtered = Arc::new(Arc::clone(input).filter(Expr::Literal(Value::Bool(true))).unwrap());
         for (limit, expected) in [(fetch.clone(), 1), (Some(Expr::Literal(Value::I64(0))), 0), (None, 0)] {
             let sorted = Arc::new(Relation::new(filtered.schema().clone(), RelationNode::SortLimit {

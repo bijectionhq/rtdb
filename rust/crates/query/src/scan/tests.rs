@@ -2656,6 +2656,42 @@ async fn row_number_and_relation_ordinality_append_vectors_to_scan_batches() {
 }
 
 #[tokio::test]
+async fn zero_prefix_references_admit_the_binding_without_evaluating_its_rows() {
+    use rtdb_plan::{MaterializedBinding, NamedExpr, Relation, RelationNode, SetOperator};
+
+    let (state, table, _) = live_table();
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let (scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, Arc::clone(&storage));
+    let value = scan.columns[0].expression();
+    let zero = Expr::binary(BinaryOp::Subtract, value.clone(), value.clone());
+    let expr = Expr::binary(BinaryOp::Divide, value, zero);
+    let field = Field { id: ColumnId(1), data_type: expr.data_type(), ..scan.columns[0].clone() };
+    let relation = Arc::new(Arc::new(Relation::scan(scan).unwrap()).project(vec![NamedExpr { field, expr }]).unwrap());
+    let schema = relation.schema().clone();
+    let binding = Arc::new(MaterializedBinding { name: "cte".into(), relation });
+    let reference = Arc::new(Relation::new(schema.clone(), RelationNode::Reference { binding: Arc::clone(&binding) }).unwrap());
+    let empty = Arc::new(Arc::clone(&reference).limit(None, Some(Expr::Literal(Value::I64(0)))).unwrap());
+    let union = |right| {
+        let body = Arc::new(Relation::new(schema.clone(), RelationNode::Set {
+            left: Arc::clone(&empty), right, operator: SetOperator::Union, all: true,
+        }).unwrap());
+        let root = Relation::new(schema.clone(), RelationNode::Let { binding: Arc::clone(&binding), body }).unwrap();
+        rtdb_query_operators::EmittedRelation::derive(Arc::new(root), &[], &memory).unwrap()
+    };
+    let both_empty = union(Arc::clone(&empty));
+    let mut cursor = crate::operators::build_columns(Arc::clone(&both_empty), execution.clone()).await.unwrap().unwrap();
+    assert!(cursor.next_batch().await.unwrap().is_none());
+    let error = crate::operators::build_columns(union(reference), execution.clone()).await.err().unwrap();
+    assert_eq!(error.code.name, "rtdb.lang/division-by-zero");
+
+    let mut missing = execution;
+    let database = DatabaseSnapshot::without_partitions(storage, crate::open_source);
+    Arc::make_mut(&mut missing.context).catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let error = crate::operators::build_columns(both_empty, missing).await.err().unwrap();
+    assert_eq!(error.code, crate::errors::NO_PARTITION);
+}
+
+#[tokio::test]
 async fn materialized_cold_scan_replays_arrow_batches_for_both_references() {
     use rtdb_plan::{BinaryOp, MaterializedBinding, NamedExpr, Relation, RelationNode, SetOperator};
 

@@ -25916,7 +25916,7 @@ rust/crates/plan/src/explain.rs	column	shell	thin explain work-region/buffer-gro
 rust/crates/plan/src/explain.rs	copy_bound	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	copy_text	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	depth_bound	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
-rust/crates/plan/src/explain.rs	describe	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	describe_access	shell	Walks the prepared and claimed inputs together, preserving the prepared attributes and using the selected scan path and dependent operator name.
 rust/crates/plan/src/explain.rs	describe_aggregate	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_effect	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	describe_filter	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -25970,7 +25970,7 @@ rust/crates/plan/src/explain.rs	list_array	shell	thin explain work-region/buffer
 rust/crates/plan/src/explain.rs	literal	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	map	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	map_node_bytes	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
-rust/crates/plan/src/explain.rs	new	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	new	shell	Uses the physical nodes themselves as the access choices for a standalone description and constructs funded work buffers.
 rust/crates/plan/src/explain.rs	orders	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	percentile_fraction_text	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	pieces	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -26008,6 +26008,7 @@ rust/crates/plan/src/explain.rs	temporal_tag	shell	thin explain work-region/buff
 rust/crates/plan/src/explain.rs	text	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	unary_op_name	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	unsigned	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
+rust/crates/plan/src/explain.rs	with_access	shell	Builds the report and its schema from the paired descriptors in the funded explanation region.
 rust/crates/plan/src/explain.rs	with_work	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	work_patch_endpoint	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
 rust/crates/plan/src/explain.rs	write_compound_piece	shell	thin explain work-region/buffer-growth/rendering shell delegating decisions to verified explain_step
@@ -26540,12 +26541,15 @@ rust/crates/plan/src/rules/presence.rs	presence_columns	shell	Feeds group and ag
 rust/crates/plan/src/rules/presence.rs	projection_sources	shell	Collects presence_source identities except those that presence_serves excludes
 rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged input for an empty request and guards recursion into scan_nullness_at
 rust/crates/plan/src/rules/presence.rs	scan_nullness_at	shell	Walks filters and direct copies via presence_serves and presence_source, then retypes the plain scan fields selected by scan_field.
-rust/crates/plan/src/side_index.rs	attach_claims	shell	Starts the claim traversal with no enclosing order or row bound
-rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Projects relation variants into child_order, translates projected keys and invokes with_children. The scan passes scan_rows and the table declarations to select_claim and replaces changed claims.
+rust/crates/plan/src/side_index.rs	attach_claims	shell	Requests claim selection over the supplied providers and declarations without additional catalog restrictions.
+rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Translates sort keys and distinguishes an unresolved bounded prefix from an unbounded sort for child_order and bounded_sort_step. Applies scan claims and checks joins after visiting their inputs.
+rust/crates/plan/src/side_index.rs	attach_claims_where	shell	Starts the traversal with the captured scan eligibility check and no enclosing order or row bound.
 rust/crates/plan/src/side_index.rs	claim_scan	shell	Builds ClaimContext with scan_rows and installs a changed provider claim, preserving the original relation otherwise
 rust/crates/plan/src/side_index.rs	column_name	shell	Looks up the field name by column identifier
 rust/crates/plan/src/side_index.rs	literal_top_k	shell	Converts literal expressions to machine counts for bound_reach::literal_rows
 rust/crates/plan/src/side_index.rs	select_claim	shell	Enumerates provider proposals, projects identities for declared_claim over each declaration and applies min_by with claim_order
+rust/crates/plan/src/side_index.rs	spatial_join	shell	Binds left columns through positional right projections, excludes key_side_of equalities and installs the declared spatial provider claim and exact predicate in an Apply.
+rust/crates/plan/src/side_index.rs	spatial_probe	shell	Selects column and captured-parameter pairs and orients a candidate spatial_match toward the indexed column while retaining the original scalar for refinement.
 rust/crates/plan/src/side_index.rs	substitute_named	shell	Rebuilds unary, binary, call, cast and list sort terms in place. Column leaves use walks::find with order_source and keep the original on a miss. Other variants and selected sources are copied intact.
 rust/crates/plan/src/side_index.rs	translate_order	shell	Maps substitute_named over the sort terms in order and carries each direction and null placement unchanged.
 rust/crates/plan/src/statement.rs	parameter_count	shell	Projects a literal, saved arity or relation_parameter_count and combines the optional widths through query_width.
@@ -27376,13 +27380,14 @@ rust/crates/query-operators/src/mark.rs	rows_with_keys	shell	thin mark operator 
 rust/crates/query-operators/src/mark.rs	select_key_source	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	settled	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
 rust/crates/query-operators/src/mark.rs	value	shell	thin mark operator wrapper delegating build-key metadata sizing, key-backing reuse, spill row limits, reservation sizing, side routing, key admission/ordering, and held-frame bounds to mark_step
+rust/crates/query-operators/src/materialized.rs	admit	shell	Checks cancellation and opens a deferred source under admission-only demand without taking ownership of replay.
 rust/crates/query-operators/src/materialized.rs	cancelled	shell	Constructs the fixed QUERY_CANCELLED anomaly for the replay state
-rust/crates/query-operators/src/materialized.rs	columns	shell	Reserves the binding and wraps the input and schema in the unopened state.
+rust/crates/query-operators/src/materialized.rs	columns	shell	Charges the binding and retains its input and schema in the unopened state.
 rust/crates/query-operators/src/materialized.rs	find	shell	Follows the parent chosen by binding_step and gives the nearest plan comparison to replay_binding, rendering the two distinct refusals.
 rust/crates/query-operators/src/materialized.rs	new	shell	opens the spilled file for reading
 rust/crates/query-operators/src/materialized.rs	next_batch	shell	Polls and validates the input, delegates to the let body or spill reader, or commits replay_page's successor after the memory clone succeeds.
-rust/crates/query-operators/src/materialized.rs	open_columns	shell	Wraps the replay chosen by the binding in the corresponding memory or spill cursor.
-rust/crates/query-operators/src/materialized.rs	replay	shell	Holds the binding lock across the write only for the input claimed by begin_replay and returns a clone of the settled result.
+rust/crates/query-operators/src/materialized.rs	open_columns	shell	Resolves the lexical binding and returns an empty cursor after admission or a reader over the shared replay.
+rust/crates/query-operators/src/materialized.rs	replay	shell	Uses begin_replay to take the source once and publishes the result of opening and writing it under the binding lock.
 rust/crates/query-operators/src/materialized.rs	write	shell	Polls the input and carries out route_page, writing the buffered prefix, crossing page and unread suffix in order on spill.
 rust/crates/query-operators/src/morsel.rs	check_cancelled	shell	translates the shared abort flag or forwards cancellation to the caller
 rust/crates/query-operators/src/morsel.rs	consume	shell	claims indices and invokes the step until cancellation or exhaustion
@@ -28539,6 +28544,7 @@ rust/crates/query/src/cursor.rs	check_delivery	shell	retains the query context f
 rust/crates/query/src/cursor.rs	check_dependencies	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	claim_footprint	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	claimed	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	claimed_relation	shell	Supplies the captured declarations and providers to claim selection with the visibility, nullness and point restrictions of each scan.
 rust/crates/query/src/cursor.rs	collect_index_declarations	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	collect_projection_layers	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	collect_projection_sources	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
@@ -28549,7 +28555,7 @@ rust/crates/query/src/cursor.rs	direct_parameter_type	shell	thin query cursor li
 rust/crates/query/src/cursor.rs	drop	shell	cancels the token and ends the trace
 rust/crates/query/src/cursor.rs	emit	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	emit_result_schema	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
-rust/crates/query/src/cursor.rs	emit_runtime_schema	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	emit_runtime_schema	shell	Emits the claimed relation or reuses the prepared operator tree when claim selection changed nothing.
 rust/crates/query/src/cursor.rs	encode	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	encode_next_batch	shell	pulls and encodes a batch before rechecking delivery through the query context
 rust/crates/query/src/cursor.rs	encode_report_columns	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
@@ -28589,7 +28595,7 @@ rust/crates/query/src/cursor.rs	next_batch	shell	thin query cursor lifecycle/bat
 rust/crates/query/src/cursor.rs	next_batch_with	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	open	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	open_arrow	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
-rust/crates/query/src/cursor.rs	open_bound	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
+rust/crates/query/src/cursor.rs	open_bound	shell	Renders the selected access paths for a plan report or binds parameters and opens execution under the query trace.
 rust/crates/query/src/cursor.rs	open_execution_with_text_scores	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	open_parameter_projection	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
 rust/crates/query/src/cursor.rs	open_retained	shell	thin query cursor lifecycle/batch-slicing/projection shell delegating decisions to verified cursor_step
@@ -28734,7 +28740,7 @@ rust/crates/query/src/operators.rs	build_child	shell	opens one input with its sh
 rust/crates/query/src/operators.rs	build_columns	shell	passes the root to open_batch_cursor_with_state and asks it to reserve the state
 rust/crates/query/src/operators.rs	build_complex_batches	shell	boxes the future of build_complex_batches_inner
 rust/crates/query/src/operators.rs	build_complex_batches_inner	shell	picks the opening of an operator without an input and passes any other on
-rust/crates/query/src/operators.rs	build_materialized_columns	shell	opens the bound input and the body in its scope
+rust/crates/query/src/operators.rs	build_materialized_columns	shell	Keeps open-time inputs eager and passes the demand from a reference to the opening of its scan-backed binding.
 rust/crates/query/src/operators.rs	child_filters	shell	passes the filters of a join above to a child; filter_carry decides
 rust/crates/query/src/operators.rs	computes_order	shell	asks BatchSort whether it supports the order; operators_step::computes_keys decides
 rust/crates/query/src/operators.rs	distance_key	shell	checks whether a sort key calls ST_Distance or spatial_distance
@@ -28768,7 +28774,7 @@ rust/crates/query/src/operators.rs	open_over_one	shell	picks the opening of an o
 rust/crates/query/src/operators.rs	open_patch_gaps	shell	opens the ordered input and builds the patch over it
 rust/crates/query/src/operators.rs	open_patch_order	shell	opens the sort below a patch and reports it as its own operator
 rust/crates/query/src/operators.rs	open_projection	shell	opens the input and selects or computes the columns of the template
-rust/crates/query/src/operators.rs	open_reference	shell	opens the columns that a binding holds
+rust/crates/query/src/operators.rs	open_reference	shell	Passes the reading branch’s scan demand to the lexical binding.
 rust/crates/query/src/operators.rs	open_reported	shell	operators_step::reports_itself and reserves_state decide; opens the operator and wraps its batches
 rust/crates/query/src/operators.rs	open_set	shell	opens both inputs and builds the set; operators_step::keeps_duplicates decides
 rust/crates/query/src/operators.rs	open_shared_mark	shell	gives both inputs to a membership test or to a test of pairs, as batch_membership_keys says

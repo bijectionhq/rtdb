@@ -61,6 +61,8 @@ pub fn beneath(step: Step, wanted: Option<usize>) -> Option<usize> {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum OrderStep<K> {
     Sort(K, Option<usize>),
+    /// A finite fetch whose prefix length is unknown until execution.
+    BoundedWithoutCount(K),
     Filter,
     Project(K),
     Stop,
@@ -71,6 +73,7 @@ pub(crate) enum OrderStep<K> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match step {
         OrderStep::Sort(keys, count) => Some((keys, count)),
+        OrderStep::BoundedWithoutCount(keys) => Some((keys, None::<usize>)),
         OrderStep::Filter => match outer {
             Some((keys, _)) => Some((keys, None::<usize>)),
             None => None,
@@ -85,6 +88,7 @@ pub(crate) enum OrderStep<K> {
 pub(crate) fn child_order<K>(outer: Option<(K, Option<usize>)>, step: OrderStep<K>) -> Option<(K, Option<usize>)> {
     match (step, outer) {
         (OrderStep::Sort(keys, count), _) => Some((keys, count)),
+        (OrderStep::BoundedWithoutCount(keys), _) => Some((keys, None)),
         (OrderStep::Filter, Some((keys, count))) => Some((keys, beneath(Step::Filter, count))),
         (OrderStep::Project(keys), Some((_, count))) => Some((keys, beneath(Step::Computes, count))),
         (OrderStep::Stop, _) | (OrderStep::Filter, None) | (OrderStep::Project(_), None) => None,
@@ -194,6 +198,7 @@ mod tests {
     out == match *step {
         OrderStep::Sort(_, Some(rows)) => rows > 0,
         OrderStep::Filter | OrderStep::Project(_) => outer,
+        OrderStep::BoundedWithoutCount(_) => true,
         OrderStep::Stop | OrderStep::Sort(_, None) => false,
     },
 ))]
@@ -201,6 +206,7 @@ pub(crate) fn bounded_sort_step<K>(step: &OrderStep<K>, outer: bool) -> bool {
     match step {
         OrderStep::Sort(_, Some(rows)) => *rows > 0,
         OrderStep::Filter | OrderStep::Project(_) => outer,
+        OrderStep::BoundedWithoutCount(_) => true,
         OrderStep::Stop | OrderStep::Sort(_, None) => false,
     }
 }
@@ -219,6 +225,9 @@ pub(crate) fn substitution_step<T>(source: Option<T>, original: T) -> T {
 #[test]
 fn filters_keep_bounded_order_but_nearer_sorts_replace_it() {
     assert!(bounded_sort_step(&OrderStep::<()>::Filter, true));
+    let parameterized = OrderStep::BoundedWithoutCount(7);
+    assert!(bounded_sort_step(&parameterized, false));
+    assert_eq!(child_order(Some((1, Some(4))), parameterized), Some((7, None)));
     assert!(!bounded_sort_step(&OrderStep::Sort((), Some(0)), true));
     assert!(bounded_sort_step(&OrderStep::Sort((), Some(1)), false));
     assert!(!bounded_sort_step(&OrderStep::Sort((), None), true));

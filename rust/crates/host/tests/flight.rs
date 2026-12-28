@@ -138,6 +138,136 @@ async fn flight_sql_query_spans_follow_the_session_application_name() {
 }
 
 #[tokio::test]
+async fn zero_fetch_in_both_union_branches_leaves_the_cte_rows_unread() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.update("INSERT INTO numbers (_id, n) VALUES (1, 0), (2, 1)", None).await;
+    let batches = client.query("WITH cte AS (SELECT 1 / n AS v FROM numbers)
+        (SELECT * FROM cte LIMIT 0) UNION ALL (SELECT * FROM cte LIMIT 0)").await;
+    assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
+    drop(client);
+    running.stop().await;
+}
+
+#[path = "support/placed.rs"]
+mod spatial_fixture;
+
+mod spatial_sql {
+    use super::{Metrics, TableRef, spatial_fixture};
+    use rtdb_columnar::read_value;
+    use rtdb_format::spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1};
+    use rtdb_session::session::Session;
+    use rtdb_tx::transact::{CatalogEffect, Declaration, SideIndexDeclaration};
+    use rtdb_value::{id::Keyword, ordered::StructFields, value::Value};
+    use std::sync::Arc;
+
+    fn point(x: f64) -> Value {
+        let mut bytes = vec![0, 1, 1, 0, 0, 0];
+        bytes.extend_from_slice(&x.to_le_bytes());
+        bytes.extend_from_slice(&0f64.to_le_bytes());
+        Value::Binary(bytes)
+    }
+
+    async fn fixture() -> (spatial_fixture::Placed, Session) {
+        let services = rtdb_engine::node_assembly::local_services(&rtdb_effects::system::effects(), Arc::new(Metrics));
+        let placed = spatial_fixture::Placed::start(services).await;
+        let declaration = placed.transact("rtdb", [CatalogEffect::Declare {
+            table: TableRef::new("public", "places"),
+            change: Declaration::SideIndex(SideIndexDeclaration {
+                name: "places_shape".into(), kind: SPATIAL_KIND, columns: vec!["shape".into()],
+                partition_columns: vec![], spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
+            }),
+        }]).await;
+        assert!(matches!(declaration.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then));
+        let row = |id, shape| StructFields::from([("_id".into(), Value::I64(id)), ("shape".into(), shape)]);
+        let empty = Value::Binary(vec![0, 1, 3, 0, 0, 0, 0, 0, 0, 0]);
+        placed.put("rtdb", "origins", vec![
+            row(1, point(0.)), row(2, point(20.)), row(3, Value::Null), row(4, empty.clone()),
+        ]).await;
+        placed.put("rtdb", "places", vec![
+            row(10, point(0.)), row(11, point(0.01)), row(12, Value::Null), row(13, empty),
+        ]).await;
+        placed.flush("rtdb").await;
+        placed.compact_all("rtdb").await;
+        placed.put("rtdb", "places", vec![row(14, point(0.))]).await;
+        let session = placed.node.session("rtdb", spatial_fixture::eraser().await).unwrap();
+        (placed, session)
+    }
+
+    async fn rows(session: &mut Session, sql: &str, args: Vec<Value>) -> Vec<Vec<Value>> {
+        let mut cursor = session.query_sql(sql, args).await.unwrap();
+        let mut result = Vec::new();
+        while let Some(page) = cursor.next_batch().await.unwrap() {
+            let batch = page.as_record_batch();
+            for row in 0..batch.num_rows() {
+                result.push((0..batch.num_columns()).map(|col| {
+                    read_value(batch.schema().field(col), batch.column(col).as_ref(), row).unwrap()
+                }).collect());
+            }
+        }
+        result
+    }
+
+    async fn paths(session: &mut Session, sql: &str, args: Vec<Value>, expected: &[&str], apply: Option<&str>) {
+        for (command, key) in [("EXPLAIN", "access-path"), ("EXPLAIN ANALYZE", "scan_access_path")] {
+            let report = rows(session, &format!("{command} {sql}"), args.clone()).await;
+            let paths = report.iter().filter_map(|row| match &row[2] {
+                Value::Struct(fields) => match fields.get(key) {
+                    Some(Value::Utf8(path)) => Some(path.as_str()),
+                    _ => None,
+                },
+                _ => None,
+            }).collect::<Vec<_>>();
+            assert_eq!(paths, expected, "{command} {sql}: {report:?}");
+            if let Some(op) = apply {
+                assert!(report.iter().any(|row| row[1] == Value::Keyword(Keyword::from_name(op))), "{report:?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn explain_follows_spatial_claims_and_literal_point_precedence() {
+        let (placed, mut session) = fixture().await;
+        for (suffix, args, expected) in [
+            ("WHERE ST_Intersects(shape, $1)", vec![point(0.)], "side-index"),
+            ("ORDER BY ST_Distance(shape, $1) LIMIT 2", vec![point(0.)], "side-index"),
+            ("ORDER BY ST_Distance(shape, $1) LIMIT $2", vec![point(0.), Value::I64(2)], "side-index"),
+            ("WHERE _id = 10 AND ST_Intersects(shape, $1)", vec![point(0.)], "points"),
+            ("WHERE _id = 10", vec![], "points"),
+            ("ORDER BY ST_Distance(shape, $1)", vec![point(0.)], "table-scan"),
+        ] {
+            paths(&mut session, &format!("SELECT _id FROM places {suffix}"), args, &[expected], None).await;
+        }
+        let sql = "SELECT _id FROM places ORDER BY ST_Distance(shape, $1), _id LIMIT $2";
+        assert_eq!(rows(&mut session, sql, vec![point(0.), Value::I64(2)]).await,
+                   [vec![Value::I64(10)], vec![Value::I64(14)]]);
+        placed.stop().await;
+    }
+
+    #[tokio::test]
+    async fn spatial_probes_preserve_matches_residuals_and_left_null_extensions() {
+        let (placed, mut session) = fixture().await;
+        for (on, args, ids) in [
+            ("ST_Intersects(a.shape, b.shape)", vec![], vec![10, 14]),
+            ("ST_DWithin(a.shape, b.shape, $1)", vec![Value::I64(1200)], vec![10, 11, 14]),
+            ("SPATIAL_MATCH(a.shape, b.shape, 'intersects')", vec![], vec![10, 14]),
+            ("ST_Intersects(b.shape, a.shape) AND b._id > a._id + 9", vec![], vec![14]),
+        ] {
+            for (join, op) in [("INNER", "apply-cross-join"), ("LEFT", "apply-left-join")] {
+                let sql = format!("SELECT a._id AS origin, b._id AS place FROM origins a {join} JOIN places b ON {on} ORDER BY origin, place");
+                let mut expected = ids.iter().map(|&id| vec![Value::I64(1), Value::I64(id)]).collect::<Vec<_>>();
+                if join == "LEFT" {
+                    expected.extend((2..=4).map(|id| vec![Value::I64(id), Value::Null]));
+                }
+                assert_eq!(rows(&mut session, &sql, args.clone()).await, expected, "{sql}");
+                paths(&mut session, &sql, args.clone(), &["table-scan", "side-index"], Some(op)).await;
+            }
+        }
+        placed.stop().await;
+    }
+}
+
+#[tokio::test]
 async fn a_flight_read_that_loses_a_file_before_its_first_batch_restarts_and_delivers_each_row_once() {
     let (files, side_indexes) = fixtures::lost_file::losing_search();
     let running = Running::start_with_side_indexes(side_indexes).await;
@@ -444,6 +574,7 @@ async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on
     for sql in [
         past("n, late"),
         format!("{} LIMIT 0", past("n, late")),
+        format!("WITH cte AS ({}) (SELECT * FROM cte LIMIT 0) UNION ALL (SELECT * FROM cte LIMIT 0)", past("n, late")),
         format!("SELECT n, late FROM app.notes FOR SYSTEM_TIME AS OF TIMESTAMP '{written}' LIMIT 0"),
     ] {
         let info = client.info(&sql, None).await;

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
 use rtdb_plan::{ColumnId, Expr, Field, MaterializedBinding, Relation, RelationNode, Schema};
-use rtdb_query_operators::materialized::{BindingScope, ColumnReference, MaterializedWork};
+use rtdb_query_operators::materialized::{BindingInput, BindingScope, ColumnReference, MaterializedWork, ScanDemand};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result,
@@ -78,11 +78,11 @@ async fn independent_references_replay_original_pages_including_empty_pages() {
         let definition = definition();
         let polls = Arc::new(AtomicUsize::new(0));
         let input = Box::new(Pages { pages: VecDeque::from([vec![1, 2], vec![], vec![3]]), polls: Arc::clone(&polls), memory: Arc::clone(&context.memory) });
-        let scope = BindingScope::columns(Arc::clone(&definition), input, definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
-        let mut first = scope.open_columns(&definition).await.unwrap();
+        let scope = BindingScope::columns(Arc::clone(&definition), BindingInput::Opened(input), definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
+        let mut first = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
         assert_eq!(polls.load(Ordering::SeqCst), 4);
         assert_eq!(context.spill_bytes() > 0, materialized_spill_rows < 3);
-        let mut second = scope.open_columns(&definition).await.unwrap();
+        let mut second = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
         assert_eq!(polls.load(Ordering::SeqCst), 4);
         drop(scope);
         for cursor in [&mut first, &mut second] {
@@ -127,8 +127,8 @@ async fn materialized_arrow_replay_keeps_the_record_fields_present_in_each_page(
     let input = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![to_field("doc", &actual).unwrap()])), vec![array]).unwrap();
     let input = ColumnBatch::from_funded(FundedBatch::admit_raw(input, &context.memory).unwrap(), &context.memory).unwrap();
     let input = rtdb_query_operators::single_batch(Some(input), Arc::clone(&context));
-    let scope = BindingScope::columns(Arc::clone(&definition), input, schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
-    let mut cursor = scope.open_columns(&definition).await.unwrap();
+    let scope = BindingScope::columns(Arc::clone(&definition), BindingInput::Opened(input), schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
+    let mut cursor = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
     assert!(matches!(page.columns[0], Column::Arrow { .. }));
     assert_eq!(page.columns[0].value(0).unwrap(), value);
@@ -143,8 +143,8 @@ async fn a_binding_spills_past_its_configured_bytes_and_not_for_what_else_holds_
         let _other = crowded.then(|| context.memory.reserve(context.memory.available_bytes() - (1 << 20)).unwrap());
         let pages = VecDeque::from(vec![vec![1, 2]; 64]);
         let input = Box::new(Pages { pages, polls: Arc::new(AtomicUsize::new(0)), memory: Arc::clone(&context.memory) });
-        let scope = BindingScope::columns(Arc::clone(&definition), input, definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
-        let mut reader = scope.open_columns(&definition).await.unwrap();
+        let scope = BindingScope::columns(Arc::clone(&definition), BindingInput::Opened(input), definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
+        let mut reader = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
         assert_eq!(context.spill_bytes() > 0, spills, "{materialized_memory_bytes}");
         let mut rows = 0;
         while let Some(page) = reader.next_batch().await.unwrap() { rows += page.len; }
@@ -160,8 +160,8 @@ async fn a_materialized_empty_page_keeps_its_columns_under_a_tight_spill_limit()
     let memory = &context.memory;
     let batch = ColumnBatch::empty_with_width(1, memory).unwrap();
     let input = rtdb_query_operators::single_batch(Some(batch), Arc::clone(&context));
-    let scope = BindingScope::columns(Arc::clone(&definition), input, schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
-    let mut reader = scope.open_columns(&definition).await.unwrap();
+    let scope = BindingScope::columns(Arc::clone(&definition), BindingInput::Opened(input), schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
+    let mut reader = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
     let page = reader.next_batch().await.unwrap().unwrap();
     assert_eq!(page.columns.len(), 1);
     assert_eq!(page.len, 0);
@@ -184,9 +184,9 @@ async fn column_references_replay_empty_and_zero_column_pages() {
     let input = [0, 2].into_iter().map(|count| {
         ColumnBatch::settled(vec![], count, context.memory.reserve(0).unwrap()).unwrap()
     }).collect::<VecDeque<_>>();
-    let scope = BindingScope::columns(Arc::clone(&definition), Box::new(Batches(input)), schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
-    let mut first = scope.open_columns(&definition).await.unwrap();
-    let mut second = scope.open_columns(&definition).await.unwrap();
+    let scope = BindingScope::columns(Arc::clone(&definition), BindingInput::Opened(Box::new(Batches(input))), schema, None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
+    let mut first = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
+    let mut second = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
     drop(scope);
     for cursor in [&mut first, &mut second] {
         for len in [0, 2] {
@@ -231,10 +231,10 @@ async fn replayed_arrow_pages_share_funding_after_both_readers_and_the_binding_c
         batch.append_column(column, memory.reserve(shared_bytes).unwrap(), memory).unwrap();
         let input = rtdb_query_operators::single_batch(Some(batch), Arc::clone(&context));
         let scope = BindingScope::columns(
-            Arc::clone(&definition), input, definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>,
+            Arc::clone(&definition), BindingInput::Opened(input), definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>,
         ).unwrap();
-        let mut first = scope.open_columns(&definition).await.unwrap();
-        let mut second = scope.open_columns(&definition).await.unwrap();
+        let mut first = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
+        let mut second = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
         crate::test_support::assert_spill_released(|| context.spill_bytes()).await;
 
         let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
@@ -259,8 +259,8 @@ async fn canceled_reference_rejects_the_next_page_without_retaining_a_partial_pa
     let context = context(1);
     let definition = definition();
     let input = Box::new(Pages { pages: VecDeque::from([vec![1], vec![2, 3]]), polls: Arc::new(AtomicUsize::new(0)), memory: Arc::clone(&context.memory) });
-    let scope = BindingScope::columns(Arc::clone(&definition), input, definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
-    let mut cursor = scope.open_columns(&definition).await.unwrap();
+    let scope = BindingScope::columns(Arc::clone(&definition), BindingInput::Opened(input), definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
+    let mut cursor = scope.open_columns(&definition, ScanDemand::Rows).await.unwrap();
     drop(cursor.next_batch().await.unwrap().unwrap());
     context.cancellation.cancel();
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.query-operators/query-cancelled");
@@ -298,8 +298,8 @@ async fn dropping_materialization_future_closes_input_and_deletes_partial_spill(
     let (_release, wait_release) = oneshot::channel();
     let closed = Arc::new(AtomicBool::new(false));
     let input = Box::new(GateInput { emitted: false, started: Some(started), release: wait_release, closed: Arc::clone(&closed), memory: Arc::clone(&context.memory) });
-    let scope = BindingScope::columns(Arc::clone(&definition), input, definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
-    let opening = tokio::spawn(async move { scope.open_columns(&definition).await });
+    let scope = BindingScope::columns(Arc::clone(&definition), BindingInput::Opened(input), definition.relation.schema().clone(), None, Arc::clone(&context) as Arc<dyn MaterializedWork>).unwrap();
+    let opening = tokio::spawn(async move { scope.open_columns(&definition, ScanDemand::Rows).await });
     wait_started.await.unwrap();
     assert!(context.spill_bytes() > 0);
     assert!(!closed.load(Ordering::SeqCst));

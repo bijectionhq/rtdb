@@ -42,10 +42,16 @@ pub fn explain_analyze_schema() -> Result<Schema> {
 pub struct ExplainPlan { pub schema: Schema, rows: Arc<Vec<Vec<Value>>>, retained_bytes: usize, _reservation: Arc<MemoryReservation> }
 impl ExplainPlan {
     pub fn new(physical: &PhysicalNode, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        Self::with_access(physical, physical, memory)
+    }
+
+    /// Keep the prepared SQL expressions and their report schema. Claim selection
+    /// preserves the input edges but can replace a join with a parameterized apply.
+    pub fn with_access(physical: &PhysicalNode, access: &PhysicalNode, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let relation_bound = crate::relation_allocation_bound(physical.logical())?;
         let base = explain_step::explain_base_bound(relation_bound, depth_bound(physical, 0)?).ok_or_else(size_error)?;
         with_work(memory, base, |work| {
-            let descriptor = describe(physical, work)?;
+            let descriptor = describe_access(physical, access, work)?;
             let mut rows = WorkRows::new(work);
             descriptor.rows(0, &mut rows)?;
             let explanation = LogicalType::join_all(&rows.rows.iter()
@@ -485,12 +491,31 @@ fn access_path(source: TableSource, path: ScanPath) -> &'static str {
     }
 }
 
+#[cfg(test)]
 fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<Descriptor<'work>> {
+    describe_access(physical, physical, work)
+}
+
+fn describe_access<'work>(
+    physical: &PhysicalNode, access: &PhysicalNode, work: &'work ExplainWork,
+) -> Result<Descriptor<'work>> {
+    if physical.children().len() != access.children().len() {
+        return Err(invalid(crate::errors::INVALID_RELATION, "Claim selection changed the number of inputs"));
+    }
     let mut children = ScratchVec::new(work);
-    for child in physical.children() { children.push(describe(child, work)?)?; }
+    for (child, path) in physical.children().iter().zip(access.children()) {
+        children.push(describe_access(child, path, work)?)?;
+    }
     let input_columns = collect_child_columns(&children, work)?;
-    let operator = physical.operator();
+    let operator = match (physical.operator(), access.operator()) {
+        (Op::Scan { scan, source, .. }, Op::Scan { path, .. }) => Op::Scan { scan, source, path },
+        (original, _) => original,
+    };
     let (op, explanation) = describe_operator(physical, operator, &input_columns, work)?;
+    let op = match (operator, access.operator()) {
+        (Op::Join { .. }, apply @ Op::Apply { .. }) => apply.name(),
+        _ => op,
+    };
     let columns = describe_output_columns(physical, operator, &input_columns, work)?;
     Ok(Descriptor { op, explanation, children, columns })
 }
