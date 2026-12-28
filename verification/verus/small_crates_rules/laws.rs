@@ -46,17 +46,19 @@ fn seal_frame_and_record_bounds_hold(pages: u32, chunks: u32, column: u16, ciphe
     }
 }
 
-/// Crypto key and envelope guards keep ES256 and EdDSA codes distinct, refuse empty signing
-/// contexts, and forbid DER signatures for non-P-256 keys.
-fn crypto_guards_separate_algorithms_and_require_context(max_payload: usize) {
+/// Only ES256 accepts DER signatures.
+/// Detaching requires a present payload and enforces the same bound as preparing it.
+fn crypto_guards_separate_algorithms_and_bound_payloads(len: usize, max_payload: usize) {
     let es256 = sign_step::cose_algorithm_code(true);
     let eddsa = sign_step::cose_algorithm_code(false);
-    let empty_ctx = sign_step::signing_context_valid(0);
+    let es_der = sign_step::der_signature_allowed(true);
     let ed_der = sign_step::der_signature_allowed(false);
+    let prepared = sign_step::payload_fits(len, max_payload);
+    let detached = sign_step::detached_payload_fits(Some(len), max_payload);
     let missing_detached = sign_step::detached_payload_fits(None, max_payload);
     assert(es256 != eddsa);
-    assert(!empty_ctx);
-    assert(!ed_der);
+    assert(es_der && !ed_der);
+    assert(detached == prepared);
     assert(!missing_detached);
 }
 

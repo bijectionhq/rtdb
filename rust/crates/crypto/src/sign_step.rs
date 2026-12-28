@@ -5,6 +5,36 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub type KeyDigest = [u8; 32];
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub enum ConnectionProof {
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
+    Anonymous,
+    Keyed(KeyDigest),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ConnectionProof {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self {
+        ConnectionProof::Anonymous => out is None,
+        ConnectionProof::Keyed(digest) => out == Some(digest),
+    }))]
+    pub fn key(self) -> Option<KeyDigest> {
+        match self {
+            Self::Anonymous => None,
+            Self::Keyed(digest) => Some(digest),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (self is Keyed)))]
+    pub fn is_keyed(self) -> bool {
+        matches!(self, Self::Keyed(_))
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const MAX_RAW_KEY_BYTES: usize = 65;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -88,7 +118,19 @@ pub(crate) fn cose_signature(bytes: &[u8]) -> Option<[u8; 64]> {
 
 #[cfg(test)]
 mod tests {
-    use super::cose_signature;
+    use super::{ConnectionProof, cose_signature};
+
+    #[test]
+    fn a_zero_digest_still_identifies_a_keyed_connection() {
+        let anonymous = ConnectionProof::default();
+        assert!(!anonymous.is_keyed());
+        assert_eq!(anonymous.key(), None);
+        for digest in [[0; 32], [7; 32]] {
+            let keyed = ConnectionProof::Keyed(digest);
+            assert!(keyed.is_keyed());
+            assert_eq!(keyed.key(), Some(digest));
+        }
+    }
 
     #[test]
     fn a_cose_signature_has_both_halves() {

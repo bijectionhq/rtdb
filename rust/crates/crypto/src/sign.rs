@@ -3,29 +3,9 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
-use crate::der_step::{self, KeyForm};
-
-pub type KeyDigest = [u8; 32];
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
-pub enum ConnectionProof {
-    #[default]
-    Anonymous,
-    Keyed(KeyDigest),
-}
+use crate::{ConnectionProof, KeyDigest, der_step::{self, KeyForm}};
 
 impl ConnectionProof {
-    pub fn key(self) -> Option<KeyDigest> {
-        match self {
-            Self::Anonymous => None,
-            Self::Keyed(digest) => Some(digest),
-        }
-    }
-
-    pub fn is_keyed(self) -> bool {
-        matches!(self, Self::Keyed(_))
-    }
-
     pub fn from_x509_der(cert_der: &[u8]) -> Result<Self> {
         Ok(Self::Keyed(PublicKey::from_x509_der(cert_der)?.digest()))
     }

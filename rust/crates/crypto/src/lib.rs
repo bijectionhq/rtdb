@@ -25,7 +25,8 @@ mod signing_domain;
 mod signing_key;
 pub mod symmetric;
 
-pub use sign::{ConnectionProof, KeyDigest, PublicKey, SignatureAlgorithm, Signer};
+pub use sign::{PublicKey, SignatureAlgorithm, Signer};
+pub use sign_step::{ConnectionProof, KeyDigest};
 pub use signing_key::SigningKey;
 
 #[cfg(any(test, feature = "test-support"))]

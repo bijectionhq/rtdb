@@ -24879,6 +24879,8 @@
         "rtdb_crypto::keyed_message::value_with": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::local::local_step::writer_domain": "rust/crates/crypto/src/local/local_step.rs",
         "rtdb_crypto::row_iid::row_iid_step::is_whole_key": "rust/crates/crypto/src/row_iid_step.rs",
+        "rtdb_crypto::sign_step::ConnectionProof::key": "rust/crates/crypto/src/sign_step.rs",
+        "rtdb_crypto::sign_step::ConnectionProof::is_keyed": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::cose_algorithm_code": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::cose_signature": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::der_signature_allowed": "rust/crates/crypto/src/sign_step.rs",
@@ -24909,6 +24911,20 @@
           "file": "rust/crates/crypto/src/envelope_step.rs",
           "find": "|| payload.len() > most",
           "replace": ""
+        },
+        "connection_key_loses_digest": {
+          "function": "rtdb_crypto::sign_step::ConnectionProof::key",
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "Self::Keyed(digest) => Some(digest),",
+          "replace": "Self::Keyed(_) => Some([0; 32]),",
+          "defect": "Replaces the connection’s actual key digest with zeros."
+        },
+        "connection_keyed_inverted": {
+          "function": "rtdb_crypto::sign_step::ConnectionProof::is_keyed",
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "matches!(self, Self::Keyed(_))",
+          "replace": "matches!(self, Self::Anonymous)",
+          "defect": "Treats anonymous connections as keyed and rejects keyed connections."
         },
         "sign_step_cose_signature_gives_none": {
           "function": "rtdb_crypto::sign_step::cose_signature",

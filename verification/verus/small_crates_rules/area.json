@@ -36,6 +36,8 @@
     "proof::frame_step::record_sealed_size": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::record_header_len": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::derived_payload_len": "rust/crates/seal/src/frame_step.rs",
+    "proof::sign_step::ConnectionProof::key": "rust/crates/crypto/src/sign_step.rs",
+    "proof::sign_step::ConnectionProof::is_keyed": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::raw_key_fits": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::cose_algorithm_code": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::envelope_fits": "rust/crates/crypto/src/sign_step.rs",
@@ -56,7 +58,7 @@
     "proof::feed_step::time_at_page_exact": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::laws::archive_account_and_head_look_keep_their_boundaries": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::seal_frame_and_record_bounds_hold": "verification/verus/small_crates_rules/laws.rs",
-    "proof::laws::crypto_guards_separate_algorithms_and_require_context": "verification/verus/small_crates_rules/laws.rs",
+    "proof::laws::crypto_guards_separate_algorithms_and_bound_payloads": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::pool_feed_classification_and_scan_windows_stay_bounded": "verification/verus/small_crates_rules/laws.rs"
   },
   "controls": {
@@ -434,6 +436,40 @@
         }
       ]
     },
+    "connection_key_loses_digest": {
+      "defect": "Replaces the connection’s actual key digest with zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "Self::Keyed(digest) => Some(digest),",
+          "replace": "Self::Keyed(_) => Some([0; 32]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "connection_keyed_inverted": {
+      "defect": "Treats anonymous connections as keyed and rejects keyed connections.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "matches!(self, Self::Keyed(_))",
+          "replace": "matches!(self, Self::Anonymous)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "function": "is_keyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "raw_key_fits_allows_oversized": {
       "defect": "Raw key length guard accepts keys longer than 65 bytes.",
       "mutate": [
@@ -758,18 +794,18 @@
       ]
     },
     "law_crypto_guards_broken": {
-      "defect": "Law asserts empty signing context is valid.",
+      "defect": "A payload that fits during preparation cannot be detached under the same limit.",
       "mutate": [
         {
           "file": "verification/verus/small_crates_rules/laws.rs",
-          "find": "assert(!empty_ctx);",
-          "replace": "assert(empty_ctx);"
+          "find": "assert(detached == prepared);",
+          "replace": "assert(detached != prepared);"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/small_crates_rules/laws.rs",
-          "function": "crypto_guards_separate_algorithms_and_require_context",
+          "function": "crypto_guards_separate_algorithms_and_bound_payloads",
           "category": "assertion failed"
         }
       ]

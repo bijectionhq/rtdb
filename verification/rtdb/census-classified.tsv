@@ -10013,8 +10013,6 @@ rust/crates/crypto/src/sign.rs	digest	shell	computes SHA-256 digest of SPKI byte
 rust/crates/crypto/src/sign.rs	from_raw	shell	checks raw key length via verified sign_step::raw_key_fits and delegates to from_spki
 rust/crates/crypto/src/sign.rs	from_spki	shell	checks canonical SPKI via verified der_step::is_key and validates curve point via aws-lc-rs
 rust/crates/crypto/src/sign.rs	from_x509_der	shell	extracts SPKI via verified der_step::certified_key and validates key
-rust/crates/crypto/src/sign.rs	is_keyed	shell	predicate checking ConnectionProof::Keyed
-rust/crates/crypto/src/sign.rs	key	shell	accessor projecting ConnectionProof::Keyed digest
 rust/crates/crypto/src/sign.rs	key_digest	shell	delegates to public_key().digest()
 rust/crates/crypto/src/sign.rs	key_form	shell	returns static KeyForm descriptor for SignatureAlgorithm
 rust/crates/crypto/src/sign.rs	raw	shell	slices raw public key bytes after algorithm DER prefix
