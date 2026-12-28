@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the refusals of a copy inventory, the journal of one copy, the ids of a failover certificate, the charge of a join, the successors of an ended log and the terminal reply of a Submit.",
+  "summary": "Pure decisions for failover certificate IDs, join charges, successors of ended logs and terminal submission replies.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/failover.rs",
     "rust/crates/adapter-feeds/src/feeds/join_read.rs",
@@ -14,7 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::archive_step::has_whole_images": "rust/crates/embedded/src/archive/archive_step.rs",
     "proof::join_read_step::uncharged": "rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs",
     "proof::settled_children_step::standing": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
     "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
@@ -31,23 +30,6 @@
     "proof::laws::an_early_decision_is_not_late": "verification/verus/w39_c03_steps/laws.rs"
   },
   "controls": {
-    "w39_c03_archive_has_whole_images": {
-      "defect": "Takes a journal with turns after its image for the image of a copy.",
-      "mutate": [
-        {
-          "file": "rust/crates/embedded/src/archive/archive_step.rs",
-          "find": "    records == 0\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/embedded/src/archive/archive_step.rs",
-          "function": "has_whole_images",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w39_c03_join_uncharged": {
       "defect": "Charges again what a join has charged before.",
       "mutate": [

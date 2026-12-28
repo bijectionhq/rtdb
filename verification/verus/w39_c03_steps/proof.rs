@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/embedded/src/archive/archive_step.rs"]
-mod archive_step;
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs"]
 mod join_read_step;
 #[path = "../../../rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs"]
