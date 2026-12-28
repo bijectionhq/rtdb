@@ -277,10 +277,8 @@ impl WorkerGroup {
     }
 
     fn finish<State>(self, states: Vec<Option<State>>) -> Result<MorselOutcome<Vec<State>>> {
-        if let Some((_, err)) = self.first_error.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
-            return Err(err);
-        }
-        if self.fell_back.load(Ordering::Acquire) {
+        let failure = self.first_error.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if step::use_fallback(failure, self.fell_back.load(Ordering::Acquire))? {
             return Ok(MorselOutcome::Fallback);
         }
         Ok(MorselOutcome::Done(states.into_iter().flatten().collect()))
@@ -290,6 +288,25 @@ impl WorkerGroup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fallback_never_masks_the_earliest_worker_error() {
+        for fallback_first in [true, false] {
+            let group = WorkerGroup::default();
+            if fallback_first {
+                assert!(group.outcome::<()>(Ok(MorselOutcome::Fallback), Some(1)).is_none());
+            }
+            group.record_earliest_error(Some(2), crate::broken("later"));
+            group.record_earliest_error(Some(0), crate::broken("earlier"));
+            if !fallback_first {
+                assert!(group.outcome::<()>(Ok(MorselOutcome::Fallback), Some(1)).is_none());
+            }
+            assert_eq!(group.finish(vec![Some(7)]).err(), Some(crate::broken("earlier")));
+        }
+        let group = WorkerGroup::default();
+        assert!(group.outcome::<()>(Ok(MorselOutcome::Fallback), Some(0)).is_none());
+        assert!(matches!(group.finish(vec![Some(7)]), Ok(MorselOutcome::Fallback)));
+    }
 
     #[test]
     fn only_workers_that_completed_a_morsel_return_state() {

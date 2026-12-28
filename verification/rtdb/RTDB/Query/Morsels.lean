@@ -38,6 +38,12 @@ theorem tie_keeps_payload (index : Nat) (first next : E) :
 def publish (slot : Option (Nat × E)) (report : Bool × Nat × E) : Option (Nat × E) :=
   winner true report.1 (some report.2.1) report.2.2 slot
 
+/-- Once all workers have joined, only a group without an error may fall back. -/
+def useFallback (failure : Option (Nat × E)) (requested : Bool) : Except E Bool :=
+  match failure with
+  | some best => .error best.2
+  | none => .ok requested
+
 private theorem publish_step (first candidate : Nat × E) (cancelled : Bool) :
     ∃ next, publish (some first) (cancelled, candidate) = some next ∧
       (next = first ∨ (cancelled = false ∧ next = candidate)) ∧
@@ -76,8 +82,17 @@ theorem reported_minimum (first : Nat × E) (reports : List (Bool × Nat × E)) 
         exact Nat.le_trans earlier (bound flag.symm)
       · exact least pair later
 
+/-- The caller receives the least reported primary cause even if a worker requested fallback. -/
+theorem returns_reported_minimum (first : Nat × E) (reports : List (Bool × Nat × E)) (requested : Bool) :
+    ∃ best : Nat × E, useFallback (reports.foldl publish (some first)) requested = .error best.2 ∧
+      (best = first ∨ (false, best) ∈ reports) ∧ best.1 ≤ first.1 ∧
+      ∀ pair, (false, pair) ∈ reports → best.1 ≤ pair.1 := by
+  obtain ⟨best, slot, least⟩ := reported_minimum first reports
+  exact ⟨best, by simp only [slot, useFallback], least⟩
+
 #print axioms cancellation_keeps_cause
 #print axioms tie_keeps_payload
 #print axioms reported_minimum
+#print axioms returns_reported_minimum
 
 end RTDB.Query.Morsels

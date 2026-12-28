@@ -1,5 +1,12 @@
 [
   {
+    "name": "lose_the_error_at_worker_join",
+    "file": "rust/crates/query-operators/src/morsel_step.rs",
+    "find": "Some(best) => Err(best.1),",
+    "replace": "Some(best) => Ok(requested),",
+    "theorem": "link_use_fallback_spec"
+  },
+  {
     "name": "ignore_an_earlier_failure_after_abort",
     "file": "rust/crates/query-operators/src/morsel_step.rs",
     "find": "!(aborted && cancelled)",

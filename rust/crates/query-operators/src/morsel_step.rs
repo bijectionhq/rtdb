@@ -36,6 +36,14 @@ pub open spec fn winner_spec<E>(
         },
     }
 }
+
+// lean-link: morsel_failure = RTDB.Query.Morsels.useFallback
+pub open spec fn use_fallback_spec<E>(failure: Option<(usize, E)>, requested: bool) -> Result<bool, E> {
+    match failure {
+        Some(best) => Err(best.1),
+        None => Ok(requested),
+    }
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -111,6 +119,17 @@ pub(crate) fn winner<E>(
             (None, Some(i)) => Some((i, error)),
             (held, _) => held,
         }
+    }
+}
+
+/// After all workers join, a soft fallback cannot mask the error selected by the group.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == use_fallback_spec(failure, requested),
+))]
+pub(crate) fn use_fallback<E>(failure: Option<(usize, E)>, requested: bool) -> Result<bool, E> {
+    match failure {
+        Some((_, error)) => Err(error),
+        None => Ok(requested),
     }
 }
 

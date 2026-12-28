@@ -27477,8 +27477,8 @@ rust/crates/query-operators/src/materialized.rs	open_columns	shell	Wraps the rep
 rust/crates/query-operators/src/materialized.rs	write	shell	Polls the input and carries out route_page, writing the buffered prefix, crossing page and unread suffix in order on spill.
 rust/crates/query-operators/src/morsel.rs	check_cancelled	shell	translates the shared abort flag or forwards cancellation to the caller
 rust/crates/query-operators/src/morsel.rs	consume	shell	claims indices and invokes the step until cancellation or exhaustion
-rust/crates/query-operators/src/morsel.rs	default	shell	caps available parallelism and falls back to one caller on a failed OS query
-rust/crates/query-operators/src/morsel.rs	finish	shell	returns the recorded failure or fallback before collecting worker states
+rust/crates/query-operators/src/morsel.rs	default	shell	Constructs the worker configuration from MAX_DEFAULT_THREADS and the two default row thresholds.
+rust/crates/query-operators/src/morsel.rs	finish	shell	Reads the joined group's error and fallback flag, then collects completed states only when morsel_step::use_fallback permits it.
 rust/crates/query-operators/src/morsel.rs	memory	shell	borrows the parent work budget for a scoped worker
 rust/crates/query-operators/src/morsel.rs	outcome	shell	publishes fallback or the chosen worker error under the shared abort flag
 rust/crates/query-operators/src/morsel.rs	record_earliest_error	shell	updates the mutex slot under the error precedence decision

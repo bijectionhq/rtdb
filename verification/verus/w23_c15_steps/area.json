@@ -24,6 +24,7 @@
     "proof::morsel_step::earlier": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::report_error": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::winner": "rust/crates/query-operators/src/morsel_step.rs",
+    "proof::morsel_step::use_fallback": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::keep_state": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::morsel_step::ordered_threads": "rust/crates/query-operators/src/morsel_step.rs",
     "proof::parts_step::posting_bytes": "rust/crates/typed-engine/src/erase/parts_step.rs",
