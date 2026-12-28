@@ -253,7 +253,7 @@
   },
   {
     "name": "order_replaces_physical_witness",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "Some(bound) => Some(bound), None => ordered",
     "replace": "Some(bound) => ordered, None => ordered",
     "theorem": "link_clock_witness"
@@ -281,7 +281,7 @@
   },
   {
     "name": "older_witness_lowers_time",
-    "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+    "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "if at < offered { offered } else { at }",
     "replace": "if at > offered { offered } else { at }",
     "theorem": "link_later_time"
@@ -386,7 +386,7 @@
   },
   {
     "name": "drop_first_clock",
-    "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
+    "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "None => Some(offered),",
     "replace": "None => None,",
     "theorem": "link_clock_move_spec"
@@ -400,7 +400,7 @@
   },
   {
     "name": "replay_an_equal_clock",
-    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "file": "rust/crates/embedded/src/fold_step.rs",
     "find": "Some(lower) => lower < offered",
     "replace": "Some(lower) => lower <= offered",
     "theorem": "link_advances_clock"

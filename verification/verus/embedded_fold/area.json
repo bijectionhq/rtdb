@@ -44,7 +44,9 @@
     "proof::fold_step::floor_target": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::expiry_candidate": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::due": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::check_member_floor": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::check_member_floor": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::clock_move": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::write_times": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -519,6 +521,74 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "check_member_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_clock_move": {
+      "defect": "Records a witness even if it did not advance.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if newer(held, at) { Some(at) } else { None }",
+          "replace": "Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "clock_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_write_lower": {
+      "defect": "Allows a newer observation to replace a retained physical witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "let lower = match held { Some(bound) => bound, None => now };",
+          "replace": "let lower = now;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "write_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_write_upper": {
+      "defect": "Lets a clock rollback put the upper bound below its witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "let upper = if now < lower { lower } else { now };",
+          "replace": "let upper = now;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "write_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_write_census": {
+      "defect": "Lowers the census moment behind the previous commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "let census = if now < head { head } else { now };",
+          "replace": "let census = now;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "write_times",
           "category": "postcondition not satisfied"
         }
       ]

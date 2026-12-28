@@ -248,8 +248,8 @@ impl Local {
     }
 
     pub fn witness_time(&mut self, now: Timestamp) -> io::Result<()> {
-        if fold_step::newer(self.db.storage_witness().map(|held| held.0), now.0) {
-            self.control(Entry::Witness(now.0))?.map_err(io::Error::other)?;
+        if let Some(at) = fold_step::clock_move(self.db.storage_witness().map(|held| held.0), now.0) {
+            self.control(Entry::Witness(at))?.map_err(io::Error::other)?;
         }
         Ok(())
     }

@@ -174,8 +174,9 @@ impl Engine {
     pub(crate) async fn prepare(
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<Decision> {
-        let lower = self.storage_witness().unwrap_or(now);
-        match fold_step::submit_route(submit.database_id == LogId::of(self.id()).bytes(), submit.retry_key.expired(Some(lower))) {
+        let times = fold_step::write_times(self.storage_witness().map(|held| held.0), now.0, self.cut().system_time.0);
+        let expired = submit.retry_key.expired(Some(Timestamp(times.lower)));
+        match fold_step::submit_route(submit.database_id == LogId::of(self.id()).bytes(), expired) {
             SubmitRoute::Foreign => return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Submission names another database")),
             SubmitRoute::Expired => return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::KeyExpired))),
             SubmitRoute::Prepare => {}
@@ -183,11 +184,11 @@ impl Engine {
         if submit.prepare_local(false, false).is_none() && !self.occupied(principal, submit).await? {
             return Ok(Decision::Answer(Evidence::Unrecorded(Refusal::Unsupported { feature: "local submission envelope".into() })));
         }
-        self.dispatch_write(submit, principal, scope, now, lower).await
+        self.dispatch_write(submit, principal, scope, times).await
     }
 
     async fn dispatch_write(
-        &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp, lower: Timestamp,
+        &self, submit: &Submit, principal: Digest, scope: &DecisionScope, times: fold_step::WriteTimes,
     ) -> Result<Decision> {
         let floor = AnswerFloor::default();
         floor.raise(self.retained_floor().0);
@@ -196,15 +197,15 @@ impl Engine {
         let request = Request::Write(Box::new(write));
         let position = Version(fold_step::successor(self.cut().basis.position()).ok_or_else(invalid)?);
         let frame = Frame::at(position).granted(GrantedTime {
-            predecessor: self.cut().predecessor_time(), request: TimeReq::Observed(now.0), lead: None,
-        }).with_census_moment(now.max(self.cut().system_time))
-            .with_witnessed_lower(lower).with_witnessed_upper(now.max(lower));
+            predecessor: self.cut().predecessor_time(), request: TimeReq::Observed(times.observed), lead: None,
+        }).with_census_moment(Timestamp(times.census))
+            .with_witnessed_lower(Timestamp(times.lower)).with_witnessed_upper(Timestamp(times.upper));
         let memory = self.state.memory();
         let replays = AnswerReplays::new(memory);
         let context = WriteContext::new(&[], self.storage.as_ref(), None)
             .with_counter_epoch(rtdb_storage_encoding::coord::WriterEpoch(1))
             .with_visibility(Some(scope)).with_answer_replays(&replays);
-        let context = DecisionContext::for_write(frame, now, context);
+        let context = DecisionContext::for_write(frame, Timestamp(times.observed), context);
         let mut admission = Admission::read(memory)?;
         let keys = read_keys(self.head(), &request, None)?;
         let mut reads = prefetch(self.head(), self.buffers(), &keys, self.cut(), &mut admission).await?;
@@ -438,6 +439,20 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::{Stamp, SubmitRoute, Witness, fold_step};
+
+    #[test]
+    fn write_time_separates_expiry_authority_from_commit_order() {
+        assert_eq!(fold_step::clock_move(None, -5), Some(-5));
+        assert_eq!(fold_step::clock_move(Some(-5), -5), None);
+        assert_eq!(fold_step::clock_move(Some(-5), -6), None);
+        assert_eq!(fold_step::clock_move(Some(-5), -4), Some(-4));
+        let first = fold_step::write_times(None, -5, 10);
+        assert_eq!((first.lower, first.upper, first.census), (-5, -5, 10));
+        let behind = fold_step::write_times(Some(7), 3, 5);
+        assert_eq!((behind.observed, behind.lower, behind.upper, behind.census), (3, 7, 7, 5));
+        let ahead = fold_step::write_times(Some(7), 12, 10);
+        assert_eq!((ahead.lower, ahead.upper, ahead.census), (7, 12, 12));
+    }
 
     #[test]
     fn head_precedes_genesis_and_foreign_submissions_precede_expiry() {

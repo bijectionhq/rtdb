@@ -10920,7 +10920,7 @@ rust/crates/embedded/src/engine.rs	check_table_versions	shell	Checks the request
 rust/crates/embedded/src/engine.rs	current	shell	Wraps the local key as the newest sealing key.
 rust/crates/embedded/src/engine.rs	cut	shell	Reads the transaction state cut.
 rust/crates/embedded/src/engine.rs	decide	shell	Installs the successor only when prepare returns Append and returns its evidence.
-rust/crates/embedded/src/engine.rs	dispatch_write	shell	Loads missing reads for dispatch_request and records a successor only for a prepared decision.
+rust/crates/embedded/src/engine.rs	dispatch_write	shell	Copies WriteTimes into the frame and context, loads missing reads for dispatch_request and records a successor only for a prepared decision.
 rust/crates/embedded/src/engine.rs	erase_pending	shell	Projects the erase position and checkpoint floor into database::erase_pending and maps a missing identity to the invalid request anomaly.
 rust/crates/embedded/src/engine.rs	evaluate	shell	Executes the captured typed read with the admission and sealing work selected by witness_work.
 rust/crates/embedded/src/engine.rs	get	shell	Returns the local material only for generation_matches.
@@ -10933,7 +10933,7 @@ rust/crates/embedded/src/engine.rs	message	shell	Concatenates the local frame do
 rust/crates/embedded/src/engine.rs	occupied	shell	Loads the guarded write keys and asks the transaction state for an adapter receipt.
 rust/crates/embedded/src/engine.rs	open	shell	Assembles the in-memory storage, lineage, token keys, answer custody and empty transaction state.
 rust/crates/embedded/src/engine.rs	open_commit	shell	Rejects genesis, checks the local frame signature and decodes the versioned time and digest.
-rust/crates/embedded/src/engine.rs	prepare	shell	Dispatches submit_route and checks the existing receipt before refusing an unsupported local envelope.
+rust/crates/embedded/src/engine.rs	prepare	shell	Checks retry expiry at the lower witness selected by write_times, follows submit_route and checks for a receipt before refusing an unsupported envelope.
 rust/crates/embedded/src/engine.rs	read	shell	Calls read_with_options with default options.
 rust/crates/embedded/src/engine.rs	read_files	shell	Uses scan_isolated to choose the buffer pool for the supplied budget.
 rust/crates/embedded/src/engine.rs	read_with_options	shell	Builds a read report and forwards the request to evaluate, attaching work on refusal.
@@ -10997,7 +10997,7 @@ rust/crates/embedded/src/local.rs	stopped	shell	Reads the stopped marker.
 rust/crates/embedded/src/local.rs	submit	shell	Projects mutation kinds into removal_only and publishes prepared records before acquiring the delivery guard.
 rust/crates/embedded/src/local.rs	submit_witnessed	shell	Witnesses the clock before submitting the request.
 rust/crates/embedded/src/local.rs	sweep_expired	shell	Partitions the ordered page with due and maps submission evidence to the next sweep report.
-rust/crates/embedded/src/local.rs	witness_time	shell	Persists a witness when newer accepts the observed time.
+rust/crates/embedded/src/local.rs	witness_time	shell	Publishes the witness selected by clock_move through the journal control path.
 rust/crates/embedded/src/maintenance.rs	default	shell	gives the first pause to a new worker
 rust/crates/embedded/src/maintenance.rs	due_at	shell	asks again after a collection where nothing was due
 rust/crates/embedded/src/maintenance.rs	into_parts	shell	names whether each failure is a full image

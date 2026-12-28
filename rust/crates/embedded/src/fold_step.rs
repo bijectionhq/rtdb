@@ -202,9 +202,67 @@ pub(crate) fn exclusive(references: usize) -> bool {
     references == 1
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> match held { Some(old) => old < at, None => true }))]
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.advancesClock
+pub(crate) open spec fn advances_clock(prior: Option<i64>, offered: i64) -> bool {
+    match prior { Some(lower) => lower < offered, None => true }
+}
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.clockRecord
+pub(crate) open spec fn clock_move_spec(prior: Option<i64>, offered: i64) -> Option<i64> {
+    match prior {
+        None => Some(offered),
+        Some(held) => if held < offered { Some(offered) } else { None },
+    }
+}
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.clockWitness
+pub(crate) open spec fn clock_witness(lower: Option<i64>, ordered: Option<i64>) -> Option<i64> {
+    match lower { Some(bound) => Some(bound), None => ordered }
+}
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.laterTime
+pub(crate) open spec fn later_time(prior: Option<i64>, offered: i64) -> i64 {
+    match prior {
+        None => offered,
+        Some(at) => if at < offered { offered } else { at },
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> advances_clock(held, at)))]
 pub(crate) fn newer(held: Option<i64>, at: i64) -> bool {
     match held { Some(old) => at > old, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == clock_move_spec(held, at)))]
+pub(crate) fn clock_move(held: Option<i64>, at: i64) -> Option<i64> {
+    if newer(held, at) { Some(at) } else { None }
+}
+
+pub(crate) struct WriteTimes {
+    pub(crate) observed: i64,
+    pub(crate) lower: i64,
+    pub(crate) upper: i64,
+    pub(crate) census: i64,
+}
+
+/// A later commit time advances the census without authorizing earlier expiry of a retry key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.observed == now,
+    Some(out.lower) == clock_witness(held, Some(now)),
+    out.upper == later_time(held, now),
+    out.census == later_time(Some(head), now),
+    out.lower <= out.upper && now <= out.upper && head <= out.census,
+))]
+pub(crate) fn write_times(held: Option<i64>, now: i64, head: i64) -> WriteTimes {
+    let lower = match held { Some(bound) => bound, None => now };
+    let upper = if now < lower { lower } else { now };
+    let census = if now < head { head } else { now };
+    WriteTimes { observed: now, lower, upper, census }
 }
 
 pub(crate) enum Constraint { Requested, Hold(u64), Birth(u64) }
