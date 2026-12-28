@@ -1665,7 +1665,8 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(
             shell, "no birth takes the log position of its root for a version",
-            "let birth_version = fork.frontier;", ("let birth_version = Version(fork.at);",),
+            "through: Lsn(fork.at), frontier: fork.frontier, evidence: fork.root",
+            ("through: Lsn(fork.at), frontier: Version(fork.at), evidence: fork.root",),
         )
 
     def test_a_timed_fork_and_awake_restore_check_the_registered_root_version(self):
