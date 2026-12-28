@@ -10,10 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-effects/verus"]
+verus = ["rtdb-run-plan/verus"]
 
 [dependencies]
-rtdb-effects.workspace = true
+rtdb-run-plan.workspace = true
 
 [lints]
 workspace = true

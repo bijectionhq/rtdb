@@ -4,11 +4,10 @@ use std::sync::Arc;
 use bijection_effects::Monotonic;
 use bytes::Bytes;
 use rtdb_cell_registers::{
-    feed_standing::read_feed_change, pool_logs::{LifecycleLogs, PoolLogs, ScopedLog}, probe::NodeProbe,
+    feed_standing::read_feed_change, pool_logs::{PoolLogs, ScopedLog}, probe::NodeProbe,
     records::ControlRecords,
 };
 use rtdb_domain::placement::Scope;
-use rtdb_fold_persisted::durable_roots::ParentRoots;
 use rtdb_log::{Admin, CommitPage, RtdbLog, SourceId, StorageRefusal};
 use rtdb_pool_feed::{CommitSource, DatabasePage, FeedChange, KeeperRoster, PoolFeed};
 use rtdb_served::served::{Revocations, journal_id};
@@ -44,24 +43,18 @@ pub struct PoolCustody {
     directory: Arc<dyn Directory>,
     records: ControlRecords,
     clock: Arc<dyn Monotonic>,
-    parent_roots: Arc<ParentRoots>,
 }
 
 impl PoolCustody {
     pub async fn connect(
         scope: Scope, directory: Arc<dyn Directory>, records: ControlRecords, clock: Arc<dyn Monotonic>,
-        parent_roots: Arc<ParentRoots>,
     ) -> Result<Self> {
         let own = ScopedLog { log: directory.connect(&scope).await?, scope };
-        Ok(Self { own, directory, records, clock, parent_roots })
+        Ok(Self { own, directory, records, clock })
     }
 
     pub fn admin(&self) -> Admin { self.own.log.admin() }
     pub fn pool_feed(self: &Arc<Self>) -> Arc<PoolFeed> { Arc::new(PoolFeed::new(self.clock.clone(), self.clone())) }
-
-    pub fn lifecycle_logs(self: &Arc<Self>) -> LifecycleLogs<ParentRoots> {
-        LifecycleLogs { pools: self.clone(), parent_roots: Some(self.parent_roots.clone()) }
-    }
 
     fn pool(&self) -> Pool { Pool::new(self.own.scope.pool.name.as_str()) }
     fn cell(&self) -> Cell { Cell::new(self.own.scope.cell.as_str()) }

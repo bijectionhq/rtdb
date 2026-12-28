@@ -126,7 +126,7 @@
         "rust/crates/host/src/follower.rs"
       ],
       "require": {
-        "a cold follower opens under its own log verifier": "(?s)let lifecycle\\s*= logs\\.lifecycle_logs\\(\\);\\s*let\\s*own_log\\s*=\\s*lifecycle\\.pools\\.of\\(&pool\\)\\.await\\?;.*?let opener = follower_opener\\(.*?PoolSeat \\{ replication: own_log\\.verifier\\.now\\(\\)\\.replication\\(\\),"
+        "a cold follower opens under its own log verifier": "(?s)let lifecycle\\s*= crate::process::lifecycle_logs\\(&logs\\);\\s*let\\s*own_log\\s*=\\s*lifecycle\\.pools\\.of\\(&pool\\)\\.await\\?;.*?let opener = follower_opener\\(.*?PoolSeat \\{ replication: own_log\\.verifier\\.now\\(\\)\\.replication\\(\\),"
       }
     },
     {

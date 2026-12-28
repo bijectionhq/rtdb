@@ -1,5 +1,5 @@
 //! The tokens that a read hands out and takes back: page tokens, claims, exports and recorded answers, sealed under the
-//! token keys of a database, and the stored keys that they are sealed under.
+//! token keys of a database. The holder of the storage supplies the stored keys through [`WrappedTokenKeys`].
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
@@ -28,7 +28,6 @@ use {rtdb_keys::{KeyService, random_key, record_key_failure}, rtdb_keys::names::
 pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
-pub mod token_keys;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tokens_step;
 
@@ -51,7 +50,7 @@ impl TokenKey {
     }
 
     /// Generates a token key and keeps it only wrapped under `generation`, which exists.
-    pub(crate) async fn wrapped(keys: &dyn KeyService, generation: ServiceGeneration) -> Result<Self> {
+    pub async fn wrapped(keys: &dyn KeyService, generation: ServiceGeneration) -> Result<Self> {
         let key = random_key(keys.entropy())?;
         let wrapped = keys
             .wrap(generation, &key, &wrapping_context(generation))

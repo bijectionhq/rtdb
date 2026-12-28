@@ -18,7 +18,7 @@ pub(crate) const MIN_FRACTIONAL_PRECISION: i64 = 0;
 pub(crate) const MAX_FRACTIONAL_PRECISION: i64 = 9;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 /// SQL type declarations allow wider decimals than the signed i128 coefficients of stored typed rows.
-pub(crate) const MAX_SQL_DECIMAL_PRECISION: i64 = 64;
+pub const MAX_SQL_DECIMAL_PRECISION: i64 = 64;
 
 /// Validation outcome for an interval qualifier's `(start, end)` field pair.
 #[derive(Clone, Copy)]

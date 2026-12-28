@@ -952,7 +952,7 @@ class StorageShellTests(ShellCase):
             ("destruction spends the expiry only after all three tombstones",
              "retirement.destroy_recovery_generation(bucket_space(generation.database), generation.number).await?;", ""),
             ("both regional preparations precede the witness advance and original-outcome recovery",
-             "tokio::try_join!(self.serving.prepare(header), self.recovery.prepare(header))?;",
+             "futures::try_join!(self.serving.prepare(header), self.recovery.prepare(header))?;",
              "self.serving.prepare(header).await?;"),
             ("a fresh family read begins with witness ReadIndex",
              "let head = self.witness.read_index(&self.family).await?",

@@ -18439,7 +18439,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
           "find": "Some(database) => database == requested,",
           "replace": "Some(database) => database != requested,",
-          "defect": "Treats the plan of another database as the caller’s order."
+          "defect": "Treats the plan of another database as the caller\u2019s order."
         },
         "cell_pool_acts_step_forward_target": {
           "function": "rtdb_cell::agent::pool_acts::pool_acts_step::forward_target",
@@ -24244,7 +24244,7 @@
           "file": "rust/crates/cell/src/lifecycle/desk/operations/operations_w50_step.rs",
           "find": "    if same_request { outcome } else { None }\n}\n",
           "replace": "    if !same_request { outcome } else { None }\n}\n",
-          "defect": "Accepts another request’s recorded move."
+          "defect": "Accepts another request\u2019s recorded move."
         },
         "w50-a03-terminal-action": {
           "function": "rtdb_cell::lifecycle::acts::terminal::terminal_w50_step::action",
@@ -24782,7 +24782,6 @@
     },
     "rust/crates/cell-bridge": {
       "features": [
-        "founder",
         "writer"
       ],
       "required": {
@@ -36263,7 +36262,7 @@
           "file": "rust/crates/crypto/src/sign_step.rs",
           "find": "Self::Keyed(digest) => Some(digest),",
           "replace": "Self::Keyed(_) => Some([0; 32]),",
-          "defect": "Replaces the connection’s actual key digest with zeros."
+          "defect": "Replaces the connection\u2019s actual key digest with zeros."
         },
         "connection_keyed_inverted": {
           "function": "rtdb_crypto::sign_step::ConnectionProof::is_keyed",
@@ -38410,11 +38409,8 @@
         "rtdb_domain::endpoint_step::reserved": "rust/crates/domain/src/endpoint_step.rs",
         "rtdb_domain::feed_key::selection::own": "rust/crates/domain/src/feed_key/selection.rs",
         "rtdb_domain::feed_key::selection::valid": "rust/crates/domain/src/feed_key/selection.rs",
-        "rtdb_domain::lapse::clock_step::count_nanoseconds": "rust/crates/domain/src/lapse/clock_step.rs",
-        "rtdb_domain::lapse::clock_step::held_nanoseconds": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::lapse::clock_step::holder_terms": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::lapse::clock_step::micros_down": "rust/crates/domain/src/lapse/clock_step.rs",
-        "rtdb_domain::lapse::clock_step::nanoseconds": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::lapse::clock_step::notice_terms": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::lapse::clock_step::or_most": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::lapse::deadline::answering": "rust/crates/domain/src/lapse/deadline.rs",
@@ -38731,7 +38727,6 @@
         "rtdb_domain::time::window::TimeWindow::lower": "rust/crates/domain/src/time/window.rs",
         "rtdb_domain::time::window::TimeWindow::upper": "rust/crates/domain/src/time/window.rs",
         "rtdb_domain::lapse::deadline::holder_stands": "rust/crates/domain/src/lapse/deadline.rs",
-        "rtdb_domain::lapse::clock_step::held_span": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::lapse::clock_step::notice_suffices": "rust/crates/domain/src/lapse/clock_step.rs",
         "rtdb_domain::relay::relay_step::deliverable_us": "rust/crates/domain/src/relay_step.rs",
         "rtdb_domain::region_answer::recoverable": "rust/crates/domain/src/region_answer.rs",
@@ -38760,7 +38755,19 @@
         "rtdb_domain::retry_identity::ledger::RetryIdentity::decode_ledger_bytes": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::derived": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::ledger::RetryIdentity::horizon_of_ledger_bytes": "rust/crates/domain/src/retry_identity.rs",
-        "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime": "rust/crates/domain/src/retry_identity.rs"
+        "rtdb_domain::retry_identity::ledger::RetryIdentity::lifetime": "rust/crates/domain/src/retry_identity.rs",
+        "rtdb_domain::birth_terms::statement::AdmittedDigest::admits": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::AdmittedDigest::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::AdmittedDigest::new": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::AdmittedTerms::fork": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::AudienceDigest::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::AudienceDigest::new": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::AudienceSalt::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::AudienceSalt::new": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::AudienceSeed::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::AudienceSeed::new": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::BirthStatement::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+        "rtdb_domain::birth_terms::statement::BirthStatement::new": "rust/crates/domain/src/birth_terms/statement.rs"
       },
       "controls": {
         "a-reserve-is-spent": {
@@ -39985,18 +39992,6 @@
           "find": "    distinct == entries && entries <= most\n",
           "replace": "    entries <= most\n"
         },
-        "w19_c02_lapse_count_nanoseconds": {
-          "function": "rtdb_domain::lapse::clock_step::count_nanoseconds",
-          "file": "rust/crates/domain/src/lapse/clock_step.rs",
-          "find": "Some(counted) => Some(nanoseconds(counted)),",
-          "replace": "Some(_) => None,"
-        },
-        "w19_c02_lapse_held_nanoseconds": {
-          "function": "rtdb_domain::lapse::clock_step::held_nanoseconds",
-          "file": "rust/crates/domain/src/lapse/clock_step.rs",
-          "find": "{ None } else { Some(held as u64) }",
-          "replace": "{ Some(0) } else { Some(held as u64) }"
-        },
         "w19_c02_lapse_holder_terms": {
           "function": "rtdb_domain::lapse::clock_step::holder_terms",
           "file": "rust/crates/domain/src/lapse/clock_step.rs",
@@ -40008,12 +40003,6 @@
           "file": "rust/crates/domain/src/lapse/clock_step.rs",
           "find": "{ u64::MAX } else { micros as u64 }",
           "replace": "{ 0 } else { micros as u64 }"
-        },
-        "w19_c02_lapse_nanoseconds": {
-          "function": "rtdb_domain::lapse::clock_step::nanoseconds",
-          "file": "rust/crates/domain/src/lapse/clock_step.rs",
-          "find": "    duration.0 as u128 * 1_000_000_000 + duration.1 as u128\n}",
-          "replace": "    duration.0 as u128 * 1_000_000_000\n}"
         },
         "w19_c02_lapse_notice_terms": {
           "function": "rtdb_domain::lapse::clock_step::notice_terms",
@@ -40920,13 +40909,6 @@
           "replace": "lease.checked_sub(0)",
           "defect": "Lets a holder act through the time that another clock may be off."
         },
-        "w19_c02_lapse_held_span": {
-          "function": "rtdb_domain::lapse::clock_step::held_span",
-          "file": "rust/crates/domain/src/lapse/clock_step.rs",
-          "find": "(Some(from), Some(now)) if from <= now => {\n            let counted = now - from;\n            held_nanoseconds(if counted >= ticks { counted } else { ticks })",
-          "replace": "(Some(from), Some(now)) if from <= now => {\n            held_nanoseconds(ticks)",
-          "defect": "Leaves out the time that a host was suspended."
-        },
         "w19_c02_lapse_notice_suffices": {
           "function": "rtdb_domain::lapse::clock_step::notice_suffices",
           "file": "rust/crates/domain/src/lapse/clock_step.rs",
@@ -41134,9 +41116,64 @@
           "file": "rust/crates/domain/src/retry_identity.rs",
           "find": "Anomaly::from_code(INVALID_RETRY_IDENTITY, error.said())",
           "replace": "Anomaly::from_code(rtdb_value::errors::INVALID_CELL_RANGE, error.said())"
+        },
+        "a_birth_statement_reads_as_zero": {
+          "function": "rtdb_domain::birth_terms::statement::BirthStatement::bytes",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
+        "a_salt_is_made_zero": {
+          "function": "rtdb_domain::birth_terms::statement::AudienceSalt::new",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        },
+        "a_salt_reads_as_zero": {
+          "function": "rtdb_domain::birth_terms::statement::AudienceSalt::bytes",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
+        "a_seed_is_made_zero": {
+          "function": "rtdb_domain::birth_terms::statement::AudienceSeed::new",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        },
+        "a_seed_reads_as_zero": {
+          "function": "rtdb_domain::birth_terms::statement::AudienceSeed::bytes",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
+        "an_admitted_digest_is_made_zero": {
+          "function": "rtdb_domain::birth_terms::statement::AdmittedDigest::new",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        },
+        "an_admitted_digest_reads_as_zero": {
+          "function": "rtdb_domain::birth_terms::statement::AdmittedDigest::bytes",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
+        "an_audience_digest_is_made_zero": {
+          "function": "rtdb_domain::birth_terms::statement::AudienceDigest::new",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
+          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
+        },
+        "an_audience_digest_reads_as_zero": {
+          "function": "rtdb_domain::birth_terms::statement::AudienceDigest::bytes",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       },
       "areas_only": [
+        "rust/crates/domain/src/birth_terms/audience/layout.rs",
         "rust/crates/domain/src/retry_identity/receipt.rs"
       ]
     },
@@ -42018,8 +42055,7 @@
       ],
       "left_out": {
         "rust/crates/effects/src/actor/contract.rs": 2,
-        "rust/crates/effects/src/actor/exclusive.rs": 2,
-        "rust/crates/effects/src/plan/contract.rs": 2
+        "rust/crates/effects/src/actor/exclusive.rs": 2
       },
       "required": {
         "rtdb_effects::act::act_step::marks_short": "rust/crates/effects/src/act_step.rs",
@@ -42059,9 +42095,6 @@
         "rtdb_effects::effects_step::stop_message": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::timed_wait": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::entropy::layout::uuid_v4": "rust/crates/effects/src/entropy/layout.rs",
-        "rtdb_effects::plan::driver::drive": "rust/crates/effects/src/plan/driver.rs",
-        "rtdb_effects::plan::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs",
-        "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs",
         "rtdb_effects::recent_counts::window::add": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::advance": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::contribute": "rust/crates/effects/src/recent_counts/window.rs",
@@ -42072,7 +42105,11 @@
         "rtdb_effects::recent_counts::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::victim": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::certificate::certificate_end_step::earlier": "rust/crates/effects/src/certificate_end_step.rs",
-        "rtdb_effects::certificate::certificate_end_step::expiry": "rust/crates/effects/src/certificate_end_step.rs"
+        "rtdb_effects::certificate::certificate_end_step::expiry": "rust/crates/effects/src/certificate_end_step.rs",
+        "rtdb_effects::held_step::count_nanoseconds": "rust/crates/effects/src/held_step.rs",
+        "rtdb_effects::held_step::held_nanoseconds": "rust/crates/effects/src/held_step.rs",
+        "rtdb_effects::held_step::nanoseconds": "rust/crates/effects/src/held_step.rs",
+        "rtdb_effects::held_step::held_span": "rust/crates/effects/src/held_step.rs"
       },
       "controls": {
         "a_completion_starts_unrequested_work": {
@@ -42087,23 +42124,11 @@
           "find": "keys == KEYS",
           "replace": "keys > KEYS"
         },
-        "a_lent_plan_hears_any_answer": {
-          "function": "rtdb_effects::plan::lent::Lent::step",
-          "file": "rust/crates/effects/src/plan/lent.rs",
-          "find": "{ <P as Law<Q, A, E>>::awaits(&self.0, request.0) }",
-          "replace": "{ true }"
-        },
         "a_minute_old_bucket_survives": {
           "function": "rtdb_effects::recent_counts::window::live",
           "file": "rust/crates/effects/src/recent_counts/window.rs",
           "find": "now - stamp < SECONDS",
           "replace": "now - stamp <= SECONDS"
-        },
-        "a_plan_that_is_done_goes_on": {
-          "function": "rtdb_effects::plan::lent::lent",
-          "file": "rust/crates/effects/src/plan/lent.rs",
-          "find": "first is Done ==> out is Done,",
-          "replace": "first is Done ==> out is Ask,"
         },
         "a_report_during_a_pass_is_lost": {
           "function": "rtdb_effects::actor::passes::Passes::turn",
@@ -42146,12 +42171,6 @@
           "file": "rust/crates/effects/src/entropy/layout.rs",
           "find": "bytes[6] = (bytes[6] & 0x0f) | 0x40;",
           "replace": "bytes[6] = (bytes[6] & 0x0f) | 0x40; bytes[7] = 0;"
-        },
-        "an_untrue_port_is_believed": {
-          "function": "rtdb_effects::plan::driver::drive",
-          "file": "rust/crates/effects/src/plan/driver.rs",
-          "find": "        forall|goal: P::Goal| #[trigger] leads::<Q, A, E, P>(first, goal) && truthful::<Q, A, E, X, P, T, F>(port)\n            ==> (out",
-          "replace": "        forall|goal: P::Goal| #[trigger] leads::<Q, A, E, P>(first, goal)\n            ==> (out"
         },
         "equal_demand_masks_the_key_order": {
           "function": "rtdb_effects::recent_counts::window::demand_order",
@@ -42398,6 +42417,31 @@
           "file": "rust/crates/effects/src/certificate_end_step.rs",
           "find": "Some(at as i64) } else",
           "replace": "Some(end) } else"
+        },
+        "w19_c02_lapse_count_nanoseconds": {
+          "function": "rtdb_effects::held_step::count_nanoseconds",
+          "file": "rust/crates/effects/src/held_step.rs",
+          "find": "Some(counted) => Some(nanoseconds(counted)),",
+          "replace": "Some(_) => None,"
+        },
+        "w19_c02_lapse_held_nanoseconds": {
+          "function": "rtdb_effects::held_step::held_nanoseconds",
+          "file": "rust/crates/effects/src/held_step.rs",
+          "find": "{ None } else { Some(held as u64) }",
+          "replace": "{ Some(0) } else { Some(held as u64) }"
+        },
+        "w19_c02_lapse_nanoseconds": {
+          "function": "rtdb_effects::held_step::nanoseconds",
+          "file": "rust/crates/effects/src/held_step.rs",
+          "find": "    duration.0 as u128 * 1_000_000_000 + duration.1 as u128\n}",
+          "replace": "    duration.0 as u128 * 1_000_000_000\n}"
+        },
+        "w19_c02_lapse_held_span": {
+          "function": "rtdb_effects::held_step::held_span",
+          "file": "rust/crates/effects/src/held_step.rs",
+          "find": "(Some(from), Some(now)) if from <= now => {\n            let counted = now - from;\n            held_nanoseconds(if counted >= ticks { counted } else { ticks })",
+          "replace": "(Some(from), Some(now)) if from <= now => {\n            held_nanoseconds(ticks)",
+          "defect": "Leaves out the time that a host was suspended."
         }
       }
     },
@@ -53528,7 +53572,7 @@
           "file": "rust/crates/fold-persisted/src/history/signers.rs",
           "find": "Some(signer(held, version, cut.1))",
           "replace": "Some(cut.1)",
-          "defect": "Credits the current database for a predecessor’s receipt."
+          "defect": "Credits the current database for a predecessor\u2019s receipt."
         },
         "receipt_outside_line": {
           "function": "rtdb_fold_persisted::history::signers::expected_signer_step",
@@ -74738,18 +74782,6 @@
         "rtdb_history::lineage::restore::restore_step::records_frame": "rust/crates/history/src/identity/restore/restore_step.rs",
         "rtdb_history::lineage::restore::restore_step::whole_identity": "rust/crates/history/src/identity/restore/restore_step.rs",
         "rtdb_history::lineage::restore::restore_step::whole_scope": "rust/crates/history/src/identity/restore/restore_step.rs",
-        "rtdb_history::lineage::statement::AdmittedDigest::admits": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::AdmittedDigest::bytes": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::AdmittedDigest::new": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::AdmittedTerms::fork": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::AudienceDigest::bytes": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::AudienceDigest::new": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::AudienceSalt::bytes": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::AudienceSalt::new": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::AudienceSeed::bytes": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::AudienceSeed::new": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::BirthStatement::bytes": "rust/crates/history/src/identity/statement.rs",
-        "rtdb_history::lineage::statement::BirthStatement::new": "rust/crates/history/src/identity/statement.rs",
         "rtdb_history::lineage::unfit_import": "rust/crates/history/src/identity/mod.rs",
         "rtdb_history::lineage::unread_birth": "rust/crates/history/src/identity/mod.rs",
         "rtdb_history::lineage::unset_statement": "rust/crates/history/src/identity/mod.rs",
@@ -74820,7 +74852,6 @@
         "rtdb_history::replication::replication_w33_step::stand": "rust/crates/history/src/replication/replication_w33_step.rs"
       },
       "areas_only": [
-        "rust/crates/history/src/identity/audience/layout.rs",
         "rust/crates/history/src/identity/restore_fields.rs",
         "rust/crates/history/src/attachment/access.rs",
         "rust/crates/history/src/attachment/tenant_access.rs"
@@ -75058,12 +75089,6 @@
           "file": "rust/crates/history/src/identity/birth.rs",
           "find": "ensures out == self.signs()))]\n    pub fn terms(self) -> BirthTerms {\n",
           "replace": "ensures out != self.signs()))]\n    pub fn terms(self) -> BirthTerms {\n"
-        },
-        "a_birth_statement_reads_as_zero": {
-          "function": "rtdb_history::lineage::statement::BirthStatement::bytes",
-          "file": "rust/crates/history/src/identity/statement.rs",
-          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
         "a_branch_counts_as_a_loss": {
           "function": "rtdb_history::lineage::birth::ForkedBirth::branch",
@@ -75353,30 +75378,6 @@
           "find": "} else if asked <= live.retired_through {",
           "replace": "} else if asked < live.retired_through {"
         },
-        "a_salt_is_made_zero": {
-          "function": "rtdb_history::lineage::statement::AudienceSalt::new",
-          "file": "rust/crates/history/src/identity/statement.rs",
-          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
-          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
-        },
-        "a_salt_reads_as_zero": {
-          "function": "rtdb_history::lineage::statement::AudienceSalt::bytes",
-          "file": "rust/crates/history/src/identity/statement.rs",
-          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
-        },
-        "a_seed_is_made_zero": {
-          "function": "rtdb_history::lineage::statement::AudienceSeed::new",
-          "file": "rust/crates/history/src/identity/statement.rs",
-          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
-          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
-        },
-        "a_seed_reads_as_zero": {
-          "function": "rtdb_history::lineage::statement::AudienceSeed::bytes",
-          "file": "rust/crates/history/src/identity/statement.rs",
-          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
-        },
         "a_settled_pin_leaves_its_account": {
           "function": "rtdb_history::history_pin::policy::settle_pin",
           "file": "rust/crates/history/src/history_pin/policy.rs",
@@ -75407,18 +75408,6 @@
           "find": " && held.expires.0 == pin.expires.0\n",
           "replace": "\n"
         },
-        "an_admitted_digest_is_made_zero": {
-          "function": "rtdb_history::lineage::statement::AdmittedDigest::new",
-          "file": "rust/crates/history/src/identity/statement.rs",
-          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
-          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
-        },
-        "an_admitted_digest_reads_as_zero": {
-          "function": "rtdb_history::lineage::statement::AdmittedDigest::bytes",
-          "file": "rust/crates/history/src/identity/statement.rs",
-          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
-        },
         "pin_floor_discards_the_witness": {
           "function": "rtdb_history::history_pin::floor",
           "file": "rust/crates/history/src/history_pin.rs",
@@ -75442,18 +75431,6 @@
           "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "Some(before) => before.0 <= settling.fence.0, None => false",
           "replace": "Some(before) => before.0 <= settling.fence.0, None => true"
-        },
-        "an_audience_digest_is_made_zero": {
-          "function": "rtdb_history::lineage::statement::AudienceDigest::new",
-          "file": "rust/crates/history/src/identity/statement.rs",
-          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
-          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
-        },
-        "an_audience_digest_reads_as_zero": {
-          "function": "rtdb_history::lineage::statement::AudienceDigest::bytes",
-          "file": "rust/crates/history/src/identity/statement.rs",
-          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
         "an_enrollment_drops_history_that_the_old_one_kept": {
           "function": "rtdb_history::history_pin::policy::enroll",
@@ -85778,8 +85755,8 @@
         "like_forgets_dotless_i": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
-          "replace": "matches!(ch, 'I' | 'i' | 'İ')"
+          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
+          "replace": "matches!(ch, 'I' | 'i' | '\u0130')"
         },
         "like_rejects_case_member": {
           "function": "rtdb_lang::like_step::in_class",
@@ -87475,8 +87452,8 @@
         "w21_c14_like_i_variant": {
           "function": "rtdb_lang::like_step::i_variant",
           "file": "rust/crates/lang/src/like_step.rs",
-          "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')",
-          "replace": "matches!(ch, 'i' | 'İ' | 'ı')"
+          "find": "matches!(ch, 'I' | 'i' | '\u0130' | '\u0131')",
+          "replace": "matches!(ch, 'i' | '\u0130' | '\u0131')"
         },
         "w21_c14_like_in_class": {
           "function": "rtdb_lang::like_step::in_class",
@@ -116916,6 +116893,36 @@
         }
       }
     },
+    "rust/crates/run-plan": {
+      "left_out": {
+        "rust/crates/run-plan/src/contract.rs": 2
+      },
+      "required": {
+        "rtdb_run_plan::driver::drive": "rust/crates/run-plan/src/driver.rs",
+        "rtdb_run_plan::lent::Lent::step": "rust/crates/run-plan/src/lent.rs",
+        "rtdb_run_plan::lent::lent": "rust/crates/run-plan/src/lent.rs"
+      },
+      "controls": {
+        "a_lent_plan_hears_any_answer": {
+          "function": "rtdb_run_plan::lent::Lent::step",
+          "file": "rust/crates/run-plan/src/lent.rs",
+          "find": "{ <P as Law<Q, A, E>>::awaits(&self.0, request.0) }",
+          "replace": "{ true }"
+        },
+        "a_plan_that_is_done_goes_on": {
+          "function": "rtdb_run_plan::lent::lent",
+          "file": "rust/crates/run-plan/src/lent.rs",
+          "find": "first is Done ==> out is Done,",
+          "replace": "first is Done ==> out is Ask,"
+        },
+        "an_untrue_port_is_believed": {
+          "function": "rtdb_run_plan::driver::drive",
+          "file": "rust/crates/run-plan/src/driver.rs",
+          "find": "        forall|goal: P::Goal| #[trigger] leads::<Q, A, E, P>(first, goal) && truthful::<Q, A, E, X, P, T, F>(port)\n            ==> (out",
+          "replace": "        forall|goal: P::Goal| #[trigger] leads::<Q, A, E, P>(first, goal)\n            ==> (out"
+        }
+      }
+    },
     "rust/crates/s3": {
       "features": [
         "provider"
@@ -136119,8 +136126,8 @@
         "a_final_sigma_uses_the_medial_character": {
           "function": "rtdb_text::letters::letters_step::sigma",
           "file": "rust/crates/text/src/letters/letters_step.rs",
-          "find": "if ends_word(cased_before, cased_after) { 'ς' }",
-          "replace": "if ends_word(cased_before, cased_after) { 'σ' }"
+          "find": "if ends_word(cased_before, cased_after) { '\u03c2' }",
+          "replace": "if ends_word(cased_before, cased_after) { '\u03c3' }"
         },
         "a_frequency_band_excludes_its_first_count": {
           "function": "rtdb_text::score::counts::CountBand::contains",
@@ -137113,14 +137120,6 @@
     },
     "rust/crates/token-issuer": {
       "required": {
-        "rtdb_token_issuer::token_keys::token_keys_step::begun": "rust/crates/token-issuer/src/token_keys_step.rs",
-        "rtdb_token_issuer::token_keys::token_keys_step::is_foreign": "rust/crates/token-issuer/src/token_keys_step.rs",
-        "rtdb_token_issuer::token_keys::token_keys_step::may_follow": "rust/crates/token-issuer/src/token_keys_step.rs",
-        "rtdb_token_issuer::token_keys::token_keys_step::next_number": "rust/crates/token-issuer/src/token_keys_step.rs",
-        "rtdb_token_issuer::token_keys::token_keys_step::settled": "rust/crates/token-issuer/src/token_keys_step.rs",
-        "rtdb_token_issuer::token_keys::token_keys_step::start": "rust/crates/token-issuer/src/token_keys_step.rs",
-        "rtdb_token_issuer::token_keys::token_keys_step::walked": "rust/crates/token-issuer/src/token_keys_step.rs",
-        "rtdb_token_issuer::token_keys::token_keys_step::went_on": "rust/crates/token-issuer/src/token_keys_step.rs",
         "rtdb_token_issuer::tokens_step::behind": "rust/crates/token-issuer/src/tokens_step.rs",
         "rtdb_token_issuer::tokens_step::enveloped": "rust/crates/token-issuer/src/tokens_step.rs",
         "rtdb_token_issuer::tokens_step::erasure_width": "rust/crates/token-issuer/src/tokens_step.rs",
@@ -137192,54 +137191,6 @@
           "file": "rust/crates/token-issuer/src/tokens_step.rs",
           "find": "length > 0 && length <= most",
           "replace": "length <= most"
-        },
-        "w23_c10_token_keys_begun": {
-          "function": "rtdb_token_issuer::token_keys::token_keys_step::begun",
-          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
-          "find": "Some(key) => Some(Walk { number, key, open: true }),",
-          "replace": "Some(key) => Some(Walk { number, key, open: false }),"
-        },
-        "w23_c10_token_keys_is_foreign": {
-          "function": "rtdb_token_issuer::token_keys::token_keys_step::is_foreign",
-          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
-          "find": "    !held && !same_domain\n",
-          "replace": "    held && !same_domain\n"
-        },
-        "w23_c10_token_keys_may_follow": {
-          "function": "rtdb_token_issuer::token_keys::token_keys_step::may_follow",
-          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
-          "find": "    open && number < u64::MAX\n",
-          "replace": "    number < u64::MAX\n"
-        },
-        "w23_c10_token_keys_next_number": {
-          "function": "rtdb_token_issuer::token_keys::token_keys_step::next_number",
-          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
-          "find": "{ Some(walk.number + 1) } else { None }",
-          "replace": "{ Some(walk.number) } else { None }"
-        },
-        "w23_c10_token_keys_settled": {
-          "function": "rtdb_token_issuer::token_keys::token_keys_step::settled",
-          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
-          "find": "Err(error) => Err(Some(error)),",
-          "replace": "Err(_) => Err(None),"
-        },
-        "w23_c10_token_keys_start": {
-          "function": "rtdb_token_issuer::token_keys::token_keys_step::start",
-          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
-          "find": "        Some(key) => Start::Held(key),\n        None => Start::Create,",
-          "replace": "        Some(key) => Start::Held(key),\n        None => Start::Foreign,"
-        },
-        "w23_c10_token_keys_walked": {
-          "function": "rtdb_token_issuer::token_keys::token_keys_step::walked",
-          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
-          "find": "        None => Walk { number: walk.number, key: walk.key, open: false },\n    }\n}\n\n/// Whether a walk",
-          "replace": "        None => Walk { number: walk.number, key: walk.key, open: true },\n    }\n}\n\n/// Whether a walk"
-        },
-        "w23_c10_token_keys_went_on": {
-          "function": "rtdb_token_issuer::token_keys::token_keys_step::went_on",
-          "file": "rust/crates/token-issuer/src/token_keys_step.rs",
-          "find": "    first < reached\n",
-          "replace": "    first <= reached\n"
         }
       }
     },
@@ -151483,7 +151434,15 @@
         "rtdb_writer::pipeline::writer::desk_step::shipment_retired": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::snapshot_safe": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::park_step::deferred_until": "rust/crates/writer/src/pipeline/writer/park_step.rs",
-        "rtdb_writer::pipeline::writer::witness_time::open_for_preparation": "rust/crates/writer/src/pipeline/writer/witness_time.rs"
+        "rtdb_writer::pipeline::writer::witness_time::open_for_preparation": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+        "rtdb_writer::token_keys::token_keys_step::begun": "rust/crates/writer/src/token_keys_step.rs",
+        "rtdb_writer::token_keys::token_keys_step::is_foreign": "rust/crates/writer/src/token_keys_step.rs",
+        "rtdb_writer::token_keys::token_keys_step::may_follow": "rust/crates/writer/src/token_keys_step.rs",
+        "rtdb_writer::token_keys::token_keys_step::next_number": "rust/crates/writer/src/token_keys_step.rs",
+        "rtdb_writer::token_keys::token_keys_step::settled": "rust/crates/writer/src/token_keys_step.rs",
+        "rtdb_writer::token_keys::token_keys_step::start": "rust/crates/writer/src/token_keys_step.rs",
+        "rtdb_writer::token_keys::token_keys_step::walked": "rust/crates/writer/src/token_keys_step.rs",
+        "rtdb_writer::token_keys::token_keys_step::went_on": "rust/crates/writer/src/token_keys_step.rs"
       },
       "controls": {
         "a_burst_resolves_nothing_owed": {
@@ -156462,6 +156421,54 @@
           "find": "    !has_birth && replaced",
           "replace": "    !has_birth || replaced",
           "defect": "Treats a missing birth alone as evidence of replacement."
+        },
+        "w23_c10_token_keys_begun": {
+          "function": "rtdb_writer::token_keys::token_keys_step::begun",
+          "file": "rust/crates/writer/src/token_keys_step.rs",
+          "find": "Some(key) => Some(Walk { number, key, open: true }),",
+          "replace": "Some(key) => Some(Walk { number, key, open: false }),"
+        },
+        "w23_c10_token_keys_is_foreign": {
+          "function": "rtdb_writer::token_keys::token_keys_step::is_foreign",
+          "file": "rust/crates/writer/src/token_keys_step.rs",
+          "find": "    !held && !same_domain\n",
+          "replace": "    held && !same_domain\n"
+        },
+        "w23_c10_token_keys_may_follow": {
+          "function": "rtdb_writer::token_keys::token_keys_step::may_follow",
+          "file": "rust/crates/writer/src/token_keys_step.rs",
+          "find": "    open && number < u64::MAX\n",
+          "replace": "    number < u64::MAX\n"
+        },
+        "w23_c10_token_keys_next_number": {
+          "function": "rtdb_writer::token_keys::token_keys_step::next_number",
+          "file": "rust/crates/writer/src/token_keys_step.rs",
+          "find": "{ Some(walk.number + 1) } else { None }",
+          "replace": "{ Some(walk.number) } else { None }"
+        },
+        "w23_c10_token_keys_settled": {
+          "function": "rtdb_writer::token_keys::token_keys_step::settled",
+          "file": "rust/crates/writer/src/token_keys_step.rs",
+          "find": "Err(error) => Err(Some(error)),",
+          "replace": "Err(_) => Err(None),"
+        },
+        "w23_c10_token_keys_start": {
+          "function": "rtdb_writer::token_keys::token_keys_step::start",
+          "file": "rust/crates/writer/src/token_keys_step.rs",
+          "find": "        Some(key) => Start::Held(key),\n        None => Start::Create,",
+          "replace": "        Some(key) => Start::Held(key),\n        None => Start::Foreign,"
+        },
+        "w23_c10_token_keys_walked": {
+          "function": "rtdb_writer::token_keys::token_keys_step::walked",
+          "file": "rust/crates/writer/src/token_keys_step.rs",
+          "find": "        None => Walk { number: walk.number, key: walk.key, open: false },\n    }\n}\n\n/// Whether a walk",
+          "replace": "        None => Walk { number: walk.number, key: walk.key, open: true },\n    }\n}\n\n/// Whether a walk"
+        },
+        "w23_c10_token_keys_went_on": {
+          "function": "rtdb_writer::token_keys::token_keys_step::went_on",
+          "file": "rust/crates/writer/src/token_keys_step.rs",
+          "find": "    first < reached\n",
+          "replace": "    first <= reached\n"
         }
       }
     },

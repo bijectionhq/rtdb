@@ -47,6 +47,7 @@ pub mod damaged_receipts;
 pub mod databases;
 pub mod decide;
 mod disposal;
+mod family_founder;
 pub(crate) mod fresh;
 pub mod floor_evidence;
 pub mod seal_history;

@@ -7,6 +7,10 @@ mod interval;
 use interval::IntervalParts;
 pub use interval::{Interval, TemporalBounds};
 
+/// How far a clock that RTDB trusts may be behind the time, in microseconds, unless a policy says otherwise: the bound of a
+/// keeper's clock (X-7) and of a host's wall clock (X-19), which the same service disciplines.
+pub const DEFAULT_MAX_BEHIND_US: u64 = 500_000;
+
 impl Interval {
     pub const ALL: Self = Self { lower: Timestamp::MIN, upper: Timestamp::MAX };
 }

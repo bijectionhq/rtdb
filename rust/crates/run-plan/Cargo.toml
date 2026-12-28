@@ -1,0 +1,17 @@
+[package]
+name = "rtdb-run-plan"
+description = "The passive plan of a decision that needs answers from I/O, its law and the loop that runs it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata.verus]
+verify = true
+
+[features]
+verus = []
+
+[lints]
+workspace = true

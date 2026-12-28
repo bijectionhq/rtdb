@@ -1,10 +1,12 @@
+//! The token keys of a database as wrapped objects of its unit store, behind the [`WrappedTokenKeys`] port of the token issuer.
+
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
-use {rtdb_keys::database_keys::DatabaseKeys, crate::{TokenKey, WrappedTokenKeys}};
+use {rtdb_keys::database_keys::DatabaseKeys, rtdb_token_issuer::{TokenKey, WrappedTokenKeys}};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::passthrough::Passthrough;
 use {rtdb_value::{error::{Anomaly, Result}}, rtdb_storage_encoding::coord::SpaceId, rtdb_keys::names::KeyName};
@@ -96,14 +98,14 @@ impl WrappedTokenKeys for StoredTokenKeys {
 
 fn unavailable() -> Anomaly {
     Anomaly::from_code(
-        crate::errors::TOKEN_AUTHORITY_UNAVAILABLE,
+        rtdb_token_issuer::errors::TOKEN_AUTHORITY_UNAVAILABLE,
         "The database token authority is unavailable",
     )
 }
 
 fn invalid_metadata() -> Anomaly {
     Anomaly::from_code(
-        crate::errors::TOKEN_AUTHORITY_METADATA,
+        rtdb_token_issuer::errors::TOKEN_AUTHORITY_METADATA,
         "Invalid database token authority metadata",
     )
 }

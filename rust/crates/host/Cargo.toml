@@ -147,7 +147,7 @@ rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
-rtdb-fold-persisted.workspace = true
+rtdb-fold-persisted = { workspace = true, features = ["key-home"] }
 rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-adapter-services = { workspace = true, optional = true }
 rtdb-adapter-api = { workspace = true, features = ["grpc"], optional = true }

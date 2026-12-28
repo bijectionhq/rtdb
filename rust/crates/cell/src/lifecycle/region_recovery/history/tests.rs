@@ -441,7 +441,7 @@ async fn a_replacement_re_establishes_its_family_founder_bound_from_the_certifie
     fixture.bear(birth(&image), &intent()).await.unwrap();
     assert_eq!(fixture.records.founder_authority(&cell, Db(FOUNDER)).await.unwrap(), founder, "a retry keeps the entry");
     fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
-    let read = rtdb_cell_bridge::family_founder::member_founder_authority(&fixture.records, &cell, &fixture.units, Db(REPLACEMENT)).await.unwrap();
+    let read = crate::family_founder::member_founder_authority(&fixture.records, &cell, &fixture.units, Db(REPLACEMENT)).await.unwrap();
     assert_eq!(read, founder, "ReadStaleWorkBound resolves the replacement to its inherited founder here");
 }
 

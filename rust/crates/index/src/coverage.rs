@@ -36,7 +36,7 @@ pub const COL_ID: &str = "_id";
 pub const COL_UNITS: &str = "_units";
 pub const COL_VALID_FROM: &str = "_valid_from";
 pub const COL_VALID_TO: &str = "_valid_to";
-pub const COL_EXPIRES: &str = "_expires";
+pub const COL_EXPIRES: &str = rtdb_domain::liveness::EXPIRES;
 
 /// One column that can be reconstructed directly from an ordered index entry without fetching base pages.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

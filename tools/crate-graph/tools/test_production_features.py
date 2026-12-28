@@ -68,7 +68,7 @@ class ProductionFeatures(unittest.TestCase):
                 links = production_features.closure(packages, root, root_features=())
                 self.assertIn(fold, links.reached)
                 self.assertNotIn("keyhome", links.reached)
-        for root in ("rtdb-cell-custody", "rtdb-erasure"):
+        for root in ("rtdb-host", "rtdb-erasure"):
             with self.subTest(root=root):
                 links = production_features.closure(packages, root, root_features=())
                 self.assertIn((fold, "key-home"), links.requests)

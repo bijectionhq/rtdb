@@ -1,6 +1,6 @@
 //! The bytes that the digest of an audience hashes.
 //!
-//! Every list follows its count and every identity is told by `rtdb_domain::tenant::layout`, so two audiences never share a
+//! Every list follows its count and every identity is told by `crate::tenant::layout`, so two audiences never share a
 //! string: Lean `RTDB.Cell.AudienceBytes.audience_binds`. The Verus area `reply_inputs` supplies the hash model under `reply_inputs_model`.
 //!
 //! What a birth signs is that digest under a salt: [`under_salt`]. Lean `salted_binds` proves that whoever knows the salt
@@ -8,12 +8,12 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_domain::tenant::layout::{Identity, put_identity};
+use crate::tenant::layout::{Identity, put_identity};
 use rtdb_storage_encoding::{hash::Digest, hashing::Hashing};
 use rtdb_value::framing::Framing;
 
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
-use rtdb_domain::tenant::layout::identity_bytes;
+use crate::tenant::layout::identity_bytes;
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]
 use {rtdb_storage_encoding::hashing::sha256, rtdb_value::framing::{all, count_layout, each, each_push, joined_layout, many_layout, tagged_layout}};
 #[cfg(all(verus_keep_ghost, reply_inputs_model))]

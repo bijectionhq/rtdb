@@ -13,5 +13,4 @@ pub mod due_signing;
 #[cfg(feature = "keeper")]
 pub mod pools;
 pub mod pool_kek;
-pub mod read_only_reclaim;
 pub mod second_key_bucket;

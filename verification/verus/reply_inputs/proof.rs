@@ -33,7 +33,7 @@ mod plain_commitment;
 pub mod identity;
 mod tenant { pub use crate::identity as layout; }
 
-#[path = "../../../rust/crates/history/src/identity/audience/layout.rs"]
+#[path = "../../../rust/crates/domain/src/birth_terms/audience/layout.rs"]
 mod audience;
 
 #[path = "../../../rust/crates/trust/src/actor/layout.rs"]

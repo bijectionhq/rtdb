@@ -101,6 +101,7 @@ default-members = [
     "rust/crates/register-schema",
     "rust/crates/resolve",
     "rust/crates/restore-plan",
+    "rust/crates/run-plan",
     "rust/crates/s3",
     "rust/crates/scalar",
     "rust/crates/schema",
@@ -202,6 +203,7 @@ rtdb-keys-fs = { path = "rust/crates/keys-fs" }
 rtdb-dr-recovery = { path = "rust/crates/dr-recovery" }
 rtdb-recovery-proof = { path = "rust/crates/recovery-proof" }
 rtdb-restore-plan = { path = "rust/crates/restore-plan" }
+rtdb-run-plan = { path = "rust/crates/run-plan" }
 rtdb-unit-store = { path = "rust/crates/unit-store" }
 rtdb-reclaim-ledger = { path = "rust/crates/reclaim-ledger" }
 rtdb-lineage = { path = "rust/crates/lineage" }

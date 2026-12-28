@@ -6530,7 +6530,7 @@ mod covering_scan_tests {
         );
         let domain = SpaceId([0x44; 32]);
         let db_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&kms), db_uuid, domain);
-        let stored_keys = Arc::new(rtdb_token_issuer::token_keys::StoredTokenKeys::new(
+        let stored_keys = Arc::new(rtdb_writer::token_keys::StoredTokenKeys::new(
             Arc::clone(&store_backend),
             db_uuid.simple().to_string(),
             domain,

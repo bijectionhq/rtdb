@@ -176,7 +176,7 @@ mod wire;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/opening.rs"]
 mod opening;
 
-#[path = "../../../rust/crates/history/src/identity/statement.rs"]
+#[path = "../../../rust/crates/domain/src/birth_terms/statement.rs"]
 mod statement;
 #[path = "../../../rust/crates/history/src/identity/imported.rs"]
 mod imported;

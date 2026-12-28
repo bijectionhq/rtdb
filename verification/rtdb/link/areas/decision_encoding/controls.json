@@ -50,14 +50,14 @@
   },
   {
     "name": "ceilings_before_members",
-    "file": "rust/crates/history/src/identity/audience/layout.rs",
+    "file": "rust/crates/domain/src/birth_terms/audience/layout.rs",
     "find": "many_layout(identities) + many_layout(ceilings)",
     "replace": "many_layout(ceilings) + many_layout(identities)",
     "theorem": "link_restricted_layout"
   },
   {
     "name": "audience_before_salt",
-    "file": "rust/crates/history/src/identity/audience/layout.rs",
+    "file": "rust/crates/domain/src/birth_terms/audience/layout.rs",
     "find": "    salt + hidden\n",
     "replace": "    hidden + salt\n",
     "theorem": "link_salted_layout"

@@ -6,13 +6,11 @@ use crate::xtql_step;
 use edn_step::{CharDigits, Collection, Dispatch, Form, Literal, Unread};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
+use rtdb_budget::DEFAULT_PARSE_WORK;
 use rtdb_plan::SourceSpan;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Default maximum EDN parse work units, matching `rtdb_sql_syntax::budget::DEFAULT_MAX_WORK`.
-const DEFAULT_MAX_WORK: usize = 250_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Edn { pub span: SourceSpan, pub kind: EdnKind }
@@ -74,7 +72,7 @@ impl<'a> Reader<'a> {
     }
 
     fn charge_work(&mut self, units: usize) -> Result<()> {
-        self.work = edn_step::work_after(self.work, units, DEFAULT_MAX_WORK)
+        self.work = edn_step::work_after(self.work, units, DEFAULT_PARSE_WORK)
             .ok_or_else(|| self.failure("EDN form exceeds parse work budget"))?;
         Ok(())
     }
@@ -624,7 +622,7 @@ mod credit_tests {
     #[test]
     fn parse_work_budget_refuses_oversized_edn_inputs() {
         let mut huge = String::from("[");
-        for _ in 0..=DEFAULT_MAX_WORK {
+        for _ in 0..=DEFAULT_PARSE_WORK {
             huge.push_str("1 ");
         }
         huge.push(']');

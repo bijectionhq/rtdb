@@ -167,6 +167,7 @@ pub use row_codes::{is_of_a_row, of_a_row};
 #[cfg(feature = "eval")]
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup};
 pub use pg_catalog::format_relation_name;
+pub use types_step::MAX_SQL_DECIMAL_PRECISION;
 pub use types::{
     CastTarget, CastTimezone, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
     MALFORMED_XTQL_CAST, SqlInteger, boolean_type,

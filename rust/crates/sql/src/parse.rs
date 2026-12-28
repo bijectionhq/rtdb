@@ -494,7 +494,7 @@ pub fn parse_in<'input>(sql: &'input str, embedded: &dyn EmbeddedLanguage, memor
 /// Token and syntax-tree scratch is charged to a bounded child of `memory`, so a caller's budget admits the parse itself.
 pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<StatementSyntaxBatch<'input>> {
     let memory_owned = Arc::clone(memory);
-    let token_storage = std::mem::size_of::<Token>().saturating_mul(rtdb_sql_syntax::budget::DEFAULT_MAX_WORK);
+    let token_storage = std::mem::size_of::<Token>().saturating_mul(rtdb_budget::DEFAULT_PARSE_WORK);
     let syntax_memory = memory.scope_with_limit(parse_step::syntax_budget_limit(sql.len(), token_storage));
     let (tokens, trailing) = tokenize_without_trailing_semi(sql, &syntax_memory)?;
     let statements = match parse_step::empty_tokens_action(tokens.is_empty(), trailing.is_some()) {

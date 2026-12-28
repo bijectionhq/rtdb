@@ -227,7 +227,7 @@ fn a_stop_ends_a_pass_that_waits_for_an_ended_nodes_log_and_the_row_stays() {
         };
         let heads = NoHeads::that_answer(false);
         let logs = PoolCustody::connect(
-            scope, Arc::new(OnePool(Arc::clone(&heads))), records.clone(), Arc::clone(&clock), Arc::new(ParentRoots::cached()),
+            scope, Arc::new(OnePool(Arc::clone(&heads))), records.clone(), Arc::clone(&clock),
         ).await.unwrap();
         let settler = EndedNodes {
             logs: Arc::new(logs), records: records.clone(), membership, cell: Cell::new("cell"), pool: pool.clone(), node: own,

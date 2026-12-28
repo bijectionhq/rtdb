@@ -90,7 +90,7 @@ mod local;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/layout.rs"]
 mod layout;
 
-#[path = "../../../rust/crates/history/src/identity/statement.rs"]
+#[path = "../../../rust/crates/domain/src/birth_terms/statement.rs"]
 mod statement;
 #[path = "../../../rust/crates/history/src/identity/imported.rs"]
 mod imported;

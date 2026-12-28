@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/identity/audience.rs"
+        "rust/crates/domain/src/birth_terms/audience.rs"
       ],
       "require": {
         "an audience digest hashes every identity and every ceiling": "AdmittedDigest::new\\(layout::digest\\(DOMAIN,\\s+\\&match\\s+self\\s+\\{\\s+Self::Closed\\s+=>\\s+Admits::None,\\s+Self::Open\\s+=>\\s+Admits::Every,\\s+Self::Restricted\\s+\\{\\s+identities,\\s+ceilings\\s+\\}\\s+=>\\s+Admits::Only\\s+\\{\\s+identities:\\s+identities\\.selectors\\(\\)\\.map\\(PrincipalIdentity::identity\\)\\.collect\\(\\),\\s+ceilings:\\s+ceilings\\.entries\\(\\)\\.iter\\(\\)\\.map\\(\\|ceiling\\|\\s+Ceiling\\s+\\{\\s+identity:\\s+ceiling\\.identity\\.identity\\(\\),\\s+erase:\\s+ceiling\\.rights\\.erase,\\s+export:\\s+ceiling\\.rights\\.export,\\s+\\}\\)\\.collect\\(\\),\\s+\\},\\s+\\}\\)\\)",

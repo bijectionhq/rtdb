@@ -230,7 +230,7 @@ impl FamilyHead {
         if let Some(outcome) = self.outcome(header).await? {
             return Ok(outcome);
         }
-        tokio::try_join!(self.serving.prepare(header), self.recovery.prepare(header))?;
+        futures::try_join!(self.serving.prepare(header), self.recovery.prepare(header))?;
 
         let response = self.witness.compare_and_advance(&self.family, header.predecessor(), header.identity()).await;
         recovery::witness::after_advance(response, self.outcome(header).await?).map_err(|error| {
@@ -246,7 +246,7 @@ impl FamilyHead {
             return Ok(None);
         };
         let preparation = ResolvedPreparation { header, outcome };
-        let (serving, recovery) = tokio::join!(
+        let (serving, recovery) = futures::join!(
             self.serving.settle(&preparation),
             self.recovery.settle(&preparation),
         );

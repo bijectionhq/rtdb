@@ -43,7 +43,7 @@ use rtdb_domain::{
 };
 use rtdb_storage_encoding::{coord::{Cut, Lsn, TimedCut}, counter::follows};
 use rtdb_value::{error::Result, timestamp::Timestamp};
-use rtdb_history::lineage::{Audience, AudienceSeed, BirthStatement, BirthTerms};
+use rtdb_domain::birth_terms::{Audience, AudienceSeed, BirthStatement, BirthTerms};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;

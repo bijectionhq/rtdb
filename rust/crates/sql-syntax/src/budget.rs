@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{DEFAULT_PARSE_WORK, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_value::error::{Anomaly, Result};
 use crate::parser_step;
 
@@ -15,8 +15,6 @@ pub const DEFAULT_MAX_DEPTH: usize = 256;
 /// tall as the chain is long, and dropping, cloning or comparing a tree recurses once a level on whatever stack the
 /// caller has. A chain past the stack's end aborts the process.
 pub const MAX_HEIGHT: usize = 2048;
-/// Default maximum parser work units (absorbs the legacy `POSITION` work cap).
-pub const DEFAULT_MAX_WORK: usize = 250_000;
 
 /// Per-parse budget charging memory, recursion depth, and parse work units.
 pub struct ParseBudget {
@@ -39,7 +37,7 @@ impl ParseBudget {
             max_depth: DEFAULT_MAX_DEPTH,
             height: 0,
             work: 0,
-            max_work: DEFAULT_MAX_WORK,
+            max_work: DEFAULT_PARSE_WORK,
         }
     }
 

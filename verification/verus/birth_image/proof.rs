@@ -48,7 +48,7 @@ pub mod error {
     pub type Result<T> = std::result::Result<T, Anomaly>;
 }
 
-#[path = "../../../rust/crates/history/src/identity/statement.rs"]
+#[path = "../../../rust/crates/domain/src/birth_terms/statement.rs"]
 mod statement;
 #[path = "../../../rust/crates/history/src/identity/imported.rs"]
 mod imported;

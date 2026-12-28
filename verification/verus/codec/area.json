@@ -52,18 +52,18 @@
     "proof::birth::opening": "rust/crates/tx/src/replay/birth.rs",
     "proof::birth::Opening::root": "rust/crates/tx/src/replay/birth.rs",
     "proof::canonical::decodes_to": "rust/crates/value/src/canonical.rs",
-    "proof::statement::BirthStatement::new": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::BirthStatement::bytes": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AudienceDigest::new": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AudienceDigest::bytes": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AudienceSalt::new": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AudienceSalt::bytes": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AudienceSeed::new": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AudienceSeed::bytes": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AdmittedDigest::new": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AdmittedDigest::bytes": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AdmittedDigest::admits": "rust/crates/history/src/identity/statement.rs",
-    "proof::statement::AdmittedTerms::fork": "rust/crates/history/src/identity/statement.rs",
+    "proof::statement::BirthStatement::new": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::BirthStatement::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AudienceDigest::new": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AudienceDigest::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AudienceSalt::new": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AudienceSalt::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AudienceSeed::new": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AudienceSeed::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AdmittedDigest::new": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AdmittedDigest::bytes": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AdmittedDigest::admits": "rust/crates/domain/src/birth_terms/statement.rs",
+    "proof::statement::AdmittedTerms::fork": "rust/crates/domain/src/birth_terms/statement.rs",
     "proof::laws::fork_terms": "verification/verus/codec/laws.rs",
     "proof::read_back::sections_open": "verification/verus/codec/read_back.rs"
   },
@@ -719,14 +719,14 @@
       "defect": "A fork for its parent's audience is born under another statement.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "if inherited && !same { None }",
           "replace": "if false { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "fork",
           "category": "postcondition not satisfied"
         }
@@ -736,14 +736,14 @@
       "defect": "A fork for another audience is born though its caller sent no statement.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "None => if inherited {",
           "replace": "None => if true {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "fork",
           "category": "postcondition not satisfied"
         }
@@ -753,14 +753,14 @@
       "defect": "A fork is born with its parent's statement whatever its caller sent.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "Some(Self { statement: own, audience })",
           "replace": "Some(Self { statement: self.statement, audience })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "fork",
           "category": "postcondition not satisfied"
         }
@@ -770,14 +770,14 @@
       "defect": "A fork's birth signs its parent's audience though its caller sent the digest of another.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "            Some(own) => own,\n",
           "replace": "            Some(_) => self.audience,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "fork",
           "category": "postcondition not satisfied"
         }
@@ -787,14 +787,14 @@
       "defect": "Attach binds an audience that the birth did not sign.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "let same = bound.0 == self.0;",
           "replace": "let same = true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "admits",
           "category": "assertion failed"
         }
@@ -804,14 +804,14 @@
       "defect": "An unset field passes for a birth statement.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "let unset = bytes == empty;",
           "replace": "let unset = false;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -821,14 +821,14 @@
       "defect": "A birth statement reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -838,14 +838,14 @@
       "defect": "An audience digest is made zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
           "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -855,14 +855,14 @@
       "defect": "An audience digest reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -872,14 +872,14 @@
       "defect": "A salt is made zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
           "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -889,14 +889,14 @@
       "defect": "A salt reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -906,14 +906,14 @@
       "defect": "A seed is made zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
           "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -923,14 +923,14 @@
       "defect": "A seed reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -940,14 +940,14 @@
       "defect": "An admitted digest is made zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }",
           "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { let _ = bytes; Self([0; 32]) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -957,14 +957,14 @@
       "defect": "An admitted digest reads as zero.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/identity/statement.rs",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }

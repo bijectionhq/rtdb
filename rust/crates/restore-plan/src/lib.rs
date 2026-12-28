@@ -1,6 +1,6 @@
 //! What a restore of a database in place decides, and in which order it acts, without the calls (SPEC §5.9).
 //!
-//! Each `*_run` module is a plan ([`rtdb_effects::plan`]): it asks for one act, takes the answer and says what comes next. The
+//! Each `*_run` module is a plan ([`rtdb_run_plan`]): it asks for one act, takes the answer and says what comes next. The
 //! writer that holds the seat carries the acts out, and it alone reaches the log, the registers and the store. Each `*_step`
 //! module is one decision over facts that the writer read.
 #![allow(unexpected_cfgs)]

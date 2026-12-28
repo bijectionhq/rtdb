@@ -33,6 +33,8 @@ mod batch;
 mod query_bind_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sql_step;
+// The proof of `sql_step` mounts it alone, so it writes the bound out. It is the bound of `rtdb-lang`.
+const _: () = assert!(sql_step::MAX_SQL_DECIMAL_PRECISION == rtdb_lang::MAX_SQL_DECIMAL_PRECISION as u64);
 pub mod errors;
 
 pub use parse::{

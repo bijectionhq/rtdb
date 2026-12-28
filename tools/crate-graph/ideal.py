@@ -18,7 +18,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc bounds budget buggify codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
+    'Foundation': 'arrow-ipc bounds budget buggify codec-derive columnar crypto domain effects format format-keys frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema run-plan scalar schema schema-vocab seal series sql-ident sql-syntax storage-encoding text text-epochs typed-plan value wire-build',
     'Data models and wire contracts': 'changes client-api pg-codec read submit tx-contract wire',
     'Transport and security': 'auth identity identity-records net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
@@ -119,7 +119,7 @@ USES = {
     'read-tiers': 'blob identity identity-records net',  # The peer cache serves over the member channels of the cell.
     'unit-store': 'blob dr-recovery keys lineage read-tiers reclaim scratch store',
     'record-payload': 'blob keys',
-    'token-issuer': 'blob keys store unit-store',
+    'token-issuer': 'blob keys',
     'lineage': '',
     'served': 'log',
     'reclaim-ledger': 'blob keys log reclaim store unit-store',
@@ -194,7 +194,7 @@ FORBIDDEN = {
     ('rtdb-plan', 'rtdb-submit'): 'The query planner owns relational plans, not write submissions.',
     ('rtdb-cell-bridge', 'rtdb-writer'): 'The bridge answers writer ports from tx-contract without linking the write pipeline.',
     ('rtdb-gc', 'rtdb-fold-persisted'): 'Collection coverage receives the newest readable root from erasure without linking the persisted fold.',
-    ('rtdb-cell-custody', 'rtdb-erasure'): 'Custody reads successors through fold-persisted without linking the erasure executor.',
+    ('rtdb-cell-custody', 'rtdb-erasure'): 'The host reads successors for a pool without linking the erasure executor into custody.',
     ('rtdb-dr-export', 'rtdb-tx'): 'Exports read durable history through fold-persisted replay ports without linking the transaction or query engine.',
     ('rtdb-writer-retention', 'rtdb-tx'): 'Parked floor projection opens cold roots through fold-persisted without linking the transaction or query engine.',
     ('rtdb-record-payload', 'rtdb-unit-store'): 'A payload record names its unit through the key crate without linking the reader of stored units.',
@@ -210,6 +210,16 @@ FORBIDDEN = {
     ('rtdb-plan', 'rtdb-schema'): 'The planner takes table names from the domain, not from the schema.',
     ('rtdb-erasure', 'rtdb-schema'): 'The erasure executor takes table names from the domain, not from the schema.',
     ('rtdb-guidance', 'rtdb-effects'): 'Test guidance owns its replay and does not reach the effects that it steers.',
+    ('rtdb-token-issuer', 'rtdb-unit-store'): 'A token issuer seals tokens under the keys that it is given; the writer stores them.',
+    ('rtdb-token-issuer', 'rtdb-store'): 'A token issuer seals tokens under the keys that it is given; the writer stores them.',
+    ('rtdb-effects', 'rtdb-domain'): 'The effect ports own how long a holder has held something without linking the rules that judge it.',
+    ('rtdb-cell-custody', 'rtdb-fold-persisted'): 'The host builds what reads persisted history; custody keeps the logs and keys of a pool.',
+    ('rtdb-cell-custody', 'rtdb-catalog'): 'The host builds what reads persisted history; custody keeps the logs and keys of a pool.',
+    ('rtdb-cell-custody', 'rtdb-erase-ledger'): 'The host builds what reads persisted history; custody keeps the logs and keys of a pool.',
+    ('rtdb-cell-custody', 'rtdb-unit-store'): 'The host builds what reads stored units; custody keeps the logs and keys of a pool.',
+    ('rtdb-cell-bridge', 'rtdb-unit-store'): 'The cell resolves the founder of a fork family; the bridge reads registers alone.',
+    ('rtdb-restore-plan', 'rtdb-effects'): 'A restore plan states its order over run-plan without linking the runtime port.',
+    ('rtdb-dr-recovery', 'rtdb-history'): 'A certified image takes the terms of a birth from the domain without linking history.',
     ('rtdb-cell-custody', 'rtdb-cell'): 'Custody implements pool contracts without depending on the lifecycle executor.',
     ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
     ('rtdb-flush-cut', 'rtdb-writer'): 'A frozen table cut writes files without reaching a live writer.',

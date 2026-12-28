@@ -11,15 +11,11 @@ pub mod birth_image;
 mod imported;
 pub mod restore;
 mod restore_fields;
-mod audience;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod statement;
-mod statement_text;
 
 pub use birth::{Birth, ForkOrigin, ForkPoint, ForkedBirth, LinePlace, LossStart};
 pub use imported::Imported;
-pub use audience::Audience;
-pub use statement::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};
+use rtdb_domain::birth_terms as statement;
+pub use rtdb_domain::birth_terms::{AdmittedDigest, AdmittedTerms, Audience, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};
 pub use restore::{RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
 use rtdb_storage_encoding::schema::{Schema, SchemaId};

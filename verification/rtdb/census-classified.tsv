@@ -3922,8 +3922,6 @@ rust/crates/catalog/src/unit_set.rs	of	shell	sorts and deduplicates the fingerpr
 rust/crates/catalog/src/unit_set.rs	of_units	shell	takes the fingerprint of each unit
 rust/crates/catalog/src/unit_set.rs	put_unit_set	shell	writes and names the encoded set only when needs_sidecar requires an object
 rust/crates/catalog/src/unit_set.rs	read_unit_set	shell	charges and reads the object, and answers none for one that is missing or damaged
-rust/crates/cell-bridge/src/family_founder.rs	member_founder	shell	reads the member's lineage through birth_records::lineage_of and wraps the returned founder ID in Db, preserving lookup errors
-rust/crates/cell-bridge/src/family_founder.rs	member_founder_authority	shell	passes the founder resolved by member_founder to ControlRecords::founder_authority in the supplied cell
 rust/crates/cell-bridge/src/standing_admission.rs	require_reader_scope	shell	checks quarantine and resumption before passing the epochs to WriterAdmission::require_scope
 rust/crates/cell-bridge/src/standing_admission.rs	writer_admission	shell	projects the closing scope, fence and retired epoch from Standing into WriterAdmission
 rust/crates/cell-bridge/src/writer_ports.rs	read	shell	reads the restore time fence or projects the attempt lease from the named record's dedicated ordering
@@ -3933,17 +3931,6 @@ rust/crates/cell-custody/src/due_signing.rs	stage	shell	passes the version to th
 rust/crates/cell-custody/src/pool_kek/key_home.rs	answer	shell	Forwards newest and rotate requests to PoolKeyGenerations and maps each reply to the corresponding PoolKekAnswer.
 rust/crates/cell-custody/src/pool_kek/key_home.rs	newest	shell	passes the pool to the newest of the custody of the keys
 rust/crates/cell-custody/src/pool_kek/key_home.rs	rotate	shell	passes the pool and the expected generation to the rotation of the custody of the keys
-rust/crates/cell-custody/src/read_only_reclaim.rs	admit_pending	shell	a read follower refuses it
-rust/crates/cell-custody/src/read_only_reclaim.rs	collect	shell	a read follower refuses it
-rust/crates/cell-custody/src/read_only_reclaim.rs	default	shell	passes on to new
-rust/crates/cell-custody/src/read_only_reclaim.rs	dispose_ended	shell	a read follower refuses it
-rust/crates/cell-custody/src/read_only_reclaim.rs	erase_retirement_windows	shell	a read follower has none
-rust/crates/cell-custody/src/read_only_reclaim.rs	erasure_behind	shell	a read follower has the default
-rust/crates/cell-custody/src/read_only_reclaim.rs	new	shell	takes the reach that retires nothing
-rust/crates/cell-custody/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses it
-rust/crates/cell-custody/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension
-rust/crates/cell-custody/src/read_only_reclaim.rs	run_erasures	shell	a read follower refuses it
-rust/crates/cell-custody/src/read_only_reclaim.rs	successors_through	shell	passes the call to the reach
 rust/crates/cell-custody/src/second_key_bucket.rs	answers	shell	maps register errors to the comparison outcome used by the bucket rule
 rust/crates/cell-custody/src/second_key_bucket.rs	get	shell	forwards the object read and observes its reply
 rust/crates/cell-custody/src/second_key_bucket.rs	list	shell	forwards the prefix listing and observes its reply
@@ -5485,6 +5472,8 @@ rust/crates/cell/src/disposal.rs	selected_drop	shell	reads the selected envelope
 rust/crates/cell/src/disposal.rs	selected_terminal	shell	Asks terminal_predecessor for the evidence version only when feed_end reports a terminal decision.
 rust/crates/cell/src/disposal.rs	selected_version	shell	Projects the ordered revision and full record equality for disposal_step::selected_revision.
 rust/crates/cell/src/disposal.rs	unwritten_fork	shell	reads the birth of the child; disposal_step::unwritten_fork decides, and only then the same child register is read for a root of its own, with either read error propagated
+rust/crates/cell/src/family_founder.rs	member_founder	shell	reads the member's lineage through birth_records::lineage_of and wraps the returned founder ID in Db, preserving lookup errors
+rust/crates/cell/src/family_founder.rs	member_founder_authority	shell	passes the founder resolved by member_founder to ControlRecords::founder_authority in the supplied cell
 rust/crates/cell/src/floor_evidence.rs	born_floor	shell	names a birth as a fork or a genesis by its own is_forked
 rust/crates/cell/src/floor_evidence.rs	created_floor	shell	Answers Genesis for is_empty_image or a birth that is_created, and hands on to followed_floor.
 rust/crates/cell/src/floor_evidence.rs	exact_floor_frame	shell	passes the observed head, optional archive and requested version to floor_frame and maps absence to SEAL_UNAVAILABLE
@@ -9901,6 +9890,12 @@ rust/crates/deploy/src/secret.rs	get	shell	one lookup
 rust/crates/deploy/src/secret.rs	resolve	shell	hands each form of reference to its own reader
 rust/crates/deploy/src/secret.rs	variable	shell	refuses a blank name and looks up the original spelling in the supplied environment
 rust/crates/deploy/src/secret.rs	visit	shell	resolves one secret reference before replacing its YAML field
+rust/crates/domain/src/birth_terms/audience.rs	admits	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
+rust/crates/domain/src/birth_terms/audience.rs	admitting	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
+rust/crates/domain/src/birth_terms/audience.rs	digest	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
+rust/crates/domain/src/birth_terms/audience.rs	over	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
+rust/crates/domain/src/birth_terms/statement_text.rs	from_slice	shell	Converts the slice to a 32-byte array and passes it to BirthStatement::new for the nonzero check.
+rust/crates/domain/src/birth_terms/statement_text.rs	try_from	shell	Maps failures from fixed::decode_bytes and BirthStatement::new to the same statement wording.
 rust/crates/domain/src/cell.rs	of	shell	one-placer checks that the place and the same iid reach both prefix checking and cell routing
 rust/crates/domain/src/cell.rs	of_row	shell	Returns Home for the home placement class and otherwise maps the optional RowIids::of result to its cell.
 rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
@@ -9922,7 +9917,6 @@ rust/crates/domain/src/lapse.rs	answering	shell	the verified deadline module dec
 rust/crates/domain/src/lapse.rs	arm	shell	the verified deadline module decides
 rust/crates/domain/src/lapse.rs	deadline_with_rate_margin	shell	deadline::with_rate_margin decides; passes the parts of the duration
 rust/crates/domain/src/lapse.rs	expired_deadline	shell	deadline::expired_deadline decides; passes the parts of the retention
-rust/crates/domain/src/lapse.rs	held_for	shell	clock_step::held_span decides; reads the counts and a missing span is the longest duration
 rust/crates/domain/src/lapse.rs	holder_lease_holds	shell	clock_step::holder_terms rounds and deadline::holder_stands decides
 rust/crates/domain/src/lapse.rs	micros_up	shell	clock_step::or_most and the verified checked_micros_up decide
 rust/crates/domain/src/lapse.rs	parts	shell	reads the two parts of a duration
@@ -10351,6 +10345,7 @@ rust/crates/effects/src/certificate.rs	certificate_cutoff	shell	host-effects che
 rust/crates/effects/src/core_dumps.rs	disable	shell	sets the Unix core limit and Linux dumpable flag to zero and propagates syscall errors
 rust/crates/effects/src/cpu.rs	thread_cpu	shell	forwards the CPU meter read through a reference or Arc
 rust/crates/effects/src/deterministic.rs	active_at	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/effects/src/lib.rs	held_for	shell	clock_step::held_span decides; reads the counts and a missing span is the longest duration
 rust/crates/guidance/src/replay.rs	bisect_rounds	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/guidance/src/replay.rs	bisect_width	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/effects/src/deterministic.rs	block_on	shell	runs the future on this runtime with its seeded entropy installed for the thread
@@ -19559,10 +19554,6 @@ rust/crates/history/src/identity/mod.rs	try_decode	shell	Reads one materialized 
 rust/crates/history/src/identity/mod.rs	unfit_import	shell	Supplies the missing import root or predecessor wording to invalid.
 rust/crates/history/src/identity/mod.rs	unread_birth	shell	Formats the field decoder error for invalid.
 rust/crates/history/src/identity/mod.rs	unset_statement	shell	Supplies the missing or zero statement wording to invalid.
-rust/crates/history/src/identity/audience.rs	admits	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
-rust/crates/history/src/identity/audience.rs	admitting	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
-rust/crates/history/src/identity/audience.rs	digest	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
-rust/crates/history/src/identity/audience.rs	over	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
 rust/crates/history/src/identity/restore.rs	both_stated	shell	Words the refusal of the field that both finds absent.
 rust/crates/history/src/identity/restore.rs	check_marker_time	shell	Maps restore_step::marker_time to success or the typed invalid restore refusal.
 rust/crates/history/src/identity/restore.rs	check_scope	shell	Maps restore_step::advances_scope to success or malformed_scope.
@@ -19577,8 +19568,17 @@ rust/crates/history/src/identity/restore.rs	exact_bytes	shell	Converts bytes to 
 rust/crates/history/src/identity/restore.rs	malformed_scope	shell	Supplies the fixed wording for a malformed scope to invalid.
 rust/crates/history/src/identity/restore.rs	try_decode	shell	Reads the restore record with proto::Restored and maps framing failures to invalid before converting the fields.
 rust/crates/history/src/identity/restore.rs	try_from	shell	Takes the stored fields in order, each pair through both_stated, and refuses an absent one by name.
-rust/crates/history/src/identity/statement_text.rs	from_slice	shell	Converts the slice to a 32-byte array and passes it to BirthStatement::new for the nonzero check.
-rust/crates/history/src/identity/statement_text.rs	try_from	shell	Maps failures from fixed::decode_bytes and BirthStatement::new to the same statement wording.
+rust/crates/host/src/read_only_reclaim.rs	admit_pending	shell	a read follower refuses it
+rust/crates/host/src/read_only_reclaim.rs	collect	shell	a read follower refuses it
+rust/crates/host/src/read_only_reclaim.rs	default	shell	passes on to new
+rust/crates/host/src/read_only_reclaim.rs	dispose_ended	shell	a read follower refuses it
+rust/crates/host/src/read_only_reclaim.rs	erase_retirement_windows	shell	a read follower has none
+rust/crates/host/src/read_only_reclaim.rs	erasure_behind	shell	a read follower has the default
+rust/crates/host/src/read_only_reclaim.rs	new	shell	takes the reach that retires nothing
+rust/crates/host/src/read_only_reclaim.rs	owe_root	shell	a read follower refuses it
+rust/crates/host/src/read_only_reclaim.rs	page_kept_suspension	shell	a read follower holds no suspension
+rust/crates/host/src/read_only_reclaim.rs	run_erasures	shell	a read follower refuses it
+rust/crates/host/src/read_only_reclaim.rs	successors_through	shell	passes the call to the reach
 rust/crates/storage-encoding/src/merkle.rs	collect	shell	Writes the side chosen by opening::subtree or visits the children in split order.
 rust/crates/storage-encoding/src/merkle.rs	default	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
 rust/crates/storage-encoding/src/merkle.rs	empty	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
@@ -31001,14 +31001,6 @@ rust/crates/token-issuer/src/lib.rs	unwrap_material	shell	compares the space of 
 rust/crates/token-issuer/src/lib.rs	verify	shell	reads the result of a claim; an unknown one is refused
 rust/crates/token-issuer/src/lib.rs	verify_claims_in	shell	opens each distinct claim once under the scope
 rust/crates/token-issuer/src/lib.rs	wrapped	shell	certified: wrapped_fits decides; wraps a new key
-rust/crates/token-issuer/src/token_keys.rs	current	shell	Reads the numbers that step::next_number gives and hands each answer to step::walked.
-rust/crates/token-issuer/src/token_keys.rs	decode	shell	Decodes a stored key and refuses one that names another generation than the number asked for.
-rust/crates/token-issuer/src/token_keys.rs	get	shell	Answers from the cache, or reads, decodes and caches a stored key; an absent key is never cached.
-rust/crates/token-issuer/src/token_keys.rs	install	shell	Reads, creates, wraps and writes in order; step::start and step::settled say what follows from each read.
-rust/crates/token-issuer/src/token_keys.rs	invalid_metadata	shell	Forms the one anomaly for metadata of another domain or generation.
-rust/crates/token-issuer/src/token_keys.rs	path	shell	takes the key of the write
-rust/crates/token-issuer/src/token_keys.rs	unavailable	shell	Forms the one anomaly for an authority without a key.
-rust/crates/token-issuer/src/token_keys.rs	write	shell	Names the object of a token key by its database and number.
 rust/crates/trust/src/access.rs	try_from	shell	base64-decodes SPKI bytes and delegates to PublicKey::from_spki
 rust/crates/trust/src/acl.rs	admits	shell	Projects explicit pool membership or an unrestricted ceiling for pool_allowed.
 rust/crates/trust/src/acl.rs	decision_visibility	shell	Projects the read scope and RightSet::contains(Write) into DecisionScope.
@@ -39066,6 +39058,14 @@ rust/crates/writer/src/speculation/conflict_window.rs	next_generation	shell	inst
 rust/crates/writer/src/speculation/conflict_window.rs	record_written	shell	updates the byte tally and footprint index while removing oldest entries as directed by evict
 rust/crates/writer/src/speculation/conflict_window.rs	retained_interval	shell	unzips the footprints and writes from the same retained_range iterator
 rust/crates/writer/src/speculation/conflict_window.rs	retained_range	shell	locates the deque end and folds its requested suffix through KeptRun, with required_count, suffix_start and finish deciding admission
+rust/crates/writer/src/token_keys.rs	current	shell	Reads the numbers that step::next_number gives and hands each answer to step::walked.
+rust/crates/writer/src/token_keys.rs	decode	shell	Decodes a stored key and refuses one that names another generation than the number asked for.
+rust/crates/writer/src/token_keys.rs	get	shell	Answers from the cache, or reads, decodes and caches a stored key; an absent key is never cached.
+rust/crates/writer/src/token_keys.rs	install	shell	Reads, creates, wraps and writes in order; step::start and step::settled say what follows from each read.
+rust/crates/writer/src/token_keys.rs	invalid_metadata	shell	Forms the one anomaly for metadata of another domain or generation.
+rust/crates/writer/src/token_keys.rs	path	shell	takes the key of the write
+rust/crates/writer/src/token_keys.rs	unavailable	shell	Forms the one anomaly for an authority without a key.
+rust/crates/writer/src/token_keys.rs	write	shell	Names the object of a token key by its database and number.
 rust/crates/xtql/src/ast.rs	anonymous_function	shell	names the parameters that anonymous_parameters counted
 rust/crates/xtql/src/ast.rs	anonymous_index	shell	reads the number of a placeholder; slot decides
 rust/crates/xtql/src/ast.rs	anonymous_parameters	shell	walks the form; needed decides how many parameters it takes

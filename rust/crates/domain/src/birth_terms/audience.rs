@@ -2,7 +2,7 @@
 //!
 //! No reply lists a database's members. Whoever opens one knows whom it should admit, computes the digest of that, puts it
 //! under the salt that the reply tells, and compares the result with the one the verified birth signed
-//! ([`super::BirthTerms::admits`]). RTDB computes the digest from the access it stores. Only a fork states one, because its
+//! ([`BirthTerms::admits`]). RTDB computes the digest from the access it stores. Only a fork states one, because its
 //! birth is signed before Attach binds the audience, and Attach refuses an audience with another digest.
 //!
 //! A member is often no more than an issuer and a subject, so a digest without a salt would confirm a guess. The signed birth
@@ -16,11 +16,11 @@
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod layout;
 
-use rtdb_domain::tenant::{KeyGrants, PrincipalIdentity, DatabaseAudience};
+use crate::tenant::{KeyGrants, PrincipalIdentity, DatabaseAudience};
 use rtdb_storage_encoding::coord::DatabaseId;
 
 use layout::{Admits, Ceiling};
-use super::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};
+use super::statement::{AdmittedDigest, AdmittedTerms, AudienceDigest, AudienceSalt, AudienceSeed, BirthStatement, BirthTerms};
 
 const DOMAIN: &[u8] = b"rtdb-birth-audience-v1\0";
 const SALTED: &[u8] = b"rtdb-birth-audience-salted-v1\0";
@@ -101,8 +101,8 @@ impl BirthStatement {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_domain::names::CellName;
-    use rtdb_domain::tenant::{AccountIncarnation, KeyGrant, ExtendedRights};
+    use crate::names::CellName;
+    use crate::tenant::{AccountIncarnation, KeyGrant, ExtendedRights};
     use sha2::{Digest as _, Sha256};
 
     use super::*;

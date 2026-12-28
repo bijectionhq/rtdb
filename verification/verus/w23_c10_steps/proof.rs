@@ -23,7 +23,7 @@ mod entity_history_step;
 mod rank_step;
 #[path = "../../../rust/crates/read/src/query/spatial_join/spatial_join_step.rs"]
 mod spatial_join_step;
-#[path = "../../../rust/crates/token-issuer/src/token_keys_step.rs"]
+#[path = "../../../rust/crates/writer/src/token_keys_step.rs"]
 mod token_keys_step;
 
 mod laws;

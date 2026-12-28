@@ -126,8 +126,13 @@ pub(crate) async fn connect_pool(
     if !step::owns_domain(scope.pool.domain.as_str(), domain.as_str()) {
         return Err(rtdb_log::StorageRefusal::Unauthorized.anomaly());
     }
+    PoolCustody::connect(scope, directory, records, Arc::clone(effects.monotonic())).await.map(Arc::new)
+}
+
+/// The logs of the pools of a process, with the one resolver of parent roots that all its openers share.
+pub(crate) fn lifecycle_logs(custody: &Arc<PoolCustody>) -> rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots> {
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
-    PoolCustody::connect(scope, directory, records, Arc::clone(effects.monotonic()), roots).await.map(Arc::new)
+    rtdb_cell_registers::pool_logs::LifecycleLogs { pools: custody.clone(), parent_roots: Some(roots) }
 }
 
 pub(crate) fn root_resolver(logs: &rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>) -> Result<Arc<rtdb_fold_persisted::durable_roots::ParentRoots>> {
@@ -253,7 +258,7 @@ pub(crate) fn worker_jobs(
 
 /// The opener of the storage domain over `media` for a read follower, which reads the domain's databases and never
 /// writes, collects or disposes of them: it takes `Keys::Shared` and no provider retirement handle, as a worker does,
-/// and its reclaim follows successors and refuses to collect ([`rtdb_cell_custody::read_only_reclaim::ReadOnlyReclaim`]). With `cache`, the
+/// and its reclaim follows successors and refuses to collect ([`crate::read_only_reclaim::ReadOnlyReclaim`]). With `cache`, the
 /// follower's disk cache, its immutable objects are read from that cache before storage.
 pub(crate) fn follower_opener(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
@@ -281,13 +286,13 @@ pub(crate) fn follower_opener(
         settings: opened.settings,
         parent_roots,
         incidents,
-        reclaim: Arc::new(rtdb_cell_custody::read_only_reclaim::ReadOnlyReclaim::new()),
+        reclaim: Arc::new(crate::read_only_reclaim::ReadOnlyReclaim::new()),
         ports,
     })
 }
 
 /// Read-only storage opener for a disaggregated stateless analytical reader node: drops any retirement handles,
-/// uses [`rtdb_cell_custody::read_only_reclaim::ReadOnlyReclaim`], mounts the `rtdb-read-tiers` [`DiskCache`], and isolates
+/// uses [`crate::read_only_reclaim::ReadOnlyReclaim`], mounts the `rtdb-read-tiers` [`DiskCache`], and isolates
 /// reads under `analytical_memory` with no writer tenure or compaction/reclaim loops.
 #[expect(clippy::too_many_arguments, reason = "the domain's media, caches and pool seat are each the caller's")]
 pub(crate) fn analytical_reader_opener(
@@ -315,7 +320,7 @@ pub(crate) fn analytical_reader_opener(
         settings: opened.settings,
         parent_roots,
         incidents,
-        reclaim: Arc::new(rtdb_cell_custody::read_only_reclaim::ReadOnlyReclaim::new()),
+        reclaim: Arc::new(crate::read_only_reclaim::ReadOnlyReclaim::new()),
         ports,
     })
 }
@@ -833,7 +838,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let claims = open_claims(&logs, readers.as_ref(), &identity).await?;
     let served_watch = claims.as_ref().map(|own| own.watch.clone());
     let keeper_probe = claims.as_ref().map(|own| own.probe.clone());
-    let lifecycle_logs = logs.lifecycle_logs();
+    let lifecycle_logs = lifecycle_logs(&logs);
     let own_log = lifecycle_logs.pools.of(&pool).await?;
     // A node may write only its own pool's queue, so it asks the others for theirs.
     let other_pools = PeerPoolDues::new(

@@ -4141,19 +4141,12 @@ name = "rtdb-cell-bridge"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "rtdb-blob",
  "rtdb-cell-bridge",
  "rtdb-cell-registers",
  "rtdb-domain",
- "rtdb-effects",
- "rtdb-history",
- "rtdb-identity",
- "rtdb-identity-records",
- "rtdb-recovery-proof",
  "rtdb-register-schema",
  "rtdb-storage-encoding",
  "rtdb-tx-contract",
- "rtdb-unit-store",
  "rtdb-value",
  "uuid",
 ]
@@ -4170,15 +4163,12 @@ dependencies = [
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
- "rtdb-catalog",
  "rtdb-cell-custody",
  "rtdb-cell-membership",
  "rtdb-cell-registers",
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
- "rtdb-erase-ledger",
- "rtdb-fold-persisted",
  "rtdb-identity-records",
  "rtdb-keys",
  "rtdb-log",
@@ -4187,7 +4177,6 @@ dependencies = [
  "rtdb-register-schema",
  "rtdb-served",
  "rtdb-storage-encoding",
- "rtdb-unit-store",
  "rtdb-value",
  "tokio",
  "tokio-util",
@@ -4655,7 +4644,6 @@ dependencies = [
  "rtdb-domain",
  "rtdb-dr-recovery",
  "rtdb-effects",
- "rtdb-history",
  "rtdb-keys",
  "rtdb-recovery-proof",
  "rtdb-seal",
@@ -4677,8 +4665,8 @@ dependencies = [
  "futures-util",
  "libc",
  "rtdb-buggify",
- "rtdb-domain",
  "rtdb-guidance",
+ "rtdb-run-plan",
  "rtdb-value",
  "tokio",
 ]
@@ -6373,8 +6361,12 @@ dependencies = [
 name = "rtdb-restore-plan"
 version = "0.1.0"
 dependencies = [
- "rtdb-effects",
+ "rtdb-run-plan",
 ]
+
+[[package]]
+name = "rtdb-run-plan"
+version = "0.1.0"
 
 [[package]]
 name = "rtdb-s3"
@@ -6853,8 +6845,6 @@ dependencies = [
  "rtdb-keys",
  "rtdb-read-token",
  "rtdb-storage-encoding",
- "rtdb-store",
- "rtdb-unit-store",
  "rtdb-value",
  "serde",
  "serde_json",

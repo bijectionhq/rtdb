@@ -554,7 +554,7 @@ fn claim_lease_exhausted(
 mod tests {
     use super::*;
     use rtdb_domain::lapse::ClockBounds;
-    use rtdb_domain::lapse::held_for;
+    use rtdb_effects::held_for;
 
     use rtdb_effects::deterministic::SuspendClock;
 

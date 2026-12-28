@@ -18,7 +18,7 @@
 //!   [`before_reserve`]).
 //!
 //! The two do not convert into each other and have no order between them, and a bare [`Timestamp`] is neither. A
-//! [`Duration`] is a span of one host's own clock ([`held_for`]) and is judged against no deadline here.
+//! [`Duration`] is a span of one host's own clock (`rtdb_effects::HeldSince`) and is judged against no deadline here.
 
 #![allow(unexpected_cfgs)]
 
@@ -39,10 +39,9 @@ mod stamp;
 pub use clock_bounds::{ClockBounds, DurableTimeFact, MAX_CLOCK_RATE_PPM, RawSignedLower, SafeLowerBound};
 pub use stamp::{Stamp, stamp};
 
-use rtdb_value::timestamp::Timestamp;
+use rtdb_value::{time::DEFAULT_MAX_BEHIND_US, timestamp::Timestamp};
 
 pub const DEFAULT_MAX_AHEAD_US: u64 = 1_500_000;
-pub const DEFAULT_MAX_BEHIND_US: u64 = 500_000;
 pub const DEFAULT_MAX_RATE_PPM: u32 = 500;
 
 impl ClockBounds {
@@ -117,16 +116,6 @@ pub fn holder_lease_holds(elapsed: Duration, lease: Duration, skew_budget: Durat
         deadline::checked_micros_up(parts(elapsed)), parts(lease), deadline::checked_micros_up(parts(skew_budget)),
     );
     deadline::holder_stands(elapsed, lease, skew_budget, max_rate_ppm)
-}
-
-/// How long a holder has held something since it read its two clocks: the larger of the scheduling `ticks` since then,
-/// which stop during a host suspend, and the time between the suspend counts `counted_from` and `counted`.
-/// A missing or reversed count bounds nothing, so
-/// the holder has held it for the longest time there is.
-pub fn held_for(ticks: Duration, counted_from: Option<Duration>, counted: Option<Duration>) -> Duration {
-    let count = |counted: Option<Duration>| clock_step::count_nanoseconds(counted.map(parts));
-    clock_step::held_span(clock_step::nanoseconds(parts(ticks)), count(counted_from), count(counted))
-        .map_or(Duration::MAX, Duration::from_nanos)
 }
 
 /// Progress-side check (strictly separated from safety): whether a pre-expiry renewal warning window `notice` (rounded
@@ -286,16 +275,6 @@ mod tests {
         assert!(!holder_lease_holds(Duration::from_secs(30), lease, skew, DEFAULT_MAX_RATE_PPM));
         assert!(!holder_lease_holds(Duration::ZERO, lease, lease, DEFAULT_MAX_RATE_PPM));
         assert!(!holder_lease_holds(Duration::ZERO, lease, Duration::ZERO, 500_000));
-    }
-
-    #[test]
-    fn a_suspend_counts_against_a_holder_whose_ticks_stopped() {
-        let second = Duration::from_secs(1);
-        assert_eq!(held_for(second, Some(second), Some(60 * second)), 59 * second);
-        assert_eq!(held_for(3 * second, Some(second), Some(2 * second)), 3 * second);
-        assert_eq!(held_for(second, None, Some(60 * second)), Duration::MAX);
-        assert_eq!(held_for(second, Some(2 * second), Some(second)), Duration::MAX, "a reversed count bounds nothing");
-        assert_eq!(held_for(second, Some(second), None), Duration::MAX, "a lost count bounds nothing");
     }
 
     #[test]

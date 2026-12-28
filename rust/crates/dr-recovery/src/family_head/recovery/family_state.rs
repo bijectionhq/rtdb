@@ -646,7 +646,7 @@ impl FamilyHeads {
     }
 
     async fn stage(&self, family: &FamilyAddress, state: &FamilyState) -> Result<[u8; 32]> {
-        let (serving, recovery) = tokio::try_join!(self.serving.stage(family, state), self.recovery.stage(family, state))?;
+        let (serving, recovery) = futures::try_join!(self.serving.stage(family, state), self.recovery.stage(family, state))?;
         if serving != recovery {
             return Err(fault("The two regions staged different family states"));
         }

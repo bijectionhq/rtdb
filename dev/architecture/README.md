@@ -112,7 +112,7 @@ A whole-table guard outside a writer epoch checks Write and unrestricted Read be
 
 ## 1. Foundation
 
-**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-journal`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
+**Crates.** `rtdb-arrow-ipc`, `rtdb-bounds`, `rtdb-budget`, `rtdb-buggify`, `rtdb-codec-derive`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-domain`, `rtdb-effects`, `rtdb-format`, `rtdb-format-keys`, `rtdb-frame-evidence`, `rtdb-geometry`, `rtdb-guidance`, `rtdb-history`, `rtdb-index`, `rtdb-index-witness`, `rtdb-ipc`, `rtdb-journal`, `rtdb-observe`, `rtdb-read-token`, `rtdb-recovery-proof`, `rtdb-register-schema`, `rtdb-run-plan`, `rtdb-scalar`, `rtdb-schema`, `rtdb-schema-vocab`, `rtdb-seal`, `rtdb-series`, `rtdb-sql-ident`, `rtdb-sql-syntax`, `rtdb-storage-encoding`, `rtdb-text`, `rtdb-text-epochs`, `rtdb-typed-plan`, `rtdb-value`, `rtdb-wire-build`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-scalar` owns the pure order, number and byte-key primitives below every value and the row arithmetic of `LEAD`, `LAG` and `row_number` (`window_target`), which both engines share, and depends on no crate ([scalar.md](scalar.md)).
@@ -132,6 +132,7 @@ Its `object` module owns the stable object references and storage key codec used
 Its `id` module owns `TableIids` and `RowIids`, and delegates keyed derivation to the lineage's keying implementation.
 `rtdb-codec-derive` is the derive of `rtdb_value::codec::CanonicalCodec`. A new stored record of fixed fields, lists and variants derives it, and its owner checks after the read what else it demands.
 `rtdb-domain` owns cluster, deployment cell, tenancy and authorization identities, including the account states shared by cell administration and certificate admission, and the erasure assurances that the key service states and a purge receipt repeats.
+Its `birth_terms` module owns what a birth signs: the statement of its creator, and the audience under its salt.
 Its [birth](../../rust/crates/domain/src/birth.rs) and [retry identity](../../rust/crates/domain/src/retry_identity.rs) modules define the effective feed key, lifecycle windows and fixed-width administrative key codec, `end_order` names the order that ended a database, `pause` the pause between two attempts, and `traffic_lane` the header that a request names its lane in.
 The cell owns the clock evidence, receipt cutoff and reservation decision.
 Its `scope` module owns the scopes that a caller may read and write and the labels that they admit. The labels of stored cells need its feature `arrow`.
@@ -162,7 +163,8 @@ A workspace linking RTDB needs no crates.io overrides.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
 The shared crate `bijection_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
-The default `rtdb-effects` supplies ports and passive plans without a runtime.
+The default `rtdb-effects` supplies ports without a runtime, and re-exports `rtdb-run-plan` as `plan`.
+`rtdb-run-plan` owns the passive plan of a decision that needs answers from I/O, its law and the loop that runs it, and depends on no crate.
 The `host` feature adds the production bundle, task and actor drivers and ambient draws.
 `rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
 `rtdb-buggify` owns fault sites and deterministic thread scope without a runtime.
@@ -376,7 +378,7 @@ Its `arrow` feature admits decoded event pages and metadata alongside index sect
 `StorageKeys` resolves the storage key from the immutable birth record and the key home.
 `rtdb-reclaim-ledger` owns durable collection records, staged payload custody, sealed adapter evidence and the held answers: how a read announces, fills and confirms what it records, over the two lease writes of the unit store.
 `rtdb-record-payload` owns the erasable payload of a log frame: its salt and commitment opening, its compression, and its seal as a unit of the database.
-`rtdb-token-issuer` owns the tokens that a read hands out and takes back, and the stored keys that they are sealed under.
+`rtdb-token-issuer` owns the tokens that a read hands out and takes back, and the wrapped keys that they are sealed under. `rtdb-writer` stores those keys.
 Filesystem and cloud adapters carry bytes.
 
 **Forbidden knowledge.** The Store byte contract is independent of page layout, lineage key material, catalog policy and transaction semantics.
@@ -395,7 +397,6 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.
 - `rtdb-dr-recovery -> rtdb-keys` for the regional key generations and the lineage keys that a certified image is sealed under, and for the codes of a key home that does not answer.
 - `rtdb-dr-recovery -> rtdb-recovery-proof` for the certificates and cuts that it publishes and admits.
-- `rtdb-dr-recovery -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
 - `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
 - `rtdb-read-tiers -> rtdb-identity` and `rtdb-read-tiers -> rtdb-net`, under `peer-server` alone, for the channels of the peer cache.
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
@@ -404,7 +405,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-unit-store -> rtdb-observe` to tell an operator once of an object that its readers find damaged.
 - `rtdb-unit-store -> rtdb-reclaim` for the verdicts that its object retirement and its publication of a name act on.
 - `rtdb-record-payload -> rtdb-blob`, `rtdb-keys` and `rtdb-unit-store` for the seal and the puncture of a frame payload.
-- `rtdb-token-issuer -> rtdb-blob`, `rtdb-keys`, `rtdb-store` and `rtdb-unit-store` for the key ring of a database and its wrapped token keys, which are objects of the unit store.
+- `rtdb-token-issuer -> rtdb-blob` and `rtdb-keys` for the key ring of a database and its wrapped token keys, which `rtdb-writer::token_keys` keeps as objects of the unit store.
 - `rtdb-unit-store -> rtdb-lineage` for the parent snapshot referenced by a shared catalog.
 - `rtdb-reclaim-ledger -> rtdb-blob`, `rtdb-keys`, `rtdb-log`, `rtdb-reclaim`, `rtdb-store` and `rtdb-unit-store` for collection and receipt evidence, `rtdb-domain` for the placement of the databases it judges, plus `logkeeper-law` to settle a root register write by its stored bytes.
 - `rtdb-log` records positions and settles losses through `rtdb-served`.
@@ -599,13 +600,14 @@ The keeper adapter implements its advance port, and head access supplies the mat
 `rtdb-cell-registers` owns the shared pool ports, probe state, pass driver and standing projection for `rtdb-pool-feed`.
 The host supplies the peer probe implementation from `rtdb-cell` to custody.
 The cell keeps the requests, answers and ports.
-The custody adapters own keeper release passes, key rotation, the read-only reclaim implementation and the secondary bucket probe.
+The custody adapters own keeper release passes, key rotation and the secondary bucket probe.
+`rtdb-host` owns the read-only reclaim of a follower and the readers of persisted history over the logs of a pool.
 `rtdb-cell-ingress` owns the TLS front, the SNI splice and per-worker upstream connections.
 It takes the `CellRouter` and `IngressDialer` ports from `rtdb-cell-records` to select and authenticate a candidate before opening a channel.
 `rtdb-cell-registers::standing` owns the head annex's seal-gating state machine, including its events, refusals and codec.
 `rtdb-cell-records` declares the register families, typed addresses and portable restore records without linking TLS.
 The `founder` feature of `rtdb-cell-registers` adds certificate-backed founder operations, including deletion of a birth record and its seed.
-`rtdb-cell-bridge` selects the founder reader and writer ports independently with `founder` and `writer`.
+`rtdb-cell-bridge` selects the writer ports with `writer`, and `rtdb-cell` resolves the founder of a fork family (`family_founder`).
 `rtdb-cell-membership/network` adds the gossip protocol and membership agent, and `rtdb-cell-custody/keeper` connects to keepers with a member certificate.
 `rtdb-cell-registers` checks live log and identity evidence and owns the control protocols and lifecycle retry records.
 `rtdb-seal-history` defines the read contract that the cell implements over archived and live seals.
@@ -822,7 +824,7 @@ The following boundaries distinguish what a port implements internally from what
 The directory ABIs reach the keeper and key home only through `rtdb-local-log` and `logkeeper-local`, which uses the key home directly and through `logkeeper-segment-keys`.
 The directory engine opens a live head without publication keys, even when a sibling library enables the hosted key home in the same build.
 Hosted storage opts into `rtdb-keys/key-home` and snapshot readers opt into `rtdb-query/persisted` and `rtdb-fold-persisted/parquet`.
-`rtdb-cell-custody` and `rtdb-erasure` enable `rtdb-fold-persisted/key-home` to follow catalog successors through publication keyrings.
+`rtdb-host` and `rtdb-erasure` enable `rtdb-fold-persisted/key-home` to follow catalog successors through publication keyrings.
 These paths follow normal dependencies in the pinned Logkeeper repository and leave every other path to the same package subject to the ban.
 The layer permissions alone would admit some of them, so each is its own rule in `tools/crate-graph/ideal.py`, and no entry under [Known violations](#known-violations) can exempt one.
 
@@ -835,7 +837,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-plan` | `rtdb-submit` | The query planner owns relational plans, not write submissions. |
 | `rtdb-cell-bridge` | `rtdb-writer` | The bridge answers writer ports from tx-contract without linking the write pipeline. |
 | `rtdb-gc` | `rtdb-fold-persisted` | Collection coverage receives the newest readable root from erasure without linking the persisted fold. |
-| `rtdb-cell-custody` | `rtdb-erasure` | Custody reads successors through fold-persisted without linking the erasure executor. |
+| `rtdb-cell-custody` | `rtdb-erasure` | The host reads successors for a pool without linking the erasure executor into custody. |
 | `rtdb-record-payload` | `rtdb-unit-store` | A payload record names its unit through the key crate without linking the reader of stored units. |
 | `rtdb-resolve` | `rtdb-database` | Resolution implements a port of the transaction layer and cannot reach the database that calls it. |
 | `rtdb-iam` | `rtdb-dr-recovery` | Account policy names a witness key through the domain without linking the recovery path. |
@@ -849,6 +851,16 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-plan` | `rtdb-schema` | The planner takes table names from the domain, not from the schema. |
 | `rtdb-erasure` | `rtdb-schema` | The erasure executor takes table names from the domain, not from the schema. |
 | `rtdb-guidance` | `rtdb-effects` | Test guidance owns its replay and does not reach the effects that it steers. |
+| `rtdb-token-issuer` | `rtdb-unit-store` | A token issuer seals tokens under the keys that it is given; the writer stores them. |
+| `rtdb-token-issuer` | `rtdb-store` | A token issuer seals tokens under the keys that it is given; the writer stores them. |
+| `rtdb-effects` | `rtdb-domain` | The effect ports own how long a holder has held something without linking the rules that judge it. |
+| `rtdb-cell-custody` | `rtdb-fold-persisted` | The host builds what reads persisted history; custody keeps the logs and keys of a pool. |
+| `rtdb-cell-custody` | `rtdb-catalog` | The host builds what reads persisted history; custody keeps the logs and keys of a pool. |
+| `rtdb-cell-custody` | `rtdb-erase-ledger` | The host builds what reads persisted history; custody keeps the logs and keys of a pool. |
+| `rtdb-cell-custody` | `rtdb-unit-store` | The host builds what reads stored units; custody keeps the logs and keys of a pool. |
+| `rtdb-cell-bridge` | `rtdb-unit-store` | The cell resolves the founder of a fork family; the bridge reads registers alone. |
+| `rtdb-restore-plan` | `rtdb-effects` | A restore plan states its order over run-plan without linking the runtime port. |
+| `rtdb-dr-recovery` | `rtdb-history` | A certified image takes the terms of a birth from the domain without linking history. |
 | `rtdb-dr-export` | `rtdb-tx` | Exports read durable history through fold-persisted replay ports without linking the transaction or query engine. |
 | `rtdb-writer-retention` | `rtdb-tx` | Parked floor projection opens cold roots through fold-persisted without linking the transaction or query engine. |
 | `rtdb-cell-ingress` | `rtdb-cell` | The ingress takes routed members and authenticated channels without control authority. |

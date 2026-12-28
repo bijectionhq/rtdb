@@ -22,3 +22,6 @@ pub mod shares;
 pub mod traffic_lane;
 pub mod workspace;
 pub mod errors;
+
+/// How many units of work one parse of a statement may take, in SQL and in XTQL, unless its caller says otherwise.
+pub const DEFAULT_PARSE_WORK: usize = 250_000;

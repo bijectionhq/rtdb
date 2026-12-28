@@ -28,21 +28,17 @@ verus = [
     "bijection-effects/verus",
     "bijection-object-store/verus",
     "rtdb-budget?/verus",
-    "rtdb-catalog/verus",
     "rtdb-cell-membership?/verus",
     "rtdb-cell-registers/verus",
     "rtdb-crypto/verus",
     "rtdb-domain?/verus",
     "rtdb-effects?/verus",
-    "rtdb-erase-ledger/verus",
-    "rtdb-fold-persisted/verus",
     "rtdb-keys/verus",
     "rtdb-log/verus",
     "rtdb-observe?/verus",
     "rtdb-pool-feed?/verus",
     "rtdb-served?/verus",
     "rtdb-storage-encoding?/verus",
-    "rtdb-unit-store/verus",
     "rtdb-value/verus",
 ]
 
@@ -57,19 +53,15 @@ futures.workspace = true
 bijection-effects.workspace = true
 parking_lot.workspace = true
 rtdb-budget = { workspace = true, optional = true }
-rtdb-catalog.workspace = true
 rtdb-cell-membership = { workspace = true, optional = true }
 rtdb-cell-registers.workspace = true
 rtdb-domain = { workspace = true, optional = true }
 rtdb-effects = { workspace = true, features = ["host"], optional = true }
-rtdb-erase-ledger.workspace = true
-rtdb-fold-persisted = { workspace = true, features = ["key-home"] }
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-log.workspace = true
 rtdb-observe = { workspace = true, optional = true }
 rtdb-served = { workspace = true, optional = true }
 rtdb-crypto.workspace = true
-rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
 tokio = { workspace = true, features = ["macros"] }
 tokio-util = { workspace = true, optional = true }
@@ -85,7 +77,6 @@ rtdb-cell-registers = { workspace = true, features = ["test-fixtures"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["stream"] }
-rtdb-unit-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 
 [lints]

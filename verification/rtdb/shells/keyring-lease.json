@@ -260,7 +260,7 @@
     },
     {
       "paths": [
-        "rust/crates/token-issuer/src/token_keys.rs"
+        "rust/crates/writer/src/token_keys.rs"
       ],
       "require": {
         "a stored token key is taken only as the generation of its name": "if key\\.generation\\(\\) != KeyName::token\\(self\\.domain, number\\) \\{\\s*return Err\\(invalid_metadata\\(\\)\\);"

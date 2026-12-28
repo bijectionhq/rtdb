@@ -82,7 +82,7 @@ rtdb-adapter-feeds = { workspace = true, features = ["writer"] }
 rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
 rtdb-buggify.workspace = true
-rtdb-cell-bridge = { workspace = true, features = ["writer", "founder"] }
+rtdb-cell-bridge = { workspace = true, features = ["writer"] }
 bijection-effects.workspace = true
 rtdb-domain.workspace = true
 rtdb-cell-membership = { workspace = true, features = ["network"] }

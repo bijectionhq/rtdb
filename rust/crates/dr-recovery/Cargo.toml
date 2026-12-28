@@ -17,7 +17,6 @@ verus = ["logkeeper-contract/verus", "logkeeper-proto/verus", "bijection-object-
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
-    "rtdb-history/verus",
     "rtdb-keys/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-seal/verus",
@@ -37,7 +36,6 @@ parking_lot = { workspace = true, optional = true }
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-history.workspace = true
 rtdb-keys.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-seal.workspace = true
@@ -46,7 +44,6 @@ rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio = { workspace = true, features = ["macros"] }
 uuid.workspace = true
 zeroize.workspace = true
 

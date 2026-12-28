@@ -1,10 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/effects/src/plan/contract.rs"]
+#[path = "../../../rust/crates/run-plan/src/contract.rs"]
 pub mod contract;
-#[path = "../../../rust/crates/effects/src/plan/driver.rs"]
+#[path = "../../../rust/crates/run-plan/src/driver.rs"]
 pub mod driver;
-#[path = "../../../rust/crates/effects/src/plan/lent.rs"]
+#[path = "../../../rust/crates/run-plan/src/lent.rs"]
 pub mod lent;
 
 mod dropped;

@@ -17,7 +17,7 @@ pub mod error {
     pub use crate::outcome::OutcomeEffect;
 }
 
-#[path = "../../../rust/crates/effects/src/plan/outcome.rs"]
+#[path = "../../../rust/crates/run-plan/src/outcome.rs"]
 pub mod act;
 pub mod plan {
     pub use crate::act::Outcome;

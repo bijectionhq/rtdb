@@ -10,7 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "rtdb-blob/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-keys/verus", "rtdb-read-token/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-index-witness/verus"]
+verus = ["bijection-effects/verus", "rtdb-blob/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-keys/verus", "rtdb-read-token/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus", "rtdb-index-witness/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
@@ -20,8 +20,6 @@ rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-keys.workspace = true
 rtdb-read-token.workspace = true
-rtdb-store.workspace = true
-rtdb-unit-store.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true
@@ -34,7 +32,6 @@ zeroize.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-crypto.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-unit-store = { workspace = true, features = ["test-support"] }
 sha2.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 

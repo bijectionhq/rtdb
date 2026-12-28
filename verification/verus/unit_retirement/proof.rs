@@ -12,9 +12,9 @@ pub mod varint;
 #[path = "../../../rust/crates/storage-encoding/src/submessage.rs"]
 pub mod submessage;
 
-#[path = "../../../rust/crates/effects/src/plan/contract.rs"]
+#[path = "../../../rust/crates/run-plan/src/contract.rs"]
 pub mod contract;
-#[path = "../../../rust/crates/effects/src/plan/outcome.rs"]
+#[path = "../../../rust/crates/run-plan/src/outcome.rs"]
 pub mod outcome;
 pub mod plan {
     pub use crate::contract;

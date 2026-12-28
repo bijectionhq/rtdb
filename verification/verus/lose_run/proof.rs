@@ -4,7 +4,7 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_effects;
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/effects/src/plan/contract.rs"]
+#[path = "../../../rust/crates/run-plan/src/contract.rs"]
 pub mod contract;
 pub mod plan {
     pub use crate::contract;

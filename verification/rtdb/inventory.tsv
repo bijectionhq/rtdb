@@ -2260,6 +2260,12 @@ rust/crates/domain/src/audience_step.rs	attachment_access	verus	keep	r-w1-core	W
 rust/crates/domain/src/audience_step.rs	audience_step	verus	keep	r-w0-infra	RTDB.Cell.FixedAudience.Access.admits: an open database admits everyone, a closed one no one, and a restricted one only a proved identity that its birth lists	design	active
 rust/crates/domain/src/birth.rs	range_change	verus	keep	r-w1-core	A feed key defaults once at birth and preserves the 64-byte admission bound after inheritance	design	active
 rust/crates/domain/src/birth.rs	w16_c03_steps	verus	keep	r-w1-core	Shared lifecycle retry and preparation windows used by cell admission	design	active
+rust/crates/domain/src/birth_terms/audience.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active
+rust/crates/domain/src/birth_terms/audience/layout.rs	reply_inputs	verus	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: the digest a birth signs hashes exactly its audience and its explicit ceilings	design	active
+rust/crates/domain/src/birth_terms/statement.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
+rust/crates/domain/src/birth_terms/statement.rs	codec	verus	keep	r-w2-fold	RTDB.Cell.FixedAudience.states: the statement and audience digest a fork is born with, and the digest under which Attach binds an audience	design	active
+rust/crates/domain/src/birth_terms/statement.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
+rust/crates/domain/src/birth_terms/statement.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
 rust/crates/domain/src/cell.rs	placement_intervals	verus	keep	r-w1-core	Adapters between place bounds, typed refusals and cell ranges (placement_intervals)	design	active
 rust/crates/domain/src/cell.rs	w21_c02_steps	verus	keep	r-w1-core	W21-C02: Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names and the passive log follower. (w21_c02_steps)	inferred	active
 rust/crates/domain/src/cell.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	inferred	active
@@ -2522,94 +2528,10 @@ rust/crates/effects/src/deterministic_step.rs	w9_we_steps	verus	keep	r-w1-core	W
 rust/crates/effects/src/effects_step.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
 rust/crates/effects/src/entropy.rs	uuid_layout	verus	keep	r-w1-core	Version four UUIDs keep every payload bit from either entropy source [rtdb-effects]	inferred	active
 rust/crates/effects/src/entropy/layout.rs	uuid_layout	verus	keep	r-w1-core	Version four UUIDs keep every payload bit from either entropy source [rtdb-effects]	design	active
+rust/crates/effects/src/held_step.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	design	active
+rust/crates/effects/src/lib.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	inferred	active
 rust/crates/effects/src/lib.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	inferred	active
 rust/crates/effects/src/panics.rs	w24_c16_steps	verus	keep	r-w1-core	The hook passes only a static string downcast to the panic text decision and withholds all other payloads (w24_c16_steps)	design	active
-rust/crates/effects/src/plan/contract.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
-rust/crates/effects/src/plan/contract.rs	absorbed_sketches	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active
-rust/crates/effects/src/plan/contract.rs	adopt_run	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
-rust/crates/effects/src/plan/contract.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
-rust/crates/effects/src/plan/contract.rs	attempt_run	verus	keep	r-w1-core	How a restore attempt ends: the record is committed, the head is back at its base, or the mark stays for the next start (attempt_run)	design	active
-rust/crates/effects/src/plan/contract.rs	bear_run	verus	keep	r-w1-core	An attempt bears a database behind an open edge on its parent, which closes only over a head that stands or an attempt that was given up, and a prepared fork takes its id before anything of it is stored (bear_run) (bear_run)	design	active
-rust/crates/effects/src/plan/contract.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
-rust/crates/effects/src/plan/contract.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
-rust/crates/effects/src/plan/contract.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
-rust/crates/effects/src/plan/contract.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
-rust/crates/effects/src/plan/contract.rs	child_edit_run	verus	keep	r-w1-core	A parent's index loses a child only after the child is spent, and a link or unlink is told only after the manifest's swap (child_edit_run)	design	active
-rust/crates/effects/src/plan/contract.rs	clear_run	verus	keep	r-w1-core	A quarantine is cleared only over the head that was read again after the held batch's exact successor stood, and a late clearance takes no other incident's mark (clear_run)	design	active
-rust/crates/effects/src/plan/contract.rs	create_row_run	verus	keep	r-w1-core	A caller hears whose row stands only after the create that decided it, and an unknown create stays unknown (create_row_run)	design	active
-rust/crates/effects/src/plan/contract.rs	create_run	verus	keep	r-w1-core	An attempt to bear a database has its timer before anything else, checks a fresh id before its record, records the id before its birth, and tells a named birth only once it is published (create_run) (create_run)	design	active
-rust/crates/effects/src/plan/contract.rs	demand_run	verus	retire	r-w1-core	Retired with the demand_run area	design	retired
-rust/crates/effects/src/plan/contract.rs	derived_run	verus	keep	r-w1-core	The order in which a writer publishes the files of a derived job: erases first, judged where the log stands, ledgers read last (derived_run)	design	active
-rust/crates/effects/src/plan/contract.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
-rust/crates/effects/src/plan/contract.rs	drop_row_run	verus	keep	r-w1-core	A row goes only over the write that was judged, and only after nothing live refers to it and the caller's right was read again (drop_row_run)	design	active
-rust/crates/effects/src/plan/contract.rs	drop_run	verus	keep	r-w1-core	A Drop is sealed only over the head that was read bare or under a restore that nobody can finish, by an order made over its standing, and a repeat is told the Drop that stands (drop_run)	design	active
-rust/crates/effects/src/plan/contract.rs	end_run	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
-rust/crates/effects/src/plan/contract.rs	end_runs	verus	keep	r-w1-core	A generation is destroyed only in both regions (end_runs)	design	active
-rust/crates/effects/src/plan/contract.rs	ended_node	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
-rust/crates/effects/src/plan/contract.rs	erase_due	verus	keep	r-w1-core	An erase is recorded only under the due that finishes it, and that due goes only once no erase is left or can still land (erase_due)	design	active
-rust/crates/effects/src/plan/contract.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
-rust/crates/effects/src/plan/contract.rs	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
-rust/crates/effects/src/plan/contract.rs	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
-rust/crates/effects/src/plan/contract.rs	give_up_run	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
-rust/crates/effects/src/plan/contract.rs	hot_run	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
-rust/crates/effects/src/plan/contract.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	inferred	active
-rust/crates/effects/src/plan/contract.rs	import_run	verus	keep	r-w1-core	A source of a lost region is bound only to a free id that is held for it, and an id that is used is given back (import_run)	design	active
-rust/crates/effects/src/plan/contract.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
-rust/crates/effects/src/plan/contract.rs	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
-rust/crates/effects/src/plan/contract.rs	lease_edit_run	verus	keep	r-w1-core	The first segment of a lease row follows its hint, and a lost change of the row is not told as made (lease_edit_run)	design	active
-rust/crates/effects/src/plan/contract.rs	lease_run	verus	keep	r-w1-core	A key is served under a lease that began before it was read (lease_run)	design	active
-rust/crates/effects/src/plan/contract.rs	leave_run	verus	keep	r-w1-core	A database leaves its source for a move only after its head was judged and its pool held, and a retry ends with the fence that stands (leave_run)	design	active
-rust/crates/effects/src/plan/contract.rs	lose_run	verus	keep	r-w1-core	From the End of a lost database to the freed slot an undecided legal hold is in the slot or on the record and gates its units, and nothing is freed before the collection pass is due (lose_run)	design	active
-rust/crates/effects/src/plan/contract.rs	loss_run	verus	keep	r-w1-core	A successor is born and a loss sealed only over the version that the retry key records, and a caller is told a loss only if the End selects its own order (loss_run)	design	active
-rust/crates/effects/src/plan/contract.rs	make_run	verus	keep	r-w1-core	A generation is made only in both regions (make_run)	design	active
-rust/crates/effects/src/plan/contract.rs	mark_run	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
-rust/crates/effects/src/plan/contract.rs	move_order	verus	keep	r-w1-core	The order of a pool move at the desk and the balancer: adopted only at the source's cut, refused only on the source's word, published, marked and released only after the recorded adoption, and given back only after a refusal (move_order)	design	active
-rust/crates/effects/src/plan/contract.rs	name_bind_run	verus	keep	r-w1-core	A name of the cell is told as bound only after its register holds it over the reservation (name_bind_run)	design	active
-rust/crates/effects/src/plan/contract.rs	older_run	verus	retire	r-w1-core	Retired with the older_run area	design	retired
-rust/crates/effects/src/plan/contract.rs	owed_run	verus	keep	r-w1-core	The masking mark of an erase rises only over a written entry and a settled subtree, and its publication goes only after the mark (owed_run)	design	active
-rust/crates/effects/src/plan/contract.rs	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
-rust/crates/effects/src/plan/contract.rs	parked_drop_run	verus	retire	r-w1-core	Retired with the parked_drop_run area	design	retired
-rust/crates/effects/src/plan/contract.rs	place_run	verus	keep	r-w1-core	A Drop ends a parked head where it records, and a Hot head only behind a fence at a place that the head admits, and tries no other place after silence (place_run)	design	active
-rust/crates/effects/src/plan/contract.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
-rust/crates/effects/src/plan/contract.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
-rust/crates/effects/src/plan/contract.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
-rust/crates/effects/src/plan/contract.rs	release_row_run	verus	retire	r-w1-core	Retired with the release_row_run area	design	retired
-rust/crates/effects/src/plan/contract.rs	release_run	verus	keep	r-w1-core	A source of a lost region is freed only from a replacement whose id is spent and that the witness does not name (release_run)	design	active
-rust/crates/effects/src/plan/contract.rs	replacement_run	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
-rust/crates/effects/src/plan/contract.rs	replay_run	verus	keep	r-w1-core	A replay of a fork hears of an ended child as ended and never as a spent id, of an end or a spent id only for a child of its parent, and of no such fork only after every record that can tell of one (replay_run) (replay_run)	design	active
-rust/crates/effects/src/plan/contract.rs	restore_run	verus	keep	r-w1-core	What a restore order does from its arrival to the writer: a repeat is answered from its receipt, and only an admitted order undoes (restore_run)	design	active
-rust/crates/effects/src/plan/contract.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
-rust/crates/effects/src/plan/contract.rs	retire_run	verus	keep	r-w1-core	A Move is taken off the head only after the source's copies are gone, and a release without an answer is read for (retire_run)	design	active
-rust/crates/effects/src/plan/contract.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
-rust/crates/effects/src/plan/contract.rs	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
-rust/crates/effects/src/plan/contract.rs	root_place	verus	keep	r-w1-core	A root's floor is in force, its claim lasts and the register holds it before its object is written (root_place)	design	active
-rust/crates/effects/src/plan/contract.rs	root_run	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
-rust/crates/effects/src/plan/contract.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
-rust/crates/effects/src/plan/contract.rs	segment_sweep	verus	retire	r-w1-core	Retired with the segment_sweep area	design	retired
-rust/crates/effects/src/plan/contract.rs	send_drop_run	verus	retire	r-w1-core	Retired with the send_drop_run area	design	retired
-rust/crates/effects/src/plan/contract.rs	series_runs	verus	keep	r-w1-core	A series is minted without a gap and destroyed whole (series_runs)	design	active
-rust/crates/effects/src/plan/contract.rs	served_exit	verus	keep	r-w1-core	A node whose served log is lost leaves its pool only with another node's fresh proof that the keepers take segments and the pool's one exit in ten minutes, and a failed probe leaves the asked node serving (served_exit)	design	active
-rust/crates/effects/src/plan/contract.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
-rust/crates/effects/src/plan/contract.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
-rust/crates/effects/src/plan/contract.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
-rust/crates/effects/src/plan/contract.rs	stored_nowhere	verus	retire	r-w1-core	Retired with the stored_nowhere area	design	retired
-rust/crates/effects/src/plan/contract.rs	suspend_run	verus	keep	r-w1-core	A Suspend tells a fence only after a read shows the head under its suspension, and a failure is told after the writer that it seated is let go (suspend_run)	design	active
-rust/crates/effects/src/plan/contract.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	inferred	active
-rust/crates/effects/src/plan/contract.rs	unbound_run	verus	keep	r-w1-core	A timer ends an id only after it heard that no name, attach, discard, other pool or loss has it, and that its caller had its time (unbound_run)	design	active
-rust/crates/effects/src/plan/contract.rs	uncovered_extent	verus	retire	r-w1-core	Retired with the uncovered_extent area	design	retired
-rust/crates/effects/src/plan/contract.rs	unindex_run	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
-rust/crates/effects/src/plan/contract.rs	unit_retirement	verus	keep	r-w3-reclaim	A name closes on fresh evidence about it, and is paid for by copy, object, a read that finds nothing and register, in this order	design	active
-rust/crates/effects/src/plan/contract.rs	upload_discard_run	verus	keep	r-w1-core	The uploads of a stopped erase attempt lose their claims only after their keys and the leases on them (upload_discard_run)	design	active
-rust/crates/effects/src/plan/contract.rs	w50_a03_steps	verus	keep	r-w1-core	W50-A03: Unbound timer actions, disposal incident selection, terminal retention, refusal witnesses and move replay. (w50_a03_steps)	design	active
-rust/crates/effects/src/plan/contract.rs	wake_run	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
-rust/crates/effects/src/plan/contract.rs	witness_fence	verus	keep	r-w3-reclaim	No answer that a purge ended is recorded after it	design	active
-rust/crates/effects/src/plan/contract.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
-rust/crates/effects/src/plan/driver.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
-rust/crates/effects/src/plan/lent.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
-rust/crates/effects/src/plan/outcome.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
-rust/crates/effects/src/plan/outcome.rs	publication_told	verus	keep	r-w1-core	Which failures of a publication leave its outcome open: a caller hears that nothing was applied only when that is known (publication_told)	design	active
-rust/crates/effects/src/plan/outcome.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
-rust/crates/effects/src/plan/outcome.rs	unit_retirement	verus	keep	r-w3-reclaim	A name closes on fresh evidence about it, and is paid for by copy, object, a read that finds nothing and register, in this order	design	active
 rust/crates/effects/src/recent_counts.rs	recent_counts	verus	keep	r-w1-core	Distinct live demand buckets, saturation and the key limit on rolling counts (recent_counts)	inferred	active
 rust/crates/effects/src/recent_counts/window.rs	recent_counts	verus	keep	r-w1-core	Distinct live demand buckets, saturation and the key limit on rolling counts (recent_counts)	design	active
 rust/crates/embedded/src/archive/archive_step.rs	w39_c03_steps	verus	retire	r-w1-core	The embedded archive reader was removed in 96542de07ec. No production code reads its whole-image predicate.	design	retired
@@ -5017,6 +4939,92 @@ rust/crates/history/src/basis.rs	restore_pages	verus	keep	r-w1-log-link	Caller a
 rust/crates/history/src/basis.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/history/src/basis.rs	time_search	verus	keep	r-w2-fold	A read as of an instant takes the last version that the instant has seen, and a time bound the first that reaches it	design	active
 rust/crates/history/src/basis.rs	time_span	verus	keep	r-w2-fold	A time falls in one stretch of versions that no restore undid, or names the restore that undid them	design	active
+rust/crates/run-plan/src/contract.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+rust/crates/run-plan/src/contract.rs	absorbed_sketches	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active
+rust/crates/run-plan/src/contract.rs	adopt_run	verus	keep	r-w1-core	The destination of a Move seals only a checked cut, and calls the Move lost only where another seal stands (adopt_run)	design	active
+rust/crates/run-plan/src/contract.rs	answer_run	verus	keep	r-w1-core	What the repeat of a restore order is told (answer_run)	design	active
+rust/crates/run-plan/src/contract.rs	attempt_run	verus	keep	r-w1-core	How a restore attempt ends: the record is committed, the head is back at its base, or the mark stays for the next start (attempt_run)	design	active
+rust/crates/run-plan/src/contract.rs	bear_run	verus	keep	r-w1-core	An attempt bears a database behind an open edge on its parent, which closes only over a head that stands or an attempt that was given up, and a prepared fork takes its id before anything of it is stored (bear_run) (bear_run)	design	active
+rust/crates/run-plan/src/contract.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
+rust/crates/run-plan/src/contract.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
+rust/crates/run-plan/src/contract.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
+rust/crates/run-plan/src/contract.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
+rust/crates/run-plan/src/contract.rs	child_edit_run	verus	keep	r-w1-core	A parent's index loses a child only after the child is spent, and a link or unlink is told only after the manifest's swap (child_edit_run)	design	active
+rust/crates/run-plan/src/contract.rs	clear_run	verus	keep	r-w1-core	A quarantine is cleared only over the head that was read again after the held batch's exact successor stood, and a late clearance takes no other incident's mark (clear_run)	design	active
+rust/crates/run-plan/src/contract.rs	create_row_run	verus	keep	r-w1-core	A caller hears whose row stands only after the create that decided it, and an unknown create stays unknown (create_row_run)	design	active
+rust/crates/run-plan/src/contract.rs	create_run	verus	keep	r-w1-core	An attempt to bear a database has its timer before anything else, checks a fresh id before its record, records the id before its birth, and tells a named birth only once it is published (create_run) (create_run)	design	active
+rust/crates/run-plan/src/contract.rs	demand_run	verus	retire	r-w1-core	Retired with the demand_run area	design	retired
+rust/crates/run-plan/src/contract.rs	derived_run	verus	keep	r-w1-core	The order in which a writer publishes the files of a derived job: erases first, judged where the log stands, ledgers read last (derived_run)	design	active
+rust/crates/run-plan/src/contract.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+rust/crates/run-plan/src/contract.rs	drop_row_run	verus	keep	r-w1-core	A row goes only over the write that was judged, and only after nothing live refers to it and the caller's right was read again (drop_row_run)	design	active
+rust/crates/run-plan/src/contract.rs	drop_run	verus	keep	r-w1-core	A Drop is sealed only over the head that was read bare or under a restore that nobody can finish, by an order made over its standing, and a repeat is told the Drop that stands (drop_run)	design	active
+rust/crates/run-plan/src/contract.rs	end_run	verus	keep	r-w1-core	An End seal is told only if the head selects the envelope of this act, and refused only if this act ends nothing, now or later (end_run)	design	active
+rust/crates/run-plan/src/contract.rs	end_runs	verus	keep	r-w1-core	A generation is destroyed only in both regions (end_runs)	design	active
+rust/crates/run-plan/src/contract.rs	ended_node	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
+rust/crates/run-plan/src/contract.rs	erase_due	verus	keep	r-w1-core	An erase is recorded only under the due that finishes it, and that due goes only once no erase is left or can still land (erase_due)	design	active
+rust/crates/run-plan/src/contract.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
+rust/crates/run-plan/src/contract.rs	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
+rust/crates/run-plan/src/contract.rs	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
+rust/crates/run-plan/src/contract.rs	give_up_run	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
+rust/crates/run-plan/src/contract.rs	hot_run	verus	keep	r-w1-core	A takeover holds a writer only when the log answered its seal, and sends it only over a version that is still free (hot_run)	design	active
+rust/crates/run-plan/src/contract.rs	id_claim	verus	keep	r-w1-core	At most one of a birth and an import from a lost region writes anything under an id (id_claim)	inferred	active
+rust/crates/run-plan/src/contract.rs	import_run	verus	keep	r-w1-core	A source of a lost region is bound only to a free id that is held for it, and an id that is used is given back (import_run)	design	active
+rust/crates/run-plan/src/contract.rs	keep_run	verus	keep	r-w1-core	In which order the packs of a segment reach the archive (keep_run)	design	active
+rust/crates/run-plan/src/contract.rs	kek_run	verus	keep	r-w1-core	A pool's key wraps only when both regions hold it (kek_run)	design	active
+rust/crates/run-plan/src/contract.rs	lease_edit_run	verus	keep	r-w1-core	The first segment of a lease row follows its hint, and a lost change of the row is not told as made (lease_edit_run)	design	active
+rust/crates/run-plan/src/contract.rs	lease_run	verus	keep	r-w1-core	A key is served under a lease that began before it was read (lease_run)	design	active
+rust/crates/run-plan/src/contract.rs	leave_run	verus	keep	r-w1-core	A database leaves its source for a move only after its head was judged and its pool held, and a retry ends with the fence that stands (leave_run)	design	active
+rust/crates/run-plan/src/contract.rs	lose_run	verus	keep	r-w1-core	From the End of a lost database to the freed slot an undecided legal hold is in the slot or on the record and gates its units, and nothing is freed before the collection pass is due (lose_run)	design	active
+rust/crates/run-plan/src/contract.rs	loss_run	verus	keep	r-w1-core	A successor is born and a loss sealed only over the version that the retry key records, and a caller is told a loss only if the End selects its own order (loss_run)	design	active
+rust/crates/run-plan/src/contract.rs	make_run	verus	keep	r-w1-core	A generation is made only in both regions (make_run)	design	active
+rust/crates/run-plan/src/contract.rs	mark_run	verus	keep	r-w1-core	How a restore hides the parked head behind its mark (mark_run)	design	active
+rust/crates/run-plan/src/contract.rs	move_order	verus	keep	r-w1-core	The order of a pool move at the desk and the balancer: adopted only at the source's cut, refused only on the source's word, published, marked and released only after the recorded adoption, and given back only after a refusal (move_order)	design	active
+rust/crates/run-plan/src/contract.rs	name_bind_run	verus	keep	r-w1-core	A name of the cell is told as bound only after its register holds it over the reservation (name_bind_run)	design	active
+rust/crates/run-plan/src/contract.rs	older_run	verus	retire	r-w1-core	Retired with the older_run area	design	retired
+rust/crates/run-plan/src/contract.rs	owed_run	verus	keep	r-w1-core	The masking mark of an erase rises only over a written entry and a settled subtree, and its publication goes only after the mark (owed_run)	design	active
+rust/crates/run-plan/src/contract.rs	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+rust/crates/run-plan/src/contract.rs	parked_drop_run	verus	retire	r-w1-core	Retired with the parked_drop_run area	design	retired
+rust/crates/run-plan/src/contract.rs	place_run	verus	keep	r-w1-core	A Drop ends a parked head where it records, and a Hot head only behind a fence at a place that the head admits, and tries no other place after silence (place_run)	design	active
+rust/crates/run-plan/src/contract.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
+rust/crates/run-plan/src/contract.rs	prefix_run	verus	keep	r-w1-core	What a new writer adds to the archive's index (prefix_run)	design	active
+rust/crates/run-plan/src/contract.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/run-plan/src/contract.rs	release_row_run	verus	retire	r-w1-core	Retired with the release_row_run area	design	retired
+rust/crates/run-plan/src/contract.rs	release_run	verus	keep	r-w1-core	A source of a lost region is freed only from a replacement whose id is spent and that the witness does not name (release_run)	design	active
+rust/crates/run-plan/src/contract.rs	replacement_run	verus	keep	r-w1-core	A replacement of a lost region stands only once the source's open erases are on record (replacement_run)	design	active
+rust/crates/run-plan/src/contract.rs	replay_run	verus	keep	r-w1-core	A replay of a fork hears of an ended child as ended and never as a spent id, of an end or a spent id only for a child of its parent, and of no such fork only after every record that can tell of one (replay_run) (replay_run)	design	active
+rust/crates/run-plan/src/contract.rs	restore_run	verus	keep	r-w1-core	What a restore order does from its arrival to the writer: a repeat is answered from its receipt, and only an admitted order undoes (restore_run)	design	active
+rust/crates/run-plan/src/contract.rs	resume_run	verus	keep	r-w1-core	A Resume writes only on what the head showed, and ends in one successor whoever repeats it (resume_run)	design	active
+rust/crates/run-plan/src/contract.rs	retire_run	verus	keep	r-w1-core	A Move is taken off the head only after the source's copies are gone, and a release without an answer is read for (retire_run)	design	active
+rust/crates/run-plan/src/contract.rs	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
+rust/crates/run-plan/src/contract.rs	roll_run	verus	keep	r-w1-core	A roll opens a fresh writer only after the old one gave its seat up, and seats it only once the head names it (roll_run)	design	active
+rust/crates/run-plan/src/contract.rs	root_place	verus	keep	r-w1-core	A root's floor is in force, its claim lasts and the register holds it before its object is written (root_place)	design	active
+rust/crates/run-plan/src/contract.rs	root_run	verus	keep	r-w1-core	A root is appended only on erase ledgers read after its object, and it is covered only when no erase job is owed to it (root_run)	design	active
+rust/crates/run-plan/src/contract.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
+rust/crates/run-plan/src/contract.rs	segment_sweep	verus	retire	r-w1-core	Retired with the segment_sweep area	design	retired
+rust/crates/run-plan/src/contract.rs	send_drop_run	verus	retire	r-w1-core	Retired with the send_drop_run area	design	retired
+rust/crates/run-plan/src/contract.rs	series_runs	verus	keep	r-w1-core	A series is minted without a gap and destroyed whole (series_runs)	design	active
+rust/crates/run-plan/src/contract.rs	served_exit	verus	keep	r-w1-core	A node whose served log is lost leaves its pool only with another node's fresh proof that the keepers take segments and the pool's one exit in ten minutes, and a failed probe leaves the asked node serving (served_exit)	design	active
+rust/crates/run-plan/src/contract.rs	settle_run	verus	keep	r-w1-core	How a restore ends on the parked head: over the judged head only, and with its timers (settle_run)	design	active
+rust/crates/run-plan/src/contract.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+rust/crates/run-plan/src/contract.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
+rust/crates/run-plan/src/contract.rs	stored_nowhere	verus	retire	r-w1-core	Retired with the stored_nowhere area	design	retired
+rust/crates/run-plan/src/contract.rs	suspend_run	verus	keep	r-w1-core	A Suspend tells a fence only after a read shows the head under its suspension, and a failure is told after the writer that it seated is let go (suspend_run)	design	active
+rust/crates/run-plan/src/contract.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	inferred	active
+rust/crates/run-plan/src/contract.rs	unbound_run	verus	keep	r-w1-core	A timer ends an id only after it heard that no name, attach, discard, other pool or loss has it, and that its caller had its time (unbound_run)	design	active
+rust/crates/run-plan/src/contract.rs	uncovered_extent	verus	retire	r-w1-core	Retired with the uncovered_extent area	design	retired
+rust/crates/run-plan/src/contract.rs	unindex_run	verus	keep	r-w1-core	The invitation of a due item goes only after the index let the item go, except in a disposal (unindex_run)	design	active
+rust/crates/run-plan/src/contract.rs	unit_retirement	verus	keep	r-w3-reclaim	A name closes on fresh evidence about it, and is paid for by copy, object, a read that finds nothing and register, in this order	design	active
+rust/crates/run-plan/src/contract.rs	upload_discard_run	verus	keep	r-w1-core	The uploads of a stopped erase attempt lose their claims only after their keys and the leases on them (upload_discard_run)	design	active
+rust/crates/run-plan/src/contract.rs	w50_a03_steps	verus	keep	r-w1-core	W50-A03: Unbound timer actions, disposal incident selection, terminal retention, refusal witnesses and move replay. (w50_a03_steps)	design	active
+rust/crates/run-plan/src/contract.rs	wake_run	verus	keep	r-w1-core	A wake seats a writer only over a head that it has just read, and none serves before its report (wake_run)	design	active
+rust/crates/run-plan/src/contract.rs	witness_fence	verus	keep	r-w3-reclaim	No answer that a purge ended is recorded after it	design	active
+rust/crates/run-plan/src/contract.rs	word_run	verus	keep	r-w1-core	How the word that a restore was given up is stored (word_run)	design	active
+rust/crates/run-plan/src/driver.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
+rust/crates/run-plan/src/lent.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
+rust/crates/run-plan/src/outcome.rs	abandon_run	verus	keep	r-w1-core	A publication's parts are released once, and a failure after that is told as open (abandon_run)	design	active
+rust/crates/run-plan/src/outcome.rs	publication_told	verus	keep	r-w1-core	Which failures of a publication leave its outcome open: a caller hears that nothing was applied only when that is known (publication_told)	design	active
+rust/crates/run-plan/src/outcome.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/run-plan/src/outcome.rs	unit_retirement	verus	keep	r-w3-reclaim	A name closes on fresh evidence about it, and is paid for by copy, object, a read that finds nothing and register, in this order	design	active
 rust/crates/storage-encoding/src/restore_interval.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: the open interval of the versions that a restore undid	inferred	active
 rust/crates/storage-encoding/src/restore_interval.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
 rust/crates/storage-encoding/src/restore_interval.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
@@ -5087,8 +5095,6 @@ rust/crates/history/src/identity/mod.rs	birth_image	verus	keep	r-w1-core	The sig
 rust/crates/history/src/identity/mod.rs	codec	verus	keep	r-w2-fold	Caller constructs an imported birth and reconstructs its cut from the checked representation	design	active
 rust/crates/history/src/identity/mod.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/history/src/identity/mod.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
-rust/crates/history/src/identity/audience.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active
-rust/crates/history/src/identity/audience/layout.rs	reply_inputs	verus	keep	r-w2-fold	RTDB.Cell.AudienceBytes.audience_binds: the digest a birth signs hashes exactly its audience and its explicit ceilings	design	active
 rust/crates/history/src/identity/birth.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
 rust/crates/history/src/identity/birth.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/history/src/identity/birth.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
@@ -5103,10 +5109,6 @@ rust/crates/history/src/identity/restore.rs	told	verus	keep	r-w1-core	What was w
 rust/crates/history/src/identity/restore.rs	w23_c02_steps	verus	keep	r-w1-core	W23-C02: Pure decisions for family transitions, signed write requests, the route journal, restore sections, node maintenance and calibrated vector reads. (w23_c02_steps)	inferred	active
 rust/crates/history/src/identity/restore/restore_step.rs	w23_c02_steps	verus	keep	r-w1-core	W23-C02: Pure decisions for family transitions, signed write requests, the route journal, restore sections, node maintenance and calibrated vector reads. (w23_c02_steps)	design	active
 rust/crates/history/src/identity/restore_fields.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
-rust/crates/history/src/identity/statement.rs	birth_image	verus	keep	r-w1-core	The signed bytes of a birth say that birth and no other (birth_image)	design	active
-rust/crates/history/src/identity/statement.rs	codec	verus	keep	r-w2-fold	RTDB.Cell.FixedAudience.states: the statement and audience digest a fork is born with, and the digest under which Attach binds an audience	design	active
-rust/crates/history/src/identity/statement.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
-rust/crates/history/src/identity/statement.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
 rust/crates/storage-encoding/src/merkle.rs	w27_c01_steps	verus	keep	r-w1-core	W27-C01: Pure decisions of the process supervisor, the walk of a range proof, the expiry of a held answer, the tables of a projected birth and the fence of a decided record. (w27_c01_steps)	inferred	active
 rust/crates/storage-encoding/src/merkle/opening.rs	w27_c01_steps	verus	keep	r-w1-core	W27-C01: Pure decisions of the process supervisor, the walk of a range proof, the expiry of a held answer, the tables of a projected birth and the fence of a decided record. (w27_c01_steps)	design	active
 rust/crates/storage-encoding/src/merkle/opening_step.rs	w27_c01_steps	verus	keep	r-w1-core	W27-C01: Pure decisions of the process supervisor, the walk of a range proof, the expiry of a held answer, the tables of a projected birth and the fence of a decided record. (w27_c01_steps)	design	active
@@ -8465,8 +8467,6 @@ rust/crates/text/src/text_step.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pu
 rust/crates/token-issuer/src/lib.rs	token_place	verus	keep	r-w1-core	A read token belongs to one database, one key generation and one purpose (token_place)	design	active
 rust/crates/token-issuer/src/lib.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	inferred	active
 rust/crates/token-issuer/src/stored.rs	canonical_codec	verus	keep	r-w1-core	A record with a derived codec has one form: it reads back field by field, no two values share their bytes, and all other bytes are refused (Lean RTDB.Recovery.StoredRecords)	design	active
-rust/crates/token-issuer/src/token_keys.rs	w23_c10_steps	verus	keep	r-w1-core	W23-C10: Pure steps for spatial joins, token keys, member ranks, batch times, index entries and point reads of history. (w23_c10_steps)	inferred	active
-rust/crates/token-issuer/src/token_keys_step.rs	w23_c10_steps	verus	keep	r-w1-core	W23-C10: Pure steps for spatial joins, token keys, member ranks, batch times, index entries and point reads of history. (w23_c10_steps)	design	active
 rust/crates/token-issuer/src/tokens_step.rs	w15_c10_steps	verus	keep	r-w1-core	W15-C10: read token, label scope, id, submission, argument memory and table statistic decisions (w15_c10_steps)	design	active
 rust/crates/trust/src/access.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
 rust/crates/trust/src/access.rs	lifecycle_access	verus	keep	r-w10-system	only the bit of that act over exactly that database stops, wakes, rewinds, splits or ends it, reads its suspension or decides about its lost holds (RTDB.Cell.HostedSuspension.only_its_own_grant_in_the_audience, a_grant_for_another_act_is_refused, a_grant_without_a_database_permits_no_act) [spec/trust.allium]	design	active
@@ -12187,6 +12187,8 @@ rust/crates/writer/src/speculation/order.rs	retained_watch_ack	verus	keep	r-w2-f
 rust/crates/writer/src/speculation/promotion.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome exact pending prefix, receipt ownership, charged mutable entry routing and frame preservation on refusal (pair)	design	active
 rust/crates/writer/src/speculation/speculation_step.rs	w11_awmhc_steps	verus	keep	r-w1-core	W11E-AWMHC-1..8: pure Verus state machines for cow-tree (lib), adapter-services (hosted, interests, status), history (history_pin), writer (publication, speculation), and maintenance (job) (w11_awmhc_steps)	design	active
 rust/crates/writer/src/speculation/speculation_w33_step.rs	w33_c06_steps	verus	keep	r-w1-core	W33-C06: Pure decisions for the roots and retirement of embedded images, the parts of a family erase, and the heads that a speculative decision stands on. (w33_c06_steps)	design	active
+rust/crates/writer/src/token_keys.rs	w23_c10_steps	verus	keep	r-w1-core	W23-C10: Pure steps for spatial joins, token keys, member ranks, batch times, index entries and point reads of history. (w23_c10_steps)	inferred	active
+rust/crates/writer/src/token_keys_step.rs	w23_c10_steps	verus	keep	r-w1-core	W23-C10: Pure steps for spatial joins, token keys, member ranks, batch times, index entries and point reads of history. (w23_c10_steps)	design	active
 rust/crates/xtql/src/ast.rs	w16_c03_steps	verus	keep	r-w1-core	W16-C03: Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes. (w16_c03_steps)	inferred	active
 rust/crates/xtql/src/ast_step.rs	w16_c03_steps	verus	keep	r-w1-core	W16-C03: Pure decisions for read cuts, XTQL syntax, lifecycle admission, minted keys, footprint reach and peer lifetimes. (w16_c03_steps)	design	active
 rust/crates/xtql/src/bind.rs	counter	verus	keep	r-w1-core	A counter goes up by one or is refused at the end of its type, so no version or identifier is given twice	inferred	active

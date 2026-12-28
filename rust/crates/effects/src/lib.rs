@@ -5,7 +5,7 @@
 //! `cancel` drops a future at each of its awaits, for the tests of what a caller that leaves leaves behind.
 //! `act` carries what the runner of a long act asks of it.
 //! `actor` owns the loop of an Active Object over a pure core.
-//! [`plan`] owns the loop of a decision that needs answers from I/O.
+//! [`plan`] is `rtdb-run-plan`, the loop of a decision that needs answers from I/O.
 //! `task` starts every task of a library.
 //! Enable `host` for the runtime, ambient entropy, thread meter and task drivers.
 //! This crate defines no clock, timer or randomness port of its own.
@@ -31,9 +31,10 @@ mod deterministic_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effects_step;
 pub mod entropy;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_step;
 pub mod manual;
 pub mod panics;
-pub mod plan;
 pub mod recent_counts;
 #[cfg(any(test, feature = "host"))]
 pub mod system;
@@ -46,6 +47,7 @@ use std::{sync::Arc, time::Duration};
 use bijection_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 
 pub use cpu::CpuMeter;
+pub use rtdb_run_plan as plan;
 
 /// Root-assembled bundle of the runtime port's parts.
 /// Seen only by roots (`rtdb-host`), `DeterministicEffects`, and assemblers; library constructors take only the
@@ -116,10 +118,10 @@ impl HeldSince {
     pub fn counted(&self) -> Option<Duration> { self.counted }
 
     /// How long ago this was on `clock`, the port it was read from: the longest there is once a suspend count that was
-    /// there is lost or runs back (`rtdb_domain::lapse::held_for`).
+    /// there is lost or runs back ([`held_for`]).
     pub fn elapsed(&self, clock: &(impl Monotonic + ?Sized)) -> Duration {
         let counted = clock.through_suspend();
-        rtdb_domain::lapse::held_for(clock.now().saturating_duration_since(self.tick), self.counted, counted)
+        held_for(clock.now().saturating_duration_since(self.tick), self.counted, counted)
     }
 
     /// The tick `window` from here ends at, less what the host was suspended for since. `None` once it has passed. A
@@ -128,10 +130,21 @@ impl HeldSince {
         let counted = clock.through_suspend();
         let now = clock.now();
         let ticks = now.saturating_duration_since(self.tick);
-        let suspended = rtdb_domain::lapse::held_for(ticks, self.counted, counted).saturating_sub(ticks);
+        let suspended = held_for(ticks, self.counted, counted).saturating_sub(ticks);
         let until = self.tick.saturating_add(window.saturating_sub(suspended));
         (now < until).then_some(until)
     }
+}
+
+/// How long a holder has held something since it read its two clocks: the larger of the scheduling `ticks` since then,
+/// which stop during a host suspend, and the time between the suspend counts `counted_from` and `counted`.
+/// A missing or reversed count bounds nothing, so
+/// the holder has held it for the longest time there is.
+pub fn held_for(ticks: Duration, counted_from: Option<Duration>, counted: Option<Duration>) -> Duration {
+    let parts = |span: Duration| (span.as_secs(), span.subsec_nanos());
+    let count = |counted: Option<Duration>| held_step::count_nanoseconds(counted.map(parts));
+    held_step::held_span(held_step::nanoseconds(parts(ticks)), count(counted_from), count(counted))
+        .map_or(Duration::MAX, Duration::from_nanos)
 }
 
 /// Why a joined task gave no answer. Tokio's own text for a [`tokio::task::JoinError`] quotes the panic, which can quote a
@@ -197,6 +210,16 @@ mod tests {
         let waiting = runtime.spawn(std::future::pending::<()>());
         waiting.abort();
         assert_eq!(task_stopped(&runtime.block_on(waiting).unwrap_err()), "The task was cancelled");
+    }
+
+    #[test]
+    fn a_suspend_counts_against_a_holder_whose_ticks_stopped() {
+        let second = Duration::from_secs(1);
+        assert_eq!(held_for(second, Some(second), Some(60 * second)), 59 * second);
+        assert_eq!(held_for(3 * second, Some(second), Some(2 * second)), 3 * second);
+        assert_eq!(held_for(second, None, Some(60 * second)), Duration::MAX);
+        assert_eq!(held_for(second, Some(2 * second), Some(second)), Duration::MAX, "a reversed count bounds nothing");
+        assert_eq!(held_for(second, Some(second), None), Duration::MAX, "a lost count bounds nothing");
     }
 
     #[test]

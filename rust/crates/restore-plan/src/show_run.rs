@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_run_plan::{Next, Plan};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_run_plan::contract::{Law, leads}, vstd::prelude::*};
 
 pub enum Ask {
     /// Read whether the archive names a pack of the restore's segment.

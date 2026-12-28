@@ -11,12 +11,12 @@
     "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
   "required_functions": {
-    "proof::driver::drive": "rust/crates/effects/src/plan/driver.rs",
+    "proof::driver::drive": "rust/crates/run-plan/src/driver.rs",
     "proof::laws::a_true_answer_reaches_the_caller": "verification/verus/plan_driver/laws.rs",
     "proof::dropped::same_end": "verification/verus/plan_driver/dropped.rs",
     "proof::dropped::a_change_stands_once": "verification/verus/plan_driver/dropped.rs",
-    "proof::lent::lent": "rust/crates/effects/src/plan/lent.rs",
-    "proof::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs"
+    "proof::lent::lent": "rust/crates/run-plan/src/lent.rs",
+    "proof::lent::Lent::step": "rust/crates/run-plan/src/lent.rs"
   },
   "controls": {
     "the_plan_asks_about_another_number": {
@@ -40,19 +40,19 @@
       "defect": "A lent plan that is done is promised to ask again.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plan/lent.rs",
+          "file": "rust/crates/run-plan/src/lent.rs",
           "find": "first is Done ==> out is Done,",
           "replace": "first is Done ==> out is Ask,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plan/lent.rs",
+          "file": "rust/crates/run-plan/src/lent.rs",
           "function": "lent",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/effects/src/plan/lent.rs",
+          "file": "rust/crates/run-plan/src/lent.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "The promise of the loop holds whatever the port answers.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plan/driver.rs",
+          "file": "rust/crates/run-plan/src/driver.rs",
           "find": "        forall|goal: P::Goal| #[trigger] leads::<Q, A, E, P>(first, goal) && truthful::<Q, A, E, X, P, T, F>(port)\n            ==> (out",
           "replace": "        forall|goal: P::Goal| #[trigger] leads::<Q, A, E, P>(first, goal)\n            ==> (out"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plan/driver.rs",
+          "file": "rust/crates/run-plan/src/driver.rs",
           "function": "drive",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "A step may leave as much to ask as there was before.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plan/contract.rs",
+          "file": "rust/crates/run-plan/src/contract.rs",
           "find": "            out matches Next::Ask(_, plan) ==> fewer(plan.left(), self.left()),\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plan/driver.rs",
+          "file": "rust/crates/run-plan/src/driver.rs",
           "function": "drive",
           "category": "decreases not satisfied at end of loop"
         }
@@ -135,14 +135,14 @@
       "defect": "A plan that lends its owner takes an answer to whatever was asked.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/plan/lent.rs",
+          "file": "rust/crates/run-plan/src/lent.rs",
           "find": "{ <P as Law<Q, A, E>>::awaits(&self.0, request.0) }",
           "replace": "{ true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/plan/lent.rs",
+          "file": "rust/crates/run-plan/src/lent.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }

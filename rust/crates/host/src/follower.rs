@@ -155,7 +155,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let opened_media = storage.opened.clone();
     let logs = crate::process::connect_pool(&cell, &pool, &storage.domain, directory, records, &effects).await?;
     claims.open().await?;
-    let lifecycle = logs.lifecycle_logs();
+    let lifecycle = crate::process::lifecycle_logs(&logs);
     let own_log = lifecycle.pools.of(&pool).await?;
     let keeper_time = Arc::new(KeeperTime::new(Arc::clone(&own_log.log), Arc::clone(effects.wall())));
     let grants = rtdb_cell_registers::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());

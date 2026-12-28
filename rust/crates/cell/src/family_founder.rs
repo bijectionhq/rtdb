@@ -1,24 +1,20 @@
 //! The founder authority of a family member, whose birth record alone names its founder.
 
-#[cfg(feature = "founder")]
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_unit_store::birth_records;
 use rtdb_register_schema::register::Db;
-#[cfg(feature = "founder")]
 use rtdb_register_schema::register::Cell;
-#[cfg(feature = "founder")]
 use rtdb_cell_registers::founder_declaration::FounderAuthority;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 
 /// Resolves the founder from the member's immutable birth record, including inherited families.
-pub async fn member_founder(domain: &UnitStore, member: Db) -> Result<Db> {
+async fn member_founder(domain: &UnitStore, member: Db) -> Result<Db> {
     birth_records::lineage_of(domain, member.0).await.map(Db)
 }
 
-#[cfg(feature = "founder")]
 /// Reads the current declaration of the founder named by a member's immutable birth record.
-pub async fn member_founder_authority(
+pub(crate) async fn member_founder_authority(
     records: &ControlRecords, cell: &Cell, domain: &UnitStore, member: Db,
 ) -> Result<FounderAuthority> {
     records.founder_authority(cell, member_founder(domain, member).await?).await
