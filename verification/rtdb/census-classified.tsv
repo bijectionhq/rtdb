@@ -32093,7 +32093,6 @@ rust/crates/storage-encoding/src/temporal_text.rs	timestamp_range	shell	Reads or
 rust/crates/storage-encoding/src/temporal_text.rs	timestamp_with_dialect	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	to_iso_string	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	try_from	shell	Sends the serialized second and fraction through DurationLiteral::from_parts and maps refusal to the fraction error.
-rust/crates/storage-encoding/src/temporal_text.rs	unit	shell	Projects the exact tick unit of the normalized fraction, which fits in a signed 64-bit count.
 rust/crates/storage-encoding/src/temporal_text.rs	write_fraction	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text.rs	write_iso_duration	shell	Reads or renders temporal fields around temporal_text_step
 rust/crates/storage-encoding/src/temporal_text/iso_interval.rs	component	shell	gathers the inputs and acts on the result; interval_step decides

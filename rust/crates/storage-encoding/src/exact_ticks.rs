@@ -20,6 +20,21 @@ pub open spec fn counts(ticks: int, unit: TimeUnit, nanos: int) -> bool { ticks 
 
 }
 
+/// Choose the coarsest exact literal unit before testing the capacity of a stored tick count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    counts(out.0 as int, out.1, nanos as int),
+    out.1 is Microsecond || out.1 is Nanosecond,
+    out.1 is Microsecond ==> out.0 * 1_000 == nanos,
+    out.1 is Nanosecond ==> out.0 == nanos,
+    out.1 is Nanosecond ==> forall|micros: int| !#[trigger] counts(micros, TimeUnit::Microsecond, nanos as int),
+))]
+pub(crate) fn exact_count(nanos: i128) -> (i128, TimeUnit) {
+    match (quotient(nanos, 1_000), remainder(nanos, 1_000)) {
+        (Ok(micros), Ok(0)) => (micros, TimeUnit::Microsecond),
+        _ => (nanos, TimeUnit::Nanosecond),
+    }
+}
+
 /// `nanos` as a count of microseconds, or of nanoseconds where a microsecond is too long. None where the count of that unit
 /// is past 64 bits.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -30,10 +45,7 @@ pub open spec fn counts(ticks: int, unit: TimeUnit, nanos: int) -> bool { ticks 
     out is None ==> forall|ticks: i64| !#[trigger] counts(ticks as int, TimeUnit::Nanosecond, nanos as int),
 ))]
 pub fn exact_ticks(nanos: i128) -> Option<(i64, TimeUnit)> {
-    let (count, unit) = match (quotient(nanos, 1_000), remainder(nanos, 1_000)) {
-        (Ok(micros), Ok(0)) => (micros, TimeUnit::Microsecond),
-        _ => (nanos, TimeUnit::Nanosecond),
-    };
+    let (count, unit) = exact_count(nanos);
     if -0x8000_0000_0000_0000 <= count && count <= 0x7fff_ffff_ffff_ffff { Some((count as i64, unit)) } else { None }
 }
 

@@ -11712,6 +11712,7 @@ rust/crates/storage-encoding/src/tally.rs	bound_account	verus	keep	r-w1-core	The
 rust/crates/storage-encoding/src/tally.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 rust/crates/storage-encoding/src/tally.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/storage-encoding/src/tally.rs	w22_c06_steps	verus	keep	r-w1-core	W22-C06: Pure steps for submission envelopes, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound. (w22_c06_steps)	design	active
+rust/crates/storage-encoding/src/temporal_text.rs	exact_ticks	verus	keep	r-w4-query	Duration precision uses the same exact tick count before signed storage admission.	design	active
 rust/crates/storage-encoding/src/temporal_text.rs	w13_c07_steps	verus	keep	r-w1-core	W13-C07: pure aggregate, join filter, analysis, catalog relation, logical type and temporal text steps (w13_c07_steps)	inferred	active
 rust/crates/storage-encoding/src/temporal_text.rs	w27_c19_steps	verus	keep	r-w1-core	ISO duration text uses the same component scaling, checked sums and normalized sign as the interval reader.	design	active
 rust/crates/storage-encoding/src/temporal_text/interval_step.rs	protocol_parser_steps	verus	keep	r-w1-core	Pure decision, wire-format, epoch-bounds, ticket-validation, and AST/type-resolution steps carved from text-epochs, xtql, pg-codec, flight-sql, and sql (protocol_parser_steps)	design	active

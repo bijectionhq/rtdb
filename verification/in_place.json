@@ -100145,6 +100145,7 @@
         }
       },
       "required": {
+        "rtdb_storage_encoding::exact_ticks::exact_count": "rust/crates/storage-encoding/src/exact_ticks.rs",
         "rtdb_storage_encoding::uri::uri_step::UriParts::scheme": "rust/crates/storage-encoding/src/uri/uri_step.rs",
         "rtdb_storage_encoding::uri::uri_step::UriParts::host": "rust/crates/storage-encoding/src/uri/uri_step.rs",
         "rtdb_storage_encoding::uri::uri_step::UriParts::port": "rust/crates/storage-encoding/src/uri/uri_step.rs",
@@ -101567,6 +101568,20 @@
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
       },
       "controls": {
+        "a_literal_is_cut_to_microseconds": {
+          "function": "rtdb_storage_encoding::exact_ticks::exact_count",
+          "file": "rust/crates/storage-encoding/src/exact_ticks.rs",
+          "find": "(Ok(micros), Ok(0)) =>",
+          "replace": "(Ok(micros), Ok(_)) =>",
+          "defect": "The part of a microsecond that a literal names is cut off."
+        },
+        "a_whole_microsecond_is_held_in_nanoseconds": {
+          "function": "rtdb_storage_encoding::exact_ticks::exact_count",
+          "file": "rust/crates/storage-encoding/src/exact_ticks.rs",
+          "find": "(Ok(micros), Ok(0)) =>",
+          "replace": "(Ok(micros), Ok(1)) =>",
+          "defect": "A literal of whole microseconds has the type of nanoseconds."
+        },
         "uri_reads_host_as_scheme": {
           "function": "rtdb_storage_encoding::uri::uri_step::UriParts::scheme",
           "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",

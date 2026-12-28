@@ -222,7 +222,7 @@ impl DurationLiteral {
 
     /// Microseconds, or nanoseconds where the text names a part of a microsecond. A whole second decides nothing here.
     pub fn unit(self) -> TimeUnit {
-        crate::exact_ticks::exact_ticks(self.parts().1.into()).map_or(TimeUnit::Microsecond, |(_, unit)| unit)
+        crate::exact_ticks::exact_count(self.nanoseconds()).1
     }
 
     /// The exact ticks of [`Self::unit`], or an overflow where 64 bits do not hold them.
@@ -825,6 +825,17 @@ mod tests {
         ] {
             assert!(DurationLiteral::parse(text).is_err(), "{text}");
             assert!(iso_interval::duration(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn duration_precision_is_known_even_when_the_tick_count_overflows() {
+        for seconds in [i64::MIN, i64::MAX] {
+            for (fraction, unit) in [(0, TimeUnit::Microsecond), (1_000, TimeUnit::Microsecond), (1, TimeUnit::Nanosecond)] {
+                let duration = DurationLiteral::try_from((seconds, fraction)).unwrap();
+                assert_eq!(duration.unit(), unit);
+                assert!(duration.ticks().is_err());
+            }
         }
     }
 
