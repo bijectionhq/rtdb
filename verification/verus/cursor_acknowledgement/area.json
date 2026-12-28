@@ -1,5 +1,5 @@
 {
-  "summary": "Whether a reader of a pinned feed may acknowledge a cursor, so that the writer releases the history before it. An acknowledgement never goes back and never passes what the feed delivered, a commit delivered in part is not acknowledged as a whole, and a feed of whole commits takes no cursor inside one. That the delivered cursor is the one the feed sent, and how two events of a commit are ordered, is read from the source.",
+  "summary": "Coverage compares commit positions first. Within a commit, a partial cursor cannot cover the whole commit and an earlier event cannot cover a later event.",
   "caller_sources": [
     "rust/crates/adapter-services/src/verbs.rs"
   ],
@@ -7,12 +7,63 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::acknowledge_step::covers": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs",
-    "proof::laws::an_acknowledgement_stays_in_delivered_coverage": "verification/verus/cursor_acknowledgement/laws.rs",
-    "proof::laws::a_part_delivered_does_not_release_its_commit": "verification/verus/cursor_acknowledgement/laws.rs",
-    "proof::laws::a_feed_of_whole_commits_takes_no_event": "verification/verus/cursor_acknowledgement/laws.rs"
+    "proof::laws::events_at_one_commit": "verification/verus/cursor_acknowledgement/laws.rs",
+    "proof::laws::part_cannot_cover_whole": "verification/verus/cursor_acknowledgement/laws.rs",
+    "proof::laws::coverage_preserves_commit_order": "verification/verus/cursor_acknowledgement/laws.rs",
+    "proof::acknowledge_step::covers": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs"
   },
   "controls": {
+    "violate_events_at_one_commit": {
+      "defect": "Forget the order of events within a commit.",
+      "mutate": [
+        {
+          "file": "verification/verus/cursor_acknowledgement/laws.rs",
+          "find": "covers(position, position, reach)",
+          "replace": "covers(position, position, Reach::Reaches)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cursor_acknowledgement/laws.rs",
+          "function": "events_at_one_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "violate_part_cannot_cover_whole": {
+      "defect": "Treat a partial commit as complete.",
+      "mutate": [
+        {
+          "file": "verification/verus/cursor_acknowledgement/laws.rs",
+          "find": "covers(position, position, Reach::Part)",
+          "replace": "covers(position, position, Reach::Whole)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cursor_acknowledgement/laws.rs",
+          "function": "part_cannot_cover_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "violate_coverage_preserves_commit_order": {
+      "defect": "Reverse the cursor and delivered positions.",
+      "mutate": [
+        {
+          "file": "verification/verus/cursor_acknowledgement/laws.rs",
+          "find": "covers(through, after, reach)",
+          "replace": "covers(after, through, reach)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cursor_acknowledgement/laws.rs",
+          "function": "coverage_preserves_commit_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_part_covers_its_commit": {
       "defect": "A part of a commit covers the whole.",
       "mutate": [

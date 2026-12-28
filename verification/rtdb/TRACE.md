@@ -986,7 +986,7 @@ The table says what is registered. A run record says what passed.
 | [`create_row_run`](../verus/create_row_run/area.json) | 7 | 9 | `rust/crates/cell-registers/src/records/create_row_run.rs` |
 | [`create_run`](../verus/create_run/area.json) | 9 | 12 | `rust/crates/cell/src/lifecycle/acts/create_run.rs` |
 | [`credential_life`](../verus/credential_life/area.json) | 6 | 7 | `rust/crates/outbound/src/refresh/life_step.rs` |
-| [`cursor_acknowledgement`](../verus/cursor_acknowledgement/area.json) | 4 | 1 | `rust/crates/adapter-services/src/verbs/acknowledge_step.rs` |
+| [`cursor_acknowledgement`](../verus/cursor_acknowledgement/area.json) | 4 | 4 | `rust/crates/adapter-services/src/verbs/acknowledge_step.rs` |
 | [`cursor_binding`](../verus/cursor_binding/area.json) | 9 | 9 | `rust/crates/typed-model/src/query/binding.rs` |
 | [`cut_attempt`](../verus/cut_attempt/area.json) | 14 | 10 | `rust/crates/writer/src/pipeline/writer/cut_attempt.rs`, `rust/crates/writer/src/pipeline/writer/cut_slot.rs` |
 | [`cut_census`](../verus/cut_census/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/census/counted.rs` |
@@ -1380,7 +1380,7 @@ The table says what is registered. A run record says what passed.
 | [`operator_permit`](../verus/operator_permit/area.json) | 5 | 5 | `rust/crates/trust/src/operator_step.rs` |
 | [`operator_row`](../verus/operator_row/area.json) | 31 | 40 | `rust/crates/lang/src/declared_integers/leg.rs`, `rust/crates/lang/src/operator_row.rs`, `rust/crates/scalar/src/arithmetic.rs` |
 | [`operator_type`](../verus/operator_type/area.json) | 18 | 16 | `rust/crates/lang/src/operator_type.rs` |
-| [`order_form`](../verus/order_form/area.json) | 12 | 9 | `rust/crates/adapter-services/src/protocol/decode/order_step.rs` |
+| [`order_form`](../verus/order_form/area.json) | 12 | 13 | `rust/crates/adapter-services/src/protocol/decode/order_step.rs` |
 | [`order_key`](../verus/order_key/area.json) | 9 | 9 | `rust/crates/value/src/order/key.rs` |
 | [`ordered_number`](../verus/ordered_number/area.json) | 27 | 16 | `rust/crates/scalar/src/lex.rs`, `rust/crates/scalar/src/ordered_hex/fixed.rs`, `rust/crates/scalar/src/ordered_hex/shortest.rs`, `rust/crates/storage-encoding/src/object/physical.rs`, `rust/crates/storage-encoding/src/object_step.rs` |
 | [`ordered_selection`](../verus/ordered_selection/area.json) | 111 | 47 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/float_bits.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/storage-encoding/src/index_key/bound.rs`, `rust/crates/storage-encoding/src/index_key/comparison.rs`, `rust/crates/storage-encoding/src/index_key/field.rs`, `rust/crates/storage-encoding/src/index_key/order.rs`, `rust/crates/storage-encoding/src/index_key/ordered.rs`, `rust/crates/typed-engine/src/ordered_merge/candidate.rs`, `rust/crates/typed-engine/src/ordered_merge/observed.rs`, `rust/crates/typed-engine/src/ordered_merge/page.rs`, `rust/crates/typed-model/src/ordered_merge/page.rs`, `rust/crates/typed-model/src/ordered_merge/position.rs`, `rust/crates/typed-engine/src/ordered_merge/selection.rs`, `rust/crates/value/src/signed_word.rs` |

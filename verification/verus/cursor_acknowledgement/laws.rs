@@ -1,29 +1,27 @@
 use vstd::prelude::*;
-
-use crate::acknowledge_step::{may_acknowledge, Event, Reach};
+use crate::acknowledge_step::{covers, Reach};
 
 verus! {
 
-/// An acknowledgement stays between the last one and what the feed delivered.
-pub fn an_acknowledgement_stays_in_delivered_coverage(
-    position: u64, event: Event, splits: bool, last: u64, from_last: Reach, delivered: u64, from_delivered: Reach,
-) {
-    let out = may_acknowledge(position, event, splits, last, from_last, delivered, from_delivered);
-    assert(out ==> last <= position && position <= delivered);
+/// Coverage cannot go back across commits.
+pub(crate) fn coverage_preserves_commit_order(through: u64, after: u64, reach: Reach) -> (out: bool)
+    ensures out ==> through >= after, through > after ==> out,
+{
+    covers(through, after, reach)
 }
 
-/// While the feed has delivered a part of a commit, the whole commit is not acknowledged.
-pub fn a_part_delivered_does_not_release_its_commit(position: u64, splits: bool, last: u64, from_last: Reach) {
-    let out = may_acknowledge(position, Event::None, splits, last, from_last, position, Reach::Part);
-    assert(!out);
+/// Inside a commit, an event cursor cannot cover the end of the commit.
+pub(crate) fn part_cannot_cover_whole(position: u64) -> (out: bool)
+    ensures !out,
+{
+    covers(position, position, Reach::Part)
 }
 
-/// A feed that delivers whole commits takes no cursor inside one.
-pub fn a_feed_of_whole_commits_takes_no_event(
-    position: u64, key_is_digest: bool, last: u64, from_last: Reach, delivered: u64, from_delivered: Reach,
-) {
-    let out = may_acknowledge(position, Event::Named { key_is_digest }, false, last, from_last, delivered, from_delivered);
-    assert(!out);
+/// A later event or the end of a commit covers an earlier event at the same position.
+pub(crate) fn events_at_one_commit(position: u64, reach: Reach) -> (out: bool)
+    ensures out == (reach is Whole || reach is Reaches),
+{
+    covers(position, position, reach)
 }
 
 }

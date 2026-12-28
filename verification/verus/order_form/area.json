@@ -1,5 +1,5 @@
 {
-  "summary": "Production decisions in order form for the listed callers.",
+  "summary": "A live feed advances beyond its start. An archive may answer an empty range and accepts registry digests only for indexed non-owner reads. A pool cursor requires evidence and a redeemed count requires recording.",
   "caller_sources": [
     "rust/crates/adapter-services/src/protocol/decode/data.rs",
     "rust/crates/adapter-services/src/protocol/decode/cell.rs"
@@ -10,20 +10,88 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::seal_only_cursor": "verification/verus/order_form/laws.rs",
+    "proof::laws::archive_digest": "verification/verus/order_form/laws.rs",
+    "proof::laws::resume_inside_commit": "verification/verus/order_form/laws.rs",
+    "proof::laws::equal_endpoints": "verification/verus/order_form/laws.rs",
     "proof::order_step::feed_fault": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
     "proof::order_step::archive_fault": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
-    "proof::laws::reservation_stays_at_parent": "verification/verus/order_form/laws.rs",
-    "proof::laws::an_open_feed_has_one_pin": "verification/verus/order_form/laws.rs",
     "proof::laws::an_owner_archive_names_no_epoch": "verification/verus/order_form/laws.rs",
-    "proof::laws::no_audience_is_new_without_consent": "verification/verus/order_form/laws.rs",
     "proof::order_step::redemption_fault": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
     "proof::order_step::is_inline_seal": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
     "proof::order_step::cursor_fault": "rust/crates/adapter-services/src/protocol/decode/order_step.rs",
     "proof::laws::no_count_is_redeemed_unrecorded": "verification/verus/order_form/laws.rs",
-    "proof::laws::a_head_excuses_no_broken_seal": "verification/verus/order_form/laws.rs",
-    "proof::laws::no_pin_is_recorded_without_an_end": "verification/verus/order_form/laws.rs"
+    "proof::laws::a_head_excuses_no_broken_seal": "verification/verus/order_form/laws.rs"
   },
   "controls": {
+    "violate_seal_only_cursor": {
+      "defect": "Discard the seal when the cursor lacks a head.",
+      "mutate": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "find": "cursor_fault(false, Some(sent), whole)",
+          "replace": "cursor_fault(false, None, whole)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "function": "seal_only_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "violate_archive_digest": {
+      "defect": "Allow a registry digest alongside an owner selection.",
+      "mutate": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "find": "of_owner: owner",
+          "replace": "of_owner: false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "function": "archive_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "violate_resume_inside_commit": {
+      "defect": "Treat malformed events as formed.",
+      "mutate": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "find": "within: true, event_formed: formed",
+          "replace": "within: true, event_formed: true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "function": "resume_inside_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "violate_equal_endpoints": {
+      "defect": "Use live-feed admission for an empty archive range.",
+      "mutate": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "find": "(live.is_none(), sealed.is_none())",
+          "replace": "(live.is_none(), live.is_none())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/order_form/laws.rs",
+          "function": "equal_endpoints",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_feed_ends_at_its_start": {
       "defect": "A feed that ends at its opening cursor opens, and it never ends.",
       "mutate": [
