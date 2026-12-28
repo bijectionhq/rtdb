@@ -443,7 +443,7 @@
     },
     "rust/crates/cell-membership/src/membership.rs::run_cell": {
       "model": "Rounds",
-      "test": "rust/crates/cell-membership/src/membership.rs::concurrent_refreshers_write_each_log_version_once_and_the_loser_folds_the_winner"
+      "test": "rust/crates/cell-membership/src/membership/rounds/tests.rs::a_new_request_preserves_the_other_pending_kind"
     },
     "rust/crates/cell-membership/src/membership/agent.rs::enter": {
       "model": "IdentityAndMembershipConcurrency",
