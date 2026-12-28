@@ -43633,6 +43633,426 @@
           "file": "rust/crates/erasure/src/pending_retirements/late.rs",
           "find": "if elapsed > prior { elapsed } else { prior }",
           "replace": "if elapsed < prior { elapsed } else { prior }"
+        },
+        "an_audit_without_a_mask_passed": {
+          "function": "rtdb_erasure::audits::Audits::passed",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "        clean && !self.still_reached()\n",
+          "replace": "        clean || !self.still_reached()\n",
+          "defect": "Says that an erase passed where no audit ran, or where a failure stands."
+        },
+        "only_a_known_failure_is_recorded": {
+          "function": "rtdb_erasure::audits::Audits::record_failed",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "if !names(self.failed.as_slice(), &pass) {",
+          "replace": "if names(self.failed.as_slice(), &pass) {",
+          "defect": "Drops each failure that was not recorded before."
+        },
+        "the_earlier_pass_settles": {
+          "function": "rtdb_erasure::audits::Audits::record_passed",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "if held < at_micros { at_micros } else { held }",
+          "replace": "if held < at_micros { held } else { at_micros }",
+          "defect": "Keeps the earlier of two times as the one that settles."
+        },
+        "the_earlier_member_settles_both": {
+          "function": "rtdb_erasure::audits::Audits::settle_with",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "Some(if left < right { right } else { left }),\n            _ => None,",
+          "replace": "Some(if left < right { left } else { right }),\n            _ => None,",
+          "defect": "Settles two erases at the time of the first that passed."
+        },
+        "no_pass_is_left_unanswered": {
+          "function": "rtdb_erasure::audits::answers_each",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "pub(crate) fn answers_each(passes: &[[u8; 16]], answers: &[[u8; 16]]) -> bool {\n",
+          "replace": "pub(crate) fn answers_each(passes: &[[u8; 16]], answers: &[[u8; 16]]) -> bool {\n    if passes.len() == 0 { return false; }\n",
+          "defect": "Says that an empty list of passes lacks an answer."
+        },
+        "answers_need_an_older_answer": {
+          "function": "rtdb_erasure::audits::joined",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "    let mut out: Vec<[u8; N]> = Vec::new();\n",
+          "replace": "    let mut out: Vec<[u8; N]> = Vec::new();\n    if held.len() == 0 { return out; }\n",
+          "defect": "Drops the new names where none was held."
+        },
+        "a_held_name_is_not_found": {
+          "function": "rtdb_erasure::audits::names",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "            return true;\n",
+          "replace": "            return false;\n",
+          "defect": "Denies each name that the list holds."
+        },
+        "an_unjudged_root_ends_the_review": {
+          "function": "rtdb_erasure::joins::all_judged",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "        if !judged[read] { return false; }\n",
+          "replace": "        if !judged[read] { return true; }\n",
+          "defect": "Says that all is judged at the first root that is not."
+        },
+        "an_unpublished_root_is_the_newest": {
+          "function": "rtdb_erasure::joins::collect",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "Some(Collected { newest: None, held })",
+          "replace": "Some(Collected { newest: Some(opened.at), held })",
+          "defect": "Names a root that was never published as the newest."
+        },
+        "a_covered_position_is_due_again": {
+          "function": "rtdb_erasure::joins::pass_due",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "Some(covered) => covered < through };\n    later",
+          "replace": "Some(covered) => covered <= through };\n    later",
+          "defect": "Owes a pass over a position that one covered."
+        },
+        "a_held_root_never_starts_clean": {
+          "function": "rtdb_erasure::joins::starts_clean",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "    if held { return true; }\n",
+          "replace": "    if held { return false; }\n",
+          "defect": "Refuses a clean start to a fork whose root is held."
+        },
+        "an_unknown_root_tells_later": {
+          "function": "rtdb_erasure::joins::tells_later",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "        if root.at <= at && !root.known { return false; }\n",
+          "replace": "        if root.at <= at && !root.known { return true; }\n",
+          "defect": "Goes on although a root that is owed is unknown."
+        },
+        "one_mark_shows_an_overlooked_erase": {
+          "function": "rtdb_erasure::overlooked::took_an_erase",
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "(last_masking > marked && last_masking > survived)",
+          "replace": "(last_masking > marked || last_masking > survived)",
+          "defect": "Finds an erase overlooked that one of the two marks covers."
+        },
+        "an_attached_object_is_read": {
+          "function": "rtdb_erasure::passes::erasure::audit::unnamed_step::is_read",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
+          "find": "{ posted && !attached && may_carry }",
+          "replace": "{ posted && may_carry }",
+          "defect": "Reads an object as unnamed although a root names it."
+        },
+        "a_spent_budget_admits": {
+          "function": "rtdb_erasure::passes::erasure::audit::verdict::Budget::admit",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "        self.remaining > 0\n    }",
+          "replace": "        true\n    }",
+          "defect": "Admits a read where no page of the budget is left."
+        },
+        "an_overspent_budget_is_whole": {
+          "function": "rtdb_erasure::passes::erasure::audit::verdict::Budget::spend",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "{ self.remaining - pages } else { 0 };",
+          "replace": "{ self.remaining - pages } else { self.remaining };",
+          "defect": "Charges nothing for a read that takes more than is left."
+        },
+        "an_unnamed_file_passes_the_audit": {
+          "function": "rtdb_erasure::passes::erasure::audit::verdict::EraseAudit::failed",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "    pub fn failed(&self) -> bool {\n        self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0\n            || self.index_sections > 0 || self.value_bearing_records > 0 || self.unnamed_files > 0\n",
+          "replace": "    pub fn failed(&self) -> bool {\n        self.data_files > 0 || self.held_artefacts > 0 || self.replaced_objects > 0 || self.sketch_pages > 0\n            || self.index_sections > 0 || self.value_bearing_records > 0\n",
+          "defect": "Passes an erase whose audit found a file that no root names."
+        },
+        "no_regular_review_is_due_at_once": {
+          "function": "rtdb_erasure::passes::erasure::deadline::next_review",
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "find": "        None => from,\n",
+          "replace": "        None => i64::MIN,\n",
+          "defect": "Gives a time that nobody asked for where no regular review is set."
+        },
+        "a_driven_erase_stops_at_its_start": {
+          "function": "rtdb_erasure::passes::erasure::deadline::next_stop",
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "find": "    if driven { from } else { start }\n",
+          "replace": "    if driven { start } else { from }\n",
+          "defect": "Swaps the stop of a driven erase and that of one that waits."
+        },
+        "the_next_period_loses_its_phase": {
+          "function": "rtdb_erasure::passes::erasure::deadline::until_instant",
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "find": "{ period - past + phase }",
+          "replace": "{ period - past }",
+          "defect": "Wakes at the start of the next period and not at its phase."
+        },
+        "an_erase_at_the_lower_bound_is_closed": {
+          "function": "rtdb_erasure::passes::erasure::extent::closed_end",
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "if closed && erased < lower { Some(recorded) }",
+          "replace": "if closed && erased <= lower { Some(recorded) }",
+          "defect": "Closes a log for an erase of the instant that it may still hold."
+        },
+        "a_parked_log_is_not_blank": {
+          "function": "rtdb_erasure::passes::erasure::extent::destroyed",
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "                LogState::Parked => true,\n",
+          "replace": "                LogState::Parked => false,\n",
+          "defect": "Keeps the erase of a log that was parked and never wrote."
+        },
+        "a_lost_log_is_not_over": {
+          "function": "rtdb_erasure::passes::erasure::extent::is_over",
+          "file": "rust/crates/erasure/src/passes/erasure/extent.rs",
+          "find": "        LogState::Absent | LogState::Ended { .. } | LogState::Lost => true,\n        LogState::Serving | LogState::Parked => false,\n",
+          "replace": "        LogState::Absent | LogState::Ended { .. } => true,\n        LogState::Serving | LogState::Parked | LogState::Lost => false,\n",
+          "defect": "Waits for the end of a log that is lost."
+        },
+        "a_root_bounds_at_its_version": {
+          "function": "rtdb_erasure::passes::erasure::frame_bound::BoundingRoot::judge",
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "            Some(Self { through })\n",
+          "replace": "            Some(Self { through: version })\n",
+          "defect": "Takes the version of a root for its position in the log."
+        },
+        "the_later_end_bounds_the_frames": {
+          "function": "rtdb_erasure::passes::erasure::frame_bound::bound",
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "if root.through <= end { root.through } else { end }",
+          "replace": "if root.through <= end { end } else { root.through }",
+          "defect": "Bounds the frames by the later of the root and the closed end."
+        },
+        "one_condition_bounds_the_erase": {
+          "function": "rtdb_erasure::passes::erasure::frame_bound::bounds_covered",
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "    erased <= time && reflected(version, ordered).is_some()",
+          "replace": "    erased <= time || reflected(version, ordered).is_some()",
+          "defect": "Lets a root bound an erase that it does not reflect."
+        },
+        "a_shared_position_is_the_mask": {
+          "function": "rtdb_erasure::passes::erasure::frame_bound::ordered",
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "    if shared { return Some(position); }\n",
+          "replace": "    if shared { return mask; }\n",
+          "defect": "Orders an erase of the same log by its mask and not by its position."
+        },
+        "an_early_instant_has_no_lead": {
+          "function": "rtdb_erasure::passes::erasure::member_due::before",
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "if instant < i64::MIN as i128 { i64::MIN }",
+          "replace": "if instant < i64::MIN as i128 { at }",
+          "defect": "Takes no lead where the instant would precede the first one."
+        },
+        "a_pressing_member_is_late": {
+          "function": "rtdb_erasure::passes::erasure::member_due::review",
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "late: deadline::pages(Some(due.paging), Some(upper))",
+          "replace": "late: presses",
+          "defect": "Calls a member late as soon as it presses."
+        },
+        "the_last_instant_wakes_at_the_erase": {
+          "function": "rtdb_erasure::passes::erasure::member_due::wake",
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "{ instant as i64 } else { i64::MAX }",
+          "replace": "{ instant as i64 } else { erased }",
+          "defect": "Wakes without a lead where the instant does not fit."
+        },
+        "clean_rows_hold_an_erase": {
+          "function": "rtdb_erasure::passes::erasure::named_rows::holds_erase",
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "            return Some(i);\n        }\n        i += 1;\n    }\n    None\n",
+          "replace": "            return Some(i);\n        }\n        i += 1;\n    }\n    Some(0)\n",
+          "defect": "Names the first entry where each entry may stay."
+        },
+        "a_complete_pass_is_outstanding": {
+          "function": "rtdb_erasure::passes::erasure::pass_state::PassState::outstanding",
+          "file": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
+          "find": "            Self::Complete => None,\n",
+          "replace": "            Self::Complete => Some((position, None, None)),\n",
+          "defect": "Reads a pass again that is complete."
+        },
+        "the_bound_itself_is_below": {
+          "function": "rtdb_erasure::passes::erasure::plan::search_step::is_below",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "find": "{ below == u64::MAX || version < below }",
+          "replace": "{ below == u64::MAX || version <= below }",
+          "defect": "Searches the version that the bound leaves out."
+        },
+        "a_later_cut_is_the_bound": {
+          "function": "rtdb_erasure::passes::erasure::plan::search_step::ordered_below",
+          "file": "rust/crates/erasure/src/passes/erasure/plan/search_step.rs",
+          "find": "    if through >= position { return position; }\n",
+          "replace": "    if through >= position { return through; }\n",
+          "defect": "Orders versions before the erase that came after it."
+        },
+        "no_oldest_root_bounds_at_zero": {
+          "function": "rtdb_erasure::passes::erasure::retained::Retained::bound",
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "match self.oldest { Some(at) => at, None => u64::MAX }",
+          "replace": "match self.oldest { Some(at) => at, None => 0 }",
+          "defect": "Bounds the frames at the first position where no root is kept."
+        },
+        "a_root_that_is_not_clean_ends_the_list": {
+          "function": "rtdb_erasure::passes::erasure::retained::Retained::of",
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "let Some(from) = root.clean_from else { return None };",
+          "replace": "let Some(from) = root.clean_from else { return Some(kept) };",
+          "defect": "Gives a bound although one root is not clean."
+        },
+        "a_landed_generation_may_be_taken_again": {
+          "function": "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::observe_landed",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "find": "            self.0 = generation + 1;\n",
+          "replace": "            self.0 = generation;\n",
+          "defect": "Leaves the floor at the generation that landed."
+        },
+        "a_raised_floor_is_refused": {
+          "function": "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::raise",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
+          "find": "        if closed >= self.0 { self.0 = closed + 1; }\n        true\n",
+          "replace": "        if closed >= self.0 { self.0 = closed + 1; }\n        false\n",
+          "defect": "Raises the floor and says that it did not."
+        },
+        "each_reach_is_the_first": {
+          "function": "rtdb_erasure::passes::erasure::swap::hold::Hold::reach",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "{ self.reached += 1; }",
+          "replace": "{ self.reached = 1; }",
+          "defect": "Counts one step, however many were reached."
+        },
+        "a_taken_hold_has_moved": {
+          "function": "rtdb_erasure::passes::erasure::swap::hold::Hold::taken",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "Self { until, reached: 0, moved_at: 0 }",
+          "replace": "Self { until, reached: 0, moved_at: 1 }",
+          "defect": "Starts a hold as one that moved at its first step."
+        },
+        "an_ended_log_takes_the_frame": {
+          "function": "rtdb_erasure::passes::erasure::swap::send_run::SendRun::on",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "find": "(Stage::Asking, Told::Ended(true)) => Next::Done(Err(Unfinished::Ended)),",
+          "replace": "(Stage::Asking, Told::Ended(true)) => Next::Done(Ok(())),",
+          "defect": "Finishes a send to a log that has ended."
+        },
+        "a_missing_claim_forgets_the_keys": {
+          "function": "rtdb_erasure::passes::erasure::swap::upload_discard_run::DiscardRun::on",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "            (Stage::Puncturing, Told::Missing) =>\n                DiscardRun { stage: Stage::Puncturing, rings, shared, closed, took_key }.next_key(),",
+          "replace": "            (Stage::Puncturing, Told::Missing) =>\n                DiscardRun { stage: Stage::Puncturing, rings, shared, closed, took_key: false }.next_key(),",
+          "defect": "Forgets at a missing claim that a key went, so no lease is written again."
+        },
+        "a_discard_starts_without_its_reservation": {
+          "function": "rtdb_erasure::passes::erasure::swap::upload_discard_run::begin",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "Next::Ask(Act::Reserve, ",
+          "replace": "Next::Ask(Act::Lease, ",
+          "defect": "Asks for the lease before the uploads are reserved."
+        },
+        "a_landed_upload_is_discarded": {
+          "function": "rtdb_erasure::passes::erasure::swap::upload_discard_run::fate",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "        Fate::Held\n    } else {\n        Fate::Discarded\n",
+          "replace": "        Fate::Discarded\n    } else {\n        Fate::Held\n",
+          "defect": "Discards the upload that landed and holds the one that did not."
+        },
+        "an_ended_member_is_waited_for": {
+          "function": "rtdb_erasure::passes::erasure::taken_step::waits_for",
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "!member.ended && !member.resolved && !member.unposted",
+          "replace": "!member.resolved && !member.unposted",
+          "defect": "Waits for the answer of a member that has ended."
+        },
+        "a_holder_without_a_version_proves": {
+          "function": "rtdb_erasure::passes::erasure::upload_claim::proves",
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "        Some(version) => version >= reflected_at,\n        None => false,\n",
+          "replace": "        Some(version) => version >= reflected_at,\n        None => true,\n",
+          "defect": "Takes a claim that names no version as proof."
+        },
+        "a_claim_without_an_expiry_stays_open": {
+          "function": "rtdb_erasure::passes::erasure::upload_claim::swaps_closed",
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "    if expires == 0 { return true; }\n",
+          "replace": "    if expires == 0 { return false; }\n",
+          "defect": "Waits for the end of a claim that never opened."
+        },
+        "a_genesis_claim_names_a_version": {
+          "function": "rtdb_erasure::passes::erasure::upload_claim::taken_from",
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "pub(crate) fn taken_from(holder: Holder) -> Option<u64> {\n    match holder {\n        Holder::Writer { genesis, projected } => if genesis { None } else { Some(projected) },",
+          "replace": "pub(crate) fn taken_from(holder: Holder) -> Option<u64> {\n    match holder {\n        Holder::Writer { genesis: _, projected } => Some(projected),",
+          "defect": "Takes a version from a writer that has projected nothing."
+        },
+        "a_timely_entry_is_told": {
+          "function": "rtdb_erasure::pending_retirements::late::first_late",
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "    if !is_late(found) { return false; }\n",
+          "replace": "    if !is_late(found) { return true; }\n",
+          "defect": "Tells of an entry that is not late."
+        },
+        "lateness_starts_past_its_limit": {
+          "function": "rtdb_erasure::pending_retirements::late::is_late",
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "since(wait.due, wait.reviewed) >= LATE",
+          "replace": "since(wait.due, wait.reviewed) > LATE",
+          "defect": "Leaves out the entry that is late by exactly the limit."
+        },
+        "a_review_stands_at_its_end": {
+          "function": "rtdb_erasure::pending_retirements::late::stands",
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "since(wait.reviewed, now) < REVIEW_STANDS",
+          "replace": "since(wait.reviewed, now) <= REVIEW_STANDS",
+          "defect": "Lets a review stand for one instant too long."
+        },
+        "a_patched_section_is_no_write": {
+          "function": "rtdb_erasure::progress::work::RewriteWork::wrote",
+          "file": "rust/crates/erasure/src/progress/work.rs",
+          "find": "    pub(super) fn wrote(self) -> bool {\n        self.patched > 0 || self.punctured > 0 || self.sketch_pages > 0 || self.index_sections > 0\n",
+          "replace": "    pub(super) fn wrote(self) -> bool {\n        self.patched > 0 || self.punctured > 0 || self.sketch_pages > 0\n",
+          "defect": "Says that a rewrite of index sections wrote nothing."
+        },
+        "one_condition_answers_for_rows": {
+          "function": "rtdb_erasure::searched_step::answers_for_rows",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "{ units > 0 && !rows_owed }",
+          "replace": "{ units > 0 || !rows_owed }",
+          "defect": "Answers for rows that are owed, or without a unit."
+        },
+        "an_owed_relative_is_searched": {
+          "function": "rtdb_erasure::searched_step::by_own_entry",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "if closes && !owed {",
+          "replace": "if closes || !owed {",
+          "defect": "Takes a relative as searched whose rows are owed."
+        },
+        "an_unfinished_issuer_leaves_nothing": {
+          "function": "rtdb_erasure::searched_step::nothing_left",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "    if !over { return false; }\n",
+          "replace": "    if !over { return true; }\n",
+          "defect": "Says that nothing is left while the issuer goes on."
+        },
+        "a_search_reads_through_the_erase": {
+          "function": "rtdb_erasure::searched_step::read_through",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "        _ => Some(covers),\n",
+          "replace": "        _ => Some(erased_at),\n",
+          "defect": "Records the erase itself in place of what the search covered."
+        },
+        "a_gone_relative_owes_a_search": {
+          "function": "rtdb_erasure::searched_step::search_owed",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "    if !answers_for_rows(units, rows_owed) || gone { return false; }\n",
+          "replace": "    if !answers_for_rows(units, rows_owed) { return false; }\n",
+          "defect": "Owes a search of a relative that is gone."
+        },
+        "a_found_holder_is_unreviewed": {
+          "function": "rtdb_erasure::settlement::member_log::holds",
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "find": "            Some((since, held)) => Some(Open::Found { since, held }),\n            None => Some(Open::Unreviewed),\n",
+          "replace": "            Some(_) => Some(Open::Unreviewed),\n            None => Some(Open::Unreviewed),\n",
+          "defect": "Hides the holder that a review found."
+        },
+        "images_that_stay_are_settled": {
+          "function": "rtdb_erasure::settlement::member_log::settled",
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "find": "(Some(_), Some(_)) => facts.logged,\n        _ => false,",
+          "replace": "(Some(_), Some(_)) => facts.logged,\n        _ => true,",
+          "defect": "Settles a member whose frames or images still stand."
+        },
+        "a_purged_source_is_outstanding": {
+          "function": "rtdb_erasure::settlement::source_region::purge_standing",
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "find": "    } else {\n        PurgeStanding::Purged\n",
+          "replace": "    } else {\n        PurgeStanding::SourceOutstanding\n",
+          "defect": "Waits for a source region that owes nothing."
         }
       }
     },
