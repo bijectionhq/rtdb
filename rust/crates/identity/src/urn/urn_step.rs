@@ -23,15 +23,12 @@ pub(super) enum PlacementFault {
     Unbound,
 }
 
-/// Only a keeper omits the owner group when its certificate is issued.
+/// Every RTDB cell certificate carries its owner group.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if pool is Keeper { None } else { Some(name) },
+    ensures out == Some(name),
 ))]
-pub(super) fn issued_group(pool: PoolKind, name: &str) -> Option<&str> {
-    match pool {
-        PoolKind::Keeper => None,
-        PoolKind::Control | PoolKind::Ingress | PoolKind::Data => Some(name),
-    }
+pub(super) fn issued_group(_pool: PoolKind, name: &str) -> Option<&str> {
+    Some(name)
 }
 
 /// A URI outside Logkeeper's namespace still has to pass the process role reader.
@@ -47,17 +44,17 @@ pub(super) fn outside_namespace(uri: &[u8], prefix: &[u8]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == Err::<(N, C), PeerFault>(PeerFault::Missing) <==>
-            node is None || cluster is None || (!group && access != Some(Access::Keeper)),
+            node is None || cluster is None || !group,
         out == Err::<(N, C), PeerFault>(PeerFault::Evidence) <==>
-            node is Some && cluster is Some && (group || access == Some(Access::Keeper)) && writer_key,
+            node is Some && cluster is Some && group && writer_key,
         out matches Ok((n, c)) ==> node == Some(n) && cluster == Some(c)
-            && (group || access == Some(Access::Keeper)) && !writer_key,
+            && group && !writer_key,
 ))]
 pub(super) fn peer_names<N, C>(
-    node: Option<N>, cluster: Option<C>, group: bool, access: Option<Access>, writer_key: bool,
+    node: Option<N>, cluster: Option<C>, group: bool, _access: Option<Access>, writer_key: bool,
 ) -> Result<(N, C), PeerFault> {
     let present = subject_step::decoded_core_uris_present(
-        node.is_some(), cluster.is_some(), group || matches!(access, Some(Access::Keeper)),
+        node.is_some(), cluster.is_some(), group,
     );
     match (node, cluster, present, writer_key) {
         (Some(n), Some(c), true, false) => Ok((n, c)),
@@ -66,27 +63,17 @@ pub(super) fn peer_names<N, C>(
     }
 }
 
-/// A group cannot claim the reserved keeper pool, even with keeper access.
+/// Every cell certificate carries the group of its pool.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match group {
-        None => if access == Some(Access::Keeper) { Some(keepers) } else { None },
-        Some(name) => if access != Some(Access::Keeper) && name@ != keepers@ { Some(name) } else { None },
-    },
+    ensures out == group,
 ))]
-pub(super) fn certified_pool<'a>(group: Option<&'a str>, access: Option<Access>, keepers: &'a str) -> Option<&'a str> {
-    match (group, access) {
-        (None, Some(Access::Keeper)) => Some(keepers),
-        (Some(name), None | Some(Access::Writer | Access::Reader)) => {
-            if name == keepers { None } else { Some(name) }
-        }
-        _ => None,
-    }
+pub(super) fn certified_pool<'a>(group: Option<&'a str>, _access: Option<Access>) -> Option<&'a str> {
+    group
 }
 
 /// A data subject can await a binding during issuance. Its certificate must already name the domain.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == Ok::<Placement, PlacementFault>(Placement::Zone) <==> pool is Keeper && zone && !domain,
         out == Ok::<Placement, PlacementFault>(Placement::Domain) <==> pool is Data && domain && !zone,
         out == Ok::<Placement, PlacementFault>(Placement::Nothing) <==>
             (pool is Control || pool is Ingress) && !domain && !zone,

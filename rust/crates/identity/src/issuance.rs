@@ -5,7 +5,7 @@ use logkeeper_pki::Sans;
 use rcgen::{PublicKeyData, SanType};
 use rtdb_crypto::PublicKey;
 use rtdb_value::{error::{Anomaly, Result}};
-use rtdb_domain::{names::{AvailabilityZoneId, NodeId}};
+use rtdb_domain::names::AvailabilityZoneId;
 use rustls::pki_types::CertificateSigningRequestDer;
 use x509_parser::{certification_request::X509CertificationRequest, prelude::FromDer};
 
@@ -40,16 +40,11 @@ impl IssuableSubject {
         if !rtdb_identity_records::pool_role::held_in(subject.role, subject.scope.pool.kind()) {
             return Err(forbidden("The task role does not belong to its certified pool"));
         }
-        // The zone of a keeper must come from the platform, so a subject that brings its own is no task.
         let placed = names_step::placement(subject.scope.pool.kind(), subject.domain().is_some(), false);
-        if !issuance_step::is_task(subject.zone().is_some(), placed.is_some()) {
-            return Err(forbidden("A keeper certificate requires exactly one attested AWS Availability Zone ID"));
+        if !issuance_step::is_task(false, placed.is_some()) {
+            return Err(forbidden("The task placement does not belong to its certified pool"));
         }
         Ok(Self(Subject::Process(subject)))
-    }
-
-    pub fn keeper(node: NodeId, cell: &str, zone: AvailabilityZoneId) -> Result<Self> {
-        Ok(Self(Subject::Process(NodeSubject::keeper(node, cell, zone)?)))
     }
 
     pub fn operator(operator: crate::OperatorSubject) -> Self {
@@ -99,7 +94,7 @@ impl<A: PlatformAttestation> Issuance<A> {
         let zone = requested_zone(&request.params.subject_alt_names)?;
         let expires_at = now.checked_add(T_CERT).ok_or_else(|| forbidden("Certificate validity is outside the clock range"))?;
         let subject = self.attestation.attest(identity, zone.as_ref()).await?;
-        let attested = subject.process().and_then(NodeSubject::zone);
+        let attested: Option<&AvailabilityZoneId> = None;
         if !names_step::both_or_neither(attested.map(|zone| zone.as_str().as_bytes()), zone.as_ref().map(|zone| zone.as_str().as_bytes())) {
             return Err(forbidden("Only a keeper may request exactly one zone, and it must equal its attested zone"));
         }

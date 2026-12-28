@@ -1,10 +1,10 @@
 //! The process subject carried by Logkeeper certificate URIs.
 
-use logkeeper_contract::{ClusterId, OwnerGroup, ScopeId, Zone};
+use logkeeper_contract::{ClusterId, OwnerGroup, ScopeId};
 use logkeeper_pki::{CallerError, RoleSan, SAN_PREFIX, San, Sans};
-use rtdb_domain::names::{AvailabilityZoneId, DomainName, NodeId};
+use rtdb_domain::names::{DomainName, NodeId};
 use rtdb_identity_records::{
-    CertificatePlacement, KEEPERS_POOL, NodeSubject, PoolAddress, PoolRole, SubjectCodec,
+    CertificatePlacement, NodeSubject, PoolAddress, PoolRole, SubjectCodec,
     names_step::{self, Placement, Unread}, pool_role::{self, Access}, subject::invalid,
 };
 use rtdb_value::error::Result;
@@ -18,15 +18,14 @@ fn role_san(access: Access) -> RoleSan {
     match access {
         Access::Writer => RoleSan::Writer,
         Access::Reader => RoleSan::Reader,
-        Access::Keeper => RoleSan::Keeper,
     }
 }
 
-fn role_access(role: RoleSan) -> Access {
+fn role_access(role: RoleSan) -> Result<Access> {
     match role {
-        RoleSan::Writer => Access::Writer,
-        RoleSan::Reader => Access::Reader,
-        RoleSan::Keeper => Access::Keeper,
+        RoleSan::Writer => Ok(Access::Writer),
+        RoleSan::Reader => Ok(Access::Reader),
+        RoleSan::Keeper => Err(invalid("The RTDB cell CA does not admit keeper certificates")),
     }
 }
 
@@ -49,7 +48,6 @@ fn logkeeper_names(subject: &NodeSubject) -> impl Iterator<Item = San> {
     let group = urn_step::issued_group(pool.kind(), pool.as_str()).and_then(OwnerGroup::new);
     let placement = match subject.placement() {
         Some(CertificatePlacement::StorageDomain(domain)) => ScopeId::new(domain.as_str()).map(San::Scope),
-        Some(CertificatePlacement::KeeperZone(zone)) => Zone::new(zone.as_str()).map(San::Zone),
         None => None,
     };
     [
@@ -82,7 +80,7 @@ impl SubjectCodec for UrnSubjectCodec {
         }))?;
         let named = certificate_process(&uris)?;
         let Sans { node, cluster, group, scope: domain, zone, role, writer_key } = stated;
-        let access = role.map(role_access);
+        let access = role.map(role_access).transpose()?;
         let (node, cluster) = urn_step::peer_names(node, cluster, group.is_some(), access, writer_key.is_some())
             .map_err(|fault| invalid(match fault {
                 PeerFault::Missing => "The certificate lacks a node, cluster or group URI",
@@ -91,7 +89,7 @@ impl SubjectCodec for UrnSubjectCodec {
         let node = NodeId::new(Uuid::from_u128(node.0)).map_err(|_| invalid("A node URI needs a nonzero UUID"))?;
         let scope = certificate_scope(cluster.as_str(), group.as_ref().map(|name| name.as_str()), access)?;
         let (role, placement) = certificate_role(&scope, named, access, domain.is_some(), zone.is_some())?;
-        finish_decoded_subject(node, scope, role, placement, domain, zone)
+        finish_decoded_subject(node, scope, role, placement, domain)
     }
 }
 
@@ -105,8 +103,8 @@ fn certificate_process<'a>(uris: &[&'a str]) -> Result<Option<&'a [u8]>> {
 }
 
 fn certificate_scope(cluster: &str, group: Option<&str>, access: Option<Access>) -> Result<PoolAddress> {
-    let pool = urn_step::certified_pool(group, access, KEEPERS_POOL)
-        .ok_or_else(|| invalid("A keeper states its role and no group, and any other process the group of its pool"))?;
+    let pool = urn_step::certified_pool(group, access)
+        .ok_or_else(|| invalid("A cell certificate states the group of its pool"))?;
     PoolAddress::new(cluster, pool)
 }
 
@@ -126,14 +124,9 @@ fn certificate_role(
 }
 
 fn finish_decoded_subject(
-    node: NodeId, scope: PoolAddress, role: PoolRole, placement: Placement, domain: Option<ScopeId>, zone: Option<Zone>,
+    node: NodeId, scope: PoolAddress, role: PoolRole, placement: Placement, domain: Option<ScopeId>,
 ) -> Result<NodeSubject> {
     match placement {
-        Placement::Zone => {
-            let zone = zone.and_then(|zone| AvailabilityZoneId::parse(&zone.to_string()))
-                .ok_or_else(|| invalid("A keeper certificate needs exactly one AWS Availability Zone ID"))?;
-            NodeSubject::keeper(node, scope.cell, zone)
-        }
         Placement::Domain => {
             let invalid_domain = || invalid("The certificate names an invalid storage domain");
             let domain = DomainName::try_from(String::from(domain.ok_or_else(invalid_domain)?))
