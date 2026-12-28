@@ -449,13 +449,13 @@
         }
       ]
     },
-    "validtime_contains_always_true": {
-      "defect": "`contains` always ends with the answer `true`.",
+    "validtime_contains_ignores_end": {
+      "defect": "A bounded version still holds at and after its exclusive end.",
       "mutate": [
         {
           "file": "rust/crates/value/src/valid_time.rs",
-          "find": "pub fn contains(&self, instant: i64) -> bool { instants::contains(self.from, self.to, instant) }",
-          "replace": "pub fn contains(&self, instant: i64) -> bool { true }"
+          "find": "contains(self.from, self.to, instant)",
+          "replace": "contains(self.from, None, instant)"
         }
       ],
       "expect": [
@@ -466,13 +466,13 @@
         }
       ]
     },
-    "validtime_overlaps_always_true": {
-      "defect": "`overlaps` always ends with the answer `true`.",
+    "validtime_overlaps_ignores_other_end": {
+      "defect": "A version overlaps an interval that ended before the version began.",
       "mutate": [
         {
           "file": "rust/crates/value/src/valid_time.rs",
-          "find": "instants::overlaps(self.from, self.to, other.from, other.to)",
-          "replace": "true"
+          "find": "overlaps(self.from, self.to, other.from, other.to)",
+          "replace": "overlaps(self.from, self.to, other.from, None)"
         }
       ],
       "expect": [
