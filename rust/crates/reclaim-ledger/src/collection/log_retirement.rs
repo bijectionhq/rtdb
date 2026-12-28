@@ -25,9 +25,6 @@ use super::log_retirement_step::{self as step, MAX_KEY_LEASES};
 pub use step::Held;
 use super::{COLLECTION_FORMAT, CollectionKey, CollectionRecords, Completion, ObjectKey, Tag, is_past, key_step, malformed_retirement};
 
-/// Windows of the recovery history that one pass deletes.
-const COPY_WINDOWS_PER_PASS: usize = 16;
-
 /// Every key through `through` is retired in both regions, and nobody uses one from `until` on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -304,15 +301,15 @@ impl CollectionRecords<'_> {
 
     /// Deletes copies whose key is gone, oldest first. The rest waits for the next pass.
     async fn retire_copies(&self, log: &DatabaseLog, mut row: LogRetirement) -> Result<LogRetirement> {
-        let whole = row.ended.is_some_and(|ended| ended.keys_until.is_some());
+        let ended = row.ended.map(|end| end.keys_until);
         let gone = row.keys_gone_through();
-        let mut due: Vec<_> = row.copies.iter().copied().filter(|copy| step::key_is_gone(copy.end, gone, whole)).collect();
+        let mut due: Vec<_> = row.copies.iter().copied().filter(|copy| step::copy_due_step(copy.end, gone, ended)).collect();
         due.sort_unstable_by_key(|copy| (copy.base, copy.end));
         let mut windows = 0;
         for copy in due {
             loop {
-                if windows == COPY_WINDOWS_PER_PASS { return Ok(row); }
-                windows += 1;
+                let Some(next) = step::copy_window_step(windows) else { return Ok(row) };
+                windows = next;
                 if log.retire_shipped(copy).await? { break; }
             }
             row = self.edit_log_retirement(log.database(), |row| { row.copies.retain(|left| *left != copy); Ok(()) }).await?;

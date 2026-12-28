@@ -155,6 +155,31 @@ pub(super) fn frontier(keys: u64, copy: Option<u64>) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (whole || end <= gone)))]
 pub(super) fn key_is_gone(end: u64, gone: u64, whole: bool) -> bool { whole || end <= gone }
 
+/// Recording the end alone does not release copies beyond the retired prefix.
+/// A whole-log key deadline is evidence of shredding even before the lease expires.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (end <= gone || (ended matches Some(Some(_)))),
+))]
+pub(super) fn copy_due_step<D>(end: u64, gone: u64, ended: Option<Option<D>>) -> bool {
+    let whole = match ended {
+        Some(Some(_)) => true,
+        Some(None) | None => false,
+    };
+    key_is_gone(end, gone, whole)
+}
+
+pub(super) const COPY_WINDOWS_PER_PASS: usize = 16;
+
+/// Charge one window per request, including requests that leave the same copy unfinished.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> used < COPY_WINDOWS_PER_PASS,
+    out matches Some(next) ==> next == used + 1 && next <= COPY_WINDOWS_PER_PASS,
+))]
+pub(super) fn copy_window_step(used: usize) -> Option<usize> {
+    if used >= COPY_WINDOWS_PER_PASS { return None; }
+    Some(used + 1)
+}
+
 /// Whether nobody reads the record at `at` again, where that holds through `unreadable`. Records start at one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at <= unreadable)))]
 pub(super) fn is_unreadable(at: u64, unreadable: u64) -> bool { at <= unreadable }
@@ -268,6 +293,23 @@ mod tests {
         assert_eq!(frontier(9, Some(1)), 0);
         assert_eq!(frontier(9, Some(0)), 0);
         assert_eq!(frontier(u64::MAX, Some(u64::MAX)), u64::MAX - 1);
+    }
+
+    #[test]
+    fn an_end_without_shredding_releases_only_the_retired_prefix() {
+        assert!(copy_due_step::<i64>(7, 7, None));
+        assert!(!copy_due_step::<i64>(8, 7, None));
+        assert!(copy_due_step::<i64>(7, 7, Some(None)));
+        assert!(!copy_due_step::<i64>(8, 7, Some(None)));
+        assert!(copy_due_step(8, 7, Some(Some(i64::MAX))));
+    }
+
+    #[test]
+    fn a_pass_can_request_exactly_sixteen_windows() {
+        assert_eq!(copy_window_step(0), Some(1));
+        assert_eq!(copy_window_step(15), Some(16));
+        assert_eq!(copy_window_step(16), None);
+        assert_eq!(copy_window_step(usize::MAX), None);
     }
 
     #[test]

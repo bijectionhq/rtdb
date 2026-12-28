@@ -30,10 +30,63 @@
     "proof::laws::recorded_keys_cover_the_confirmed_trim": "verification/verus/log_retirement_row/laws.rs",
     "proof::log_retirement_step::is_owed": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::valid_row": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::copy_due_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::copy_window_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::end_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::whole_log": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
   },
   "controls": {
+    "unshredded_end": {
+      "defect": "Treats the recorded end alone as evidence that all keys are gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(Some(_)) => true,\n        Some(None) | None => false,",
+          "replace": "Some(_) => true,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "copy_due_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unlimited_windows": {
+      "defect": "Admits a seventeenth recovery window in a single pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "if used >= COPY_WINDOWS_PER_PASS { return None; }",
+          "replace": "if used > COPY_WINDOWS_PER_PASS { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "copy_window_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncredited_request": {
+      "defect": "Leaves the window count unchanged after admitting a request.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "    Some(used + 1)\n}",
+          "replace": "    Some(used)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "copy_window_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lower_cut_replaces_a_higher_one": {
       "defect": "A pass with a lower cut takes back what an earlier one gave up.",
       "mutate": [

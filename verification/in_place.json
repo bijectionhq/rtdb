@@ -87847,6 +87847,8 @@
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::completed_trim": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::copy_due_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::copy_window_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::end_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::expired_end": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
@@ -88410,6 +88412,27 @@
           "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
           "find": "Some((end, Some(until))) if copies == 0 => Some((end, until)),",
           "replace": "Some((end, Some(until))) if copies <= 1 => Some((end, until)),"
+        },
+        "log_retirement_unshredded_end": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::copy_due_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(Some(_)) => true,\n        Some(None) | None => false,",
+          "replace": "Some(_) => true,\n        None => false,",
+          "defect": "Treats the recorded end alone as evidence that all keys are gone."
+        },
+        "log_retirement_unlimited_windows": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::copy_window_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "if used >= COPY_WINDOWS_PER_PASS { return None; }",
+          "replace": "if used > COPY_WINDOWS_PER_PASS { return None; }",
+          "defect": "Admits a seventeenth recovery window in a single pass."
+        },
+        "log_retirement_uncredited_request": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::copy_window_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "    Some(used + 1)\n}",
+          "replace": "    Some(used)\n}",
+          "defect": "Leaves the window count unchanged after admitting a request."
         },
         "log_retirement_confirms_a_different_cut": {
           "function": "rtdb_reclaim_ledger::collection::log_retirement_step::completed_trim",
