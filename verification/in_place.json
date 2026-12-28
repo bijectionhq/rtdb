@@ -110443,6 +110443,8 @@
     },
     "rust/crates/trust": {
       "required": {
+        "rtdb_trust::acl::coverage::Coverage::reach": "rust/crates/trust/src/acl/coverage.rs",
+        "rtdb_trust::acl::coverage::AccessTarget::is_feed": "rust/crates/trust/src/acl/coverage.rs",
         "rtdb_trust::access::bits::Access::admits": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::admits_copy_export": "rust/crates/trust/src/access/bits.rs",
         "rtdb_trust::access::bits::Access::admits_lifecycle": "rust/crates/trust/src/access/bits.rs",
@@ -110534,6 +110536,20 @@
         "rtdb_trust::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs"
       },
       "controls": {
+        "trust_range_reaches_database": {
+          "function": "rtdb_trust::acl::coverage::Coverage::reach",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "Self::KeyRanges { .. } => Reach::Range,",
+          "replace": "Self::KeyRanges { .. } => Reach::Database,",
+          "defect": "Lets a range grant order lifecycle acts reserved for one exact database."
+        },
+        "trust_feed_of_uses_database_rights": {
+          "function": "rtdb_trust::acl::coverage::AccessTarget::is_feed",
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "Self::Feed(_) | Self::FeedOf { .. } => true,",
+          "replace": "Self::Feed(_) => true,\n            Self::FeedOf { .. } => false,",
+          "defect": "Treats the feed of one database as an ordinary database read."
+        },
         "access_bits_unknown_bit_accepted": {
           "function": "rtdb_trust::access::bits::Access::from_bits",
           "file": "rust/crates/trust/src/access/bits.rs",

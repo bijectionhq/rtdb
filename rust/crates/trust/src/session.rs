@@ -46,8 +46,7 @@ pub struct RoleObservation<'a> {
 impl RoleObservation<'_> {
     pub(crate) fn rights_on(&self, target: AccessTarget<'_>) -> RightSet {
         let covered = self.session.coverage().admits(target);
-        let feed = matches!(target, AccessTarget::Feed(_) | AccessTarget::FeedOf { .. });
-        self.session.role_rights().on(Asked::for_target(covered, feed))
+        self.session.role_rights().on(Asked::for_target(covered, target.is_feed()))
     }
 
     pub fn role_session(&self) -> &DatabaseSession { self.session }

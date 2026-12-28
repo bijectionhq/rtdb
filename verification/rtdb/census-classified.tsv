@@ -33075,7 +33075,6 @@ rust/crates/trust/src/acl.rs	admits	shell	Projects explicit pool membership or a
 rust/crates/trust/src/acl.rs	decision_visibility	shell	Projects the read scope and RightSet::contains(Write) into DecisionScope.
 rust/crates/trust/src/acl.rs	names	shell	Borrows the canonical pool list as a slice.
 rust/crates/trust/src/acl.rs	only	shell	Constructs the singleton pool ceiling.
-rust/crates/trust/src/acl.rs	reach	shell	Projects the coverage variant to its lifecycle reach.
 rust/crates/trust/src/acl.rs	reader_scope	shell	Maps RightSet::contains(Read) to the database or denied scope.
 rust/crates/trust/src/acl.rs	try_from	shell	Sorts pool names and submits count and strict order to pool_set_valid.
 rust/crates/trust/src/actor.rs	account	shell	Supplies the local account tag, name and incarnation to identity.
@@ -33218,7 +33217,7 @@ rust/crates/trust/src/session.rs	pool_signer	shell	Requests the signer from the 
 rust/crates/trust/src/session.rs	reader_scope	shell	Converts the session's rights to a reader scope.
 rust/crates/trust/src/session.rs	rights	shell	Evaluates rights_at_birth without any explicit extensions.
 rust/crates/trust/src/session.rs	rights_at_birth	shell	Looks up the subject's extensions and delegates both to RoleRights::at_birth.
-rust/crates/trust/src/session.rs	rights_on	shell	Projects coverage and feed kind for Asked::for_target and RoleRights::on under the lease observation.
+rust/crates/trust/src/session.rs	rights_on	shell	Combines Coverage::admits and AccessTarget::is_feed through Asked::for_target and RoleRights::on under the lease observation.
 rust/crates/trust/src/session.rs	role_rights	shell	Supplies signed rights and access to RoleRights::assigned.
 rust/crates/trust/src/session.rs	stating_signer	shell	Delegates installed and opened signer state to stating and maps absence of the required signer to unavailable.
 rust/crates/tx-contract/src/adapter.rs	decide	shell	sets the one mark that the copies of a request share

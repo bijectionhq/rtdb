@@ -50,13 +50,13 @@ mod bits;
 pub use bits::Access;
 pub(crate) use bits::{Asked, RoleRights};
 pub use crate::access_step::AccessVerb;
-pub(crate) use crate::access_step::Reach;
 
 const _: () = assert!(access_step::RETIRE_POOL == RightSet::only(Right::RetirePool).bits());
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::access_step::Reach;
 
 
     #[test]

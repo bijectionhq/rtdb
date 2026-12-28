@@ -2,6 +2,7 @@
 #![allow(clippy::indexing_slicing, reason = "The search invariants bound each index.")]
 
 use std::cmp::Ordering;
+use crate::access_step::Reach;
 use rtdb_scalar::lex_native::compare;
 use rtdb_storage_encoding::key_range::{KeyRange, MAX_KEY_RANGE_BYTES};
 #[cfg(verus_keep_ghost)]
@@ -37,6 +38,19 @@ pub enum AccessTarget<'a> {
     Database { id: [u8; 16], birth_key: &'a [u8] },
     /// One database's changes delivered by a pool feed: covered as the database is, admitted to feed rights.
     FeedOf { id: [u8; 16], birth_key: &'a [u8] },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl AccessTarget<'_> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> self is Feed || self is FeedOf,
+    ))]
+    pub(crate) fn is_feed(self) -> bool {
+        match self {
+            Self::Feed(_) | Self::FeedOf { .. } => true,
+            Self::Pool | Self::Cell | Self::Database { .. } => false,
+        }
+    }
 }
 
 #[cfg(verus_keep_ghost)]
@@ -135,6 +149,19 @@ fn covers_birth(ranges: &[KeyRange], key: &[u8]) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Coverage {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Cell <==> (*self) is Cell,
+        out is Range <==> (*self) is KeyRanges,
+        out is Database <==> (*self) is Database,
+    ))]
+    pub(crate) fn reach(&self) -> Reach {
+        match self {
+            Self::Cell => Reach::Cell,
+            Self::KeyRanges { .. } => Reach::Range,
+            Self::Database { .. } => Reach::Database,
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match *self {
         Self::Cell => true,
         Self::KeyRanges { ranges } => 0 < ranges@.len() <= MAX_COVERAGE_RANGES,

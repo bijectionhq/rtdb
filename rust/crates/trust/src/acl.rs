@@ -22,16 +22,6 @@ impl RightSet {
     }
 }
 
-impl Coverage {
-    pub(crate) fn reach(&self) -> crate::access::Reach {
-        match self {
-            Self::Cell => crate::access::Reach::Cell,
-            Self::KeyRanges { .. } => crate::access::Reach::Range,
-            Self::Database { .. } => crate::access::Reach::Database,
-        }
-    }
-}
-
 /// A separate ceiling on logical serving pools, independent of database and feed coverage.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -93,7 +83,20 @@ pub struct DatabaseRole {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::access_step::Reach;
     use rtdb_storage_encoding::key_range::KeyRange;
+
+    #[test]
+    fn only_a_database_grant_reaches_one_database_and_both_feeds_use_feed_rights() {
+        assert_eq!(Coverage::Cell.reach(), Reach::Cell);
+        assert_eq!(Coverage::KeyRanges { ranges: vec![KeyRange::bounded(vec![1], vec![4]).unwrap()] }.reach(), Reach::Range);
+        assert_eq!(Coverage::Database { id: [1; 16], birth_key: vec![2] }.reach(), Reach::Database);
+        assert!(AccessTarget::Feed(&[]).is_feed());
+        assert!(AccessTarget::FeedOf { id: [1; 16], birth_key: &[2] }.is_feed());
+        assert!(!AccessTarget::Database { id: [1; 16], birth_key: &[2] }.is_feed());
+        assert!(!AccessTarget::Pool.is_feed());
+        assert!(!AccessTarget::Cell.is_feed());
+    }
 
     #[test]
     fn each_feed_range_needs_a_single_covering_range() {

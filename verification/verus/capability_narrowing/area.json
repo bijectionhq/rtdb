@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::coverage::Coverage::reach": "rust/crates/trust/src/acl/coverage.rs",
+    "proof::coverage::AccessTarget::is_feed": "rust/crates/trust/src/acl/coverage.rs",
     "proof::key_range::KeyRange::cmp": "rust/crates/storage-encoding/src/key_range.rs",
     "proof::key_range::KeyRange::partial_cmp": "rust/crates/storage-encoding/src/key_range.rs",
     "proof::key_range::KeyRange::eq": "rust/crates/storage-encoding/src/key_range.rs",
@@ -36,6 +38,40 @@
     "proof::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs"
   },
   "controls": {
+    "trust_range_reaches_database": {
+      "defect": "Lets a range grant order lifecycle acts reserved for one exact database.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "Self::KeyRanges { .. } => Reach::Range,",
+          "replace": "Self::KeyRanges { .. } => Reach::Database,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_feed_of_uses_database_rights": {
+      "defect": "Treats the feed of one database as an ordinary database read.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "find": "Self::Feed(_) | Self::FeedOf { .. } => true,",
+          "replace": "Self::Feed(_) => true,\n            Self::FeedOf { .. } => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/acl/coverage.rs",
+          "function": "is_feed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "key_range_compares_in_reverse": {
       "defect": "The later start sorts before the earlier one.",
       "mutate": [
