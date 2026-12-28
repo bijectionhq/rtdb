@@ -43,8 +43,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/bounds_step.rs",
-          "find": "!control && !ingress && !keepers",
-          "replace": "!control && !keepers"
+          "find": "!control && !ingress",
+          "replace": "!control"
         }
       ],
       "expect": [

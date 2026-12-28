@@ -999,7 +999,7 @@ mod page_changes_tests {
 
     #[test]
     fn cursor_destinations_require_a_data_pool() {
-        for name in [rtdb_identity_records::CONTROL_POOL, rtdb_identity_records::INGRESS_POOL, rtdb_identity_records::KEEPERS_POOL] {
+        for name in [rtdb_identity_records::CONTROL_POOL, rtdb_identity_records::INGRESS_POOL] {
             assert!(destination(name, &[1; 16]).is_err());
         }
         assert_eq!(destination("orders", &[1; 16]).unwrap().0.as_str(), "orders");

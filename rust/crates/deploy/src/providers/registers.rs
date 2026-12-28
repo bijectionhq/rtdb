@@ -179,6 +179,5 @@ mod tests {
             rtdb_cell_registers::errors::POOL_DOMAIN,
         );
         assert!(data_pool("control").is_err());
-        assert!(data_pool("keepers").is_err());
     }
 }

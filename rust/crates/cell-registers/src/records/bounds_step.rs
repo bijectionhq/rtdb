@@ -31,10 +31,10 @@ pub(crate) fn pool_class_fits(bytes: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !(control || ingress || keepers),
+    ensures out <==> !(control || ingress),
 ))]
-pub(crate) fn data_pool_allowed(control: bool, ingress: bool, keepers: bool) -> bool {
-    !control && !ingress && !keepers
+pub(crate) fn data_pool_allowed(control: bool, ingress: bool) -> bool {
+    !control && !ingress
 }
 
 /// The limits of a dedicated reservation: how long an attempt takes, and the number and the length of what is in stock.

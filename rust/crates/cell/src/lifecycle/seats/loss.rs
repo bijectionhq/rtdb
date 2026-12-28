@@ -1,7 +1,7 @@
 //! A loss belongs to the cell's standing and the backend's authenticated cut.
 use super::*;
 use rtdb_cell_registers::{records::{LossIntent, StandingRecord}, standing::TerminalDecision};
-use rtdb_log::{MutationError, State, StorageRefusal};
+use rtdb_log::{LostCut, MutationError, State, StorageRefusal};
 use rtdb_store::register::Tagged;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -41,10 +41,8 @@ impl Seats {
         let intent = pending.value.loss().filter(|intent| loss_step::is_reserved(
             intent.successor == successor, intent.order == bytes, intent.through, through, pending.value.revision(), version,
         )).ok_or_else(|| mismatched(db))?;
-        self.end_lost_log(db, through).await?;
-        let decision = TerminalDecision::Lost { successor: successor.0, end_position: through };
-        let event = StandingEvent::End(decision);
-        if let CasOutcome::Conflict = self.records.change_standing(&self.cell, &pending, event).await? {
+        let cut = self.end_lost_log(db, through).await?;
+        if let CasOutcome::Conflict = self.records.confirm_loss(&self.cell, &pending, &cut).await? {
             return Err(crate::lifecycle::pool_heads::seal_unsettled(db));
         }
         self.release(db).await;
@@ -72,7 +70,7 @@ impl Seats {
     }
 
     /// Declares the log of `db` lost, and checks the proof that it ended at `through`.
-    async fn end_lost_log(&self, db: Db, through: u64) -> Result<()> {
+    async fn end_lost_log(&self, db: Db, through: u64) -> Result<LostCut> {
         let log = self.own.log.as_ref();
         let id = DatabaseId::from(db.0);
         let cut = log.admin().declare_loss(id).await.map_err(MutationError::anomaly)?;
@@ -81,7 +79,7 @@ impl Seats {
         if cursor != cut.cursor() || !loss_step::ends_at_cut(cursor.database() == id, cursor.through().0, through) {
             return Err(crate::lifecycle::pool_heads::seal_unsettled(db));
         }
-        Ok(())
+        Ok(verified)
     }
 
     /// The cut that `successor` shares with the lost database that it continues. The version is the one its lineage register

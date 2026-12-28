@@ -19,7 +19,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(test)]
-use rtdb_identity_records::KEEPERS_POOL;
 use rtdb_cell_registers::pool_name::data_pool;
 use rtdb_budget::shares::Shares;
 use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, GossipListener, MemberRoute};
@@ -934,7 +933,6 @@ mod tests {
         assert!(admits(&own, &certified("pool-b"), &ask));
         assert!(!admits(&own, &certified("pool-a"), &ask), "a node writes its own pool's queue itself");
         assert!(!admits(&own, &certified(CONTROL_POOL), &ask));
-        assert!(!admits(&own, &certified(KEEPERS_POOL), &ask));
         assert!(!admits(&certified(CONTROL_POOL).scope, &certified("pool-b"), &ask));
         for role in [PoolRole::Follower, PoolRole::AnalyticalReader] {
             assert!(!admits(&own, &Certified { role, ..certified("pool-b") }, &ask));
@@ -976,7 +974,6 @@ mod tests {
         assert!(admits(&control, &data, &request));
         assert!(!admits(&data.scope, &data, &request));
         assert!(!admits(&control, &certified(CONTROL_POOL), &request));
-        assert!(!admits(&control, &certified(KEEPERS_POOL), &request));
     }
 
     #[test]
@@ -990,7 +987,6 @@ mod tests {
             assert!(!admits(&pool.scope, &pool, &request));
             assert!(!admits(&pool.scope, &other, &request));
             assert!(!admits(&control.scope, &control, &request));
-            assert!(!admits(&certified(KEEPERS_POOL).scope, &control, &request));
         }
     }
 
@@ -1051,12 +1047,9 @@ mod tests {
     }
 
     #[test]
-    fn the_keepers_pool_is_reserved_as_the_control_pool_is() {
-        assert_eq!(own_pool(&PoolAddress::new("cell-a", KEEPERS_POOL).unwrap()).unwrap_err().code.name, "rtdb.multi/reserved-pool");
-        for reserved in [CONTROL_POOL, KEEPERS_POOL] {
-            assert_eq!(data_pool(reserved).unwrap_err().code.name, "rtdb.multi/reserved-pool", "{reserved}");
-        }
-        assert_eq!(data_pool("keepers-a").unwrap(), rtdb_store::register::Pool::new("keepers-a"));
+    fn no_data_pool_takes_the_name_of_the_control_pool() {
+        assert_eq!(data_pool(CONTROL_POOL).unwrap_err().code.name, "rtdb.multi/reserved-pool");
+        assert_eq!(data_pool("control-a").unwrap(), rtdb_store::register::Pool::new("control-a"));
     }
 
     #[test]

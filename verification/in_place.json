@@ -25264,6 +25264,8 @@
         "rtdb_cell_registers::timing::timing_step::since_epoch": "rust/crates/cell-registers/src/timing_step.rs",
         "rtdb_cell_registers::timing::timing_step::upper_with": "rust/crates/cell-registers/src/timing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::takes": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::proves_loss": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::is_proven": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::next_revision": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::is_addressed": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::may_reserve": "rust/crates/cell-registers/src/records/database_standing_step.rs",
@@ -25784,11 +25786,11 @@
           "find": "incarnation != 0 && valid && (is_published(version) || count == 0)",
           "replace": "valid && (is_published(version) || count == 0)"
         },
-        "keepers_accept_databases": {
+        "control_accepts_databases": {
           "function": "rtdb_cell_registers::records::bounds_step::data_pool_allowed",
           "file": "rust/crates/cell-registers/src/records/bounds_step.rs",
-          "find": "!control && !ingress && !keepers",
-          "replace": "!control && !ingress"
+          "find": "!control && !ingress",
+          "replace": "!ingress"
         },
         "later_mark_loses_verified_progress": {
           "function": "rtdb_cell_registers::standing::next_step::first_mark",
@@ -27704,9 +27706,23 @@
         "reserved_loss_admits_another_end": {
           "function": "rtdb_cell_registers::records::database_standing::database_standing_step::takes",
           "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
-          "find": "    if reserved { names } else { !declares_loss }\n",
-          "replace": "    if reserved { names || !declares_loss } else { !declares_loss }\n",
+          "find": "    !reserved && !declares_loss\n",
+          "replace": "    !declares_loss\n",
           "defect": "Let a drop end a standing whose declared loss is pending."
+        },
+        "loss_proven_at_another_cut": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::proves_loss",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "same_database && through == reserved && of_loss",
+          "replace": "same_database && through <= reserved && of_loss",
+          "defect": "End a database as lost with the proof of an earlier cut than the one its successor continues."
+        },
+        "lost_without_a_proof": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::is_proven",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    lost == proven\n",
+          "replace": "    lost || !proven\n",
+          "defect": "Read a lost database whose record holds no proof of the loss."
         },
         "standing_revision_wraps": {
           "function": "rtdb_cell_registers::records::database_standing::database_standing_step::next_revision",

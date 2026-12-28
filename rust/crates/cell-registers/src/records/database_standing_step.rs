@@ -6,13 +6,27 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether a standing takes an event. One with a reserved loss takes only the end that the loss `names`. Without a
-/// reservation no event may declare a loss.
+/// Whether a standing takes an event that comes without a proof. A reserved loss admits no other decision, and no event
+/// alone may declare a loss.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> if reserved { names } else { !declares_loss },
+    ensures out <==> (!reserved && !declares_loss),
 ))]
-pub(super) fn takes(reserved: bool, names: bool, declares_loss: bool) -> bool {
-    if reserved { names } else { !declares_loss }
+pub(super) fn takes(reserved: bool, declares_loss: bool) -> bool {
+    !reserved && !declares_loss
+}
+
+/// Whether a proof of `bytes` bytes, whose cursor ends at `through`, is of the loss that was reserved at `reserved`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_database && through == reserved && of_loss && bytes > 0),
+))]
+pub(super) fn proves_loss(same_database: bool, through: u64, reserved: u64, of_loss: bool, bytes: usize) -> bool {
+    same_database && through == reserved && of_loss && bytes > 0
+}
+
+/// Whether a record holds the proof of a loss exactly where the database ended as lost.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> lost == proven))]
+pub(super) fn is_proven(lost: bool, proven: bool) -> bool {
+    lost == proven
 }
 
 /// The revision after `revision`, `None` where none is left.

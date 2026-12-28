@@ -52,7 +52,7 @@ impl LastRestore {
     pub(super) fn without(&self, retry: [u8; 32], ended: bool) -> Result<Option<Self>> {
         if self.given_up == Some(retry) { return Ok(None); }
         if !step::may_give_up(self.committed.is_some_and(|held| held.retry == retry), ended) {
-            return Err(Anomaly::from_code(crate::errors::STANDING_STATE, "The restore committed or its database ended"));
+            return Err(Anomaly::from_code(crate::standing::errors::STANDING_STATE, "The restore committed or its database ended"));
         }
         Ok(Some(Self { given_up: Some(retry), ..*self }))
     }

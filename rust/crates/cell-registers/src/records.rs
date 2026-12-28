@@ -156,6 +156,8 @@ mod database_standing;
 pub use database_standing::{LossIntent, Recorded, RetentionEdit, SeatedWriter, StandingRecord};
 mod last_restore;
 pub use last_restore::{CommittedRestore, LastRestore};
+mod pending_move;
+pub use pending_move::PendingMove;
 mod retained_history;
 pub use retained_history::{CollectionCandidate, RecordedFloor, RetainedHistory};
 use rtdb_store::register::ScopeRef;
