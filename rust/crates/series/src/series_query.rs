@@ -1,14 +1,14 @@
 //! Native reductions of a single resolved series. The predicate is the input
 //! window, including the full support of a resampling grid.
+#[cfg(feature = "execution")]
 use std::{collections::BTreeMap, mem::{size_of, size_of_val}};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "execution")]
 use rtdb_storage_encoding::budget::{Budget, ByteBudget};
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
-use crate::{
-    series_buckets::{Panes, SeriesMeasure},
-    series_resample::{Basis, Instants, Method, Reading, Resampler},
-};
+use rtdb_value::error::{Anomaly, Result};
+#[cfg(feature = "execution")]
+use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
+use crate::{series_buckets::{Panes, SeriesMeasure}, series_resample::{Instants, Method, Resampler}};
 
 fn invalid_predicate(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
@@ -20,11 +20,15 @@ pub struct SeriesGroup {
     pub key: Vec<Value>,
     pub measures: Vec<Value>,
 }
-use rtdb_schema::model::{F64, Value};
+use rtdb_schema::model::Value;
+#[cfg(feature = "execution")]
+use rtdb_schema::model::F64;
 #[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
 #[cfg(feature = "execution")]
-use crate::{series_buckets::{Bucket, BucketFold}, series_frames::{FrameWalk, Sample}};
+use crate::{
+    series_buckets::{Bucket, BucketFold}, series_frames::{FrameWalk, Sample}, series_resample::{Basis, Reading},
+};
 
 mod numeric;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

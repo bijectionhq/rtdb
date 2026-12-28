@@ -777,6 +777,7 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
 /// Refuses a put of a row without a label, null or empty, into a table that a visibility column governs. Every arm that
 /// writes a row comes here: a counter that an add creates states only its place. A row stored without a label stays
 /// readable to an unrestricted reader, and can be deleted, erased, or replaced by a row with one.
+/// A series edit does not come here: `rtdb_series::instant::Edit` admits no empty label into any table.
 fn labelled(overlay: &Overlay<'_, impl Predecessor>, write: &Write, mutation: usize) -> Result<(), Refusal> {
     let Write::Put { table, row } = write else { return Ok(()) };
     match overlay.label_column(table) {

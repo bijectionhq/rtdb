@@ -1,15 +1,20 @@
 //! Numeric sample values in network byte order. Read counts only after
 //! checking the remaining extent, and charge each owned field before copying.
 use super::*;
+use std::collections::BTreeMap;
+use rtdb_schema::model::F64;
+use crate::series_frames::{Frame, Spacing};
 #[cfg(feature = "execution")]
-use crate::pending::Pending;
-use crate::{series_axis::frame_size_valid, series_frames::{Frame, Spacing}};
+use crate::{pending::Pending, series_axis::frame_size_valid};
 #[cfg(feature = "execution")]
 use rtdb_value::model::entry_bytes;
 
+#[cfg_attr(not(feature = "execution"), allow(dead_code, reason = "Only an execution decodes stored values."))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod numeric_w40_step;
-use numeric_w40_step::{Spaced, Stored, spacing_tag, stored_count, tagged_spacing, tagged_value, value_tag};
+use numeric_w40_step::{Spaced, Stored, spacing_tag, stored_count, value_tag};
+#[cfg(feature = "execution")]
+use numeric_w40_step::{tagged_spacing, tagged_value};
 
 fn malformed() -> Anomaly { invalid_predicate("Invalid numeric series value") }
 
@@ -38,14 +43,15 @@ fn split<'a>(mut bytes: &'a [u8], magic: &[u8; 4]) -> Result<(&'a [u8], &'a [u8]
 
 fn attach(mut bytes: Vec<u8>, attachment: &[u8]) -> Result<Vec<u8>> {
     let len = numeric_w40_step::payload_extent(bytes.len(), HEADER).ok_or_else(malformed)?;
-    bytes[4..HEADER].copy_from_slice(&len.to_be_bytes());
+    bytes.get_mut(4..HEADER).ok_or_else(malformed)?.copy_from_slice(&len.to_be_bytes());
     bytes.extend_from_slice(attachment);
     Ok(bytes)
 }
 
 fn replace(bytes: &[u8], magic: &[u8; 4], attachment: &[u8]) -> Result<Vec<u8>> {
     let (_, old) = split(bytes, magic)?;
-    Ok([&bytes[..bytes.len() - old.len()], attachment].concat())
+    let kept = bytes.get(..bytes.len() - old.len()).ok_or_else(malformed)?;
+    Ok([kept, attachment].concat())
 }
 
 fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {

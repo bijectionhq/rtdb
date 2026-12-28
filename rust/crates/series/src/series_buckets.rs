@@ -3,7 +3,7 @@
 //! The caller owns the samples' meaning: it selects one series at one knowledge cut, applies its retraction and
 //! correction rule, its staged writes, erasure and place admission, and pushes each visible sample once, in strictly
 //! ascending instant order. This module owns the reduction: which window a sample belongs to, and every measure of a
-//! window, with sums exact under [`LinearSum`] as every other typed fold's are. It
+//! window, with sums exact under [`LinearSum`](rtdb_storage_encoding::exact_sum::LinearSum) as every other typed fold's are. It
 //! reads nothing and never reconstructs a series from history.
 //!
 //! [`Panes`] cut one read range into consecutive half-open panes, even from an origin or at explicit edges (calendar
@@ -29,15 +29,18 @@ use rtdb_schema::model::{F64, MAX_DECIMAL_PRECISION, Value};
 #[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
 use crate::series_axis::{Cut, NoCut};
+#[cfg(feature = "execution")]
 use crate::series_frames::Sample;
 use rtdb_storage_encoding::decimal_float::decimal_i128_to_f64;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
+#[cfg(feature = "execution")]
 use rtdb_storage_encoding::exact_sum::{DecimalSum, EXACT_TEXT_BYTES, ExactSum, LinearSum};
+#[cfg(feature = "execution")]
 use rtdb_storage_encoding::order::{DecimalCoeff, Direction, OrderKey, TotalF64};
-use std::cmp::Ordering;
-use std::collections::BTreeMap;
-use std::mem::{size_of, size_of_val};
+#[cfg(feature = "execution")]
+use std::{cmp::Ordering, collections::BTreeMap, mem::{size_of, size_of_val}};
 
+#[cfg_attr(not(feature = "execution"), allow(dead_code, reason = "Only a fold charges and merges panes."))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bucket_step;
 pub(crate) use bucket_step::follows;
@@ -74,6 +77,7 @@ pub enum SeriesMeasure {
     Last(String),
 }
 
+#[cfg(feature = "execution")]
 impl SeriesMeasure {
     fn field(&self) -> Option<&str> {
         match self {
@@ -82,9 +86,7 @@ impl SeriesMeasure {
             | Self::ExactSumSquares(field) | Self::Min(field) | Self::Max(field) | Self::First(field) | Self::Last(field) => Some(field),
         }
     }
-}
 
-impl SeriesMeasure {
     /// Whether the measure answers an exact sum's text, which is held on the heap.
     fn is_exact(&self) -> bool { matches!(self, Self::ExactSum(_) | Self::ExactSumSquares(_)) }
 }
@@ -176,16 +178,27 @@ impl Number {
         }
     }
 
-    pub(crate) fn is_decimal(self) -> bool {
-        matches!(self, Self::Decimal { .. })
-    }
-
     pub(crate) fn as_f64(self) -> f64 {
         match self {
             Self::Integer(n) => n as f64,
             Self::Float(x) => x,
             Self::Decimal { scale, unscaled } => decimal_i128_to_f64(unscaled, scale),
         }
+    }
+
+    pub fn value(self) -> Value {
+        match self {
+            Self::Integer(n) => Value::Int64(n),
+            Self::Float(x) => Value::Float64(F64(x)),
+            Self::Decimal { scale, unscaled } => Value::Decimal { scale, unscaled },
+        }
+    }
+}
+
+#[cfg(feature = "execution")]
+impl Number {
+    fn is_decimal(self) -> bool {
+        matches!(self, Self::Decimal { .. })
     }
 
     /// Numeric order: the SQL value order (`OrderKey`), exact across integers, decimals and doubles at every
@@ -207,14 +220,6 @@ impl Number {
             Self::Decimal { scale, unscaled } => {
                 OrderKey::Decimal { unscaled: DecimalCoeff::I128(unscaled), scale: i32::from(scale) }
             },
-        }
-    }
-
-    pub fn value(self) -> Value {
-        match self {
-            Self::Integer(n) => Value::Int64(n),
-            Self::Float(x) => Value::Float64(F64(x)),
-            Self::Decimal { scale, unscaled } => Value::Decimal { scale, unscaled },
         }
     }
 }

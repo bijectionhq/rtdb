@@ -246,6 +246,27 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_without_a_label_never_commits() {
+        let ops = |label: &[u8]| [
+            Op::Put(Sample {
+                at_micros: 1, accepted_micros: None, expires_after_micros: None, expires_micros: None, value: Vec::new(),
+                label: label.to_vec(), units: BTreeSet::new(),
+            }),
+            Op::Point(1),
+            Op::Span { from: 1, to: None },
+        ];
+        for (label, commits) in [(&b"team"[..], true), (b"", false)] {
+            for op in ops(label) {
+                let edit = Edit {
+                    table: TableName::new("app", "samples").unwrap(), place: b"p".to_vec(), series_id: b"s".to_vec(),
+                    key_payload: Vec::new(), label: label.to_vec(), op,
+                };
+                assert_eq!(edit.at_commit(5).is_some(), commits, "{edit:?}");
+            }
+        }
+    }
+
+    #[test]
     fn staged_order_masks_old_rows_but_not_later_puts() {
         let put = |at_micros, byte| Op::Put(Sample {
             at_micros, accepted_micros: None, expires_after_micros: None, expires_micros: None, value: vec![byte], label: vec![byte], units: [vec![byte]].into(),

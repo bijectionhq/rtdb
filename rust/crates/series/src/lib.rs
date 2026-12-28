@@ -15,6 +15,7 @@ pub mod instant;
 pub mod pending;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(not(feature = "execution"), allow(dead_code, reason = "Only a walk places the samples of a frame."))]
 mod series_axis;
 pub mod series_buckets;
 pub mod series_frames;

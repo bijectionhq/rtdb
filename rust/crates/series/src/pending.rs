@@ -22,9 +22,11 @@ impl<A: Admission> Admission for Pending<'_, A> {
         Ok(())
     }
     fn charged(&self) -> u64 { self.parent.charged() }
+    /// Returns at most what this operation holds, so the parent never gives back another operation's bytes.
     fn release(&mut self, bytes: u64) {
-        self.held -= bytes;
-        self.parent.release(bytes);
+        let released = self.held.min(bytes);
+        self.held -= released;
+        self.parent.release(released);
     }
     fn ceiling(&mut self) -> &mut Option<u64> { self.parent.ceiling() }
     fn headroom(&self) -> Option<u64> { self.parent.headroom() }
@@ -32,4 +34,23 @@ impl<A: Admission> Admission for Pending<'_, A> {
 
 impl<A: Admission> Drop for Pending<'_, A> {
     fn drop(&mut self) { if self.held != 0 { self.parent.release(self.held); } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_budget::workspace::Workspace;
+
+    #[test]
+    fn an_operation_returns_its_own_bytes_once_and_never_those_of_the_account() {
+        let mut account = Workspace::default();
+        account.charge(17).unwrap();
+        let mut operation = Pending::new(&mut account);
+        operation.charge(5).unwrap();
+        operation.release(9);
+        assert_eq!(operation.charged(), 17);
+        operation.charge(3).unwrap();
+        drop(operation);
+        assert_eq!(account.charged(), 17);
+    }
 }

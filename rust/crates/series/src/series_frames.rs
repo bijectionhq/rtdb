@@ -19,13 +19,14 @@ use crate::series_axis::{self, Misplaced};
 #[cfg(feature = "execution")]
 use rtdb_budget::workspace::exhausted;
 use rtdb_value::model::entry_bytes;
-use rtdb_value::error::{Anomaly, Kind, Result};
+use rtdb_value::error::{Anomaly, Result};
 use std::collections::BTreeMap;
 use std::mem::size_of;
 
 pub use crate::series_axis::{MAX_FRAME_SAMPLES, Spacing};
 
 #[path = "series_frames_step.rs"]
+#[cfg_attr(not(feature = "execution"), allow(dead_code, reason = "Only a walk ends a frame and reads its samples."))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_frames_step;
 use series_frames_step as step;
@@ -81,10 +82,12 @@ impl Frame {
     /// The bytes the frame holds.
     pub fn held_bytes(&self) -> u64 { step::held_or_most(self.counted_bytes()) }
 
+    #[cfg(feature = "execution")]
     /// The instant of sample `index`, which `new` admitted on the axis.
     fn instant(&self, index: usize) -> i64 { series_axis::instant(self.at, self.samples, &self.spacing, index) }
 }
 
+#[cfg(feature = "execution")]
 /// One sample of a visible frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Sample<'a> {
@@ -92,6 +95,7 @@ pub struct Sample<'a> {
     index: usize,
 }
 
+#[cfg(feature = "execution")]
 impl Sample<'_> {
     pub fn at(&self) -> i64 { self.frame.instant(self.index) }
 
@@ -178,7 +182,7 @@ mod tests {
     use crate::series_buckets::{BucketFold, Panes, SeriesMeasure};
     use crate::series_resample::{Basis, Instants, Method, Resampler};
     use rtdb_budget::workspace::Workspace;
-    use rtdb_value::error::BusyKind;
+    use rtdb_value::error::{BusyKind, Kind};
 
     fn frame(at: i64, step: i64, values: &[f64]) -> Frame {
         Frame::new(at, values.len(), Spacing::Step(step), BTreeMap::from([("g".into(), values.to_vec())])).unwrap()
