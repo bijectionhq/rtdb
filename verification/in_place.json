@@ -27740,6 +27740,251 @@
           "find": "    let high = hi as i128 + (behind - sampled_behind) as i128;",
           "replace": "    let high = hi as i128;",
           "defect": "Leave out the wider skew at the upper end of the window."
+        },
+        "a_higher_request_is_a_lower_one": {
+          "function": "rtdb_cell_registers::founder_declaration::raise::raise",
+          "file": "rust/crates/cell-registers/src/founder_declaration/raise.rs",
+          "find": "if requested < held { return Raise::Lower; }",
+          "replace": "if requested > held { return Raise::Lower; }",
+          "defect": "Answers that a request above the held floor is below it, and raises to one that is below."
+        },
+        "a_pass_loses_the_bound_it_began_with": {
+          "function": "rtdb_cell_registers::receipt_expiry_step::pass_bound",
+          "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
+          "find": "Some(begun) if begun < bound => begun,",
+          "replace": "Some(begun) if begun < bound => bound,",
+          "defect": "Moves a pass that began at an earlier bound to the later one."
+        },
+        "a_bound_widens_the_wrong_way_round": {
+          "function": "rtdb_cell_registers::receipt_expiry_step::widening",
+          "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
+          "find": "Ruling::Write(join(held, asked))",
+          "replace": "Ruling::Write(join(asked, held))",
+          "defect": "Joins the held bound to the asked one in the wrong order."
+        },
+        "a_standing_record_is_told_as_moved": {
+          "function": "rtdb_cell_registers::records::claim_run::ClaimRun::on",
+          "file": "rust/crates/cell-registers/src/records/claim_run.rs",
+          "find": "Told::Held(false)) => Next::Done(Ok(End::Stands)),",
+          "replace": "Told::Held(false)) => Next::Done(Err(Unfinished::Moved)),",
+          "defect": "Says that a record moved where one stands and no import holds the route."
+        },
+        "another_closure_keeps_an_active_cut": {
+          "function": "rtdb_cell_registers::records::cut_step::activating",
+          "file": "rust/crates/cell-registers/src/records/cut_step.rs",
+          "find": "Some(HeldCut::Active { same_plan: true, same_closure: true }) => Ruling::Keep,",
+          "replace": "Some(HeldCut::Active { same_plan: true, same_closure: false }) => Ruling::Keep,",
+          "defect": "Keeps an active cut that another closure made, and refuses the same one."
+        },
+        "an_absent_receipt_refuses_a_new_start": {
+          "function": "rtdb_cell_registers::records::damaged::step::start_over",
+          "file": "rust/crates/cell-registers/src/records/damaged/step.rs",
+          "find": "Apart::Found(false) | Apart::Absent => StartRuling::GoOn,",
+          "replace": "Apart::Found(false) | Apart::Absent => StartRuling::Refuse,",
+          "defect": "Refuses a new start although no receipt forbids it."
+        },
+        "an_absent_row_was_deleted_by_this_run": {
+          "function": "rtdb_cell_registers::records::drop_row_run::DropRowRun::on",
+          "file": "rust/crates/cell-registers/src/records/drop_row_run.rs",
+          "find": "(Stage::Deleting, Told::Absent) => Dropped::Gone,",
+          "replace": "(Stage::Deleting, Told::Absent) => Dropped::Deleted,",
+          "defect": "Claims the deletion of a row that was gone before."
+        },
+        "a_drop_begins_at_its_deletion": {
+          "function": "rtdb_cell_registers::records::drop_row_run::begin",
+          "file": "rust/crates/cell-registers/src/records/drop_row_run.rs",
+          "find": "    Next::Ask(Act::Read, DropRowRun { stage: Stage::Reading })\n",
+          "replace": "    Next::Ask(Act::Read, DropRowRun { stage: Stage::Deleting })\n",
+          "defect": "Awaits the answer of a deletion before the row was read."
+        },
+        "a_longest_window_at_the_limit_is_refused": {
+          "function": "rtdb_cell_registers::records::history_window::bounds_admitted",
+          "file": "rust/crates/cell-registers/src/records/history_window.rs",
+          "find": "window_admitted(shortest, longest, default) && longest <= most\n",
+          "replace": "window_admitted(shortest, longest, default) && longest < most\n",
+          "defect": "Refuses a longest window that storage just keeps."
+        },
+        "a_key_in_order_is_refused": {
+          "function": "rtdb_cell_registers::records::key_page::KeyPage::asks",
+          "file": "rust/crates/cell-registers/src/records/key_page.rs",
+          "find": "Some(last) if *last >= *key => Some(Err(Disorder)),",
+          "replace": "Some(last) if *last < *key => Some(Err(Disorder)),",
+          "defect": "Refuses each key that comes after the last one, and hands out the others."
+        },
+        "a_last_page_has_more": {
+          "function": "rtdb_cell_registers::records::key_page::KeyPage::begin",
+          "file": "rust/crates/cell-registers/src/records/key_page.rs",
+          "find": "more: !page.is_last(), taken: 0",
+          "replace": "more: page.is_last(), taken: 0",
+          "defect": "Takes the last page for one with another behind it."
+        },
+        "a_page_with_more_is_the_last": {
+          "function": "rtdb_cell_registers::records::key_page::KeyPage::is_last",
+          "file": "rust/crates/cell-registers/src/records/key_page.rs",
+          "find": "{ self.taken >= self.keys.len() && !self.more }",
+          "replace": "{ self.taken >= self.keys.len() || !self.more }",
+          "defect": "Ends the listing at a page that has more behind it, or before its keys are taken."
+        },
+        "a_taken_key_is_asked_again": {
+          "function": "rtdb_cell_registers::records::key_page::KeyPage::take",
+          "file": "rust/crates/cell-registers/src/records/key_page.rs",
+          "find": "        self.last = Some(self.keys[self.taken].clone());\n        self.taken += 1;\n",
+          "replace": "        self.last = Some(self.keys[self.taken].clone());\n",
+          "defect": "Notes the key as the last one and does not step past it."
+        },
+        "a_loss_confirms_only_with_a_cut": {
+          "function": "rtdb_cell_registers::records::life_step::loss_confirms",
+          "file": "rust/crates/cell-registers/src/records/life_step.rs",
+          "find": "    same || (same_successor && !tells_cut)\n}",
+          "replace": "    same || (same_successor && tells_cut)\n}",
+          "defect": "Takes a loss that tells another cut for the recorded one."
+        },
+        "the_first_epoch_names_no_writer": {
+          "function": "rtdb_cell_registers::records::life_step::names_its_writer",
+          "file": "rust/crates/cell-registers/src/records/life_step.rs",
+          "find": "Some(epoch) => !ordered || epoch > 0,",
+          "replace": "Some(epoch) => !ordered || epoch > 1,",
+          "defect": "Refuses an ordered scope of the first writer epoch."
+        },
+        "a_successor_skips_epochs": {
+          "function": "rtdb_cell_registers::records::life_step::resume_holds_together",
+          "file": "rust/crates/cell-registers/src/records/life_step.rs",
+          "find": "resume.successor_epoch - 2 == resume.cut_version",
+          "replace": "resume.successor_epoch - 2 >= resume.cut_version",
+          "defect": "Resumes under an epoch that does not follow from the cut."
+        },
+        "the_first_commit_has_no_time": {
+          "function": "rtdb_cell_registers::records::life_step::surviving_time",
+          "file": "rust/crates/cell-registers/src/records/life_step.rs",
+          "find": "    if position == 0 { None } else { time }\n}",
+          "replace": "    if position <= 1 { None } else { time }\n}",
+          "defect": "Drops the time of a history that survives through its first position."
+        },
+        "a_host_that_reads_the_schemas_needs_no_lease": {
+          "function": "rtdb_cell_registers::records::life_step::takes_work",
+          "file": "rust/crates/cell-registers/src/records/life_step.rs",
+          "find": "    !draining && expires > now && reads_schemas\n}",
+          "replace": "    !draining && expires > now || reads_schemas\n}",
+          "defect": "Gives work to a host that drains, or whose lease ended, because it reads the schemas."
+        },
+        "a_moved_name_is_a_mismatch": {
+          "function": "rtdb_cell_registers::records::names::name_bind_run::BindRun::on",
+          "file": "rust/crates/cell-registers/src/records/names/name_bind_run.rs",
+          "find": "(Stage::Binding, Told::Moved) => Next::Done(Err(Unfinished::Again)),",
+          "replace": "(Stage::Binding, Told::Moved) => Next::Done(Err(Unfinished::Mismatch)),",
+          "defect": "Tells a name that moved as a broken run and not as one to try again."
+        },
+        "an_open_quarantine_is_inactive": {
+          "function": "rtdb_cell_registers::records::quarantine::step::QuarantineRecord::active",
+          "file": "rust/crates/cell-registers/src/records/quarantine/step.rs",
+          "find": "QuarantineStatus::Pending | QuarantineStatus::Verified(_) => true,",
+          "replace": "QuarantineStatus::Pending | QuarantineStatus::Verified(_) => false,",
+          "defect": "Ends a quarantine before its loss was accepted."
+        },
+        "another_park_is_kept": {
+          "function": "rtdb_cell_registers::records::replace_step::parking",
+          "file": "rust/crates/cell-registers/src/records/replace_step.rs",
+          "find": "Some(held) => if same {",
+          "replace": "Some(held) => if !same {",
+          "defect": "Keeps another park as if it were the one asked for."
+        },
+        "a_restore_under_a_standing_suspension_names_no_database": {
+          "function": "rtdb_cell_registers::records::restore_step::AdmittedRestore::database",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "pub fn database(&self) -> u128 { self.database }",
+          "replace": "pub fn database(&self) -> u128 { if self.ends_suspension { self.database } else { 0 } }",
+          "defect": "Names database zero for a restore that leaves the suspension in place."
+        },
+        "a_restore_ends_the_wrong_suspension": {
+          "function": "rtdb_cell_registers::records::restore_step::AdmittedRestore::ends_suspension",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "pub fn ends_suspension(&self) -> bool { self.ends_suspension }",
+          "replace": "pub fn ends_suspension(&self) -> bool { !self.ends_suspension }",
+          "defect": "Ends a suspension that the restore was not admitted under."
+        },
+        "the_last_retired_epoch_is_another_order": {
+          "function": "rtdb_cell_registers::records::restore_step::admit_resume",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "    if named.epoch <= retired_through { Err(ResumeRefusal::Retired)",
+          "replace": "    if named.epoch < retired_through { Err(ResumeRefusal::Retired)",
+          "defect": "Does not say that the last retired epoch is retired."
+        },
+        "a_rebuild_does_not_rely_on_its_suspension": {
+          "function": "rtdb_cell_registers::records::restore_step::relies",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "SuspensionOrder::Rebuild => true,",
+          "replace": "SuspensionOrder::Rebuild => false,",
+          "defect": "Lets a caller lift the suspension that a rebuild relies on."
+        },
+        "bytes_of_other_lengths_are_the_same": {
+          "function": "rtdb_cell_registers::records::restore_step::same_bytes",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "    if a.len() != b.len() {\n        return false;",
+          "replace": "    if a.len() != b.len() {\n        return true;",
+          "defect": "Takes two keys of different lengths for one."
+        },
+        "no_time_equals_each_time": {
+          "function": "rtdb_cell_registers::records::restore_step::same_time",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "        (Some(a), Some(b)) => a == b,\n        _ => false,",
+          "replace": "        (Some(a), Some(b)) => a == b,\n        _ => true,",
+          "defect": "Says that a missing time is the same as a recorded one."
+        },
+        "a_closed_pool_replaces_a_route": {
+          "function": "rtdb_cell_registers::records::routes::phase_step::pool_takes",
+          "file": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+          "find": "Act::Claim | Act::ReserveBirth | Act::Replace | Act::Admit => !closed,",
+          "replace": "Act::Claim | Act::ReserveBirth | Act::Admit => !closed,",
+          "defect": "Replaces a route in a pool that is closed."
+        },
+        "a_scope_never_swept_is_swept": {
+          "function": "rtdb_cell_registers::records::sweep_step::is_swept",
+          "file": "rust/crates/cell-registers/src/records/sweep_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => !passing && same_authority,\n",
+          "defect": "Says that a sweep reached its bound where none was recorded."
+        },
+        "a_fence_at_the_head_is_not_covered": {
+          "function": "rtdb_cell_registers::records::witness_step::fence_covers",
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "find": "    own && fence.version <= head.version && fence.position <= head.position\n}",
+          "replace": "    own && fence.version <= head.version && fence.position < head.position\n}",
+          "defect": "Leaves a fence uncovered whose position the head just reached."
+        },
+        "a_later_signature_settles": {
+          "function": "rtdb_cell_registers::settlement::entry_settles",
+          "file": "rust/crates/cell-registers/src/settlement.rs",
+          "find": "    signed == current\n}",
+          "replace": "    signed >= current\n}",
+          "defect": "Settles an entry that a later epoch signed."
+        },
+        "an_ended_place_is_not_itself": {
+          "function": "rtdb_cell_registers::standing::lawful_step::same",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
+          "find": "(Place::Resuming, Place::Resuming) | (Place::Ended, Place::Ended)\n",
+          "replace": "(Place::Resuming, Place::Resuming)\n",
+          "defect": "Tells an ended database apart from itself."
+        },
+        "the_later_commit_is_the_first": {
+          "function": "rtdb_cell_registers::standing::parked_step::first_non_erase",
+          "file": "rust/crates/cell-registers/src/standing/parked_step.rs",
+          "find": "(Some(a), Some(b)) => if b < a { Some(b) } else { Some(a) },",
+          "replace": "(Some(a), Some(b)) => if b > a { Some(b) } else { Some(a) },",
+          "defect": "Names the later of two commits as the first that is no erase."
+        },
+        "one_match_is_the_same_generation": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::same_generation",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    recorded == observed && same_id\n",
+          "replace": "    recorded == observed || same_id\n",
+          "defect": "Takes another generation of the database for the observed one."
+        },
+        "a_park_beyond_the_cut_is_at_it": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::is_parked_at",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    recorded == through\n",
+          "replace": "    recorded >= through\n",
+          "defect": "Says that a database parked past a position is parked at it."
         }
       },
       "areas_only": [
