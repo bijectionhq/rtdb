@@ -12,6 +12,17 @@ use rtdb_storage_encoding::{column_scalar::column_scalar, column_type::{self, Co
 
 pub use rtdb_storage_encoding::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType};
 
+pub fn build_struct_array(
+    fields: Fields,
+    arrays: &[arrow_array::ArrayRef],
+    length: usize,
+    nulls: Option<arrow_buffer::NullBuffer>,
+) -> Result<arrow_array::ArrayRef> {
+    let data = arrow_data::ArrayData::builder(DataType::Struct(fields)).len(length).nulls(nulls)
+        .child_data(arrays.iter().map(|array| array.to_data()).collect()).build().map_err(super::arrow_error)?;
+    Ok(arrow_array::make_array(data))
+}
+
 /// Encodes XTDB logical nullability, extension metadata, and physical run-end layouts.
 /// Invalid union legs and unsupported Arrow layouts return a structured anomaly.
 pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field> {

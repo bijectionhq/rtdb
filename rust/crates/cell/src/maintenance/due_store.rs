@@ -6,8 +6,7 @@ use std::sync::Arc;
 use rtdb_blob::RegisterSpace;
 
 use crate::maintenance::asked_dues::PoolDues;
-use crate::maintenance::due_queue::{DueBucketMaps, DueRegisters};
-use crate::maintenance::due_runner::LocalTimerNotices;
+use crate::maintenance::due_queue::{DueBucketMaps, DueRegisters, LocalTimerNotices};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_cell_registers::registers::Registers;
 

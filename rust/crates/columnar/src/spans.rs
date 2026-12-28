@@ -8,7 +8,7 @@ use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 
-use crate::batch::{Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector};
+use crate::batch::{Column, ColumnBatch, NullableSpanRuns, RowExpansion, SelectedColumn, SelectedRows, StoredVector};
 use crate::charge_step::{single_span_charge, starts_span_run};
 use crate::memory::sole_charge;
 use crate::row_runs::RowRuns;
@@ -57,6 +57,13 @@ impl NullableSpans {
                 (start..end).map(move |place| (run, step::source_row(source, place)))
             })
     }
+}
+
+impl NullableSpanRuns for NullableSpans {
+    fn reservation(&self) -> &Arc<MemoryReservation> { self.reservation() }
+    fn position(&self, row: usize) -> (usize, usize) { self.position(row) }
+    fn contains(&self, run: usize, end: usize) -> bool { self.contains(run, end) }
+    fn iter(&self, rows: Range<usize>) -> Box<dyn Iterator<Item = (usize, usize)> + '_> { Box::new(self.iter(rows)) }
 }
 
 pub(super) type SpanVector<'a> = (

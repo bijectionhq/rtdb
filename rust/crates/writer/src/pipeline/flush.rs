@@ -2430,7 +2430,7 @@ pub(super) fn covered_predecessor_end(stand: &rtdb_log::seat::Stand, db: &rtdb_d
     }
 }
 
-pub(super) fn registered(publish: &RootPublish) -> RegisteredRoot { (publish.through.0, publish.root) }
+use super::registered;
 
 fn boundary_end(tip: CutTip) -> Option<Lsn> {
     match tip {

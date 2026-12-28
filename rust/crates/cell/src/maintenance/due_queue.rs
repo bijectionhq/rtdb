@@ -12,10 +12,8 @@ use crate::maintenance::meet_step::{Meeting, answers, meeting};
 use crate::maintenance::page_step::{earliest, lists_again, writes_minimum};
 use crate::maintenance::route_step::{closes_route, takes_by_route};
 use crate::maintenance::wait_step::{brought_back, meant_wait, owed_from, wait_taken_along};
-use crate::maintenance::database_dues::DatabaseDue;
 pub use crate::maintenance::due_kind::DueKind;
 use crate::maintenance::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
-use crate::maintenance::due_runner::LocalTimerNotices;
 use crate::maintenance::selected_move::SelectedMove;
 use rtdb_cell_records::records::ControlFamily;
 use crate::maintenance::marker_token;
@@ -49,6 +47,77 @@ async fn cas_env<T: Serialize>(
     store: &RegisterStore, expected: Expected<'_>, value: &T, format: u32,
 ) -> Result<CasOutcome> {
     store.cas(expected, encode_envelope(store.entropy(), format, value)?).await
+}
+
+/// In-process due-invitation notice hub owned by the node's due runner (no cross-node notice RPC).
+#[derive(Default)]
+pub(crate) struct LocalTimerNotices {
+    subscribers: Mutex<BTreeMap<(Pool, DueBucket), tokio::sync::broadcast::Sender<(DueWork, bool)>>>,
+    topology: tokio::sync::Notify,
+}
+
+impl LocalTimerNotices {
+    pub(crate) fn topology(&self) -> &tokio::sync::Notify { &self.topology }
+
+    pub(crate) fn subscribe(&self, pool: &Pool, shard: &DueBucket) -> Subscription<'_> {
+        let key = (pool.clone(), shard.clone());
+        let receiver = self.subscribers.lock().entry(key.clone()).or_insert_with(|| tokio::sync::broadcast::channel(256).0).subscribe();
+        Subscription { notices: self, key, receiver: Some(receiver) }
+    }
+
+    pub(crate) fn emit(&self, work: DueWork, armed: bool) {
+        let subscribers = self.subscribers.lock();
+        if let Some(sender) = subscribers.get(&(work.marker.pool.clone(), work.bucket().clone())) {
+            let _ = sender.send((work, armed));
+        }
+    }
+}
+
+pub(crate) struct Subscription<'a> {
+    notices: &'a LocalTimerNotices,
+    key: (Pool, DueBucket),
+    pub(crate) receiver: Option<tokio::sync::broadcast::Receiver<(DueWork, bool)>>,
+}
+
+impl Drop for Subscription<'_> {
+    fn drop(&mut self) {
+        let mut subscribers = self.notices.subscribers.lock();
+        drop(self.receiver.take());
+        if subscribers.get(&self.key).is_some_and(|sender| sender.receiver_count() == 0) {
+            subscribers.remove(&self.key);
+        }
+    }
+}
+
+/// A due that follows its database, not yet armed. The pool of its marker is replaced by the database's.
+#[derive(Clone)]
+pub struct DatabaseDue {
+    pub(crate) marker: DueMarker,
+    pub(crate) body: MarkerBody,
+    pub(crate) schedule: ArmSchedule,
+}
+
+impl DatabaseDue {
+    pub fn new(marker: DueMarker, armed_by: &str) -> Self {
+        let body = MarkerBody::new(&marker, armed_by, None);
+        // A held seat keeps this one after its next expiry, and the park then names the expiry itself.
+        let schedule = if marker.kind == DueKind::RowExpiry { ArmSchedule::Advance } else { ArmSchedule::Keep };
+        Self { marker, body, schedule }
+    }
+
+    pub fn named(marker: DueMarker, armed_by: &str, name: String) -> Self {
+        let body = MarkerBody::new(&marker, armed_by, Some(name));
+        Self { marker, body, schedule: ArmSchedule::Keep }
+    }
+
+    /// The follow-up that an [`DueKind::AfterErase`] carries.
+    pub(crate) fn after_erase(&self) -> Result<rtdb_history::attachment::due::AfterErase> {
+        let invalid = || Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, format!("{} carries no follow-up", self.marker.key()));
+        rtdb_history::attachment::due::AfterErase::decode_invitation(self.body.name().ok_or_else(invalid)?).ok().flatten().ok_or_else(invalid)
+    }
+
+    /// An earlier time replaces the one that stands.
+    pub(crate) fn advancing(self) -> Self { Self { schedule: ArmSchedule::Advance, ..self } }
 }
 
 const DUE_FORMAT: u32 = 10;
@@ -953,9 +1022,9 @@ impl DueRegisters<'_> {
     }
 
     pub async fn holds_maintenance_claim(
-        &self, pool: &Pool, db: Db, work: &crate::maintenance::due_runner::MaintenanceWork, node: &NodeId, now: Millis,
+        &self, pool: &Pool, db: Db, work: &crate::maintenance::due_types::MaintenanceWork, node: &NodeId, now: Millis,
     ) -> Result<bool> {
-        use crate::maintenance::due_runner::MaintenanceWork;
+        use crate::maintenance::due_types::MaintenanceWork;
         let marker = match work {
             MaintenanceWork::Pass => DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, db),
             MaintenanceWork::ActivateIndex(expiry) => DueMarker::index_activation(pool.clone(), db, expiry),

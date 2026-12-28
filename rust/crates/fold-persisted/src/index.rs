@@ -21,6 +21,7 @@ pub mod section_status;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod section_step;
 pub mod sql;
+pub mod sql_targets;
 
 use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};

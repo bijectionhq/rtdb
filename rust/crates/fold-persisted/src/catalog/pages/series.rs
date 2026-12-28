@@ -4,8 +4,16 @@
 use super::{Bytes, PageRef, PageStore, RootImage, ObjectName, Digest, Result, Arc, BTreeMap, corrupt, sha256};
 use imbl::OrdMap;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use crate::persisted::timeseries_store::ValueDelta;
 use sha2::{Digest as _, Sha256};
+
+/// Occurrences in blocks and in the retained feed have independent lifetimes.
+#[derive(Debug)]
+pub(crate) struct ValueDelta {
+    pub(crate) length: u64,
+    pub(crate) added: usize,
+    pub(crate) removed: usize,
+    pub(crate) payload: Option<Bytes>,
+}
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_w40_step;

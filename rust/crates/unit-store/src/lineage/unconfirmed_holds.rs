@@ -12,7 +12,12 @@
 
 use rtdb_value::outcome::Turn;
 
-use super::{*, fork_fence::{FenceIdentity, FenceInstance, FencePhase, HoldRecord, HoldRuling, hold_over, leaves_slot, releases}, unread::read_record};
+use super::{
+    *,
+    fence_types::{FenceIdentity, FenceInstance, FencePhase},
+    fork_fence::drain_step::{HoldRecord, HoldRuling, hold_over, leaves_slot, releases},
+    unread::read_record,
+};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unconfirmed_holds_step;

@@ -31,49 +31,9 @@ use arrow_step::{ArrowBinds, ArrowOpens, arrow_binds, arrow_opens};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod statement_read_step;
+pub(crate) mod statement_read_step;
 
-/// An opened read used to inspect its catalog or enforce delivery.
-#[derive(Clone)]
-pub struct StatementRead(pub(crate) Arc<QueryContext>);
-
-impl StatementRead {
-    pub(crate) fn new(context: Arc<QueryContext>) -> Self {
-        Self(context)
-    }
-
-    pub fn check_delivery(&self) -> impl Future<Output = Result<()>> + Send + use<> {
-        let context = Arc::clone(&self.0);
-        async move { guarded(context.delivery_guard())?; context.check_delivery().await }
-    }
-
-    pub(crate) async fn materialize<T>(
-        self, work: impl Future<Output = Result<T>>,
-    ) -> Result<(T, MaterializedDelivery)> {
-        let (answer, delivery) = self.0.materialize(work).await?;
-        Ok((answer, MaterializedDelivery(delivery)))
-    }
-}
-
-fn guarded(guard: &DeliveryGuard) -> Result<()> {
-    let absence = match guard {
-        DeliveryGuard::Judged(_) => None,
-        DeliveryGuard::Unguarded(why) => Some(why),
-    };
-    statement_read_step::require_guard(absence).map_err(|why| Anomaly::from_code(
-        crate::errors::UNGUARDED_DELIVERY, format!("The statement carries no delivery guard: {why:?}"),
-    ))
-}
-
-/// Checked egress for a fully materialized result.
-pub struct MaterializedDelivery(rtdb_query::MaterializedDelivery);
-
-impl MaterializedDelivery {
-    pub async fn grant(&self) -> Result<()> {
-        guarded(self.0.guard())?;
-        self.0.check().await
-    }
-}
+pub use crate::delivery::{MaterializedDelivery, StatementRead};
 
 /// One admitted protocol execution, retaining the catalog pins and transaction claim collector through binding.
 pub struct StatementAdmission {

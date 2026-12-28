@@ -18,15 +18,7 @@ use crate::shared_plan_entries::{admit, evict_oldest, find, touch};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shared_plans_step;
 
-/// Everything besides its catalog lookups that planning a SQL statement reads.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SharedPlanKey {
-    pub source: String,
-    pub search_path: Vec<String>,
-    pub parameter_types: BTreeMap<usize, LogicalType>,
-    pub timezone: String,
-    pub generate_series_end_exclusive: bool,
-}
+pub(crate) use crate::shared_plan_key::SharedPlanKey;
 
 impl SharedPlanKey {
     fn retained_bytes(&self) -> Result<usize> {

@@ -15,10 +15,37 @@ use crate::unnest_runs::{UnnestPiece, UnnestRuns};
 use {rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, value::Value}, rtdb_value::{error::Result, timestamp::Timestamp}};
 
 use crate::{
-    BatchWork, PackedFloatColumn, PredicateSelection, ProbeRuns, ProbeRunSpans, apply, batch_step,
+    BatchWork, PackedFloatColumn, PredicateSelection, ProbeRuns, ProbeRunSpans, batch_step,
     can_interleave_layout, flat, float_vector_kind, invalid, nested_layout,
-    pack_float_vectors, readable_numeric_union, scalar_layout, size_error, spans,
+    pack_float_vectors, readable_numeric_union, scalar_layout, size_error,
 };
+
+#[doc(hidden)]
+pub trait ApplyOuterSpans: Send + Sync {
+    fn reservation(&self) -> &Arc<MemoryReservation>;
+    fn outer(&self, row: usize) -> usize;
+    fn outer_range(&self, rows: Range<usize>) -> Option<Range<usize>>;
+}
+
+#[doc(hidden)]
+pub trait NullableSpanRuns: Send + Sync {
+    fn reservation(&self) -> &Arc<MemoryReservation>;
+    fn position(&self, row: usize) -> (usize, usize);
+    fn contains(&self, run: usize, end: usize) -> bool;
+    fn iter(&self, rows: Range<usize>) -> Box<dyn Iterator<Item = (usize, usize)> + '_>;
+}
+
+#[doc(hidden)]
+pub trait ApplyRowSelection: Send + Sync {
+    fn len(&self) -> usize;
+    fn is_empty(&self) -> bool { self.len() == 0 }
+    fn retained_bytes(&self) -> Result<usize>;
+    fn owners(&self) -> Box<dyn Iterator<Item = &Arc<MemoryReservation>> + '_>;
+    fn slice(&self, rows: &Range<usize>) -> Option<Arc<dyn ApplyRowSelection>>;
+    fn get(&self, row: usize) -> Option<(usize, usize)>;
+    fn iter(&self) -> Box<dyn Iterator<Item = (usize, usize)> + '_>;
+    fn contiguous(&self, rows: Range<usize>) -> Option<(usize, Range<usize>)>;
+}
 
 /// One output field of a page (Arrow-only; Pass J §3.4).
 pub enum Column {
@@ -60,7 +87,7 @@ pub struct SelectedColumn {
 pub enum SelectedRows {
     Picks(Arc<Vec<(usize, usize)>>),
     Span(Range<usize>),
-    Apply(apply::ApplySelection),
+    Apply(Arc<dyn ApplyRowSelection>),
     Expanded {
         expansion: RowExpansion,
         rows: Range<usize>,
@@ -94,12 +121,12 @@ impl Iterator for JoinProbeRows<'_> {
 
 #[derive(Clone)]
 pub enum RowExpansion {
-    ApplyOuter(Arc<apply::ApplySpans>),
+    ApplyOuter(Arc<dyn ApplyOuterSpans>),
     RepeatEach(usize),
     RepeatPage(usize),
     JoinProbe(Arc<ProbeRuns>),
     PageSpans(Arc<PageSpans>),
-    NullableSpans(Arc<spans::NullableSpans>),
+    NullableSpans(Arc<dyn NullableSpanRuns>),
     UnnestParents(Arc<UnnestRows>),
     UnnestGroups(Arc<UnnestRows>),
     UnnestChildren(Arc<UnnestRows>),

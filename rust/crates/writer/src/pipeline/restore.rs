@@ -2133,12 +2133,7 @@ fn restore_seal(frame_digest: [u8; 32], witness: WriterSeal) -> Result<RestoredC
 
 pub const BIRTH_EVIDENCE_MISSING: &str = "rtdb/birth-evidence-missing";
 
-pub(super) fn birth_evidence_missing() -> Anomaly {
-    Anomaly::from_code(
-        crate::errors::BIRTH_EVIDENCE_MISSING,
-        "The forked database's signed birth evidence is missing",
-    )
-}
+use crate::errors::birth_evidence_missing;
 
 impl ForkHistory<'_> {
     pub(super) async fn restore_floor(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {

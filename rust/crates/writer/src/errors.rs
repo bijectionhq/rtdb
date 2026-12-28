@@ -8,6 +8,13 @@ use rtdb_value::error::{
 
 pub const BIRTH_EVIDENCE_MISSING: Code =
     Code::new("rtdb/birth-evidence-missing", Kind::Unavailable(UnavailableKind::Unavailable));
+
+pub(crate) fn birth_evidence_missing() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(
+        BIRTH_EVIDENCE_MISSING,
+        "The forked database's signed birth evidence is missing",
+    )
+}
 pub const BOUND_RECLAIM: Code = Code::new("rtdb.writer/bound-reclaim", Kind::Fault(FaultKind::Internal));
 pub const BOUND_SEED: Code = Code::new("rtdb.writer/bound-seed", Kind::Fault(FaultKind::Internal));
 pub const CUT_NOT_APPLIED: Code =

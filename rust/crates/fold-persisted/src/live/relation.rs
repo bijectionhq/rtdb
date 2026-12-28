@@ -16,6 +16,8 @@ use rtdb_storage_encoding::algebra::fold;
 
 use super::install::laid;
 #[cfg(all(verus_keep_ghost, fold_area))]
+pub use super::install::flat;
+#[cfg(all(verus_keep_ghost, fold_area))]
 use super::install::{follows, holding, rows};
 #[cfg(all(verus_keep_ghost, fold_area))]
 use vstd::prelude::*;
@@ -211,13 +213,6 @@ verus! {
             rows_alike(left.drop_last(), right.drop_last(), rows_of);
             assert(rows_of(left[left.len() - 1].1) == rows_of(right[left.len() - 1].1));
         }
-    }
-
-    /// The rows of `writes`, one write after the other.
-    pub open spec fn flat<W, R>(writes: Seq<W>, rows_of: spec_fn(W) -> Seq<R>) -> Seq<R>
-        decreases writes.len(),
-    {
-        if writes.len() == 0 { Seq::empty() } else { flat(writes.drop_last(), rows_of) + rows_of(writes.last()) }
     }
 
     /// The rows of a write: those of its batch.

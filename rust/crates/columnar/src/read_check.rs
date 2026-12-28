@@ -5,7 +5,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::{Lis
 
 use crate::{EXTENSION_NAME_KEY, from_field, leg_name, read_value_as, schema::scalar_reader_accepts, to_field};
 use rtdb_budget::memory::MemoryBudget;
-use crate::{read_rules::{self, Reading, Shape}, values::held_type};
+use crate::{parts::held_type, read_rules::{self, Reading, Shape}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_check_step;

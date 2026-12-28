@@ -37,7 +37,7 @@ use rtdb_log::EvidenceDigest;
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::{HeadView, LostErases};
 use crate::lifecycle::pool_heads::RetireOutcome;
-use crate::peer::node::HostLifecycleRead;
+use crate::lifecycle::ports::HostLifecycleRead;
 use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
 use crate::lifecycle::seats::{KeptLook, Reopening, Rolled};

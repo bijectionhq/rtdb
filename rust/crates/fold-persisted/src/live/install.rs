@@ -10,8 +10,6 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, fold_area))]
-use super::relation::flat;
 use rtdb_storage_encoding::keyed::Tables;
 #[cfg(all(verus_keep_ghost, fold_area))]
 use rtdb_storage_encoding::keyed::owned;
@@ -26,6 +24,13 @@ pub(super) struct ByTable<K, W> {
 
 #[cfg(all(verus_keep_ghost, fold_area))]
 verus! {
+    /// The rows of `writes`, one write after the other.
+    pub open spec fn flat<W, R>(writes: Seq<W>, rows_of: spec_fn(W) -> Seq<R>) -> Seq<R>
+        decreases writes.len(),
+    {
+        if writes.len() == 0 { Seq::empty() } else { flat(writes.drop_last(), rows_of) + rows_of(writes.last()) }
+    }
+
     /// What `given` holds for `table`, in the order it was given.
     pub open spec fn written<K, W>(given: Seq<(K, W)>, table: K) -> Seq<W>
         decreases given.len(),

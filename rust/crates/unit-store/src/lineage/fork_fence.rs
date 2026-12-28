@@ -12,7 +12,7 @@ use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_storage_encoding::coord::{Lsn, Version};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod drain_step;
+pub(super) mod drain_step;
 mod gate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_fence_step;
@@ -35,78 +35,14 @@ const FENCE_HEAD_GRACE_MICROS: i64 = {
 /// The request of an instance that publishes an erase without a retention hold.
 const NO_REQUEST: [u8; 32] = [0; 32];
 
-/// One fence instance, unique for ever: its nonce is drawn at each create and compared in full everywhere (H.12, H.17).
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FenceIdentity {
-    pub issuer: Uuid,
-    pub request_id: [u8; 32],
-    pub attempt: FreezeAttempt,
-    pub instance: [u8; 16],
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub enum FencePhase {
-    Arming,
-    Capturing,
-    Captured,
-    Granted { v: Version },
-    Publishing { mark: u64 },
-}
-
-/// The units an instance gates: a hold's subject digests, or every unit while a mask publishes (H.16.1). A digest is the one
-/// under which the erase ledger closes the unit.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum HeldUnits {
-    Units(BTreeSet<[u8; 32]>),
-    All,
-    /// Every unit, for the publication of a hold's erase. It names the hold's units, because the log can be lost before the
-    /// erase ledger names them, and then nothing else says what the hold covers.
-    AllFor(BTreeSet<[u8; 32]>),
-}
-
-impl HeldUnits {
-    /// The units of the retention hold that opened the instance.
-    fn of_hold(&self) -> Option<&BTreeSet<[u8; 32]>> {
-        match self {
-            Self::Units(units) | Self::AllFor(units) => Some(units),
-            Self::All => None,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FenceInstance {
-    pub identity: FenceIdentity,
-    /// The `gating_gen` this instance's add produced (H.19 G1).
-    pub added_at: u64,
-    pub phase: FencePhase,
-    pub held: HeldUnits,
-    /// The eraser's settle-and-capture worklist only; gating follows each member's own ancestry (H.17.1, H.19 G2).
-    pub subtree: Vec<Uuid>,
-    /// `None` at N = 1 (H.15.8).
-    pub coordinator: Option<(u32, u64)>,
-    pub ticket: Option<(u64, u64)>,
-}
-
-impl FencePhase {
-    /// A hold's phases; a publication is the one other.
-    pub fn is_hold(&self) -> bool { !matches!(self, FencePhase::Publishing { .. }) }
-}
+pub use super::fence_types::{FenceIdentity, FenceInstance, FencePhase, HeldUnits};
 
 impl FenceInstance {
-    pub fn is_hold(&self) -> bool { self.phase.is_hold() }
-
     /// Whether a retention hold opened this instance, also where it has become the publication of its erase since
     /// ([`ForkFence::publish_hold`]). The publication of any other erase names no request.
     pub fn is_of_hold(&self) -> bool {
         fork_fence_step::instance_is_of_hold(self.is_hold(), self.identity.request_id != NO_REQUEST)
     }
-
-    /// The units of the retention hold that opened it. Empty where nobody can say which they are.
-    pub fn hold_units(&self) -> BTreeSet<[u8; 32]> { self.held.of_hold().cloned().unwrap_or_default() }
 
     /// Whether the units fit the phase. The publication of a hold names the units of the hold.
     fn is_sound(&self) -> bool {

@@ -336,7 +336,7 @@ impl FundedColumn {
             }
             None => None,
         };
-        let array = crate::values::build_struct_array(fields, &arrays, row_count, null_buffer)?;
+        let array = crate::schema::build_struct_array(fields, &arrays, row_count, null_buffer)?;
         Ok(Self::from_parts(array, owners))
     }
 

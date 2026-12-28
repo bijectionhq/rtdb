@@ -86,6 +86,12 @@ use log_budget::{LogAppend, LogBudget, Short};
 pub use flush::page_cache;
 pub use writer::{PlannedPublisher, RegionExposure, WriterHandle, WriterStatus};
 
+pub(super) fn registered(
+    publish: &rtdb_catalog::publish::RootPublish,
+) -> rtdb_reclaim_ledger::collection::RegisteredRoot {
+    (publish.through.0, publish.root)
+}
+
 /// How long an adapter receipt answers a retry in a deployment that names none
 /// (`WriterOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.
 pub const DEFAULT_ADAPTER_RECEIPT_RETENTION: Duration = rtdb_tx::transact::ADAPTER_RECEIPT_RETENTION;

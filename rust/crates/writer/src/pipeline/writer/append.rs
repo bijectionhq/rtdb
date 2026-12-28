@@ -16,7 +16,7 @@ use std::convert::Infallible;
 use self::send_step::{Timely, claim_holds, timely};
 use super::*;
 use super::commit_run::{self, Ask, Refusal, Told};
-use super::stages::{Published, binding, publish_order};
+use super::stages::{Accepted, Published, binding, publish_order};
 use crate::acknowledged::Frame;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_history::LogWork;
@@ -112,32 +112,6 @@ pub(in crate::pipeline) struct Authority {
     pub(super) runtime: Arc<dyn bijection_effects::Monotonic>,
     #[cfg(test)]
     pub(super) preparations: Arc<crate::pipeline::test_support::gated::Preparations>,
-}
-
-/// Keep the acknowledged packets through the Log → Apply handoff. Each names the physical writer that sent it and its
-/// revocation state: an epoch alone cannot identify the capability that received the answer.
-pub(in crate::pipeline) struct Accepted {
-    batch: Acknowledged<Append>,
-    packets: Vec<rtdb_log::segment_log::PacketSettlement>,
-    records: Arc<rtdb_log::segment_log::SealedRows>,
-}
-
-impl Accepted {
-    pub(super) fn confirms(&self, writer: AppendAuthority, through: Lsn, count: usize) -> bool {
-        self.batch.confirms(writer.epoch, through, count)
-    }
-
-    #[cfg(test)]
-    pub(super) fn for_stage(writes: Vec<Append>, epoch: u64, through: u64) -> Self {
-        let frames = writes.into_iter().map(|write| Frame::new(write, &[0; 64], [1; 32], [2; 32])).collect();
-        let through = Lsn(through);
-        let cut = acknowledged::Cut { database: DatabaseId::from_log_number(1), epoch: WriterEpoch(epoch), through, offset: 0 };
-        Self {
-            batch: acknowledged::bind(cut, through, frames, [7; 32], Append::stamp).expect("valid acknowledged cut"),
-            packets: Vec::new(),
-            records: Arc::default(),
-        }
-    }
 }
 
 pub(in crate::pipeline) struct Appended {

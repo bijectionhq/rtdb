@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+mod attachment;
 mod bind;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bind_step;
@@ -38,7 +39,8 @@ pub use parse::{
     CachedReadSyntax, DeferredStatementSyntax, ParsedStatement, RowUse, StatementKind, StatementSyntax, StatementSyntaxBatch,
     parse_in, parse_syntax_in,
 };
-pub use control::{AdmittedControl, ParsedControl, parse_admitted_control_in, parse_control_in, parse_control_syntax_in};
+pub use bind::{parse_admitted_control_in, parse_control_in};
+pub use control::{AdmittedControl, ParsedControl, parse_control_syntax_in};
 pub use role_membership::{RoleChange, RoleEdit, RoleScriptRefusal, parse_role_script};
 pub use batch::{
     BatchExecution, BatchPrepare, BatchStatement, ExecutableSyntax, ExtendedParse, ExtendedStatement, PrepareSyntax,

@@ -17,7 +17,8 @@ use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 use crate::maintenance::asked_dues::{AskedDues, AskedWork, WORKS_PER_REQUEST};
-use crate::maintenance::due_queue::{ArmSchedule, DueKind, DueMarker, MarkerBody};
+pub use crate::maintenance::due_queue::DatabaseDue;
+use crate::maintenance::due_queue::{DueKind, DueMarker};
 use crate::maintenance::due_store::DueStore;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -28,42 +29,13 @@ use due_step::PoolSource;
 /// How many placements one arm follows before its caller has to retry.
 const PLACEMENTS: usize = 4;
 
-/// A due that follows its database, not yet armed. The pool of its marker is replaced by the database's.
-#[derive(Clone)]
-pub struct DatabaseDue {
-    pub(crate) marker: DueMarker,
-    pub(crate) body: MarkerBody,
-    pub(crate) schedule: ArmSchedule,
-}
-
 impl DatabaseDue {
-    pub fn new(marker: DueMarker, armed_by: &str) -> Self {
-        let body = MarkerBody::new(&marker, armed_by, None);
-        // A held seat keeps this one after its next expiry, and the park then names the expiry itself.
-        let schedule = if marker.kind == DueKind::RowExpiry { ArmSchedule::Advance } else { ArmSchedule::Keep };
-        Self { marker, body, schedule }
-    }
-
     /// A due that is to wait for `delay` from `now`, the wall clock of this node. It carries the wait, so a reader whose clock is
     /// right does not let it wait longer where this one was far ahead ([`crate::maintenance::wait_step`]).
     pub fn after(pool: &Pool, db: Db, kind: DueKind, now: Millis, delay: Millis, armed_by: &str) -> Self {
         let due = Self::new(DueMarker::of_db(pool.clone(), due_step::due_at(now, delay), kind, db), armed_by);
         Self { body: due.body.waiting_from(now), ..due }
     }
-
-    pub fn named(marker: DueMarker, armed_by: &str, name: String) -> Self {
-        let body = MarkerBody::new(&marker, armed_by, Some(name));
-        Self { marker, body, schedule: ArmSchedule::Keep }
-    }
-
-    /// The follow-up that an [`crate::maintenance::due_queue::DueKind::AfterErase`] carries.
-    pub(crate) fn after_erase(&self) -> Result<rtdb_history::attachment::due::AfterErase> {
-        let invalid = || Anomaly::from_code(rtdb_cell_registers::errors::DUE_KEY, format!("{} carries no follow-up", self.marker.key()));
-        rtdb_history::attachment::due::AfterErase::decode_invitation(self.body.name().ok_or_else(invalid)?).ok().flatten().ok_or_else(invalid)
-    }
-
-    /// An earlier time replaces the one that stands.
-    pub(crate) fn advancing(self) -> Self { Self { schedule: ArmSchedule::Advance, ..self } }
 }
 
 impl DueStore {

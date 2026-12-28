@@ -59,9 +59,11 @@ pub(super) struct StatsImage {
     pub(super) page: Option<PageRef>,
 }
 
+pub const ROOT_PAGE_BYTES: usize = rtdb_blob::WHOLE_OBJECT_BYTES / 16 * 15;
+
 /// The top page authenticates each schema slice in order. Only the last one may be short.
 pub(super) const SCHEMA_WIDTH: usize = 256 * 1024;
-const _: () = assert!(SCHEMA_WIDTH <= crate::catalog::roots::ROOT_PAGE_BYTES);
+const _: () = assert!(SCHEMA_WIDTH <= ROOT_PAGE_BYTES);
 
 pub(super) fn require_schema_extent(slot: usize, count: usize, bytes: usize) -> Result<()> {
     if !root_step::schema_extent(slot, count, bytes, SCHEMA_WIDTH) {

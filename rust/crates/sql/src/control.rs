@@ -12,18 +12,12 @@ use rtdb_sql_syntax::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::PrepareOptions;
 use crate::parse::{StatementSource, parse_error_to_anomaly, sql_error};
 
 #[path = "control_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod control_step;
 use control_step::{self as step, Probe, Setting, Shape, Shown, Zone};
-
-/// Binds control expressions in the caller's existing budget after parsing the command.
-pub fn parse_control_in(source: &str, options: &PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Option<ControlStatement>> {
-    parse_control_syntax_in(source, memory)?.map(|syntax| syntax.bind(options)).transpose()
-}
 
 /// A bound control command that retains its parsing and binding allowance until dropped.
 #[derive(Debug)]
@@ -33,36 +27,32 @@ pub struct AdmittedControl {
 }
 
 impl AdmittedControl {
+    pub(crate) fn new(statement: ControlStatement, reservation: Arc<MemoryReservation>) -> Self {
+        Self { statement, _reservation: reservation }
+    }
+
     /// Borrows the command while its allowance is held.
     pub fn statement(&self) -> &ControlStatement {
         &self.statement
     }
 }
 
-/// Validates the full SQL input lexically, then parses and binds recognized controls.
-/// With sufficient budget, a lexically valid input without a control head returns `None` and releases the classification allowance.
-/// A refused reservation can return before syntax or binding errors.
-pub fn parse_admitted_control_in(source: &str, options: &PrepareOptions, memory: &Arc<MemoryBudget>) -> Result<Option<AdmittedControl>> {
-    let reservation;
-    let syntax = {
-        let _lexical = memory.reserve(step::lexical_bytes(source.len()).ok_or_else(control_size)?)?;
-        let mut budget = ParseBudget::new(Arc::clone(memory));
-        let mut tokens = Lexer::new(source)
-            .tokenize(&mut budget)
-            .map_err(|err| parse_error_to_anomaly(err, source))?;
-        if !probe_control(source, &mut tokens)? {
-            return Ok(None);
-        }
-        reservation = memory.reserve(control_parser_bytes(source.len(), tokens.len())?)?;
-        parse_control_tokens(StatementSource::full(source), &tokens, memory)?
-    };
-    syntax
-        .map(|syntax| {
-            syntax
-                .bind(options)
-                .map(|statement| AdmittedControl { statement, _reservation: reservation })
-        })
-        .transpose()
+/// Validates the full SQL input lexically, then parses recognized controls under a retained allowance.
+pub(crate) fn parse_admitted_control_syntax_in<'input>(
+    source: &'input str,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<(ParsedControl<'input>, Arc<MemoryReservation>)>> {
+    let _lexical = memory.reserve(step::lexical_bytes(source.len()).ok_or_else(control_size)?)?;
+    let mut budget = ParseBudget::new(Arc::clone(memory));
+    let mut tokens = Lexer::new(source)
+        .tokenize(&mut budget)
+        .map_err(|err| parse_error_to_anomaly(err, source))?;
+    if !probe_control(source, &mut tokens)? {
+        return Ok(None);
+    }
+    let reservation = memory.reserve(control_parser_bytes(source.len(), tokens.len())?)?;
+    Ok(parse_control_tokens(StatementSource::full(source), &tokens, memory)?
+        .map(|syntax| (syntax, reservation)))
 }
 
 fn control_size() -> Anomaly {
@@ -114,23 +104,22 @@ impl<'input> ParsedControl<'input> {
         step::starts_transaction(self.syntax.is_show(), outside)
     }
 
-    /// Compiles the control expressions using their original source and budget.
-    pub fn bind(self, options: &PrepareOptions) -> Result<ControlStatement> {
-        bind_control_expressions(self.syntax, self.source.input, options, &self.memory)
+    pub(crate) fn into_parts(self) -> (&'input str, Arc<MemoryBudget>, ControlStatement<ast::Expr>) {
+        (self.source.input, self.memory, self.syntax)
     }
 }
 
 pub(super) fn bind_control_expressions(
     syntax: ControlStatement<ast::Expr>,
-    source: &str,
-    options: &PrepareOptions,
-    memory: &Arc<MemoryBudget>,
+    mut bind_expr: impl FnMut(&ast::Expr) -> Result<rtdb_plan::Expr>,
 ) -> Result<ControlStatement> {
-    let bind = |expression| crate::bind::control_expression(source, &expression, options, memory);
-    syntax.try_map_expressions(bind, |expression| match crate::parse::clock_timestamp_literal(&expression)? {
-        Some(text) => Ok(ControlValue::TimestampLiteral(text)),
-        None => bind(expression).map(ControlValue::Expression),
-    })
+    syntax.try_map_expressions(
+        |expression| bind_expr(&expression),
+        |expression| match crate::parse::clock_timestamp_literal(&expression)? {
+            Some(text) => Ok(ControlValue::TimestampLiteral(text)),
+            None => bind_expr(&expression).map(ControlValue::Expression),
+        },
+    )
 }
 
 impl RetainedControlSyntax {

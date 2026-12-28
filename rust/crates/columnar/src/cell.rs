@@ -190,7 +190,7 @@ impl<'a> ArrowCell<'a> {
         let Some(held) = self.held()? else {
             return Ok((self, logical.clone()));
         };
-        let selected = crate::values::held_type(logical, &held)?;
+        let selected = crate::parts::held_type(logical, &held)?;
         Self { field: held.field, array: held.array, row: held.row }.logical_position(Some(&*selected))
     }
 

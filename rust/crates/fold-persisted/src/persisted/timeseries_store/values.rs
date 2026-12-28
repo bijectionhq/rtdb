@@ -15,16 +15,9 @@ mod values_w43_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod values_w47_step;
 
-type Directory = BTreeMap<[u8; 32], ValueDelta>;
+pub(crate) use crate::catalog::pages::series::ValueDelta;
 
-/// Occurrences in blocks and in the retained feed have independent lifetimes.
-#[derive(Debug)]
-pub(crate) struct ValueDelta {
-    pub(crate) length: u64,
-    pub(crate) added: usize,
-    pub(crate) removed: usize,
-    pub(crate) payload: Option<Bytes>,
-}
+type Directory = BTreeMap<[u8; 32], ValueDelta>;
 
 fn occurrence(values: &mut Directory, (id, length): ([u8; 32], u64)) -> Result<&mut ValueDelta> {
     let entry = values.entry(id).or_insert(ValueDelta { length, added: 0, removed: 0, payload: None });

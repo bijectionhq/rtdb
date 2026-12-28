@@ -1,7 +1,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(not(verus_keep_ghost))]
-use crate::shared_plans::SharedPlanKey;
+use crate::shared_plan_key::SharedPlanKey;
 #[cfg(verus_keep_ghost)]
 use crate::SharedPlanKey;
 #[cfg(verus_keep_ghost)]

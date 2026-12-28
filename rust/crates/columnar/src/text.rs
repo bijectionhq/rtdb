@@ -2,7 +2,7 @@ use arrow_array::{Array, StringArray, cast::AsArray};
 use arrow_schema::{DataType, Field};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{LogicalType, ScalarType}};
 
-use crate::{cell_step, values::held_type};
+use crate::{cell_step, parts::held_type};
 
 pub enum TextCell<'a> {
     Missing,

@@ -28,11 +28,37 @@ use crate::pipeline::cut_evidence::{FullEvidence, PackSpan, RolledEvidence, pack
 #[cfg(verus_keep_ghost)]
 use crate::pipeline::cut_evidence::obligations;
 
+/// Keep the acknowledged packets through the Log → Apply handoff. Each names the physical writer that sent it and its
+/// revocation state: an epoch alone cannot identify the capability that received the answer.
+pub(in crate::pipeline) struct Accepted {
+    pub(super) batch: crate::acknowledged::Acknowledged<Append>,
+    pub(super) packets: Vec<rtdb_log::segment_log::PacketSettlement>,
+    pub(super) records: Arc<rtdb_log::segment_log::SealedRows>,
+}
+
+impl Accepted {
+    pub(super) fn confirms(&self, writer: AppendAuthority, through: Lsn, count: usize) -> bool {
+        self.batch.confirms(writer.epoch, through, count)
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_stage(writes: Vec<Append>, epoch: u64, through: u64) -> Self {
+        let frames = writes.into_iter().map(|write| crate::acknowledged::Frame::new(write, &[0; 64], [1; 32], [2; 32])).collect();
+        let through = Lsn(through);
+        let cut = crate::acknowledged::Cut { database: DatabaseId::from_log_number(1), epoch: WriterEpoch(epoch), through, offset: 0 };
+        Self {
+            batch: crate::acknowledged::bind(cut, through, frames, [7; 32], Append::stamp).expect("valid acknowledged cut"),
+            packets: Vec::new(),
+            records: Arc::default(),
+        }
+    }
+}
+
 /// Log quorum confirmation -> Apply handoff: one quorum-acknowledged batch bound to its writer
 /// epoch and waiting callers. The accepted frames own the only copy of the confirmed interval.
 pub(super) struct LoggedGroup {
     writer_epoch: AppendAuthority,
-    accepted: super::append::Accepted,
+    accepted: Accepted,
     waiters: Vec<Work>,
 }
 
@@ -42,7 +68,7 @@ impl LoggedGroup {
     /// always settled rather than dropped.
     pub(super) fn confirm(
         writer_epoch: AppendAuthority,
-        accepted: super::append::Accepted,
+        accepted: Accepted,
         waiters: Vec<Work>,
         through: Lsn,
     ) -> std::result::Result<Self, (Vec<Work>, Anomaly)> {
@@ -53,7 +79,7 @@ impl LoggedGroup {
         Ok(Self { writer_epoch, accepted, waiters })
     }
 
-    pub(super) fn into_parts(self) -> (AppendAuthority, super::append::Accepted, Vec<Work>) {
+    pub(super) fn into_parts(self) -> (AppendAuthority, Accepted, Vec<Work>) {
         stages_step::logged(self.writer_epoch, self.accepted, self.waiters)
     }
 }
@@ -237,7 +263,6 @@ mod tests {
 
     #[test]
     fn logged_group_checks_invariants_and_returns_waiters_on_mismatch() {
-        use super::super::append::Accepted;
         let epoch = AppendAuthority::fixture(5);
 
         let accepted = Accepted::for_stage(vec![test_append(10, 5), test_append(11, 5)], 5, 11);

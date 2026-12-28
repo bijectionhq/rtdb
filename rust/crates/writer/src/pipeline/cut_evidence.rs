@@ -629,7 +629,7 @@ impl WriteView<'_> {
         }).await;
         end.map_err(|refusal| match refusal {
             birth_run::Refusal::Failed(error) => error,
-            birth_run::Refusal::Missing => super::restore::birth_evidence_missing(),
+            birth_run::Refusal::Missing => crate::errors::birth_evidence_missing(),
         })
     }
 

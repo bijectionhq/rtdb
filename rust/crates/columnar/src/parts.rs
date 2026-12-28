@@ -28,6 +28,21 @@ pub(crate) fn valid(nulls: Option<&NullBuffer>) -> Result<Option<Bits<'_>>> {
     nulls.map(|nulls| Bits::check(nulls.validity(), nulls.offset(), nulls.len())).transpose().map_err(refused)
 }
 
+/// The type that a cell of `logical` has in the leg or the run where it stands.
+pub(crate) fn held_type<'a>(
+    logical: &'a rtdb_storage_encoding::logical::LogicalType,
+    held: &Held<'_, '_>,
+) -> Result<std::borrow::Cow<'a, rtdb_storage_encoding::logical::LogicalType>> {
+    use rtdb_storage_encoding::logical::LogicalType;
+    let named = match logical {
+        LogicalType::RunEndEncoded { value, .. } if held.leg.is_none() => Some(value.as_ref()),
+        LogicalType::Union(legs) if held.leg.is_some() =>
+            legs.iter().find(|leg| crate::schema::leg_name(leg).is_ok_and(|name| name == *held.field.name())),
+        _ => None,
+    };
+    named.map_or_else(|| crate::schema::from_field(held.field).map(std::borrow::Cow::Owned), |named| Ok(std::borrow::Cow::Borrowed(named)))
+}
+
 /// The rows of a column of fixed width.
 pub fn page<T: ArrowPrimitiveType>(array: &PrimitiveArray<T>) -> Result<Page<'_, T::Native>> {
     Page::check(array.values(), valid(array.nulls())?).map_err(refused)

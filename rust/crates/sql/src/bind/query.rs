@@ -12,10 +12,11 @@ use crate::column_bindings::HiddenColumn;
 use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, aggregate_type, expr_key, order_column};
 use crate::planning_diagnostic::PlanningDiagnostic;
 use crate::query_bind_step::{self, DistinctOrderMode};
-use crate::subquery::{DeferredExpressionInput, ExpressionAttachment, ExpressionInput, ExpressionScope};
+use crate::attachment::{BoundWindow, DeferredExpressionInput, ExpressionAttachment, ExpressionInput, ExpressionScope, aggregate_relation};
+use crate::types::ordinal;
 
 use super::{
-    BindInput, aggregate_relation, error, grammar_records, grammar_rejected, identifier, identifiers, ordinal,
+    BindInput, error, grammar_records, grammar_rejected, identifier, identifiers,
     unsupported,
 };
 
@@ -865,7 +866,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         replacements: &mut Replacements,
     ) -> Result<()> {
         let definitions = crate::window::NamedWindows::resolve(select.named_windows)?;
-        let mut bound: Vec<crate::window::BoundWindow> = Vec::new();
+        let mut bound: Vec<BoundWindow> = Vec::new();
         for function in crate::window::select_calls(select.items, order_by) {
             let (field, window) =
                 crate::window::bind_window(&mut self.expression_binder(), input, function, replacements, &definitions)?;
@@ -1201,7 +1202,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         if let Some(common) = self.common_join_columns(&left, &right, joined) {
             return self.apply_common_join(left, right, kind, common, arguments);
         }
-        if let ast::JoinConstraint::On(predicate) = &joined.constraint && (!arguments.is_empty() || crate::expression::contains_subquery(predicate)) {
+        if let ast::JoinConstraint::On(predicate) = &joined.constraint && (!arguments.is_empty() || crate::subquery::contains_subquery(predicate)) {
             return self.bind_correlated_on_join(left, right, kind, &schema, predicate, arguments);
         }
         self.bind_plain_join(left, right, kind, &schema, &joined.constraint, arguments)

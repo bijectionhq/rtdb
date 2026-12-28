@@ -563,6 +563,30 @@ impl Agent {
             &self.presence.registers.control_records(), self.seats().cell(), self.pool(), self.presence.wall.as_ref(), peer,
         ).await
     }
+}
+
+#[async_trait::async_trait]
+impl crate::peer::node::PeerNode for Agent {
+    fn pool(&self) -> &Pool { Agent::pool(self) }
+    fn seats(&self) -> &Arc<Seats> { Agent::seats(self) }
+    fn acts(&self) -> &Arc<LifecycleActs> { Agent::acts(self) }
+    fn residency(&self) -> &NodeServing { Agent::residency(self) }
+    async fn admits_pool_node(&self, peer: &rtdb_identity_records::Certified) -> Result<bool> {
+        Agent::admits_pool_node(self, peer).await
+    }
+    async fn maintain_here(
+        &self, db: Db, work: &crate::maintenance::due_types::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
+    ) -> Result<crate::peer::MaintenanceProgress> {
+        self.mover().maintain_here(db, work, claimant).await
+    }
+    async fn scope_job_here(
+        &self, db: Db, due: &rtdb_history::attachment::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
+    ) -> Result<crate::peer::HoldCloseOutcome> {
+        self.mover().scope_job_here(db, due, claimant).await
+    }
+}
+
+impl Agent {
     pub fn residency(&self) -> &NodeServing { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
     pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }

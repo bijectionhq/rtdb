@@ -120,6 +120,13 @@ fn segment(name: &str) -> Result<&str> {
     Ok(name)
 }
 
+impl UnitStore {
+    /// Liveness only. All views of one open share a sequence. A reopen starts independently.
+    pub fn cas_backoff(&self) -> CasBackoff {
+        CasBackoff::new(std::sync::Arc::clone(self.keys().monotonic()), self.next_retry_sequence())
+    }
+}
+
 /// Delays retries after a conditional write loses. The first attempt has no delay.
 pub struct CasBackoff {
     clock: std::sync::Arc<dyn bijection_effects::Monotonic>,

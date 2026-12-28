@@ -7,6 +7,20 @@ use {rtdb_value::error::Result, rtdb_storage_encoding::{
 use crate::errors::{error, grammar_rejected, identifiers, unsupported};
 use crate::sql_step::{self, NumericShape, TemporalSyntax, TemporalTarget, TemporalUnit};
 
+pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
+    if let ast::ExprKind::Literal(ast::Literal::Number(number)) = &expr.kind
+        && numeric_shape(number) == NumericShape::Integer
+    {
+        return number
+            .parse::<usize>()
+            .ok()
+            .and_then(crate::bind_step::ordinal_one_based_to_zero_based)
+            .map(Some)
+            .ok_or_else(|| error("SQL column positions start at one"));
+    }
+    Ok(None)
+}
+
 pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> Result<rtdb_plan::CastTarget> {
     use ast::DataType as D;
     match data_type {

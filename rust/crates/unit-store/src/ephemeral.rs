@@ -88,6 +88,13 @@ impl WitnessFence {
 }
 
 impl crate::unit_store::UnitStore {
+    /// This store's ephemeral custody: the one writer of the lease space, holding read witnesses without a barrier and
+    /// naming no durable write (see [`EphemeralCustody`]).
+    pub fn ephemeral_custody(&self) -> EphemeralCustody {
+        let (inner, read_ctx, entropy) = self.ephemeral_parts();
+        EphemeralCustody::new(inner, read_ctx, entropy)
+    }
+
     pub async fn change_witness_fence(&self, database: Uuid, change: WitnessChange) -> Result<()> {
         let key = WitnessFence::key(database)?;
         let mut backoff = self.cas_backoff();

@@ -14,7 +14,7 @@ use rtdb_store::register::{NodeId, Pool};
 
 use super::ask_step::Asks;
 use super::order_step::{Coordinator, Needs, Seen, admitted, coordinator, needs, standing_of};
-use crate::lifecycle::acts::ActDispatch;
+use crate::lifecycle::{acts::ActDispatch, ports::HostLifecycleRead};
 use crate::peer::{self, Answer, Handler, Request};
 
 pub use super::relay_admission::RelayAdmission;
@@ -52,22 +52,24 @@ impl AdapterSession {
     }
 }
 
-/// Read authority for exactly one admitted peer operation. The request travels inside the
-/// authority so a terminal seal cannot spend a fence recovery's admission or change its target.
-pub(crate) struct HostLifecycleRead<T> {
-    request: T,
-}
-
-impl<T> HostLifecycleRead<T> {
-    fn admitted(request: T) -> Self {
-        Self { request }
-    }
-
-    pub(crate) fn into_request(self) -> T { self.request }
+/// Narrow node-facing port implemented by [`crate::agent::Agent`] for admitted peer dispatch.
+#[async_trait::async_trait]
+pub trait PeerNode: Send + Sync {
+    fn pool(&self) -> &Pool;
+    fn seats(&self) -> &Arc<crate::lifecycle::seats::Seats>;
+    fn acts(&self) -> &Arc<crate::lifecycle::acts::LifecycleActs>;
+    fn residency(&self) -> &crate::agent::residency::NodeServing;
+    async fn admits_pool_node(&self, peer: &Certified) -> Result<bool>;
+    async fn maintain_here(
+        &self, db: rtdb_store::register::Db, work: &crate::maintenance::due_types::MaintenanceWork, claimant: &NodeId,
+    ) -> Result<crate::peer::MaintenanceProgress>;
+    async fn scope_job_here(
+        &self, db: rtdb_store::register::Db, due: &rtdb_history::attachment::due::ScopeJobDue, claimant: &NodeId,
+    ) -> Result<crate::peer::HoldCloseOutcome>;
 }
 
 pub struct NodeHandler {
-    pub node: Arc<crate::agent::Agent>,
+    pub node: Arc<dyn PeerNode>,
     pub records: rtdb_cell_registers::records::ControlRecords,
     pub wall: Arc<dyn bijection_effects::WallClock>,
     pub extension_protocols: Vec<Arc<dyn peer::ExtensionProtocol>>,
@@ -253,12 +255,12 @@ impl NodeHandler {
             }
             Request::Maintain { db, work } => {
                 let claimant = NodeId::new(peer.node.to_string());
-                let progress = self.node.mover().maintain_here(db, &work, &claimant).await?;
+                let progress = self.node.maintain_here(db, &work, &claimant).await?;
                 Ok(Answer::Maintenance { progress })
             }
             Request::RunScopeJob { db, due } => {
                 let claimant = NodeId::new(peer.node.to_string());
-                self.node.mover().scope_job_here(db, &due, &claimant).await.map(Answer::ScopeJob)
+                self.node.scope_job_here(db, &due, &claimant).await.map(Answer::ScopeJob)
             }
             Request::ProbeKeepers => Ok(Answer::KeepersTook { age_millis: self.probe_keepers().await? }),
             Request::ArmDues(asked) => {

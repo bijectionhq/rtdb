@@ -1,54 +1,13 @@
 use rtdb_storage_encoding::ordered::StructFields;
 use std::{borrow::Cow, sync::Arc};
 
-use rtdb_budget::memory::MemoryBudget;
-
 use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array, ListArray, MapArray, NullArray, StructArray, UnionArray, make_array};
 use arrow_buffer::{BooleanBuffer, MutableBuffer, NullBuffer, ScalarBuffer};
 use arrow_data::transform::MutableArrayData;
-use arrow_schema::{DataType, Field, Fields, UnionMode};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType}, period_relation::Period, value::Value}};
+use arrow_schema::{DataType, Field, UnionMode};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, ScalarType}, period_relation::Period, value::Value}};
 
-use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, raw_cell::{self, Raw}, to_field, union_legs::LegPicks, values_step};
-
-/// Builds arrays with exact logical value types; numeric coercions belong to expressions.
-/// Undefined cells are accepted only for bottom-typed fields.
-/// Calendar objects use the vector object writer's truncating day and wrapping millisecond conversions.
-pub fn build_array(logical: &LogicalType, values: &[Value]) -> Result<ArrayRef> {
-    crate::build_funded_column(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
-}
-
-pub fn build_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<ArrayRef> {
-    crate::build_funded_column_refs(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
-}
-
-/// Builds a column from scalar evaluation results using bounded temporary cell storage.
-pub fn copy_evaluated_cells(
-    ty: &LogicalType, rows: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-    bound: impl FnMut(usize) -> Result<usize>, read: impl FnMut(usize) -> Result<Value>,
-) -> Result<(ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
-    let column = crate::values_funded::copy_evaluated_funded_column(ty, rows, memory, bound, read)?;
-    Ok((Arc::clone(column.array()), memory.reserve(0)?))
-}
-
-/// Reconstructs typed cells without revalidating decimal precision against their stored coefficients.
-/// Every nonnull value must belong to its target logical type, including exact decimal parameters.
-/// Coefficient width is checked; values are neither rescaled nor relabeled.
-/// Unadmitted calendar objects are rejected, including nested cells.
-/// Use `copy_funded_column` when the output must draw from a caller-supplied budget.
-pub fn copy_array(logical: &LogicalType, values: &[Value]) -> Result<ArrayRef> {
-    crate::copy_funded_column(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
-}
-
-/// Copies existing logical cells from borrowed values without cloning them.
-pub fn copy_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<ArrayRef> {
-    crate::copy_funded_column_refs(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
-}
-
-// These entry points are used where the caller already accounts for the output or builds fixtures.
-fn unbounded_value_budget() -> Arc<MemoryBudget> {
-    MemoryBudget::new(usize::MAX)
-}
+use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, parts::held_type, raw_cell::{self, Raw}, to_field, union_legs::LegPicks, values_step};
 
 /// Whether values belong to a column type: joining a value's type into the column's leaves it unchanged.
 /// Built once per column so that each value is checked against the type without re-deriving it.
@@ -199,26 +158,12 @@ pub fn struct_field_cell<'a>(fields: &'a StructFields<Value>, name: &str, logica
     })
 }
 
-pub fn build_struct_array(fields: Fields, arrays: &[ArrayRef], length: usize, nulls: Option<NullBuffer>) -> Result<ArrayRef> {
-    let data = arrow_data::ArrayData::builder(DataType::Struct(fields)).len(length).nulls(nulls)
-        .child_data(arrays.iter().map(|array| array.to_data()).collect()).build().map_err(super::arrow_error)?;
-    Ok(make_array(data))
-}
-
 /// Constructs a list whose child layout may express nulls through a dense union.
 pub fn build_list_array(item: Arc<Field>, offsets: ScalarBuffer<i32>, values: &ArrayRef, nulls: Option<NullBuffer>) -> Result<ArrayRef> {
     let length = values_step::list_length_from_offsets(offsets.len()).ok_or_else(layout_error)?;
     let data = arrow_data::ArrayData::builder(DataType::List(item)).len(length).nulls(nulls)
         .add_buffer(offsets.into_inner()).add_child_data(values.to_data()).build().map_err(super::arrow_error)?;
     Ok(make_array(data))
-}
-
-/// Encodes the selected values of consecutive runs with the event writer's run-end layout.
-pub fn pack_runs(data_type: &DataType, width: RunEndWidth, ends: Vec<usize>, values: &dyn Array) -> Result<ArrayRef> {
-    let memory = unbounded_value_budget();
-    let credit = rtdb_budget::credit::Credit::new(&memory);
-    let ends = crate::values_funded::build_run_ends(width, &ends, &credit)?;
-    crate::funded::assemble_run_array(data_type.clone(), ends.array().as_ref(), values)
 }
 
 /// Reads a logical cell, expanding unions and run-end layouts by the declared field.
@@ -274,17 +219,6 @@ pub fn read_execution_owned_entity_id<'a>(field: &Field, array: &'a dyn Array, r
 
 /// `read_value` for a caller that has derived `logical` from `field` once, for many cells of the column.
 pub fn read_value_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Value> { read_typed(logical, field, array, row) }
-
-/// The type that a cell of `logical` has in the leg or the run where it stands.
-pub(crate) fn held_type<'a>(logical: &'a LogicalType, held: &crate::parts::Held<'_, '_>) -> Result<Cow<'a, LogicalType>> {
-    let named = match logical {
-        LogicalType::RunEndEncoded { value, .. } if held.leg.is_none() => Some(value.as_ref()),
-        LogicalType::Union(legs) if held.leg.is_some() =>
-            legs.iter().find(|leg| crate::schema::leg_name(leg).is_ok_and(|name| name == *held.field.name())),
-        _ => None,
-    };
-    named.map_or_else(|| from_field(held.field).map(Cow::Owned), |named| Ok(Cow::Borrowed(named)))
-}
 
 /// `read_value` with the field's logical type already derived, so nested cells reuse their parent's types.
 fn read_typed(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Value> {
@@ -942,6 +876,8 @@ pub(crate) fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{build_array, copy_array};
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_storage_encoding::list_value::ListView;
     use arrow_array::{Decimal128Array, Int16Array, Int32Array, Int64Array, RunArray, StringArray, UInt32Array, UInt64Array, types::Int32Type};
     use arrow_buffer::{OffsetBuffer, i256};

@@ -150,7 +150,7 @@ mod mode;
 mod opening_step;
 mod recovery_cause;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod phase;
+pub(super) mod phase;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roll_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -535,7 +535,7 @@ impl WriterCore {
     fn replace_passed_root(&mut self, opened: Lsn) -> Result<()> {
         let Some(newest) = self.require_prefix()?.newest_root().map(|root| root.root_publish.clone()) else { return Ok(()) };
         if !passed_over(opened.0, Some(newest.through.0)) { return Ok(()); }
-        self.damaged_root = Some(super::flush::registered(&newest));
+        self.damaged_root = Some(super::registered(&newest));
         self.options.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED.name,
             format!("The root object at {} does not open. The writer recovered from the root at {} and the log above it, so no \

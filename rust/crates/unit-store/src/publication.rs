@@ -10,7 +10,9 @@ mod publication_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod writer_kind;
 
-use crate::{answer_step::{Content, compared, read_back}, retirement::Retired, unit_store::UnitStore};
+use crate::{answer_step::{Content, compared, read_back}, retirement::Retired, unit_store::{LineageStore, UnitStore, UploadClaimer}};
+use async_trait::async_trait;
+use rtdb_keys::keyrings::PublicationKeys;
 use claims::{ClaimName, Claimant};
 use lease::UploadLease;
 use std::{
@@ -177,6 +179,33 @@ impl UploadTag {
     pub(crate) fn covers(&self, destination: &UnitStore) -> bool {
         destination.shares_admission_mount(self.store.admission_mount())
     }
+}
+
+#[async_trait]
+impl UploadClaimer for UploadTag {
+    fn database(&self) -> Uuid { UploadTag::database(self) }
+    fn covers(&self, destination: &UnitStore) -> bool { UploadTag::covers(self, destination) }
+    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> { UploadTag::tag(self, key, ring).await }
+}
+
+impl UnitStore {
+    /// The same store, sealing units with the publication `keys` and tagging objects, catalog pages and adapter
+    /// evidence with `tag` before upload.
+    pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: UploadTag) -> Arc<UnitStore> {
+        self.with_sealing(keys, Some(Arc::new(tag)))
+    }
+}
+
+impl LineageStore {
+    /// The confined store, sealing the units it writes under a new publication keyring of this fork family and tagging
+    /// each published object and catalog page with `tag` before uploading it.
+    pub fn publication(&self, tag: UploadTag) -> (Arc<PublicationKeys>, Arc<UnitStore>) {
+        let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units().keys()), self.lineage()));
+        (Arc::clone(&keys), self.units().sealing(keys, tag))
+    }
+}
+
+impl UploadTag {
 
     pub async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> {
         let database = publication_step::claimed_under(self.origin.issuer(), self.database);

@@ -32,6 +32,7 @@ pub(crate) mod placed_step;
 pub mod placement;
 mod place_run;
 pub mod pool_heads;
+pub(crate) mod ports;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_heads_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -12,13 +12,14 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
 }};
 
 use crate::PrepareOptions;
-use crate::bind::{error, grammar_rejected, identifier, identifiers, ordinal, unsupported};
+use crate::attachment::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
 use crate::column_bindings::{ColumnBindings, HiddenColumn};
+use crate::errors::{error, grammar_rejected, identifier, identifiers, unsupported};
 use crate::literal_admission::LiteralAdmission;
 use crate::plan_ids::PlanIds;
 use crate::planning_diagnostic::PlanningReport;
 use crate::sql_step::{self, RegexpArgKind, ScalarArity, accepts_arity};
-use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
+use crate::types::ordinal;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod call_step;
@@ -1127,7 +1128,7 @@ fn expression_keys_use_absolute_slots_and_preserve_quoted_spaces() {
     assert_eq!(expr_key(source, &expression), "$7 + 'a  b' + $2");
 }
 
-fn object_name_str(name: &ast::ObjectName) -> String {
+pub(crate) fn object_name_str(name: &ast::ObjectName) -> String {
     name.parts
         .iter()
         .map(|p| if p.quoted { format!("\"{}\"", p.value) } else { p.value.clone() })
@@ -1422,7 +1423,11 @@ fn aggregate_function(name: &str) -> Option<OrdinaryAggregate> {
 }
 
 /// Unmodified two-argument ST_Union resolves to the binary overlay scalar; one-argument or modified calls bind as the aggregate.
-fn is_ordinary_aggregate_call(raw_name: &str, arity: usize, modified: bool) -> bool {
+pub(crate) fn is_modified(over: bool, filter: bool, within_group: bool, quantified: bool, ordered: bool) -> bool {
+    step::is_modified(over, filter, within_group, quantified, ordered)
+}
+
+pub(crate) fn is_ordinary_aggregate_call(raw_name: &str, arity: usize, modified: bool) -> bool {
     match aggregate_function(raw_name) {
         Some(OrdinaryAggregate::StUnion) => arity != 2 || modified,
         Some(_) => true,
@@ -1488,43 +1493,6 @@ pub(crate) fn window_calls<'a>(expr: &'a ast::Expr, output: &mut Vec<&'a ast::Ex
     }
     for child in children(expr) {
         window_calls(child, output);
-    }
-}
-
-pub(crate) fn validate_in_list_item(expr: &ast::Expr) -> Result<()> {
-    use sql_step::ListRefusal;
-    let window = matches!(&expr.kind, K::Call { over: Some(_), .. });
-    sql_step::in_list_item_step(contains_subquery(expr), window, || {
-        let K::Call { name, distinct, args, order_by, within_group, filter, .. } = &expr.kind else { return false; };
-        let raw = object_name_str(name);
-        let modified = step::is_modified(
-            false, filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
-        );
-        is_ordinary_aggregate_call(&raw, args.len(), modified)
-    }).map_err(|refusal| match refusal {
-        ListRefusal::Subquery => error("Subqueries are not allowed in this context"),
-        ListRefusal::Window => error("Window functions are not allowed in this context"),
-        ListRefusal::Aggregate => error("Aggregates are not allowed in this context"),
-    })?;
-    children(expr).into_iter().try_for_each(validate_in_list_item)
-}
-
-pub(crate) fn contains_subquery(expr: &ast::Expr) -> bool {
-    use sql_step::SubquerySite;
-    let site = match &expr.kind {
-        K::Subquery(_) | K::Exists { .. } | K::InSubquery { .. } | K::Quantified { .. }
-        | K::ArraySubquery(_) | K::NestOne(_) | K::NestMany(_) => SubquerySite::Direct,
-        K::InList { list, .. } => SubquerySite::List { len: list.len(), has_row: list.iter().any(row_constructor) },
-        _ => SubquerySite::Other,
-    };
-    sql_step::subquery_step(site, || children(expr).into_iter().any(contains_subquery))
-}
-
-fn row_constructor(expr: &ast::Expr) -> bool {
-    match &expr.kind {
-        K::Tuple(_) => true,
-        K::Call { name, .. } => crate::subquery::names_row(name),
-        _ => false,
     }
 }
 

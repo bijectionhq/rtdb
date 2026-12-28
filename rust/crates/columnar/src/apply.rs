@@ -9,8 +9,8 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_storage_encoding::logical::LogicalType, rtdb_value::error::Result};
 
 use crate::batch::{
-    Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, expanded_column, expansion_source,
-    stable_read_layout,
+    ApplyOuterSpans, ApplyRowSelection, Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector,
+    expanded_column, expansion_source, stable_read_layout,
 };
 use crate::memory::sole_charge;
 use crate::row_runs::RowRuns;
@@ -45,6 +45,12 @@ impl ApplySpans {
     pub(super) fn outer_range(&self, rows: Range<usize>) -> Option<Range<usize>> {
         self.spans.stepping(rows.start, rows.end, |span| span.outer)
     }
+}
+
+impl ApplyOuterSpans for ApplySpans {
+    fn reservation(&self) -> &Arc<MemoryReservation> { self.reservation() }
+    fn outer(&self, row: usize) -> usize { self.outer(row) }
+    fn outer_range(&self, rows: Range<usize>) -> Option<Range<usize>> { self.outer_range(rows) }
 }
 
 enum ApplyVector {
@@ -132,6 +138,18 @@ impl ApplySelection {
             }
         }
     }
+}
+
+impl ApplyRowSelection for ApplySelection {
+    fn len(&self) -> usize { self.len() }
+    fn retained_bytes(&self) -> Result<usize> { self.retained_bytes() }
+    fn owners(&self) -> Box<dyn Iterator<Item = &Arc<MemoryReservation>> + '_> { Box::new(self.owners()) }
+    fn slice(&self, rows: &Range<usize>) -> Option<Arc<dyn ApplyRowSelection>> {
+        self.slice(rows).map(|selection| Arc::new(selection) as Arc<dyn ApplyRowSelection>)
+    }
+    fn get(&self, row: usize) -> Option<(usize, usize)> { self.get(row) }
+    fn iter(&self) -> Box<dyn Iterator<Item = (usize, usize)> + '_> { Box::new(self.iter()) }
+    fn contiguous(&self, rows: Range<usize>) -> Option<(usize, Range<usize>)> { self.contiguous(rows) }
 }
 
 pub struct ApplyPages {
@@ -267,11 +285,11 @@ impl ApplyPages {
             };
             vectors.push(vector);
         }
-        let cells = SelectedRows::Apply(ApplySelection {
+        let cells = SelectedRows::Apply(Arc::new(ApplySelection {
             spans: Arc::clone(&self.spans),
             vectors: Arc::new(vectors),
             rows: 0..self.len(),
-        });
+        }));
         Ok((Column::Selected(SelectedColumn { sources: Arc::new(sources), cells }), reservation))
     }
 }

@@ -49,6 +49,7 @@ mod body;
 mod chain;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod child_edit_run;
+mod fence_types;
 mod fork_retention;
 pub mod fork_fence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

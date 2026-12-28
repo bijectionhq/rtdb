@@ -38,7 +38,8 @@ use uuid::Uuid;
 use crate::maintenance::database_dues::DatabaseDue;
 use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
 use rtdb_fold_persisted::obligations::DueReporter;
-use crate::maintenance::due_queue::{Attempt, DueKind, DueMarker, QueueScan, DueBucket, DueWork, RangeRevisions};
+use crate::maintenance::due_queue::{Attempt, DueBucket, DueKind, DueMarker, DueWork, LocalTimerNotices, QueueScan, RangeRevisions, Subscription};
+pub use crate::maintenance::due_types::MaintenanceWork;
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_registers::records::{ApplyReportOutcome, ControlRecords};
 use crate::maintenance::due_store::DueStore;
@@ -118,46 +119,6 @@ impl TimerFailureCounters {
             .flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
             .zip(&self.totals)
             .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
-    }
-}
-
-/// In-process due-invitation notice hub owned by the node's due runner (no cross-node notice RPC).
-#[derive(Default)]
-pub(crate) struct LocalTimerNotices {
-    subscribers: Mutex<BTreeMap<(Pool, crate::maintenance::due_queue::DueBucket), broadcast::Sender<(crate::maintenance::due_queue::DueWork, bool)>>>,
-    topology: Notify,
-}
-
-impl LocalTimerNotices {
-    pub(crate) fn topology(&self) -> &Notify { &self.topology }
-
-    fn subscribe(&self, pool: &Pool, shard: &DueBucket) -> Subscription<'_> {
-        let key = (pool.clone(), shard.clone());
-        let receiver = self.subscribers.lock().entry(key.clone()).or_insert_with(|| broadcast::channel(256).0).subscribe();
-        Subscription { notices: self, key, receiver: Some(receiver) }
-    }
-
-    pub(crate) fn emit(&self, work: crate::maintenance::due_queue::DueWork, armed: bool) {
-        let subscribers = self.subscribers.lock();
-        if let Some(sender) = subscribers.get(&(work.marker.pool.clone(), work.bucket().clone())) {
-            let _ = sender.send((work, armed));
-        }
-    }
-}
-
-struct Subscription<'a> {
-    notices: &'a LocalTimerNotices,
-    key: (Pool, DueBucket),
-    receiver: Option<broadcast::Receiver<(DueWork, bool)>>,
-}
-
-impl Drop for Subscription<'_> {
-    fn drop(&mut self) {
-        let mut subscribers = self.notices.subscribers.lock();
-        drop(self.receiver.take());
-        if subscribers.get(&self.key).is_some_and(|sender| sender.receiver_count() == 0) {
-            subscribers.remove(&self.key);
-        }
     }
 }
 
@@ -291,26 +252,6 @@ impl DuePlace {
     pub fn away(holder: Pool, routed: Option<&Pool>) -> Self {
         if crate::maintenance::route_step::goes_to_the_head(routed.map(|routed| *routed == holder)) { Self::Elsewhere(holder) } else { Self::Held }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-pub enum MaintenanceWork {
-    Pass,
-    ActivateIndex(rtdb_domain::typed_tables::IndexActivation),
-    /// Finish an erase that landed and name the rows it still owes.
-    /// A writer that finds none of these, and has no undecided append, has nothing to do.
-    FinishErase,
-    /// Cut a new root in the place of this published one, by its position and catalog, or of the birth root of a database
-    /// that has published none. A collection could not open its object.
-    ReplaceDamagedRoot { root: Option<(u64, [u8; 32])> },
-    /// Rewrite the tables and drop the segments that a raised history floor still owes. A collection found them owed.
-    PruneHistory,
-    /// Bring the family hold lease up to date for an eraser that waits for it. It is not done while something that the stream
-    /// sent has not settled.
-    SettleHoldLease,
-    /// Hold a writer of a database whose next row expiry is over. The writer sweeps by itself, so this only seats one where
-    /// none lives, and answers when to look again.
-    RowExpiry,
 }
 
 /// Ports injected into [`DueRunner`] for head inspection, wakes, pass F probe/release, row

@@ -27,7 +27,7 @@ pub(super) open spec fn checks_own_delivery(unguarded: bool) -> bool {
     out is Ok <==> checks_own_delivery(absence is Some),
     out matches Err(reason) ==> absence == Some(reason),
 ))]
-pub(super) fn require_guard<R>(absence: Option<R>) -> Result<(), R> {
+pub(crate) fn require_guard<R>(absence: Option<R>) -> Result<(), R> {
     match absence {
         None => Ok(()),
         Some(reason) => Err(reason),

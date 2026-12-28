@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_plan::{
-    AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Expr, Field, Identifier, JoinKind, NamedExpr, Relation,
+    AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Expr, Field, JoinKind, NamedExpr, Relation,
     RelationNode, Schema, SetOperator, UnaryOp,
 };
 use rtdb_sql_syntax::ast;
@@ -12,183 +12,70 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     zone::ZoneId,
 }};
 
-use crate::bind::{aggregate_relation, error};
-use crate::column_bindings::{ColumnBindings, HiddenColumn};
-use crate::expression::{ExpressionBinder, Replacements, expression_step::EffectDemand};
-use crate::plan_ids::PlanIds;
+use crate::attachment::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, aggregate_relation};
+use crate::column_bindings::HiddenColumn;
+use crate::errors::{error, identifiers};
+use crate::expression::{
+    ExpressionBinder, Replacements, children, expression_step::EffectDemand, is_modified,
+    is_ordinary_aggregate_call, object_name_str,
+};
+use crate::sql_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod subquery_step;
 use subquery_step::{self as step, Clauses, Leg, Listed, Lookup, Modified};
 
-pub(crate) enum SubqueryValue {
-    Scalar,
-    Exists,
-    Array,
-    NestOne,
-    NestMany,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum ExpressionScope<'a> {
-    Columns(&'a Schema),
-    Grouped { columns: &'a Schema, source: &'a Schema },
-    TablePeriod,
-}
-
-impl ExpressionScope<'_> {
-    /// The column a name refers to, or `None` when no visible scope has it.
-    pub(crate) fn resolve(self, columns: &mut ColumnBindings, ids: &mut PlanIds, names: &[Identifier]) -> Result<Option<Expr>> {
-        match self {
-            Self::Columns(schema) => columns.resolve_column(names, schema, None, ids),
-            Self::Grouped { columns: schema, source } => columns.resolve_column(names, schema, Some(source), ids),
-            Self::TablePeriod => {
-                let column = names.last().ok_or_else(|| error("Missing column reference"))?.normalized();
-                Err(Anomaly::from_code(crate::errors::NO_COLUMN_REFS_ALLOWED, format!("No column reference allowed in table period specification: {column}")))
-            }
-        }
-    }
-}
-
-pub(crate) enum ExpressionInput<'a> {
-    Scalar(ExpressionScope<'a>),
-    Relational(&'a mut Arc<Relation>),
-    Grouped { input: &'a mut Arc<Relation>, source: &'a Schema },
-    Deferred(&'a mut DeferredExpressionInput),
-}
-
-impl ExpressionInput<'_> {
-    pub(crate) fn scope(&self) -> ExpressionScope<'_> {
-        match self {
-            Self::Scalar(scope) => *scope,
-            Self::Relational(input) => ExpressionScope::Columns(input.schema()),
-            Self::Grouped { input, source } => ExpressionScope::Grouped { columns: input.schema(), source },
-            Self::Deferred(input) => ExpressionScope::Columns(&input.schema),
-        }
-    }
-
-    pub(crate) fn relational_schema(&self) -> Result<&Schema> {
-        match self {
-            Self::Scalar(_) => Err(error("Subqueries are not allowed in this context")),
-            Self::Relational(input) | Self::Grouped { input, .. } => Ok(input.schema()),
-            Self::Deferred(input) => Ok(&input.schema),
-        }
-    }
-
-    pub(crate) fn group_source(&self) -> Option<&Schema> {
-        match self {
-            Self::Grouped { source, .. } => Some(source),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn attach(&mut self, attachment: ExpressionAttachment) -> Result<()> {
-        match self {
-            Self::Scalar(_) => Err(error("Subqueries are not allowed in this context")),
-            Self::Relational(input) | Self::Grouped { input, .. } => {
-                **input = attachment.bind(Arc::clone(input))?;
-                Ok(())
-            }
-            Self::Deferred(input) => {
-                input.schema = input.schema.concat(&attachment.output_schema()?)?;
-                input.attachments.push(attachment);
-                Ok(())
-            }
-        }
-    }
-}
-
-pub(crate) struct DeferredExpressionInput {
-    schema: Schema,
-    attachments: Vec<ExpressionAttachment>,
-}
-
-impl DeferredExpressionInput {
-    pub(crate) fn new(schema: Schema) -> Self {
-        Self { schema, attachments: Vec::new() }
-    }
-
-    pub(crate) fn bind(self, input: Arc<Relation>) -> Result<Arc<Relation>> {
-        self.attachments.into_iter().try_fold(input, |input, attachment| attachment.bind(input))
-    }
-}
-
-pub(crate) enum ExpressionAttachment {
-    Apply {
-        dependent: Arc<Relation>,
-        arguments: Vec<(usize, Expr)>,
-        kind: ApplyKind,
-        output: Field,
-    },
-    Materialize(NamedExpr),
-    Effect { dispatch: rtdb_plan::EffectDispatch, args: Vec<Expr>, output: Field },
-    Mark {
-        dependent: Arc<Relation>,
-        arguments: Vec<(usize, Expr)>,
-        comparison: Expr,
-        output: Field,
-    },
-    Filter(Expr),
-    Window(crate::window::BoundWindow),
-}
-
-impl ExpressionAttachment {
-    fn output_schema(&self) -> Result<Schema> {
-        match self {
-            Self::Apply { output, .. }
-            | Self::Mark { output, .. }
-            | Self::Effect { output, .. }
-            | Self::Materialize(NamedExpr { field: output, .. }) => Schema::new(vec![output.clone()]),
-            Self::Filter(_) => Ok(Schema::default()),
-            Self::Window(window) => window.output_schema(),
-        }
-    }
-
-    fn bind(self, input: Arc<Relation>) -> Result<Arc<Relation>> {
-        let relation = match self {
-            Self::Apply { dependent, arguments, kind, output } => applied(input, dependent, arguments, kind, output)?,
-            Self::Materialize(expression) => {
-                let mut expressions = input
-                    .schema()
-                    .fields()
-                    .iter()
-                    .map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
-                    .collect::<Vec<_>>();
-                expressions.push(expression);
-                input.project(expressions)?
-            }
-            Self::Mark { dependent, arguments, comparison, output } => {
-                let schema = input.schema().concat(&Schema::new(vec![output.clone()])?)?;
-                Relation::new(
-                    schema,
-                    RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output },
-                )?
-            }
-            Self::Effect { dispatch, args, output } => input.effect(dispatch, args, output)?,
-            Self::Filter(predicate) => input.filter(predicate)?,
-            Self::Window(window) => return window.bind(input),
-        };
-        Ok(Arc::new(relation))
-    }
-}
-
-/// The input beside the answer of a dependent query: joined to it once, or applied to it for each row.
-fn applied(
-    input: Arc<Relation>, dependent: Arc<Relation>, arguments: Vec<(usize, Expr)>, kind: ApplyKind, output: Field,
-) -> Result<Relation> {
-    let schema = input.schema().concat(&Schema::new(vec![output.clone()])?)?;
-    let node = if step::joins_once(kind == ApplyKind::Scalar, arguments.len()) {
-        let [source] = dependent.schema().fields() else {
-            return Err(error("Scalar subquery requires a single column"));
-        };
-        let field = Field { data_type: source.data_type.clone(), ..output };
-        let expr = source.expression();
-        let right = Arc::new(dependent.project(vec![NamedExpr { field, expr }])?);
-        RelationNode::Join { left: input, right, kind: JoinKind::Single, condition: None }
+fn apply_attachment(
+    dependent: Arc<Relation>,
+    arguments: Vec<(usize, Expr)>,
+    kind: ApplyKind,
+    output: Field,
+) -> ExpressionAttachment {
+    if step::joins_once(kind == ApplyKind::Scalar, arguments.len()) {
+        ExpressionAttachment::SingleJoin { dependent, output }
     } else {
-        RelationNode::Apply { input, dependent, arguments, kind, output: Some(output) }
+        ExpressionAttachment::Apply { dependent, arguments, kind, output }
+    }
+}
+
+pub(crate) fn validate_in_list_item(expr: &ast::Expr) -> Result<()> {
+    use ast::ExprKind as K;
+    use sql_step::ListRefusal;
+    let window = matches!(&expr.kind, K::Call { over: Some(_), .. });
+    sql_step::in_list_item_step(contains_subquery(expr), window, || {
+        let K::Call { name, distinct, args, order_by, within_group, filter, .. } = &expr.kind else { return false; };
+        let raw = object_name_str(name);
+        let modified = is_modified(
+            false, filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty(),
+        );
+        is_ordinary_aggregate_call(&raw, args.len(), modified)
+    }).map_err(|refusal| match refusal {
+        ListRefusal::Subquery => error("Subqueries are not allowed in this context"),
+        ListRefusal::Window => error("Window functions are not allowed in this context"),
+        ListRefusal::Aggregate => error("Aggregates are not allowed in this context"),
+    })?;
+    children(expr).into_iter().try_for_each(validate_in_list_item)
+}
+
+pub(crate) fn contains_subquery(expr: &ast::Expr) -> bool {
+    use ast::ExprKind as K;
+    use sql_step::SubquerySite;
+    let site = match &expr.kind {
+        K::Subquery(_) | K::Exists { .. } | K::InSubquery { .. } | K::Quantified { .. }
+        | K::ArraySubquery(_) | K::NestOne(_) | K::NestMany(_) => SubquerySite::Direct,
+        K::InList { list, .. } => SubquerySite::List { len: list.len(), has_row: list.iter().any(row_constructor) },
+        _ => SubquerySite::Other,
     };
-    Relation::new(schema, node)
+    sql_step::subquery_step(site, || children(expr).into_iter().any(contains_subquery))
+}
+
+fn row_constructor(expr: &ast::Expr) -> bool {
+    use ast::ExprKind as K;
+    match &expr.kind {
+        K::Tuple(_) => true,
+        K::Call { name, .. } => names_row(name),
+        _ => false,
+    }
 }
 
 fn arity(count: usize) -> Anomaly {
@@ -205,7 +92,7 @@ fn check_candidates(values: &[ast::Expr]) -> Result<()> {
         return Err(error("IN requires at least one candidate"));
     }
     for value in values {
-        crate::expression::validate_in_list_item(value)?;
+        validate_in_list_item(value)?;
     }
     Ok(())
 }
@@ -325,7 +212,7 @@ impl ExpressionBinder<'_, '_> {
         let data_type = if kind == ApplyKind::PullMany { LogicalType::list(document) } else { document };
         let output = self.hidden_field(data_type.maybe())?;
         let expression = output.expression();
-        input.attach(ExpressionAttachment::Apply { dependent, arguments, kind, output })?;
+        input.attach(apply_attachment(dependent, arguments, kind, output))?;
         Ok(expression)
     }
 
@@ -360,7 +247,7 @@ impl ExpressionBinder<'_, '_> {
         };
         let output = self.hidden_field(data_type)?;
         let expression = output.expression();
-        input.attach(ExpressionAttachment::Apply { dependent, arguments, kind, output })?;
+        input.attach(apply_attachment(dependent, arguments, kind, output))?;
         Ok(expression)
     }
 
@@ -564,7 +451,7 @@ fn in_row(value: &ast::Expr) -> Result<Option<&ast::Expr>> {
 }
 
 pub(crate) fn names_row(name: &ast::ObjectName) -> bool {
-    let names = crate::bind::identifiers(name);
+    let names = identifiers(name);
     names.first().is_some_and(|name| step::constructs_row(names.len(), name.quoted, name.normalized() == "row"))
 }
 
@@ -579,11 +466,6 @@ fn row_argument(args: &[ast::CallArg], clauses: Clauses) -> Result<&ast::Expr> {
         Some(_) => Err(error("ROW constructor requires an expression")),
         None => Err(arity(args.len())),
     }
-}
-
-pub(crate) fn negated_operator(op: BinaryOp) -> Result<BinaryOp> {
-    let relation = op.relation().ok_or_else(|| error("Quantified comparison requires a comparison operator"))?;
-    Ok(rtdb_storage_encoding::flat_truth::negated(relation).into())
 }
 
 fn existence_rows(relation: Arc<Relation>) -> Result<Arc<Relation>> {

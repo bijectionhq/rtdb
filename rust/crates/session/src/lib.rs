@@ -39,15 +39,18 @@ pub use scan_dispatch::ScanDispatch;
 mod inputs;
 pub use inputs::{BoundSqlArguments, IngestDocuments, PutDocuments, ReadableSqlArgumentSchema, UploadedSqlArguments};
 
+mod delivery;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod shared_plan_entries;
+mod shared_plan_key;
 mod shared_plans;
 mod statement;
 pub mod statement_batch;
 mod statement_read;
 mod statement_time;
+pub use delivery::{MaterializedDelivery, StatementRead};
 pub use statement_time::StatementTime;
-pub use statement_read::{MaterializedDelivery, ReadCpuAllowance, ResultCursor, Schema, StatementAdmission, StatementBinding, StatementPreparation, StatementRead};
+pub use statement_read::{ReadCpuAllowance, ResultCursor, Schema, StatementAdmission, StatementBinding, StatementPreparation};
 pub use rtdb_query::{ExternalComparison, ExternalFilter, ExternalPartition, ExternalScan, ExternalTableName, ExternalTableSource, ExternalTables, HeldJudgement};
 pub use shared_plans::{CachedSqlRead, SharedPlans};
 pub use rtdb_sql::written_schema;

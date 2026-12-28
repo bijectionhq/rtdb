@@ -124,14 +124,15 @@ pub use funded::{
     retained_bytes_of,
 };
 pub use memory::{ChargedColumn, Selection};
-pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType, from_field, leg_name, to_field};
+pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType, build_struct_array, from_field, leg_name, to_field};
 pub use text::{TextCell, binary_cell, selected_cell, text_cell};
-pub use values::{ColumnReader, build_array, build_array_refs, build_list_array, build_struct_array, copy_array, copy_array_refs, copy_evaluated_cells, pack_runs, read_execution_entity_id_as, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
+pub use values::{ColumnReader, build_list_array, read_execution_entity_id_as, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
 #[cfg(test)]
 pub use values::read_execution_owned_entity_id;
 pub use values_funded::{
-    build_funded_column, build_funded_column_refs, copy_evaluated_funded_column,
-    copy_funded_column, copy_funded_column_refs, pack_funded_runs,
+    build_array, build_array_refs, build_funded_column, build_funded_column_refs,
+    copy_array, copy_array_refs, copy_evaluated_cells, copy_evaluated_funded_column,
+    copy_funded_column, copy_funded_column_refs, pack_funded_runs, pack_runs,
 };
 
 use rtdb_value::error::Anomaly;

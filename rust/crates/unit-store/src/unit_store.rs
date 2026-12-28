@@ -11,7 +11,6 @@
 //! keyring that opened them (DEC-E6).
 
 use std::{collections::BTreeMap, io::{Read, Seek, SeekFrom}, ops::Range, path::Path, sync::Arc, time::Duration};
-use crate::publication::UploadTag;
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -40,7 +39,13 @@ use crate::publication::writer_kind::{Announcement, announcement};
 use crate::digest_step::digest_is;
 use crate::damaged::StoredKind;
 use crate::recovery_point::{Reached, Recorded, Shipment};
-use crate::retirement::mutation_family;
+
+/// Ordinary operations must leave both permanent registers to their dedicated writers.
+fn mutation_family(key: &ObjectKey) -> Result<KeyFamily> {
+    crate::retirement::permanent::mutation(key)
+        .map_err(|()| Error::InvalidKey(key.to_string()))?
+        .ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
+}
 use crate::unit_store_step::{
     ListDispatch, PeerCopyOutcome, PutSpace, PutSpaceAction, ReadVerifyKind, ReadVerifyOutcome,
     RecoveryRecordOutcome, RecoveryShipGate, SealerPrecheck, chunk_open_continues,
@@ -243,11 +248,18 @@ fn withdrawn(error: &Error) -> bool { matches!(error, Error::ErasedUnderView) }
 /// What a cached or peer-served copy opened to.
 enum Opened { Verified(Leased), Mismatched }
 
+#[async_trait]
+pub(crate) trait UploadClaimer: Send + Sync {
+    fn database(&self) -> uuid::Uuid;
+    fn covers(&self, destination: &UnitStore) -> bool;
+    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()>;
+}
+
 /// The publication a writer seals under, and the origin tag it records each upload with.
 #[derive(Clone)]
 struct Sealing {
     keys: Arc<PublicationKeys>,
-    tag: Option<UploadTag>,
+    tag: Option<Arc<dyn UploadClaimer>>,
 }
 
 /// Independent regional custody for the original sealed bytes of an immutable object.
@@ -375,10 +387,8 @@ impl UnitStore {
         self.statement_roots.as_deref()
     }
 
-    /// This store's ephemeral custody: the one writer of the lease space, holding read witnesses without a barrier and
-    /// naming no durable write (see [`crate::ephemeral::EphemeralCustody`]).
-    pub fn ephemeral_custody(&self) -> crate::ephemeral::EphemeralCustody {
-        crate::ephemeral::EphemeralCustody::new(Arc::clone(&self.inner), self.read_ctx.clone(), Arc::clone(self.keys().entropy()))
+    pub(crate) fn ephemeral_parts(&self) -> (Arc<ProviderBackend>, ReadContextSource, Arc<dyn bijection_effects::Entropy>) {
+        (Arc::clone(&self.inner), self.read_ctx.clone(), Arc::clone(self.keys().entropy()))
     }
 
     /// The immutable bucket used by transfer registration and retirement.
@@ -654,10 +664,8 @@ impl UnitStore {
         &self.keys
     }
 
-    /// Liveness only. All views of one open share a sequence. A reopen starts independently.
-    pub fn cas_backoff(&self) -> crate::passthrough::CasBackoff {
-        let sequence = self.inner.retry_sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        crate::passthrough::CasBackoff::new(Arc::clone(self.keys.monotonic()), sequence)
+    pub(crate) fn next_retry_sequence(&self) -> u64 {
+        self.inner.retry_sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Bytes of opened plaintext currently held in this store's plaintext tier (zero when the tier is off).
@@ -684,15 +692,15 @@ impl UnitStore {
         Ok((store, keys))
     }
 
-    /// The same store, sealing units with the publication `keys` and tagging objects, catalog pages and adapter
-    /// evidence with `tag` before upload.
-    pub fn sealing(&self, keys: Arc<PublicationKeys>, tag: UploadTag) -> Arc<UnitStore> {
-        Arc::new(Self { sealing: Some(Sealing { keys, tag: Some(tag) }), ..self.clone() })
+    pub(crate) fn with_sealing(
+        &self, keys: Arc<PublicationKeys>, tag: Option<Arc<dyn UploadClaimer>>,
+    ) -> Arc<UnitStore> {
+        Arc::new(Self { sealing: Some(Sealing { keys, tag }), ..self.clone() })
     }
 
     /// The database that this store's upload claims name; `None` for a store that makes no claim.
     pub fn claims_for(&self) -> Option<uuid::Uuid> {
-        self.sealing.as_ref().and_then(|sealing| sealing.tag.as_ref()).map(UploadTag::database)
+        self.sealing.as_ref().and_then(|sealing| sealing.tag.as_ref()).map(|tag| tag.database())
     }
 
     #[cfg(test)]
@@ -1207,13 +1215,6 @@ impl LineageStore {
 
     /// The confined store, as a unit store.
     pub fn units(&self) -> &UnitStore { &self.units }
-
-    /// The confined store, sealing the units it writes under a new publication keyring of this fork family and tagging
-    /// each published object and catalog page with `tag` before uploading it.
-    pub fn publication(&self, tag: UploadTag) -> (Arc<PublicationKeys>, Arc<UnitStore>) {
-        let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), self.lineage));
-        (Arc::clone(&keys), self.units.sealing(keys, tag))
-    }
 }
 
 impl UnitStore {
@@ -2032,6 +2033,7 @@ impl rtdb_blob::BlobStore for UnitInnerBlob {
 
 #[cfg(test)]
 mod tests {
+    use crate::publication::UploadTag;
     use rtdb_budget::memory::MemoryBudget;
 
     use rtdb_keys::names::LineageId;

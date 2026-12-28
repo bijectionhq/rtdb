@@ -59,6 +59,53 @@ pub fn build_funded_column(
     build_funded_slice(logical, values, true, memory)
 }
 
+/// Builds arrays with exact logical value types; numeric coercions belong to expressions.
+/// Undefined cells are accepted only for bottom-typed fields.
+/// Calendar objects use the vector object writer's truncating day and wrapping millisecond conversions.
+pub fn build_array(logical: &LogicalType, values: &[Value]) -> Result<ArrayRef> {
+    build_funded_column(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
+}
+
+pub fn build_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<ArrayRef> {
+    build_funded_column_refs(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
+}
+
+/// Builds a column from scalar evaluation results using bounded temporary cell storage.
+pub fn copy_evaluated_cells(
+    ty: &LogicalType, rows: usize, memory: &Arc<MemoryBudget>,
+    bound: impl FnMut(usize) -> Result<usize>, read: impl FnMut(usize) -> Result<Value>,
+) -> Result<(ArrayRef, Arc<MemoryReservation>)> {
+    let column = copy_evaluated_funded_column(ty, rows, memory, bound, read)?;
+    Ok((Arc::clone(column.array()), memory.reserve(0)?))
+}
+
+/// Reconstructs typed cells without revalidating decimal precision against their stored coefficients.
+/// Every nonnull value must belong to its target logical type, including exact decimal parameters.
+/// Coefficient width is checked; values are neither rescaled nor relabeled.
+/// Unadmitted calendar objects are rejected, including nested cells.
+/// Use `copy_funded_column` when the output must draw from a caller-supplied budget.
+pub fn copy_array(logical: &LogicalType, values: &[Value]) -> Result<ArrayRef> {
+    copy_funded_column(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
+}
+
+/// Copies existing logical cells from borrowed values without cloning them.
+pub fn copy_array_refs(logical: &LogicalType, values: &[&Value]) -> Result<ArrayRef> {
+    copy_funded_column_refs(logical, values, &unbounded_value_budget()).map(|column| Arc::clone(column.array()))
+}
+
+/// Encodes the selected values of consecutive runs with the event writer's run-end layout.
+pub fn pack_runs(data_type: &DataType, width: RunEndWidth, ends: Vec<usize>, values: &dyn Array) -> Result<ArrayRef> {
+    let memory = unbounded_value_budget();
+    let credit = Credit::new(&memory);
+    let ends = build_run_ends(width, &ends, &credit)?;
+    crate::funded::assemble_run_array(data_type.clone(), ends.array().as_ref(), values)
+}
+
+// These entry points are used where the caller already accounts for the output or builds fixtures.
+fn unbounded_value_budget() -> Arc<MemoryBudget> {
+    MemoryBudget::new(usize::MAX)
+}
+
 /// Builds a funded Arrow column from borrowed values, allocating every buffer on `memory`.
 pub fn build_funded_column_refs(
     logical: &LogicalType,

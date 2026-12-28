@@ -64,6 +64,40 @@ impl<'input> ParsedStatement<'input> {
     }
 }
 
+/// Binds control expressions in the caller's existing budget after parsing the command.
+pub fn parse_control_in(
+    source: &str,
+    options: &PrepareOptions,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<rtdb_plan::ControlStatement>> {
+    crate::control::parse_control_syntax_in(source, memory)?.map(|syntax| syntax.bind(options)).transpose()
+}
+
+/// Validates the full SQL input lexically, then parses and binds recognized controls.
+/// With sufficient budget, a lexically valid input without a control head returns `None` and releases the classification allowance.
+/// A refused reservation can return before syntax or binding errors.
+pub fn parse_admitted_control_in(
+    source: &str,
+    options: &PrepareOptions,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<crate::control::AdmittedControl>> {
+    crate::control::parse_admitted_control_syntax_in(source, memory)?
+        .map(|(syntax, reservation)| {
+            syntax.bind(options).map(|statement| crate::control::AdmittedControl::new(statement, reservation))
+        })
+        .transpose()
+}
+
+impl<'input> crate::control::ParsedControl<'input> {
+    /// Compiles the control expressions using their original source and budget.
+    pub fn bind(self, options: &PrepareOptions) -> Result<rtdb_plan::ControlStatement> {
+        let (source, memory, syntax) = self.into_parts();
+        crate::control::bind_control_expressions(syntax, |expression| {
+            control_expression(source, expression, options, &memory)
+        })
+    }
+}
+
 pub(crate) fn control_expression(
     source: &str,
     expression: &ast::Expr,
@@ -561,12 +595,12 @@ impl<'input> StatementBinder<'_, 'input> {
 
     fn bind_control(&mut self, syntax: &ast::ControlStatement) -> Result<Statement> {
         let lowered = crate::control::lower_control_statement(self.input.source, ast::Statement::Control(syntax.clone()))?;
-        let control = crate::control::bind_control_expressions(
-            lowered,
-            self.input.source,
-            self.input.options,
-            self.input.memory,
-        )?;
+        let source = self.input.source;
+        let options = self.input.options;
+        let memory = self.input.memory;
+        let control = crate::control::bind_control_expressions(lowered, |expression| {
+            control_expression(source, expression, options, memory)
+        })?;
         for expression in control.expressions() {
             expression.visit(&mut |expression| {
                 if let Expr::Parameter { index, data_type } = expression {
@@ -818,35 +852,6 @@ fn scan_target(input: &Relation) -> Result<(QualifiedTable, TemporalFilter)> {
         }
         _ => Err(error("DML requires an unmodified table scan without SYSTEM_TIME")),
     }
-}
-
-pub(crate) fn aggregate_relation(
-    input: Arc<Relation>,
-    groups: Vec<NamedExpr>,
-    aggregates: Vec<AggregateExpr>,
-) -> Result<Arc<Relation>> {
-    let schema = Schema::new(
-        groups
-            .iter()
-            .map(|group| group.field.clone())
-            .chain(aggregates.iter().map(|aggregate| aggregate.field.clone()))
-            .collect(),
-    )?;
-    Ok(Arc::new(Relation::new(schema, RelationNode::Aggregate { input, groups, aggregates })?))
-}
-
-pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
-    if let ast::ExprKind::Literal(ast::Literal::Number(number)) = &expr.kind
-        && crate::types::numeric_shape(number) == crate::sql_step::NumericShape::Integer
-    {
-        return number
-            .parse::<usize>()
-            .ok()
-            .and_then(bind_step::ordinal_one_based_to_zero_based)
-            .map(Some)
-            .ok_or_else(|| error("SQL column positions start at one"));
-    }
-    Ok(None)
 }
 
 fn validate_create_column(col: &ast::ColumnDef, name: &str, duplicate: bool, keyed: bool) -> Result<()> {

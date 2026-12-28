@@ -43,7 +43,7 @@ pub(super) fn protected(key: &ObjectKey) -> bool {
             },
         },
 ))]
-pub(super) fn mutation(key: &ObjectKey) -> Result<Option<KeyFamily>, ()> {
+pub(crate) fn mutation(key: &ObjectKey) -> Result<Option<KeyFamily>, ()> {
     let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Ok(None); };
     if protected(key) { return Err(()); }
     Ok(Some(family))

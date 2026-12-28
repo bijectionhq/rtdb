@@ -7,7 +7,7 @@ use rtdb_log::DatabaseLog;
 use rtdb_store::register::Db;
 use rtdb_value::error::Result;
 
-use super::{WriterCore, admission::Admission, seat::Health};
+use super::{WriterCore, admission::Admission, seat::phase::Health};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound;

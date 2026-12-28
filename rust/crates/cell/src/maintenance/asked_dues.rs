@@ -20,9 +20,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use asked_dues_step::{Debt, Follow, Ledger, Work};
-use crate::maintenance::database_dues::DatabaseDue;
 use rtdb_history::attachment::due::{AfterErase, AfterErasePurpose, HoldFenceClose, ScopeJobDue};
-use crate::maintenance::due_queue::{DueKind, DueMarker};
+use crate::maintenance::due_queue::{DatabaseDue, DueKind, DueMarker};
 
 /// The most work one request names. A caller with more sends more than one.
 pub const WORKS_PER_REQUEST: usize = 64;
