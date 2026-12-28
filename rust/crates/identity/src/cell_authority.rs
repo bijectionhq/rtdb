@@ -147,7 +147,8 @@ mod tests {
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use logkeeper_contract::{IdentitySigner, Role};
-    use rtdb_domain::names::{AvailabilityZoneId, DomainName, NodeId};
+    use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
+    use rtdb_domain::names::{DomainName, NodeId};
 
     use super::*;
     use crate::{NodeKey, issuance::{CertificateAuthority, IssuableSubject}, local::LocalAuthority};
@@ -173,13 +174,34 @@ mod tests {
         IssuableSubject::task(member.with_domain(DomainName::try_from("bound".to_owned()).unwrap()).unwrap()).unwrap()
     }
 
-    fn keeper() -> IssuableSubject {
-        IssuableSubject::keeper(NodeId::new(NODE).unwrap(), "cell", AvailabilityZoneId::parse("euw1-az1").unwrap()).unwrap()
+    fn keeper_position() -> (Vec<u8>, IdentitySignature) {
+        let root_key = KeyPair::generate().unwrap();
+        let mut root = CertificateParams::default();
+        root.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = root.self_signed(&root_key).unwrap();
+        let issuer = Issuer::new(root, root_key);
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(ca.der().clone()).unwrap();
+
+        let key = KeyPair::generate().unwrap();
+        let mut leaf = CertificateParams::default();
+        leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth, ExtendedKeyUsagePurpose::ClientAuth];
+        leaf.subject_alt_names = [
+            format!("urn:logkeeper:node:{NODE}"),
+            "urn:logkeeper:cluster:cell".to_owned(),
+            "urn:logkeeper:role:keeper".to_owned(),
+            "urn:logkeeper:zone:euw1-az1".to_owned(),
+        ].into_iter().map(|name| SanType::URI(name.try_into().unwrap())).collect();
+        let certificate = leaf.signed_by(&key, &issuer).unwrap();
+        let key = rustls::pki_types::PrivateKeyDer::try_from(key.serialize_der()).unwrap();
+        let keeper = logkeeper_net::NodeIdentity::new(vec![certificate.der().clone()], key, roots).unwrap();
+        let position = keeper.sign(SignKind::Position, b"position").unwrap();
+        (rtdb_net::tls::pem::encode("CERTIFICATE", ca.der()).into_bytes(), position)
     }
 
-    async fn signed(ca: &LocalAuthority, subject: IssuableSubject, kind: SignKind, bytes: &[u8]) -> IdentitySignature {
+    async fn signed_by_writer(ca: &LocalAuthority, kind: SignKind, bytes: &[u8]) -> IdentitySignature {
         let key = NodeKey::generate(rtdb_effects::system::entropy().as_ref()).unwrap();
-        let certificate = ca.issue(&key.csr().unwrap(), &subject, SystemTime::now() + Duration::from_secs(3600)).await.unwrap();
+        let certificate = ca.issue(&key.csr().unwrap(), &writer(), SystemTime::now() + Duration::from_secs(3600)).await.unwrap();
         logkeeper_net::NodeIdentity::new(certificate.chain().to_vec(), key.private_key_der(), ca.trust().root_store()).unwrap()
             .sign(kind, bytes).unwrap()
     }
@@ -192,7 +214,7 @@ mod tests {
     async fn a_writer_is_the_one_its_certificate_names_and_signs_only_its_own_bytes() {
         let (cell, other) = (ca(), ca());
         let judge = authority(&[&cell], &[&cell]).unwrap();
-        let signature = signed(&cell, writer(), SignKind::WriterBinding, b"binding").await;
+        let signature = signed_by_writer(&cell, SignKind::WriterBinding, b"binding").await;
         let at = now_ms();
         for _ in 0..2 {
             let caller = judge.kept_caller(at, SignKind::WriterBinding, b"binding", &signature).unwrap();
@@ -203,16 +225,17 @@ mod tests {
             assert!(judge.kept_caller(at, SignKind::Attestation, b"binding", &signature).is_none());
             assert!(judge.kept_caller(at + 7_200_000, SignKind::WriterBinding, b"binding", &signature).is_none());
         }
-        let foreign = signed(&other, writer(), SignKind::WriterBinding, b"binding").await;
+        let foreign = signed_by_writer(&other, SignKind::WriterBinding, b"binding").await;
         assert!(judge.kept_caller(now_ms(), SignKind::WriterBinding, b"binding", &foreign).is_none());
     }
 
     #[tokio::test]
     async fn a_former_ca_certifies_retained_evidence_and_no_answer_of_this_moment() {
         let (former, today) = (ca(), ca());
-        let judge = authority(&[&today], &[&former, &today]).unwrap();
-        let binding = signed(&former, writer(), SignKind::WriterBinding, b"binding").await;
-        let position = signed(&former, keeper(), SignKind::Position, b"position").await;
+        let (keeper_root, position) = keeper_position();
+        let retained = [pem(&[&former, &today]), keeper_root].concat();
+        let judge = CellAuthority::from_pem(&pem(&[&today]), &retained).unwrap();
+        let binding = signed_by_writer(&former, SignKind::WriterBinding, b"binding").await;
         let at = now_ms();
         assert!(judge.kept_caller(at, SignKind::WriterBinding, b"binding", &binding).is_some());
         assert!(judge.now().verify_caller(at, SignKind::WriterBinding, b"binding", &binding).is_none());
@@ -223,9 +246,10 @@ mod tests {
     #[tokio::test]
     async fn a_keeper_is_known_by_its_own_name_cell_and_zone_and_a_writer_is_no_keeper() {
         let cell = ca();
-        let judge = authority(&[&cell], &[&cell]).unwrap();
-        let position = signed(&cell, keeper(), SignKind::Position, b"position").await;
-        let binding = signed(&cell, writer(), SignKind::Position, b"position").await;
+        let (keeper_root, position) = keeper_position();
+        let roots = [pem(&[&cell]), keeper_root].concat();
+        let judge = CellAuthority::from_pem(&roots, &roots).unwrap();
+        let binding = signed_by_writer(&cell, SignKind::Position, b"position").await;
         let at = now_ms();
         let zone = judge.now().verify_identity(KEEPER, at, SignKind::Position, b"position", &position).unwrap();
         assert_eq!(zone.to_string(), "euw1-az1");
