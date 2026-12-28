@@ -196,20 +196,24 @@ fn envelope_side(west: f64, east: f64, latitude: f64, south: bool) -> Vec<Pos> {
     side
 }
 
+fn full_band(south: f64, north: f64) -> (Kind, Coords) {
+    // A band has no meridian seam. Its boundary consists of two closed
+    // parallels, one for a cap, or two complementary hemispheres for Earth.
+    if south == -90.0 && north == 90.0 {
+        let hemispheres = [true, false].map(|lower| Geometry::new(
+            Kind::Polygon, Coords::Lines(vec![envelope_side(-180., 180., 0., lower)]), GeometrySpace::wgs84_xy(),
+        ));
+        return (Kind::GeometryCollection, Coords::Collection(hemispheres.into()));
+    }
+    let mut rings = Vec::new();
+    if south > -90.0 { rings.push(envelope_side(-180., 180., south, true)); }
+    if north < 90.0 { rings.push(envelope_side(-180., 180., north, false)); }
+    (Kind::Polygon, Coords::Lines(rings))
+}
+
 fn envelope_area([west, south, east, north]: [f64; 4]) -> (Kind, Coords) {
     if east - west >= 360.0 {
-        // A band has no meridian seam. Its boundary consists of two closed
-        // parallels, one for a cap, or two complementary hemispheres for Earth.
-        if south == -90.0 && north == 90.0 {
-            let hemispheres = [true, false].map(|lower| Geometry::new(
-                Kind::Polygon, Coords::Lines(vec![envelope_side(-180., 180., 0., lower)]), GeometrySpace::wgs84_xy(),
-            ));
-            return (Kind::GeometryCollection, Coords::Collection(hemispheres.into()));
-        }
-        let mut rings = Vec::new();
-        if south > -90.0 { rings.push(envelope_side(-180., 180., south, true)); }
-        if north < 90.0 { rings.push(envelope_side(-180., 180., north, false)); }
-        return (Kind::Polygon, Coords::Lines(rings));
+        return full_band(south, north);
     }
     let mut ring = envelope_side(west, east, south, true);
     let both_poles = south == -90.0 && north == 90.0;
@@ -218,6 +222,66 @@ fn envelope_area([west, south, east, north]: [f64; 4]) -> (Kind, Coords) {
     if both_poles { ring.push([west, 0.0]); }
     if let Some(&first) = ring.first() { ring.push(first); }
     (Kind::Polygon, Coords::Lines(vec![ring]))
+}
+
+fn polygon_poles(rings: &[Vec<Pos>], work: &mut GeometryWork) -> Result<(bool, bool)> {
+    if rings.is_empty() { return Ok((false, false)); }
+    // Geographic rings put polygon material on their left. A pole must
+    // be inside the shell and on the material side of every hole.
+    let (mut n, mut s) = (true, true);
+    for positions in rings.iter() {
+        (n, s) = work.scoped(|work| {
+            let ring = arcs::Ring::new(positions, work)?;
+            Ok::<_, rtdb_geometry::GeometryRefusal>((
+                n && ring.locate([0., 90.], work)? == rtdb_geometry::Rel::Inside,
+                s && ring.locate([0., -90.], work)? == rtdb_geometry::Rel::Inside,
+            ))
+        }).map_err(geometry_error)?;
+        if !n && !s { break; }
+    }
+    Ok((n, s))
+}
+
+fn include_poles(
+    polygons: &[&Vec<Vec<Pos>>], south: &mut f64, north: &mut f64, work: &mut GeometryWork,
+) -> Result<bool> {
+    let mut full_turn = false;
+    for rings in polygons {
+        let (n, s) = polygon_poles(rings, work)?;
+        if n {
+            *north = 90.0;
+            full_turn = true;
+        }
+        if s {
+            *south = -90.0;
+            full_turn = true;
+        }
+    }
+    Ok(full_turn)
+}
+
+fn extend_arcs(
+    path: &[Pos], spans: &mut Vec<(f64, f64)>, south: &mut f64, north: &mut f64, work: &mut GeometryWork,
+) -> Result<()> {
+    work.charge(path.len()).map_err(geometry_error)?;
+    for [a, b] in path.array_windows::<2>() {
+        if a[1].abs() < 90.0 && b[1].abs() < 90.0 {
+            let [lo, bottom, hi, top] = arcs::arc_bounds(*a, *b);
+            *south = (*south).min(bottom);
+            *north = (*north).max(top);
+            spans.push((lo, hi));
+        }
+    }
+    Ok(())
+}
+
+fn longitude_cover(
+    spans: Vec<(f64, f64)>, full_turn: bool, pole_x: f64, work: &mut GeometryWork,
+) -> Result<(f64, f64)> {
+    if full_turn { return Ok((-180., 180.)); }
+    if spans.is_empty() { return Ok((pole_x, pole_x)); }
+    work.allocate(6 * spans.len() * size_of::<(f64, f64)>()).map_err(geometry_error)?;
+    Ok(arcs::covering(spans.into_iter()))
 }
 
 /// A pole has no preferred longitude. A path ending there occupies only
@@ -237,46 +301,22 @@ fn envelope_bounds(geometry: &Geometry, work: &mut GeometryWork) -> Result<Optio
         if y.abs() < 90.0 { spans.push((x, x)); } else { pole_x = longitude(x); }
     });
     let polygons = geometry.polygons();
-    let mut full_turn = false;
-    for rings in &polygons {
-        if rings.is_empty() { continue; }
-        // Geographic rings put polygon material on their left. A pole must
-        // be inside the shell and on the material side of every hole.
-        let (mut n, mut s) = (true, true);
-        for positions in rings.iter() {
-            (n, s) = work.scoped(|work| {
-                let ring = arcs::Ring::new(positions, work)?;
-                Ok::<_, rtdb_geometry::GeometryRefusal>((
-                    n && ring.locate([0., 90.], work)? == rtdb_geometry::Rel::Inside,
-                    s && ring.locate([0., -90.], work)? == rtdb_geometry::Rel::Inside,
-                ))
-            }).map_err(geometry_error)?;
-            if !n && !s { break; }
-        }
-        if n { north = 90.0; }
-        if s { south = -90.0; }
-        full_turn |= n || s;
-    }
+    let full_turn = include_poles(&polygons, &mut south, &mut north, work)?;
     for path in geometry.lines().into_iter().chain(polygons.into_iter().flatten()) {
-        work.charge(path.len()).map_err(geometry_error)?;
-        for [a, b] in path.array_windows::<2>() {
-            if a[1].abs() < 90.0 && b[1].abs() < 90.0 {
-                let [lo, bottom, hi, top] = arcs::arc_bounds(*a, *b);
-                south = south.min(bottom);
-                north = north.max(top);
-                spans.push((lo, hi));
-            }
-        }
+        extend_arcs(path, &mut spans, &mut south, &mut north, work)?;
     }
-    let (west, east) = if full_turn {
-        (-180., 180.)
-    } else if spans.is_empty() {
-        (pole_x, pole_x)
-    } else {
-        work.allocate(6 * spans.len() * size_of::<(f64, f64)>()).map_err(geometry_error)?;
-        arcs::covering(spans.into_iter())
-    };
+    let (west, east) = longitude_cover(spans, full_turn, pole_x, work)?;
     Ok(Some([west, south, east, north]))
+}
+
+fn band_parallel(ring: &[Pos], eastward: bool) -> Option<f64> {
+    let &[_, y] = ring.first()?;
+    if y.abs() >= 90.0 { return None; }
+    let steps = spatial_step::band_length_step(y == 0.0, ring.len())?;
+    ring.iter().enumerate().all(|(i, p)| {
+        let k = if eastward { i } else { steps - i };
+        *p == [longitude(-180.0 + 360.0 * k as f64 / steps as f64), y]
+    }).then_some(y)
 }
 
 /// The sides of a completed band or polar cap already include the outward bow
@@ -284,18 +324,9 @@ fn envelope_bounds(geometry: &Geometry, work: &mut GeometryWork) -> Result<Optio
 fn is_envelope_band(geometry: &Geometry) -> bool {
     if geometry.kind != Kind::Polygon { return false; }
     let Coords::Lines(rings) = &geometry.coords else { return false; };
-    let parallel = |ring: &[Pos], eastward: bool| {
-        let Some(&[_, y]) = ring.first() else { return None; };
-        if y.abs() >= 90.0 { return None; }
-        let steps = if y == 0.0 { 4 } else { 72 };
-        (ring.len() == steps + 1 && ring.iter().enumerate().all(|(i, p)| {
-            let k = if eastward { i } else { steps - i };
-            *p == [longitude(-180.0 + 360.0 * k as f64 / steps as f64), y]
-        })).then_some(y)
-    };
     match rings.as_slice() {
-        [ring] => parallel(ring, true).is_some() || parallel(ring, false).is_some(),
-        [lower, upper] => matches!((parallel(lower, true), parallel(upper, false)), (Some(south), Some(north)) if south < north),
+        [ring] => band_parallel(ring, true).is_some() || band_parallel(ring, false).is_some(),
+        [lower, upper] => matches!((band_parallel(lower, true), band_parallel(upper, false)), (Some(south), Some(north)) if south < north),
         _ => false,
     }
 }
@@ -344,18 +375,17 @@ fn envelope(geometry: &Geometry, work: &mut GeometryWork) -> Result<Geometry> {
             let hi = [west, north];
             // Compare longitudes away from the poles, and keep a complete
             // turn distinct from the single meridian at its seam.
-            let meridian = east - west < 180.0
-                && arcs::direction([west, 0.0]) == arcs::direction([longitude(east), 0.0]);
-            let parallel = arcs::direction(lo) == arcs::direction(hi);
-            if meridian && parallel {
-                (Kind::Point, Coords::Point(lo))
-            } else if meridian {
-                let line = if north - south >= 180.0 { vec![lo, [west, 0.0], hi] } else { vec![lo, hi] };
-                (Kind::LineString, Coords::Points(line))
-            } else if parallel {
-                work.scoped(|work| envelope_parallel(geometry, west, east, south, work))?
-            } else {
-                envelope_area([west, south, east, north])
+            use spatial_step::Envelope;
+            let aligned = arcs::direction([west, 0.0]) == arcs::direction([longitude(east), 0.0]);
+            let level = arcs::direction(lo) == arcs::direction(hi);
+            match spatial_step::envelope_step(east - west < 180.0, aligned, level) {
+                Envelope::Point => (Kind::Point, Coords::Point(lo)),
+                Envelope::Meridian => {
+                    let line = if north - south >= 180.0 { vec![lo, [west, 0.0], hi] } else { vec![lo, hi] };
+                    (Kind::LineString, Coords::Points(line))
+                }
+                Envelope::Parallel => work.scoped(|work| envelope_parallel(geometry, west, east, south, work))?,
+                Envelope::Area => envelope_area([west, south, east, north]),
             }
         }
     };

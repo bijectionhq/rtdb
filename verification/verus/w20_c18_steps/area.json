@@ -36,6 +36,8 @@
     "proof::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::spatial_step::envelope_step": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::band_length_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::valid_bounds": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::valid_bound": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -82,6 +84,40 @@
     "proof::laws::cached_objects_have_a_bucket": "verification/verus/w20_c18_steps/laws.rs"
   },
   "controls": {
+    "envelope_full_turn": {
+      "defect": "Collapse a full turn when both endpoints have the same direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "match (short && aligned, level)",
+          "replace": "match (aligned, level)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "envelope_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "envelope_unclosed_parallel": {
+      "defect": "Accept a parallel missing its closing position.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if count == steps + 1 { Some(steps) }",
+          "replace": "if count == steps { Some(steps) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "band_length_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "join_hash_chain": {
       "defect": "A later row of the same hash is chained to itself instead of extending the original head.",
       "mutate": [{"file":"rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs","find":"match found {\n        Ok(head) => HashChain::Extend(head),\n        Err(vacancy) =>","replace":"match found {\n        Ok(head) => HashChain::Extend(row),\n        Err(vacancy) =>"}],

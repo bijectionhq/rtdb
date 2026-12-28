@@ -64224,6 +64224,8 @@
         "rtdb_lang::functions::session_info::session_info_step::relation": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::setting": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::visible": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::envelope_step": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::band_length_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::ordered": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::pair_null": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -64484,6 +64486,20 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "envelope_full_turn": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::envelope_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "match (short && aligned, level)",
+          "replace": "match (aligned, level)",
+          "defect": "Collapse a full turn when both endpoints have the same direction."
+        },
+        "envelope_unclosed_parallel": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::band_length_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if count == steps + 1 { Some(steps) }",
+          "replace": "if count == steps { Some(steps) }",
+          "defect": "Accept a parallel missing its closing position."
+        },
         "replacement_capture_span": {
           "function": "rtdb_lang::regex_step::capture_span_step",
           "file": "rust/crates/lang/src/regex_step.rs",

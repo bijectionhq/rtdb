@@ -6,6 +6,36 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Envelope { Point, Meridian, Parallel, Area }
+
+/// At the seam, coincident endpoint directions do not collapse a full turn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Point <==> (short && aligned && level),
+    out is Meridian <==> (short && aligned && !level),
+    out is Parallel <==> ((!short || !aligned) && level),
+    out is Area <==> ((!short || !aligned) && !level),
+))]
+pub(super) fn envelope_step(short: bool, aligned: bool, level: bool) -> Envelope {
+    match (short && aligned, level) {
+        (true, true) => Envelope::Point,
+        (true, false) => Envelope::Meridian,
+        (false, true) => Envelope::Parallel,
+        (false, false) => Envelope::Area,
+    }
+}
+
+/// A completed parallel includes the closing position after the last step.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if equator && count == 5 { Some(4usize) }
+        else if !equator && count == 73 { Some(72usize) } else { None }),
+))]
+pub(super) fn band_length_step(equator: bool, count: usize) -> Option<usize> {
+    let steps = if equator { 4usize } else { 72usize };
+    if count == steps + 1 { Some(steps) } else { None }
+}
+
 pub enum Region { Decode, Absent, Invalid }
 
 #[cfg(verus_keep_ghost)]

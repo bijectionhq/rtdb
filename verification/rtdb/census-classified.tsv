@@ -22722,6 +22722,7 @@ rust/crates/lang/src/functions/session_info.rs	small_integer	shell	reads one int
 rust/crates/lang/src/functions/session_info.rs	utf8	shell	one fixed result rule
 rust/crates/lang/src/functions/session_info.rs	utf8_nullable	shell	one fixed result rule
 rust/crates/lang/src/functions/session_info.rs	writes_relation	shell	resolves one relation and asks the names whether it is written
+rust/crates/lang/src/functions/spatial.rs	band_parallel	shell	checks each expected position after the contracted parallel length check
 rust/crates/lang/src/functions/spatial.rs	bound	shell	converts an optional number and reports a failed valid_bound check
 rust/crates/lang/src/functions/spatial.rs	decode_region	shell	decodes and validates the region selected by region_mode
 rust/crates/lang/src/functions/spatial.rs	definition	shell	builds the kernel descriptor using intrinsically_nullable for its result rule
@@ -22745,9 +22746,14 @@ rust/crates/lang/src/functions/spatial.rs	eval_st_unary	shell	evaluates unary ST
 rust/crates/lang/src/functions/spatial.rs	eval_st_unsupported	shell	returns the typed refusal for unavailable geometry operations
 rust/crates/lang/src/functions/spatial.rs	eval_st_within	shell	binds the within predicate
 rust/crates/lang/src/functions/spatial.rs	evaluate_region	shell	reserves work, evaluates the decoded geometry and filters by past_lower_bound
+rust/crates/lang/src/functions/spatial.rs	extend_arcs	shell	charges one path and accumulates the extrema of arcs away from the poles
+rust/crates/lang/src/functions/spatial.rs	full_band	shell	constructs bounding parallels or complementary hemispheres for a complete turn
+rust/crates/lang/src/functions/spatial.rs	include_poles	shell	extends the latitude bounds through each contained pole and records a full turn
 rust/crates/lang/src/functions/spatial.rs	is_envelope_band	shell	recognizes already-expanded envelope bands and polar caps to keep ST_Envelope idempotent
 rust/crates/lang/src/functions/spatial.rs	is_null	shell	recognizes both null-like value variants
 rust/crates/lang/src/functions/spatial.rs	longitude	shell	normalizes a longitude into the canonical WGS84 range
+rust/crates/lang/src/functions/spatial.rs	longitude_cover	shell	selects a complete turn, a lone pole or the charged covering of observed spans
+rust/crates/lang/src/functions/spatial.rs	polygon_poles	shell	checks whether each pole remains inside every ring under the geometry work budget
 rust/crates/lang/src/functions/spatial.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
 rust/crates/lang/src/functions/spatial.rs	tagged	shell	tags a validated geometry as a SQL binary SpatialValue
 rust/crates/lang/src/functions/string.rs	append_escaped_utf8_item	shell	thin string scalar wrapper delegating trim/substring clamping, overlay/split_part bounds, 1-based positions, list formatting reserves, FORMAT specifier/null dispatch, LIKE eligibility, and STRING_TO_ARRAY mode to string_step
