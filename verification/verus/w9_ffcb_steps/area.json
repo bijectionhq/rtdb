@@ -30,12 +30,10 @@
     "proof::funded_step::schema_width_matches": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::sole_owner_kind": "rust/crates/columnar/src/funded_step.rs",
     "proof::history_step::changed_tables_eligible": "rust/crates/fold-persisted/src/history/history_step.rs",
-    "proof::history_step::checkpoint_edep_ceiling": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::claims_disjoint": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::declares_any_accelerator": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::erasure_within_head": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::fold_cut_advances": "rust/crates/fold-persisted/src/history/history_step.rs",
-    "proof::history_step::fold_edep_valid": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::fold_time_nondecreasing": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::host_registers_equal": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::series_floor_needs_compact": "rust/crates/fold-persisted/src/history/history_step.rs",
@@ -453,23 +451,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/history_step.rs",
           "function": "declares_any_accelerator",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_hist_edep_ceiling_drops_cd": {
-      "defect": "Returns ab ignoring c and d watermarks.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/history_step.rs",
-          "find": "    if ab >= cd { ab } else { cd }\n}",
-          "replace": "    ab\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/history_step.rs",
-          "function": "checkpoint_edep_ceiling",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,6 @@
 //! What the evidence of a stored root gives a database that starts from it, over the production steps `root_evidence`.
 
-use crate::root_evidence::{Identity, Listed, Read, borrows, carries, is_kept, listed, ordered};
+use crate::root_evidence::{Identity, Listed, Read, borrows, is_kept, listed, ordered};
 use crate::root_evidence::{Borrows, Files, filtered_birth, in_order, staged_image, staged_opening, staged_puncture};
 use vstd::prelude::*;
 
@@ -33,13 +33,6 @@ fn a_borrowed_birth_needs_its_reference(files: Files, child: u128, root: Identit
 {
     let reads = match borrows(files, child) { Borrows::Nothing => None, _ => Some(root) };
     is_kept(reads, None)
-}
-
-/// Along a chain of declared losses no database is born below the custody dependency of the first.
-fn a_dependency_stays_along_losses(first: Option<u64>, second: Option<u64>, third: Option<u64>) -> (out: bool)
-    ensures out,
-{
-    if carries(first, second) && carries(second, third) { carries(first, third) } else { true }
 }
 
 /// A list that is admitted names no debt twice.

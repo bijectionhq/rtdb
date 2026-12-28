@@ -14,7 +14,6 @@
     "proof::object_frame::one_reading": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
     "proof::object_frame::split": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs",
     "proof::big_endian::bytes_value32": "rust/crates/scalar/src/big_endian.rs",
-    "proof::root_layout::floor_is_no_custody": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::join": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::one_mark": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::one_set_of_marks": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
@@ -79,8 +78,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
-          "find": "(root[1] == STAMPED_BIRTH || root[1] == WITNESSED_FLOOR)",
-          "replace": "root[1] == STAMPED_BIRTH"
+          "find": "root.len() >= 2 && root[0] == FORMAT && root[1] == WITNESSED_FLOOR",
+          "replace": "root.len() > 10 && root[0] == FORMAT && root[1] == WITNESSED_FLOOR"
         }
       ],
       "expect": [

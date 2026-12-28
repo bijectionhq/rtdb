@@ -31,8 +31,6 @@
     "proof::roots_step::birth_admit_rollback": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::birth_source_required": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::roots_step::inherited_fork_obligations_match": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-    "proof::roots_step::unflushed_loss_custody": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-    "proof::roots_step::birth_custody_allowed": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
     "proof::reader_step::skip_feed_keys": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::feed_scratch": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
     "proof::reader_step::include_leaf": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
@@ -116,8 +114,7 @@
     "proof::laws::erase_marker_is_never_held": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::restore_marker_order_partitions": "verification/verus/fold_tx_engine_steps/laws.rs",
     "proof::laws::census_transition_is_exclusive": "verification/verus/fold_tx_engine_steps/laws.rs",
-    "proof::laws::kept_event_requires_generation": "verification/verus/fold_tx_engine_steps/laws.rs",
-    "proof::laws::unflushed_custody_is_monotone": "verification/verus/fold_tx_engine_steps/laws.rs"
+    "proof::laws::kept_event_requires_generation": "verification/verus/fold_tx_engine_steps/laws.rs"
   },
   "controls": {
     "prefetch_free_empty_extent": {
@@ -626,40 +623,6 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
           "function": "inherited_fork_obligations_match",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unflushed_loss_custody_drops_larger": {
-      "defect": "Loss custody takes minimum instead of monotone maximum.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "find": "if a >= b {\n                Some(a)\n            } else {\n                Some(b)\n            }",
-          "replace": "if a >= b {\n                Some(b)\n            } else {\n                Some(a)\n            }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "function": "unflushed_loss_custody",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "birth_custody_allowed_admits_own": {
-      "defect": "Own published root is permitted to set birth custody dependency.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "find": "RootKindTag::Own => false,",
-          "replace": "RootKindTag::Own => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
-          "function": "birth_custody_allowed",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1765,6 +1728,23 @@
         {
           "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
           "function": "erased_after_metadata_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_birth_accepts_witnessed_floor": {
+      "defect": "An empty birth accepts a witnessed floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "let floor_allowed = format_ok && (tag == TAG_FORK",
+          "replace": "let floor_allowed = format_ok && (tag == TAG_EMPTY || tag == TAG_FORK"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "mark_kind_valid",
           "category": "postcondition not satisfied"
         }
       ]

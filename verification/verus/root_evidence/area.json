@@ -1,5 +1,5 @@
 {
-  "summary": "Which stored root counts. A root that can't be read is told as unread and never as gone or absent (listed, a_failed_read_says_nothing). Its checkpoint must name its position and its bytes (beside), a fork root stands where its parent's checkpoint ends (forks_at), and the durable point is refused while its root is owned and not found (still_owned). A birth that reads another database's files needs its reference (borrows, is_kept, a_borrowed_birth_needs_its_reference). A declared loss hands on only a birth that nothing superseded, with no lower custody dependency (hands_on, carries, LossPath::admits, a_dependency_stays_along_losses).",
+  "summary": "Which stored root counts. A root that can't be read is told as unread and never as gone or absent (listed, a_failed_read_says_nothing). Its checkpoint must name its position and its bytes (beside), a fork root stands where its parent's checkpoint ends (forks_at), and the durable point is refused while its root is owned and not found (still_owned). A birth that reads another database's files needs its reference (borrows, is_kept, a_borrowed_birth_needs_its_reference). A declared loss hands on only a birth that nothing superseded (hands_on, LossPath::admits).",
   "flags": [
     "--edition",
     "2024",
@@ -28,13 +28,11 @@
     "proof::root_evidence::is_kept": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::inherits_birth": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::hands_on": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-    "proof::root_evidence::carries": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::floor_above": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::LossPath::admits": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::root_evidence::ordered": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
     "proof::laws::a_failed_read_says_nothing": "verification/verus/root_evidence/laws.rs",
     "proof::laws::a_borrowed_birth_needs_its_reference": "verification/verus/root_evidence/laws.rs",
-    "proof::laws::a_dependency_stays_along_losses": "verification/verus/root_evidence/laws.rs",
     "proof::laws::a_debt_is_owed_once": "verification/verus/root_evidence/laws.rs",
     "proof::root_evidence::reads_again": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs"
   },
@@ -260,23 +258,6 @@
         }
       ]
     },
-    "a_lost_dependency_is_not_missed": {
-      "defect": "A successor states no dependency though the lost birth has one.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-          "find": "Some(held) => owed <= held, None => false",
-          "replace": "Some(held) => owed <= held, None => true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
-          "function": "carries",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_lower_floor_holds": {
       "defect": "A fork cut has to reach the lower of the two floors only.",
       "mutate": [
@@ -358,23 +339,6 @@
         {
           "file": "verification/verus/root_evidence/laws.rs",
           "function": "a_borrowed_birth_needs_its_reference",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_law_skips_a_generation": {
-      "defect": "The law compares the last two losses only.",
-      "mutate": [
-        {
-          "file": "verification/verus/root_evidence/laws.rs",
-          "find": "if carries(first, second) && carries(second, third)",
-          "replace": "if carries(second, third)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/root_evidence/laws.rs",
-          "function": "a_dependency_stays_along_losses",
           "category": "postcondition not satisfied"
         }
       ]

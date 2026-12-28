@@ -62,8 +62,8 @@ fn table_state_machine_invariants_hold(row: u32, count: usize, entry: usize, acc
     }
 }
 
-/// History fold guards, checkpoint claim checks, ceiling watermarks, and reader wait verdicts.
-fn history_state_machine_invariants_hold(a: u64, b: u64, c: u64, d: u64, t: i64) {
+/// History fold guards, checkpoint claim checks, and reader wait verdicts.
+fn history_state_machine_invariants_hold(a: u64, b: u64, t: i64) {
     let cte0 = history_step::changed_tables_eligible(None, a);
     assert(!cte0);
     let cte1 = history_step::changed_tables_eligible(Some(a), a);
@@ -88,10 +88,6 @@ fn history_state_machine_invariants_hold(a: u64, b: u64, c: u64, d: u64, t: i64)
     assert(!fca0);
     let fca1 = history_step::fold_cut_advances(false, 0, 1);
     assert(!fca1);
-    let fev0 = history_step::fold_edep_valid(true, false);
-    assert(!fev0);
-    let fev1 = history_step::fold_edep_valid(true, true);
-    assert(fev1);
     let ftn = history_step::fold_time_nondecreasing(t, t);
     assert(ftn);
     let wcv0 = history_step::wait_cut_verdict(false, a, b, false);
@@ -102,8 +98,6 @@ fn history_state_machine_invariants_hold(a: u64, b: u64, c: u64, d: u64, t: i64)
     assert(wcv2 is Closed);
     let wcv3 = history_step::wait_cut_verdict(true, 0, 1, false);
     assert(wcv3 is Wait);
-    let ceil = history_step::checkpoint_edep_ceiling(a, b, c, d);
-    assert(ceil >= a && ceil >= b && ceil >= c && ceil >= d);
 }
 
 /// Arrow IPC writer bounds, 64-byte alignment padding, span tracking, and schema prefix states.

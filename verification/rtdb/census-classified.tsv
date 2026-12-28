@@ -14658,11 +14658,11 @@ rust/crates/fold-persisted/src/history.rs	check_table_versions	shell	thin index-
 rust/crates/fold-persisted/src/history.rs	checkpoint_admissions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	declares_accelerators	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
-rust/crates/fold-persisted/src/history.rs	decode_custody_series	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode_evidence_definitions	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode_history_catalog	shell	Decodes pin refusals, history limits, punctures and masks by SectionFamily and forwards publications.
 rust/crates/fold-persisted/src/history.rs	decode_lineage_retention	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	decode_publication	shell	Dispatches the catalog and root publication tags to their respective section decoders.
+rust/crates/fold-persisted/src/history.rs	decode_series	shell	Dispatches fence edits, fence enrollment and series deltas to their matching section decoders and leaves other families to the caller.
 rust/crates/fold-persisted/src/history.rs	decode_staging_state	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	defined_at	shell	gives back what `defined_at` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	definition	shell	gives back what `definition`, `lookup_basis` answer for its own arguments and fields

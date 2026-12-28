@@ -80,12 +80,4 @@ proof fn kept_event_requires_generation(table_generation: Option<u64>, event_gen
 {
 }
 
-/// Monotone loss custody never drops below either inherited or requested dependency.
-proof fn unflushed_custody_is_monotone(a: u64, b: u64)
-    ensures
-        (if a >= b { a } else { b }) >= a,
-        (if a >= b { a } else { b }) >= b,
-{
-}
-
 }
