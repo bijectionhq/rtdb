@@ -18,6 +18,25 @@ def stands (owns suspect live : Bool) : Prop :=
 def covers (through target : Nat) : Prop :=
   target ≤ through
 
+def pending (decided applied : Nat) : Prop :=
+  applied < decided
+
+def releaseAfterMasks (answersNow closed : Bool) : Prop :=
+  answersNow = true ∧ closed = false
+
+/-- A pending decision may justify waiting for a later prefix.
+It cannot release the current one below the requested log position. -/
+theorem waiting_cannot_release {decided applied through target : Nat} {closed : Bool}
+    (waiting : pending decided applied ∧ ¬ covers through target) :
+    applied < decided ∧ ¬ releaseAfterMasks (decide (target ≤ through)) closed := by
+  have short : ¬ target ≤ through := waiting.2
+  exact ⟨waiting.1, fun released => short (of_decide_eq_true released.1)⟩
+
+/-- A shutdown observed after the masks were read cancels even a current answer. -/
+theorem shutdown_blocks_release (answersNow : Bool) :
+    ¬ releaseAfterMasks answersNow true := by
+  simp [releaseAfterMasks]
+
 /-- Every record that the read must see lies in the captured head. An erase that the cut must respect is a masking
 record at or below the target, so it is one of them.
 Both stands must be clear even when one has replaced the other. -/

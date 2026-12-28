@@ -120361,8 +120361,10 @@
         "rtdb_writer::pipeline::writer::commit_run::an_erase_is_appended_only_under_its_due": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
         "rtdb_writer::pipeline::writer::commit_run::begin": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
         "rtdb_writer::pipeline::writer::confirmed::prefix_step::Asked::answers": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+        "rtdb_writer::pipeline::writer::confirmed::prefix_step::after_masks": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
         "rtdb_writer::pipeline::writer::confirmed::prefix_step::captured_through": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
         "rtdb_writer::pipeline::writer::confirmed::prefix_step::doubted": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+        "rtdb_writer::pipeline::writer::confirmed::prefix_step::in_flight": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
         "rtdb_writer::pipeline::writer::cut_action::CutAction::classify": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
         "rtdb_writer::pipeline::writer::cut_action::CutPhase::next": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
         "rtdb_writer::pipeline::writer::cut_action::checkpoint_follows_files": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
@@ -120957,6 +120959,20 @@
           "find": "(Some(before), None) => Some(before),",
           "replace": "(Some(before), None) => None,",
           "defect": "An unarmed entry cancels a prior deadline."
+        },
+        "a_closed_writer_releases_the_masked_head": {
+          "function": "rtdb_writer::pipeline::writer::confirmed::prefix_step::after_masks",
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "matches!(answer, Some(Answers::Now)) && !closed",
+          "replace": "matches!(answer, Some(Answers::Now))",
+          "defect": "Returns the captured head after the writer input closes."
+        },
+        "an_applied_decision_keeps_the_reader_waiting": {
+          "function": "rtdb_writer::pipeline::writer::confirmed::prefix_step::in_flight",
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "decided > applied",
+          "replace": "decided >= applied",
+          "defect": "Counts a decision at the applied version as a pending write."
         },
         "a_clean_replacement_clears_an_unknown_append": {
           "function": "rtdb_writer::pipeline::writer::confirmed::prefix_step::doubted",

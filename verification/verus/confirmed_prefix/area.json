@@ -1,5 +1,5 @@
 {
-  "summary": "When a published prefix answers a fresh read without the writer: only while nothing speaks against its seat and it holds every record up to the target, and so every erase of the cut. A read waits only for a write under way that can reach the target. That the facts are those of the seat and the snapshot is read from the source.",
+  "summary": "A direct read waits only for a decision beyond the captured version. It requires a clear seat and coverage of the target. After the family masks are read, only a new Now answer from the same generation and an open writer can release the head.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/confirmed.rs"
   ],
@@ -13,7 +13,9 @@
     "proof::laws::a_captured_answer_is_clear": "verification/verus/confirmed_prefix/laws.rs",
     "proof::laws::an_answered_read_misses_no_record_and_no_erase": "verification/verus/confirmed_prefix/laws.rs",
     "proof::laws::a_doubted_seat_answers_nothing": "verification/verus/confirmed_prefix/laws.rs",
-    "proof::laws::a_longer_prefix_still_answers": "verification/verus/confirmed_prefix/laws.rs"
+    "proof::laws::a_longer_prefix_still_answers": "verification/verus/confirmed_prefix/laws.rs",
+    "proof::prefix_step::after_masks": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "proof::prefix_step::in_flight": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs"
   },
   "controls": {
     "a_prefix_is_published_before_its_erase_notice": {
@@ -80,6 +82,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
           "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_writer_releases_the_masked_head": {
+      "defect": "Returns the captured head after the writer input closes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "matches!(answer, Some(Answers::Now)) && !closed",
+          "replace": "matches!(answer, Some(Answers::Now))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "function": "after_masks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_applied_decision_keeps_the_reader_waiting": {
+      "defect": "Counts a decision at the applied version as a pending write.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "find": "decided > applied",
+          "replace": "decided >= applied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+          "function": "in_flight",
           "category": "postcondition not satisfied"
         }
       ]

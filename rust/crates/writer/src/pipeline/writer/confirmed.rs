@@ -35,7 +35,7 @@ impl CommittedPrefix {
                 self.stand.fence_seen(), self.stand.unknown_seen(), current.fence_seen(), current.unknown_seen(),
             ),
             live: snapshot.decision.is_live(),
-            in_flight: snapshot.decision.mark.position > self.head.cut().basis.position(),
+            in_flight: prefix_step::in_flight(snapshot.decision.mark.position, self.head.cut().basis.position()),
         }.answers()
     }
 }
@@ -68,11 +68,10 @@ impl WriterHandle {
             snapshot.domain_objects.as_ref(), Uuid::from_bytes(self.database_id), descent,
         ).await?;
         let Some(read) = snapshot.erasures.confirmed_masks(&chain).await? else { return Ok(None) };
-        let still_live = self.snapshot.borrow().as_ref().is_some_and(|current| {
-            current.decision.mark.generation == snapshot.decision.mark.generation
-                && prefix.answers(cut, current) == Answers::Now
-        });
-        if !still_live || self.input.is_closed() {
+        let answer = self.snapshot.borrow().as_ref()
+            .filter(|current| current.decision.mark.generation == snapshot.decision.mark.generation)
+            .map(|current| prefix.answers(cut, current));
+        if !prefix_step::after_masks(answer, self.input.is_closed()) {
             return Ok(None);
         }
         let head = prefix.head.with_lineage_erasures(Arc::clone(read.erasures()))

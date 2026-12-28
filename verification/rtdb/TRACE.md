@@ -963,7 +963,7 @@ The table says what is registered. A run record says what passed.
 | [`compare_relation`](../verus/compare_relation/area.json) | 4 | 5 | `rust/crates/adapter-api/src/typed/comparison_step.rs`, `rust/crates/typed-model/src/seek/term.rs` |
 | [`compared_end`](../verus/compared_end/area.json) | 4 | 5 | `rust/crates/log/src/parked_root/closing.rs` |
 | [`configured_grant`](../verus/configured_grant/area.json) | 6 | 6 | `rust/crates/scalar/src/text_lookup.rs`, `rust/crates/trust/src/principal/policy_step.rs`, `rust/crates/trust/src/rights/set.rs` |
-| [`confirmed_prefix`](../verus/confirmed_prefix/area.json) | 7 | 4 | `rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs` |
+| [`confirmed_prefix`](../verus/confirmed_prefix/area.json) | 9 | 6 | `rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs` |
 | [`conformance_checks`](../verus/conformance_checks/area.json) | 76 | 83 | `rust/crates/acceptance/tests/family_conformance/adapter/rules.rs`, `rust/crates/conformance/src/checks.rs`, `rust/crates/conformance/src/kind.rs` |
 | [`conformance_vectors`](../verus/conformance_vectors/area.json) | 25 | 28 | `rust/crates/conformance/src/vectors/builders.rs` |
 | [`contributor_page`](../verus/contributor_page/area.json) | 36 | 57 | `rust/crates/domain/src/liveness.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/typed-model/src/count_contributors/cursor.rs`, `rust/crates/typed-model/src/count_contributors/frame.rs`, `rust/crates/typed-model/src/expiry.rs`, `rust/crates/typed-model/src/primary_order.rs` |

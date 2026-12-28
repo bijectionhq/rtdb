@@ -26,5 +26,19 @@
     "find": "    target <= through\n",
     "replace": "    target <= through + 1\n",
     "theorem": "link_prefix_covers"
+  },
+  {
+    "name": "a_settled_version_counts_as_pending",
+    "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "find": "    applied < decided\n",
+    "replace": "    applied <= decided\n",
+    "theorem": "link_in_flight_spec"
+  },
+  {
+    "name": "a_closed_writer_still_releases",
+    "file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
+    "find": "    answers_now && !closed\n",
+    "replace": "    answers_now\n",
+    "theorem": "link_after_masks_spec"
   }
 ]

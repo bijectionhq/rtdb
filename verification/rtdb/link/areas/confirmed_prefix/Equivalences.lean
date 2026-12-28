@@ -24,10 +24,23 @@ theorem link_prefix_covers (through target : Nat) :
   unfold prefix_covers ConfirmedPrefix.covers
   omega
 
+theorem link_in_flight_spec (decided applied : Nat) :
+    in_flight_spec decided applied ↔ ConfirmedPrefix.pending decided applied := by
+  unfold in_flight_spec ConfirmedPrefix.pending
+  omega
+
+theorem link_after_masks_spec (answersNow closed : Bool) :
+    after_masks_spec answersNow closed ↔ ConfirmedPrefix.releaseAfterMasks answersNow closed := by
+  cases answersNow <;> cases closed <;> simp [after_masks_spec, ConfirmedPrefix.releaseAfterMasks]
+
 #print axioms link_captured_through_spec
 #print axioms link_doubted_spec
 #print axioms link_prefix_stands
 #print axioms link_prefix_covers
+#print axioms link_in_flight_spec
+#print axioms link_after_masks_spec
+#print axioms ConfirmedPrefix.waiting_cannot_release
+#print axioms ConfirmedPrefix.shutdown_blocks_release
 #print axioms ConfirmedPrefix.answered_capture
 #print axioms ConfirmedPrefix.acknowledged_record
 

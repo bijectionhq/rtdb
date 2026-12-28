@@ -40602,7 +40602,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	try_promotion	shell	Forwards th
 rust/crates/writer/src/pipeline/writer/append.rs	unsent_batch	shell	Projects the verified unsent reason to a busy, refused or ordered clock-failure result carrying the prepared batch.
 rust/crates/writer/src/pipeline/writer/append.rs	withdraw_on_failure	shell	Withdraws the removed occupant once on failure while preserving the original refusal.
 rust/crates/writer/src/pipeline/writer/append.rs	witnessed_lower	shell	coordinates writer authority, log preparation and expiry invitations
-rust/crates/writer/src/pipeline/writer/confirmed.rs	answers	shell	Refuses a cold cut and projects the hot cut, both stands, liveness and position into doubted and Asked::answers
+rust/crates/writer/src/pipeline/writer/confirmed.rs	answers	shell	Projects the hot cut and both stands into doubted and Asked::answers. Supplies the decided and applied versions to in_flight. A cold cut has no serving segment.
 rust/crates/writer/src/pipeline/writer/confirmed.rs	capture	shell	Forwards the ready head and notice debt to captured_through and keeps its exact end only with a seat and durable capture_basis
 rust/crates/writer/src/pipeline/writer/decisions.rs	acknowledge_serial_erase	shell	Retires staged keys and synchronizes the ledger and mirror before acknowledgement.
 rust/crates/writer/src/pipeline/writer/decisions.rs	acquire	shell	Consumes a reservation, checks reusable_epoch and current_witness on the observed seat, and caches the ordered challenge.

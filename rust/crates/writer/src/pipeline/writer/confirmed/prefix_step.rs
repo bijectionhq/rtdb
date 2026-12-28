@@ -58,6 +58,16 @@ pub(super) open spec fn prefix_covers(through: u64, target: u64) -> bool {
     target <= through
 }
 
+// lean-link: confirmed_prefix = RTDB.Writer.ConfirmedPrefix.pending
+pub(super) open spec fn in_flight_spec(decided: u64, applied: u64) -> bool {
+    applied < decided
+}
+
+// lean-link: confirmed_prefix = RTDB.Writer.ConfirmedPrefix.releaseAfterMasks
+pub(super) open spec fn after_masks_spec(answers_now: bool, closed: bool) -> bool {
+    answers_now && !closed
+}
+
 impl Asked {
     /// Nothing speaks against the seat that published the prefix.
     pub(super) open spec fn stands(self) -> bool {
@@ -83,6 +93,21 @@ pub(super) fn captured_through(through: u64, owed_notice: bool) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == doubted_spec(fenced, unknown, now_fenced, now_unknown)))]
 pub(super) fn doubted(fenced: bool, unknown: bool, now_fenced: bool, now_unknown: bool) -> bool {
     (fenced || unknown) || (now_fenced || now_unknown)
+}
+
+/// Both positions are database versions, independent of the log positions used for coverage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == in_flight_spec(decided, applied)))]
+pub(super) fn in_flight(decided: u64, applied: u64) -> bool {
+    decided > applied
+}
+
+/// Only a fresh answer from the captured generation can release the masked head.
+/// A missing or replaced generation supplies no answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == after_masks_spec(answer == Some(Answers::Now), closed),
+))]
+pub(super) fn after_masks(answer: Option<Answers>, closed: bool) -> bool {
+    matches!(answer, Some(Answers::Now)) && !closed
 }
 
 impl Asked {
@@ -129,8 +154,19 @@ mod tests {
 
     #[test]
     fn a_read_waits_only_for_a_write_under_way() {
-        let behind = Asked { target: 8, in_flight: true, ..AT_TARGET };
+        let behind = Asked { target: 8, in_flight: in_flight(10, 9), ..AT_TARGET };
         assert_eq!(behind.answers(), Answers::Later);
+        assert_eq!(Asked { in_flight: in_flight(9, 9), ..behind }.answers(), Answers::Never);
+        assert_eq!(Asked { in_flight: in_flight(8, 9), ..behind }.answers(), Answers::Never);
         assert_eq!(Asked { doubted: true, ..behind }.answers(), Answers::Never);
+    }
+
+    #[test]
+    fn a_masked_head_needs_a_current_answer_and_an_open_writer() {
+        assert!(after_masks(Some(Answers::Now), false));
+        assert!(!after_masks(Some(Answers::Now), true));
+        assert!(!after_masks(Some(Answers::Later), false));
+        assert!(!after_masks(Some(Answers::Never), false));
+        assert!(!after_masks(None, false));
     }
 }
