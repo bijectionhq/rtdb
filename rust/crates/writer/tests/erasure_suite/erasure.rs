@@ -950,7 +950,7 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
 async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let before = cell.incidents.count(rtdb_reclaim::physical::PUNCTURE_LATE_TOTAL);
-    let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    let bound = i64::try_from(rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     cell.set_keeper_interval(3_000 + bound, 3_000 + bound + 5);
     let raised = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, rtdb_reclaim::physical::ERASURE_INCIDENT, "the pass that found it fails with it");
@@ -2965,7 +2965,7 @@ async fn a_dropped_loss_successor_keeps_the_patches_an_older_fork_reads() {
 #[tokio::test]
 async fn a_fork_of_a_fork_beside_a_loss_writes_into_the_ledger_until_nobody_reads_a_patch() {
     use rtdb_erase_ledger::erase_ledger::{LoggingDatabase, record_logged_puncture, unlogged_punctures};
-    use rtdb_unit_store::publication::{UploadTag, ending::{WriterKind, require_open}};
+    use rtdb_unit_store::{ending::{WriterKind, require_open}, publication::UploadTag};
 
     for read in [true, false] {
         let cell = Cell::new();
@@ -3027,7 +3027,7 @@ async fn a_fork_of_a_fork_beside_a_loss_writes_into_the_ledger_until_nobody_read
 #[tokio::test]
 async fn a_puncture_is_logged_once_and_never_under_the_mark_of_its_issuer() {
     use rtdb_erase_ledger::erase_ledger::{LoggingDatabase, unlogged_punctures};
-    use rtdb_unit_store::publication::ending::{EndMark, close};
+    use rtdb_unit_store::ending::{EndMark, close};
 
     for ended in [true, false] {
         let cell = Cell::new();
@@ -5149,7 +5149,7 @@ async fn disposal_collects_retired_objects_for_a_dropped_database() {
 
 #[tokio::test]
 async fn a_disposal_takes_the_answers_that_the_database_still_held() {
-    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_storage_encoding::read_token::AnswerHandle;
     use rtdb_reclaim_ledger::{collection::CollectionRecords, held_answers::HeldAnswers};
 
     let cell = Cell::new();

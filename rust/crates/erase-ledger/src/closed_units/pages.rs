@@ -9,7 +9,7 @@
 
 use rtdb_scalar::packed_bits::PackedBits;
 use rtdb_format_keys::trie::{admits_entry, bits_for, mark_entry};
-use rtdb_unit_store::digest_step::digest_is;
+use rtdb_blob::digest_step::digest_is;
 #[cfg(verus_keep_ghost)]
 use rtdb_format_keys::trie::admits;
 #[cfg(verus_keep_ghost)]

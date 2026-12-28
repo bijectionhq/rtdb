@@ -6,7 +6,7 @@ mod record_step;
 pub mod fixed;
 extern crate self as rtdb_value;
 pub mod ordered_hex { pub use crate::fixed; }
-#[path = "../../../rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs"]
+#[path = "../../../rust/crates/domain/src/witness_key/key.rs"]
 mod key;
 
 mod laws;

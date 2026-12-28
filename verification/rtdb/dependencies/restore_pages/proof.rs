@@ -32,7 +32,7 @@ pub mod coord {
     pub use crate::line::Lsn, database::Version;
 }
 
-#[path = "../../../../rust/crates/history/src/basis/interval.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/restore_interval.rs"]
 mod interval;
 
 #[path = "../../../../rust/crates/history/src/basis/marker_bytes.rs"]

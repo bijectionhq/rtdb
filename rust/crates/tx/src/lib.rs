@@ -30,6 +30,7 @@ pub mod record_effect;
 pub mod follower;
 pub mod replay;
 pub mod reservation;
+pub mod resolution;
 pub mod restore_proof;
 pub mod adapter;
 pub mod publication;

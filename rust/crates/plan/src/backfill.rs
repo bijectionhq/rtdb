@@ -132,7 +132,7 @@ pub(crate) fn shows_backfill(expr: &Expr) -> bool {
 /// scan can skip pages by it, and `predicate` stays above to decide.
 ///
 /// It relies on that a row which shows the backfill stores no cell. A definition keeps each column of the one before it
-/// (`rtdb_schema::model::TableDef::evolution`), so no version before the one that added a column holds a cell of it.
+/// (the `evolution` of its declaration), so no version before the one that added a column holds a cell of it.
 pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> Option<Expr> {
     if !compares_with_constants(predicate) { return None; }
     let columns = predicate.referenced_columns();

@@ -11,8 +11,7 @@ use rtdb_storage_encoding::coord::{Version, WriterEpoch};
 use {rtdb_scalar::decimal20, rtdb_storage_encoding::ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_simple_uuid, parse_u64_hex16}};
 use uuid::Uuid;
 
-use super::ending::{self, WriterKind};
-use crate::{collection_kind::CollectionKind, unit_name::exclusive_database, unit_store::UnitStore};
+use crate::{collection_kind::CollectionKind, ending::{self, WriterKind}, unit_name::exclusive_database, unit_store::UnitStore};
 
 /// What holds an uploaded object against collection while no current root reaches it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -186,7 +185,8 @@ impl ClaimName {
 mod tests {
     use rtdb_value::error::Anomaly;
 
-    use super::{*, ending::{EndMark, close}};
+    use super::*;
+    use crate::ending::{EndMark, close};
 
     #[tokio::test]
     async fn closed_claims_refuse_every_writer_of_that_database_and_its_erase_jobs_only_by_their_own_mark() {

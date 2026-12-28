@@ -61,7 +61,7 @@ impl DropRecord {
     /// The common arming rule rounds up to whole microseconds and refuses an unrepresentable deadline.
     pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin, basis: DropBasis) -> Result<Self> {
         let admitted = rtdb_value::timestamp::Timestamp(fork_time_lo_micros);
-        let deadline = rtdb_history::erasure_time::legal_erase_by_bound(admitted, legal_erasure_bound)
+        let deadline = rtdb_domain::erasure_time::legal_erase_by_bound(admitted, legal_erasure_bound)
             .ok_or_else(|| Anomaly::from_code(crate::errors::DROP_DEADLINE, "The drop deadline is outside the timestamp range"))?;
         Ok(Self {
             unreadable_by_micros: deadline.0, admitted_at_micros: Some(fork_time_lo_micros),

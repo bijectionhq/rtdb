@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/merkle.rs"
+        "rust/crates/storage-encoding/src/merkle.rs"
       ],
       "require": {
         "a leaf and a node hash under distinct prefixes (R79 \u00a73.1)": "hash\\.update\\(\\[0x00\\]\\);\\s*hash\\.update\\(domain\\);[\\s\\S]*?hash\\.update\\(\\[0x01\\]\\);\\s*hash\\.update\\(left\\);\\s*hash\\.update\\(right\\);"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/merkle/opening.rs"
+        "rust/crates/storage-encoding/src/merkle/opening.rs"
       ],
       "require": {
         "a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 \u00a73.3)": "let same = computed == \\*root;[\\s\\S]*?same && taken\\.left == left\\.len\\(\\) && taken\\.right == right\\.len\\(\\)\\s*\\}"

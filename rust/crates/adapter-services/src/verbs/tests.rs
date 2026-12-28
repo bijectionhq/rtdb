@@ -1750,7 +1750,7 @@ async fn a_renewal_keeps_the_interest_and_the_feed_position() {
 async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open() {
     use rtdb_adapter_api::v1::changes_frame::Outcome;
     use proto::{Reason, refusal::{LimitKind}};
-    use rtdb_index::read_token::READ_ENVELOPE_BYTES;
+    use rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES;
 
     let backend = FeedBackend::at(0);
     let (commands, mut replies) = open_feed(&backend, feed_open(0), CHANGE_FEED_BYTES);
@@ -1860,7 +1860,7 @@ fn append_envelope_bounds_wide_predicate_guards() {
 
 #[test]
 fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
-    use rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, READ_ENVELOPE_BYTES, TokenPayload};
+    use rtdb_storage_encoding::read_token::{AnswerReadToken, AnswerRecipeToken, READ_ENVELOPE_BYTES, TokenPayload};
     use rtdb_read_token::TokenSealer;
 
     crate::protocol::decode::data::require_read_request_budget(READ_ENVELOPE_BYTES).unwrap();

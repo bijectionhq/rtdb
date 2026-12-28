@@ -65,7 +65,7 @@ use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, PublishedRoot, RegisteredRoot,
     Retirement, RetirementSettlement, RootRegister, Tombstone, TrimEvidence,
 };
-use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
+use rtdb_unit_store::{ending::{self, EndMark}, publication::claims::Claimant};
 use rtdb_unit_store::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, birth_records};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 

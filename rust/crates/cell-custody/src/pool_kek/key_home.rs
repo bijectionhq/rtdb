@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_keys::custody::{LogPoolKeks, PoolRotation};
 use rtdb_cell_registers::pool_kek::{PoolKekAnswer, PoolKekRequest, PoolKeks};
-use rtdb_store::register::Pool;
+use rtdb_register_schema::register::Pool;
 use rtdb_value::error::Result;
 
 /// Control may inspect and advance a generation. It cannot open, list or retire keys.

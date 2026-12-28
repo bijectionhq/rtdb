@@ -792,7 +792,7 @@ impl LineageErasures {
 
     /// Only known disjoint in-memory membership changes can be ignored.
     /// Older runs are opaque, so every retirement invalidates the pass.
-    pub fn closure_coverage(&self, scope: &rtdb_history::archive::ClosureScope) -> [u8; 32] {
+    pub fn closure_coverage(&self, scope: &rtdb_domain::closure_scope::ClosureScope) -> [u8; 32] {
         use sha2::{Digest, Sha256};
         let evidence = self.closure_evidence();
         let mut stamp = Sha256::new_with_prefix(b"rtdb/lineage/selection/v1\0");
@@ -809,7 +809,7 @@ impl LineageErasures {
     fn closure_evidence(&self) -> &ClosureEvidence {
         self.closure_stamp.0.get_or_init(|| {
             use sha2::{Digest, Sha256};
-            use rtdb_history::archive::ClosureScope;
+            use rtdb_domain::closure_scope::ClosureScope;
             let mut stamp = Sha256::new_with_prefix(b"rtdb/lineage/closure/v1\0");
             stamp.update(self.read_fingerprint());
             let mut retired = Sha256::new_with_prefix(b"rtdb/lineage/retired/v1\0");
@@ -1602,7 +1602,7 @@ mod tests {
         assert!(fork.runs_to_ask(&gone).is_none());
         fork.open_runs([8; 16], Arc::new(Runs(2, gone)));
         assert_eq!((fork.closes(&other), fork.runs_to_ask(&gone).unwrap().len()), (Closes::Open, 2));
-        let scope = rtdb_history::archive::ClosureScope::new(&[other]);
+        let scope = rtdb_domain::closure_scope::ClosureScope::new(&[other]);
         let before = fork.closure_coverage(&scope);
         fork.open_runs([8; 16], Arc::new(Runs(3, other)));
         assert_ne!(before, fork.closure_coverage(&scope));
@@ -1906,7 +1906,7 @@ fn empty_mask_fingerprint_is_stable() {
 #[test]
 fn selection_coverage_ignores_only_disjoint_closures() {
     let mut mask = LineageErasures::default();
-    let scope = rtdb_history::archive::ClosureScope::new(&[[255; 32]]);
+    let scope = rtdb_domain::closure_scope::ClosureScope::new(&[[255; 32]]);
     let before = mask.closure_coverage(&scope);
     mask.close_units([[0; 32]], Timestamp(3));
     assert_eq!(before, mask.closure_coverage(&scope));

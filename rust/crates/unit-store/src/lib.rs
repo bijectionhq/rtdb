@@ -23,14 +23,12 @@ pub mod unit_store;
 mod unit_store_step;
 
 pub mod allocation;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod digest_step;
 pub mod artefact_io;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod copy_trust;
+pub mod input_io;
 pub mod layout;
 pub mod lineage;
 pub mod memory;
@@ -38,7 +36,10 @@ pub mod object_store;
 pub mod page_view;
 pub mod passthrough;
 pub mod scoped_path;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod permanent;
 pub mod publication;
+pub mod ending;
 pub mod errors;
 pub mod ephemeral;
 pub mod retirement;
@@ -51,6 +52,7 @@ pub use rtdb_blob::{
 pub use object_store::{SealedPages, StoredUnit};
 
 mod remembered_rows;
-pub mod unit;
 pub mod unit_name;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod writer_kind;
 

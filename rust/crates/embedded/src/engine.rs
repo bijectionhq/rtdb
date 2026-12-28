@@ -19,7 +19,7 @@ use rtdb_fold_persisted::{
     HeadState, catalog::PageCache, history::DbHead, persisted::{batch_time, prefetch},
     read::{AdmittedCut, ReadCut},
 };
-use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
+use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_keys::{
     keyrings::UnitKeyrings, lineage::LineageKeys,

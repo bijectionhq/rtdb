@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 use bytes::Bytes;
 use rtdb_blob::{ReplaceOutcome, error::Error, key::ObjectKey};
 use rtdb_effects::plan::{drive, lent};
-use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
+use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_unit_store::ephemeral::{CustodyMount, WitnessFence};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;

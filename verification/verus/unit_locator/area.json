@@ -8,11 +8,11 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/unit-store/src/unit.rs"
+    "rust/crates/keys/src/unit.rs"
   ],
   "required_functions": {
-    "proof::locator::encode": "rust/crates/unit-store/src/unit/locator.rs",
-    "proof::locator::decode": "rust/crates/unit-store/src/unit/locator.rs",
+    "proof::locator::encode": "rust/crates/keys/src/unit/locator.rs",
+    "proof::locator::decode": "rust/crates/keys/src/unit/locator.rs",
     "proof::laws::a_unit_is_opened_under_its_own_seal": "verification/verus/unit_locator/laws.rs",
     "proof::laws::two_seals_have_two_locators": "verification/verus/unit_locator/laws.rs"
   },
@@ -21,14 +21,14 @@
       "defect": "Two objects of one keyring share a locator.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": "    bytes[32] = (at.object >> 8) as u8;\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "function": "encode",
           "category": "assertion failed"
         }
@@ -38,14 +38,14 @@
       "defect": "A unit is opened under another keyring than its own.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": "        keyring[next] = bytes[16 + next];",
           "replace": "        keyring[next] = bytes[next];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "function": "decode",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -55,7 +55,7 @@
       "defect": "The contract of the reader no longer speaks of the object.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": " && out.object == object,\n",
           "replace": ",\n"
         }
@@ -77,37 +77,37 @@
       "defect": "Code and contract write a locator without the keyring.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": "    lineage + keyring + seq![(object",
           "replace": "    lineage + Seq::new(keyring.len(), |i: int| 0u8) + seq![(object"
         },
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": "        bytes[16 + next] = at.keyring[next];\n",
           "replace": ""
         },
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": "#[trigger] bytes@[i] == at.keyring@[i - 16],",
           "replace": "#[trigger] bytes@[i] == 0,"
         },
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": "            ==> out.lineage@ == lineage && out.keyring@ == keyring && out.object == object,",
           "replace": "            ==> out.lineage@ == lineage && out.object == object,"
         },
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": "            implies lineage@ == first && keyring@ == second && object == number by {",
           "replace": "            implies lineage@ == first && object == number by {"
         },
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": "            assert forall|i: int| 0 <= i < 16 implies #[trigger] keyring@[i] == second[i] by { assert(whole[16 + i] == second[i]); };\n",
           "replace": ""
         },
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "find": "            assert(keyring@ =~= second);\n",
           "replace": ""
         }
@@ -124,7 +124,7 @@
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "file": "rust/crates/keys/src/unit/locator.rs",
           "function": "encode",
           "category": "invariant not satisfied at end of loop body"
         }

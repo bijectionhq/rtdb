@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions of the process supervisor, the walk of a range proof, the expiry of a held answer, the tables of a projected birth and the fence of a decided record.",
   "caller_sources": [
-    "rust/crates/history/src/merkle.rs",
+    "rust/crates/storage-encoding/src/merkle.rs",
     "rust/crates/host/src/driver.rs",
     "rust/crates/query/src/witness_expiry.rs",
     "rust/crates/writer/src/pipeline/fork/projection.rs",
@@ -15,7 +15,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::opening::subtree": "rust/crates/history/src/merkle/opening.rs",
+    "proof::opening::subtree": "rust/crates/storage-encoding/src/merkle/opening.rs",
     "proof::supervision::supervision_step::is_running": "rust/crates/host/src/driver/supervision_step.rs",
     "proof::supervision::supervision_step::awaits_addresses": "rust/crates/host/src/driver/supervision_step.rs",
     "proof::supervision::supervision_step::is_over": "rust/crates/host/src/driver/supervision_step.rs",
@@ -24,11 +24,11 @@
     "proof::supervision::supervision_step::place_of": "rust/crates/host/src/driver/supervision_step.rs",
     "proof::supervision::supervision_step::act_of": "rust/crates/host/src/driver/supervision_step.rs",
     "proof::supervision::supervision_step::posture_of": "rust/crates/host/src/driver/supervision_step.rs",
-    "proof::opening::opening_step::is_before": "rust/crates/history/src/merkle/opening_step.rs",
-    "proof::opening::opening_step::is_leaf": "rust/crates/history/src/merkle/opening_step.rs",
-    "proof::opening::opening_step::next_unused": "rust/crates/history/src/merkle/opening_step.rs",
-    "proof::opening::opens": "rust/crates/history/src/merkle/opening.rs",
-    "proof::opening::rebuild": "rust/crates/history/src/merkle/opening.rs",
+    "proof::opening::opening_step::is_before": "rust/crates/storage-encoding/src/merkle/opening_step.rs",
+    "proof::opening::opening_step::is_leaf": "rust/crates/storage-encoding/src/merkle/opening_step.rs",
+    "proof::opening::opening_step::next_unused": "rust/crates/storage-encoding/src/merkle/opening_step.rs",
+    "proof::opening::opens": "rust/crates/storage-encoding/src/merkle/opening.rs",
+    "proof::opening::rebuild": "rust/crates/storage-encoding/src/merkle/opening.rs",
     "proof::projection_step::is_empty": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
     "proof::projection_step::held_rows": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
     "proof::projection_step::section_generation": "rust/crates/writer/src/pipeline/fork/projection_step.rs",
@@ -42,24 +42,24 @@
     "proof::laws::a_running_process_can_be_stopped": "verification/verus/w27_c01_steps/laws.rs",
     "proof::laws::a_stopping_process_stays_deaf": "verification/verus/w27_c01_steps/laws.rs",
     "proof::laws::a_rewritten_record_keeps_its_fence": "verification/verus/w27_c01_steps/laws.rs",
-    "proof::shape::split": "rust/crates/history/src/merkle/shape.rs",
-    "proof::merkle_bounds::range_proof_end": "rust/crates/history/src/merkle_bounds.rs",
-    "proof::merkle_bounds::tree_root_valid": "rust/crates/history/src/merkle_bounds.rs",
-    "proof::merkle_bounds::merkle_run_end": "rust/crates/history/src/merkle_bounds.rs"
+    "proof::shape::split": "rust/crates/storage-encoding/src/merkle/shape.rs",
+    "proof::merkle_bounds::range_proof_end": "rust/crates/storage-encoding/src/merkle_bounds.rs",
+    "proof::merkle_bounds::tree_root_valid": "rust/crates/storage-encoding/src/merkle_bounds.rs",
+    "proof::merkle_bounds::merkle_run_end": "rust/crates/storage-encoding/src/merkle_bounds.rs"
   },
   "controls": {
     "history_merkle_skips_interior": {
       "defect": "Skips both children of an intersecting internal node.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle/opening.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
           "find": "        Subtree::Children\n",
           "replace": "        Subtree::Leaf\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle/opening.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
           "function": "subtree",
           "category": "postcondition not satisfied"
         }
@@ -69,14 +69,14 @@
       "defect": "Takes the final leaf of the run from the right proof.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle/opening.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
           "find": "} else if lo >= end {",
           "replace": "} else if lo >= end || (end > 0 && lo == end - 1) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle/opening.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
           "function": "subtree",
           "category": "postcondition not satisfied"
         }
@@ -222,14 +222,14 @@
       "defect": "Reads the subtree right before the run from the run.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening_step.rs",
           "find": "    hi <= first\n",
           "replace": "    hi < first\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening_step.rs",
           "function": "is_before",
           "category": "postcondition not satisfied"
         }
@@ -239,14 +239,14 @@
       "defect": "Takes a whole subtree for one leaf.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening_step.rs",
           "find": "    hi - lo == 1\n",
           "replace": "    hi - lo >= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening_step.rs",
           "function": "is_leaf",
           "category": "postcondition not satisfied"
         }
@@ -256,14 +256,14 @@
       "defect": "Reads one hash past the end of a proof.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening_step.rs",
           "find": "    if used < held { Some(used) }",
           "replace": "    if used <= held { Some(used) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle/opening_step.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening_step.rs",
           "function": "next_unused",
           "category": "postcondition not satisfied"
         }
@@ -273,14 +273,14 @@
       "defect": "Opens an empty run.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle/opening.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
           "find": "    if n == 0 || n as u64 > size - first { return false; }",
           "replace": "    if n as u64 > size - first { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle/opening.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
           "function": "opens",
           "category": "postcondition not satisfied"
         }
@@ -290,14 +290,14 @@
       "defect": "Reads every leaf at the first place of the run.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle/opening.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
           "find": "run[(lo - first) as usize]",
           "replace": "run[0]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle/opening.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/opening.rs",
           "function": "rebuild",
           "category": "postcondition not satisfied"
         }
@@ -477,14 +477,14 @@
       "defect": "A full left subtree takes every leaf.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle/shape.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/shape.rs",
           "find": "let last = n - 1;",
           "replace": "let last = n;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle/shape.rs",
+          "file": "rust/crates/storage-encoding/src/merkle/shape.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }
@@ -494,14 +494,14 @@
       "defect": "Rejects a nonempty run ending exactly at the tree size.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "file": "rust/crates/storage-encoding/src/merkle_bounds.rs",
           "find": "Some(end) if end <= size => Some(end),",
           "replace": "Some(end) if end < size => Some(end),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "file": "rust/crates/storage-encoding/src/merkle_bounds.rs",
           "function": "range_proof_end",
           "category": "postcondition not satisfied"
         }
@@ -511,14 +511,14 @@
       "defect": "Accepts a noncanonical root of an empty tree.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "file": "rust/crates/storage-encoding/src/merkle_bounds.rs",
           "find": "    size <= max_leaves && (size != 0 || root_is_empty)\n}",
           "replace": "    size <= max_leaves\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "file": "rust/crates/storage-encoding/src/merkle_bounds.rs",
           "function": "tree_root_valid",
           "category": "postcondition not satisfied"
         }
@@ -528,14 +528,14 @@
       "defect": "Counts every run as one leaf, changing its end and overflow result.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "file": "rust/crates/storage-encoding/src/merkle_bounds.rs",
           "find": "first.checked_add(n as u64)",
           "replace": "first.checked_add(1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/merkle_bounds.rs",
+          "file": "rust/crates/storage-encoding/src/merkle_bounds.rs",
           "function": "merkle_run_end",
           "category": "postcondition not satisfied"
         }

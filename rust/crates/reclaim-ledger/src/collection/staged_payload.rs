@@ -11,7 +11,7 @@ use super::{
     CollectionKey, CollectionRecords, LeaseScope, bad_key,
     late_key::{BeforeCut, Cut, Regions, before_cut, is_gone},
 };
-use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok, publication::ending::{WriterKind, require_open}};
+use rtdb_unit_store::{collection_kind::CollectionKind, ending::{WriterKind, require_open}, passthrough::delete_missing_ok};
 
 mod stored;
 #[allow(clippy::indexing_slicing, reason = "Verus proves both adjacent indices in bounds.")]

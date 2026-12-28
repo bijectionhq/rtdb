@@ -50,7 +50,7 @@ impl<'a> WriteContext<'a> {
             authority,
             visibility: None,
             adapter_receipt_retention: ADAPTER_RECEIPT_RETENTION,
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
             counter_epoch: None,
             answer_replays: None,
         }

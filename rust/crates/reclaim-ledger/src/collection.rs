@@ -17,7 +17,7 @@
 //! - [`Claim`] (`collection/claims/<db>/<claimant>/<ring>/<object>`): create-only upload protection with multiple
 //!   claims per object allowed; [`CollectionRecords::claim`] returns the [`Claimed<ObjectKey>`] ticket.
 //! - `collection/claims-closed/<db>`: create-only mark of a disposal, after which no writer of the database stores anything
-//!   ([`ending`](rtdb_unit_store::publication::ending)). It stays for ever.
+//!   ([`ending`](rtdb_unit_store::ending)). It stays for ever.
 //! - `collection/erases-closed/<db>`: the same mark for what an erase of the database stores, once no relative needs one.
 //! - [`StagedPayloadKey`] (`collection/staged-payload/<db>/<object>`): write-ahead key custody for a protected staged page.
 //! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal admission naming the parent and log end.

@@ -524,7 +524,7 @@ impl SubmitEnvelope {
 pub const SUBMIT_ENVELOPE: SubmitEnvelope = SubmitEnvelope {
     max_guards: MAX_SUBMIT_RECORDS / 2,
     max_mutations: MAX_SUBMIT_RECORDS - MAX_SUBMIT_RECORDS / 2,
-    max_bytes: rtdb_index::read_token::READ_ENVELOPE_BYTES as u32,
+    max_bytes: rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES as u32,
     max_bytes_per_operation: 2 * 1024 * 1024,
 };
 

@@ -20,7 +20,7 @@ impl ErasureRecords<'_> {
         let Some(erase) = marks.carried().read(self.issuer, position).await? else { return Ok(None) };
         let erased = TimedCut { basis: Cut::new(self.issuer.into_bytes(), position), system_time: erase.t_e };
         let erase_by = erase.erase_by;
-        let target = rtdb_history::erasure_time::purge_target(erase.t_e).unwrap_or(erase_by);
+        let target = rtdb_domain::erasure_time::purge_target(erase.t_e).unwrap_or(erase_by);
         let lost = LostRegions::read(self.store, replacement).await?;
         let destroyed = !lost.destroyed.is_empty();
         let pending = !lost.outstanding.is_empty();

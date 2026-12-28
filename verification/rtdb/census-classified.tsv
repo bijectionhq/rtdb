@@ -10692,8 +10692,8 @@ rust/crates/effects/src/certificate.rs	certificate_cutoff	shell	host-effects che
 rust/crates/effects/src/core_dumps.rs	disable	shell	sets the Unix core limit and Linux dumpable flag to zero and propagates syscall errors
 rust/crates/effects/src/cpu.rs	thread_cpu	shell	forwards the CPU meter read through a reference or Arc
 rust/crates/effects/src/deterministic.rs	active_at	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	bisect_rounds	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	bisect_width	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/guidance/src/replay.rs	bisect_rounds	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
+rust/crates/guidance/src/replay.rs	bisect_width	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/effects/src/deterministic.rs	block_on	shell	runs the future on this runtime with its seeded entropy installed for the thread
 rust/crates/effects/src/deterministic.rs	build	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	call_fault_decision	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
@@ -10710,7 +10710,7 @@ rust/crates/effects/src/deterministic.rs	cooperate	shell	both clocks return Toki
 rust/crates/effects/src/deterministic.rs	decide_call	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	decide_stream	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	default	shell	SuspendClock samples the Tokio origin and initializes its mutex-protected suspend duration to zero
-rust/crates/effects/src/deterministic.rs	discard	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/guidance/src/replay.rs	discard	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/effects/src/deterministic.rs	draw_u64	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	duration_in	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	elapsed	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
@@ -10733,19 +10733,19 @@ rust/crates/effects/src/deterministic.rs	next_u64	shell	thin deterministic fault
 rust/crates/effects/src/deterministic.rs	now	shell	both monotonic clocks read the Tokio instant as a tick and VirtualTime advances its wall epoch by inherited and local elapsed time
 rust/crates/effects/src/deterministic.rs	partition_call	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	partition_stream	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	reduce	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	reduce_hierarchical	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	reduce_step	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/guidance/src/replay.rs	reduce	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
+rust/crates/guidance/src/replay.rs	reduce_hierarchical	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
+rust/crates/guidance/src/replay.rs	reduce_step	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/effects/src/deterministic.rs	sample	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	sleep_until	shell	both clocks convert the supplied tick to a Tokio deadline and return the pinned sleep
 rust/crates/effects/src/deterministic.rs	stream_fault_decision	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	stream_rule_from_trace	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	stream_rule_matches	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	suspend	shell	SuspendClock adds the supplied span to the locked duration without advancing Tokio time, retaining the counter on lock poisoning
-rust/crates/effects/src/deterministic.rs	sweep_stage	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/guidance/src/replay.rs	sweep_stage	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/effects/src/deterministic.rs	through_suspend	shell	VirtualTime adds elapsed Tokio time to its inherited duration and SuspendClock adds the mutex-protected suspend total to elapsed Tokio time
-rust/crates/effects/src/deterministic.rs	try_chunks	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
-rust/crates/effects/src/deterministic.rs	try_complements	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
+rust/crates/guidance/src/replay.rs	try_chunks	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
+rust/crates/guidance/src/replay.rs	try_complements	shell	ddmin wrapper over the caller's replay, whose cuts and budget replay_step decides
 rust/crates/effects/src/deterministic.rs	with_delay	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_epoch	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
 rust/crates/effects/src/deterministic.rs	with_gray_delay	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
@@ -19897,14 +19897,14 @@ rust/crates/history/src/admission.rs	write_schemas	shell	Projects the family and
 rust/crates/history/src/archive.rs	append	shell	adds a segment to the last epoch; follows decides
 rust/crates/history/src/archive.rs	checkpoint	shell	compares the tip with the one that the caller read, and starts an epoch that repeats it
 rust/crates/history/src/archive.rs	checkpoint_tip	shell	reads the last segment of the last epoch
-rust/crates/history/src/archive.rs	contains	shell	hands the prefix of the unit to contains_prefix; open callees: contains_prefix (this file)
-rust/crates/history/src/archive.rs	contains_prefix	shell	reads one word of the scope; place_of and is_marked decide
+rust/crates/domain/src/closure_scope.rs	contains	shell	hands the prefix of the unit to contains_prefix; open callees: contains_prefix (this file)
+rust/crates/domain/src/closure_scope.rs	contains_prefix	shell	reads one word of the scope; place_of and is_marked decide
 rust/crates/history/src/archive.rs	entries	shell	chains the base and the segments of each epoch
 rust/crates/history/src/archive.rs	fmt	shell	writes the name of the refusal
 rust/crates/history/src/archive.rs	includes	shell	takes the sequence or the time that the target names; reaches decides
 rust/crates/history/src/archive.rs	is_admitted	shell	compares an epoch with the tip before it; is_rooted, continues and is_admitted decide
 rust/crates/history/src/archive.rs	is_ordered	shell	walks the segments of an epoch; follows decides
-rust/crates/history/src/archive.rs	new	shell	walks the units and stores each word again; prefix_of, place_of and marked decide
+rust/crates/domain/src/closure_scope.rs	new	shell	walks the units and stores each word again; prefix_of, place_of and marked decide
 rust/crates/history/src/archive.rs	opens	shell	takes the bound that the target names; reaches and lies_past decide
 rust/crates/history/src/archive.rs	past	shell	takes the sequence or the time that the target names; lies_past decides
 rust/crates/history/src/archive.rs	protect	shell	seals each row that is put; a row that the caller refuses becomes a delete of its key
@@ -19955,9 +19955,9 @@ rust/crates/history/src/entry.rs	invalid	shell	Schema/UTF-8/Anomaly wrapper dele
 rust/crates/history/src/entry.rs	new	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	single	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
 rust/crates/history/src/entry.rs	try_decode	shell	Schema/UTF-8/Anomaly wrapper delegating admission and wire codec to entry::{validation,placement,wire}
-rust/crates/history/src/erasure_time.rs	legal_erase_by	shell	thin duration wrapper delegating deadline arming to rtdb_domain::lapse::arm
-rust/crates/history/src/erasure_time.rs	legal_erase_by_bound	shell	lapse::arm decides
-rust/crates/history/src/erasure_time.rs	purge_target	shell	thin duration wrapper delegating deadline arming to rtdb_domain::lapse::arm
+rust/crates/domain/src/erasure_time.rs	legal_erase_by	shell	thin duration wrapper delegating deadline arming to rtdb_domain::lapse::arm
+rust/crates/domain/src/erasure_time.rs	legal_erase_by_bound	shell	lapse::arm decides
+rust/crates/domain/src/erasure_time.rs	purge_target	shell	thin duration wrapper delegating deadline arming to rtdb_domain::lapse::arm
 rust/crates/history/src/feed_coverage.rs	advance	shell	decision::accepted and rereads decide; applies the commits and movements of one page
 rust/crates/history/src/feed_coverage.rs	complete	shell	moves the deadline and the sweep place and observes the reply
 rust/crates/history/src/feed_coverage.rs	deadline	shell	folds the held rereads into the earliest time
@@ -20050,18 +20050,18 @@ rust/crates/history/src/identity/restore.rs	try_decode	shell	Reads the restore r
 rust/crates/history/src/identity/restore.rs	try_from	shell	Takes the stored fields in order, each pair through both_stated, and refuses an absent one by name.
 rust/crates/history/src/identity/statement_text.rs	from_slice	shell	Converts the slice to a 32-byte array and passes it to BirthStatement::new for the nonzero check.
 rust/crates/history/src/identity/statement_text.rs	try_from	shell	Maps failures from fixed::decode_bytes and BirthStatement::new to the same statement wording.
-rust/crates/history/src/merkle.rs	collect	shell	Writes the side chosen by opening::subtree or visits the children in split order.
-rust/crates/history/src/merkle.rs	default	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	empty	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	empty_root	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	end	shell	Delegates the exclusive end and overflow check to merkle_bounds::merkle_run_end.
-rust/crates/history/src/merkle.rs	leaf_hash	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	node_hash	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	of	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	prove	shell	Allocates the proof and walks the interval admitted by range_proof_end.
-rust/crates/history/src/merkle.rs	root	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
-rust/crates/history/src/merkle.rs	take	shell	Restores the canonical image and advances the slice only after tree_root_valid accepts the size and empty root.
-rust/crates/history/src/merkle.rs	verifies	shell	Passes both proof sides, the run, the committed size and root, and the node hash to opening::opens.
+rust/crates/storage-encoding/src/merkle.rs	collect	shell	Writes the side chosen by opening::subtree or visits the children in split order.
+rust/crates/storage-encoding/src/merkle.rs	default	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/storage-encoding/src/merkle.rs	empty	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/storage-encoding/src/merkle.rs	empty_root	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/storage-encoding/src/merkle.rs	end	shell	Delegates the exclusive end and overflow check to merkle_bounds::merkle_run_end.
+rust/crates/storage-encoding/src/merkle.rs	leaf_hash	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/storage-encoding/src/merkle.rs	node_hash	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/storage-encoding/src/merkle.rs	of	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/storage-encoding/src/merkle.rs	prove	shell	Allocates the proof and walks the interval admitted by range_proof_end.
+rust/crates/storage-encoding/src/merkle.rs	root	shell	SHA-256 RFC 6962 hashing and RangeProof/TreeRoot wrapper delegating bounds and verification to merkle::{shape,opening,stored} and removal
+rust/crates/storage-encoding/src/merkle.rs	take	shell	Restores the canonical image and advances the slice only after tree_root_valid accepts the size and empty root.
+rust/crates/storage-encoding/src/merkle.rs	verifies	shell	Passes both proof sides, the run, the committed size and root, and the node hash to opening::opens.
 rust/crates/history/src/proof.rs	encode	shell	appends each borrowed field after its big-endian byte count
 rust/crates/history/src/proof.rs	fields	shell	Checks field_headers_fit, reads each length-prefixed field with Reader::prefixed64_be and requires Reader::finish.
 rust/crates/history/src/proof.rs	into_wire	shell	Writes the kind and payload selected by envelope_fields under their protobuf keys in declaration order.
@@ -21052,9 +21052,9 @@ rust/crates/index/src/projection.rs	vector_cell_prefix	shell	thin index projecti
 rust/crates/index/src/projection.rs	vector_flat_range	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
 rust/crates/index/src/projection.rs	vector_generation_prefix	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
 rust/crates/index/src/projection.rs	vector_generation_range	shell	thin index projection derivation and digest wrapper delegating pure kind-tagging, validation, capacity, and one-bit code steps to projection_step/answer_rules
-rust/crates/index/src/read_token.rs	from_body	shell	hashes the held answer under its domain and attaches the position
-rust/crates/index/src/read_token.rs	from_bytes	shell	checks handle_width and decodes the stored handle
-rust/crates/index/src/read_token.rs	invalid	shell	constructs or forwards the refusal for the token purpose
+rust/crates/storage-encoding/src/read_token.rs	from_body	shell	hashes the held answer under its domain and attaches the position
+rust/crates/storage-encoding/src/read_token.rs	from_bytes	shell	checks handle_width and decodes the stored handle
+rust/crates/storage-encoding/src/read_token.rs	invalid	shell	constructs or forwards the refusal for the token purpose
 rust/crates/index/src/router.rs	calibrated_by	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	cells	shell	Node orders probed leaves by bound then path. RouterCalibration passes the recall bits, page limit and leaf count to cell_budget.
 rust/crates/index/src/router.rs	certifies	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
@@ -24197,7 +24197,7 @@ rust/crates/maintenance/src/merge.rs	write_indexed_pages	shell	writes the dealt 
 rust/crates/maintenance/src/merge.rs	write_page	shell	one_page and page_has_room decide; keeps or writes the page
 rust/crates/maintenance/src/merge/input_io.rs	cached	shell	retains the input, reads an Arrow input in windows where the store keeps them, or downloads it
 rust/crates/maintenance/src/merge/input_io.rs	decoded_bound	shell	copied_batch and with_array of the verified input_step decide for each array
-rust/crates/maintenance/src/merge/input_io.rs	download_spill	shell	check_capacity decides; then one object is written to the spill; open callees: download_to (unit-store/src/artefact_io/input.rs)
+rust/crates/maintenance/src/merge/input_io.rs	download_spill	shell	check_capacity decides; then one object is written to the spill; open callees: download_to (unit-store/src/input_io.rs)
 rust/crates/maintenance/src/merge/input_io.rs	hold_to	shell	passes an Arrow file its directory and refuses a Parquet file without a digest
 rust/crates/maintenance/src/merge/input_io.rs	if_memory_available	shell	takes a refusal for want of memory as no answer
 rust/crates/maintenance/src/merge/input_io.rs	into_reader	shell	opens a ranged input under its reservation
@@ -38113,15 +38113,15 @@ rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id
 rust/crates/unit-store/src/allocation.rs	object_allocator	shell	passes the entropy to fresh
 rust/crates/unit-store/src/allocation.rs	reserve	shell	one atomic update of the counter by allocation_step::advanced, and the exhausted refusal when it gives none
 rust/crates/unit-store/src/allocation.rs	reserve_file	shell	reserves allocation_step::file_span numbers and names the three objects by data_at, metadata_at and unit_set_at
-rust/crates/unit-store/src/artefact_io/input.rs	closed	shell	constructs the maintenance scope cancellation anomaly
-rust/crates/unit-store/src/artefact_io/input.rs	create_file	shell	creates one file that must be new
-rust/crates/unit-store/src/artefact_io/input.rs	download_sealed	shell	checks catalog length and cancellation while streaming funded parts to the file
-rust/crates/unit-store/src/artefact_io/input.rs	download_to	shell	routes sealed downloads and writes bounded ranges in order
-rust/crates/unit-store/src/artefact_io/input.rs	invalid	shell	maps file and size errors to the persisted invalid state anomaly
-rust/crates/unit-store/src/artefact_io/input.rs	open_file	shell	opens the input file
-rust/crates/unit-store/src/artefact_io/input.rs	read_input_bytes	shell	checks cancellation around the selected sealed or ranged read
-rust/crates/unit-store/src/artefact_io/input.rs	reserve_input_read	shell	reserves retained and optional scratch memory for the read
-rust/crates/unit-store/src/artefact_io/input.rs	try_reserve_input_read	shell	tries both budgets and releases the retained charge on scratch refusal
+rust/crates/unit-store/src/input_io.rs	closed	shell	constructs the maintenance scope cancellation anomaly
+rust/crates/unit-store/src/input_io.rs	create_file	shell	creates one file that must be new
+rust/crates/unit-store/src/input_io.rs	download_sealed	shell	checks catalog length and cancellation while streaming funded parts to the file
+rust/crates/unit-store/src/input_io.rs	download_to	shell	routes sealed downloads and writes bounded ranges in order
+rust/crates/unit-store/src/input_io.rs	invalid	shell	maps file and size errors to the persisted invalid state anomaly
+rust/crates/unit-store/src/input_io.rs	open_file	shell	opens the input file
+rust/crates/unit-store/src/input_io.rs	read_input_bytes	shell	checks cancellation around the selected sealed or ranged read
+rust/crates/unit-store/src/input_io.rs	reserve_input_read	shell	reserves retained and optional scratch memory for the read
+rust/crates/unit-store/src/input_io.rs	try_reserve_input_read	shell	tries both budgets and releases the retained charge on scratch refusal
 rust/crates/unit-store/src/artefact_io/staging.rs	create	shell	opens one file as a new one
 rust/crates/unit-store/src/artefact_io/staging.rs	directory	shell	creates one scratch directory
 rust/crates/unit-store/src/artefact_io/staging.rs	flush	shell	passes the call to the file
@@ -38765,12 +38765,12 @@ rust/crates/unit-store/src/publication/claims.rs	parse_ring	shell	Recognizes the
 rust/crates/unit-store/src/publication/claims.rs	parse_segment	shell	Dispatches the decoded segment to the fixed-width decimal, hex and UUID readers
 rust/crates/unit-store/src/publication/claims.rs	publish	shell	Writes the claim and checks the ending and object gates before releasing the ticket
 rust/crates/unit-store/src/publication/claims.rs	three_parts	shell	Splits the first two separators and leaves the remaining path intact
-rust/crates/unit-store/src/publication/ending.rs	close	shell	Writes one marker byte to the database end record
-rust/crates/unit-store/src/publication/ending.rs	is_closed	shell	Reads the fresh end record and propagates provider errors
-rust/crates/unit-store/src/publication/ending.rs	owner	shell	Tries the exclusive owner then parses the database component bounded by the progress name steps
-rust/crates/unit-store/src/publication/ending.rs	record	shell	Maps each end mark to its distinct collection record
-rust/crates/unit-store/src/publication/ending.rs	require_open	shell	Returns the claims closed anomaly when the provider finds the writer kind’s mark
-rust/crates/unit-store/src/publication/ending.rs	require_open_name_owner	shell	Routes name announcements to the owner check and leaves prechecked claims alone
+rust/crates/unit-store/src/ending.rs	close	shell	Writes one marker byte to the database end record
+rust/crates/unit-store/src/ending.rs	is_closed	shell	Reads the fresh end record and propagates provider errors
+rust/crates/unit-store/src/ending.rs	owner	shell	Tries the exclusive owner then parses the database component bounded by the progress name steps
+rust/crates/unit-store/src/ending.rs	record	shell	Maps each end mark to its distinct collection record
+rust/crates/unit-store/src/ending.rs	require_open	shell	Returns the claims closed anomaly when the provider finds the writer kind’s mark
+rust/crates/unit-store/src/ending.rs	require_open_name_owner	shell	Routes name announcements to the owner check and leaves prechecked claims alone
 rust/crates/unit-store/src/publication/lease.rs	ending	shell	puts another end into a claim that has one
 rust/crates/unit-store/src/publication/lease.rs	later	shell	gives each upload its claim with the later end; Lease::renew decides
 rust/crates/unit-store/src/publication/lease.rs	publish	shell	writes the owed claims, a bounded number at once
@@ -38828,43 +38828,43 @@ rust/crates/unit-store/src/scoped_path.rs	name	shell	cuts the key where scoped_p
 rust/crates/unit-store/src/scoped_path.rs	named	shell	joins the family and the component of the database into one checked key
 rust/crates/unit-store/src/scoped_path.rs	new	shell	names the directory by the plain id of the database; open callee: named
 rust/crates/unit-store/src/scoped_path.rs	object	shell	joins a checked relative name to the directory
-rust/crates/unit-store/src/unit.rs	check_layout	shell	pages_fit decides
-rust/crates/unit-store/src/unit.rs	chunk_key	shell	asks for a current keyring first, then derives the key of the page or of one column
-rust/crates/unit-store/src/unit.rs	corrupt	shell	puts one error together
-rust/crates/unit-store/src/unit.rs	corrupt_frame	shell	puts one error together from the text of the frame's
-rust/crates/unit-store/src/unit.rs	covering	shell	passes the range to the frame header, which decides
-rust/crates/unit-store/src/unit.rs	current	shell	asks the lease or the assignment, which decide
-rust/crates/unit-store/src/unit.rs	derived_salt	shell	derives the salt from the key of the first page, the name, the digest and the layout
-rust/crates/unit-store/src/unit.rs	digest	shell	one digest call
-rust/crates/unit-store/src/unit.rs	flush	shell	passes the call to the writer
-rust/crates/unit-store/src/unit.rs	hash_seekable	shell	hashes a file to its end and goes back to where it began
-rust/crates/unit-store/src/unit.rs	header_bytes	shell	adds the locator to the length that frame_header_bytes decides
-rust/crates/unit-store/src/unit.rs	invalid_range	shell	puts one error together
-rust/crates/unit-store/src/unit.rs	leaf_error	shell	maps each leaf error to the error of the same name with the object's key
-rust/crates/unit-store/src/unit.rs	matches_layout	shell	passes the layout to the frame header, which decides
-rust/crates/unit-store/src/unit.rs	moved	shell	gives the part of the buffer that a call moved, or its error
-rust/crates/unit-store/src/unit.rs	open	shell	opens the parsed unit through open_with_header
-rust/crates/unit-store/src/unit.rs	open_chunks	shell	Frames::open_chunks decides whether the chunks are authentic; the keyring must still be current afterwards; open callees: encode_locator (this file), open_error (this file)
-rust/crates/unit-store/src/unit.rs	open_error	shell	puts the error of each kind of frame fault together
-rust/crates/unit-store/src/unit.rs	open_parsed	shell	passes the parsed header and a fresh keyring to open_with_header
-rust/crates/unit-store/src/unit.rs	open_range	shell	Frames::open_range decides whether the bytes are authentic; the keyring must still be current afterwards
-rust/crates/unit-store/src/unit.rs	open_with_header	shell	body_start and Frames::open_body decide; the keyring must still be current afterwards
-rust/crates/unit-store/src/unit.rs	page_key	shell	asks the keyring for the key of one leaf, and keeps the one of the first page
-rust/crates/unit-store/src/unit.rs	page_range	shell	passes the call to the frame header; open callees: page_range (unit-store/src/unit_store.rs)
-rust/crates/unit-store/src/unit.rs	pages_covering	shell	range_within decides on each range, and the frame header on their pages
-rust/crates/unit-store/src/unit.rs	parse	shell	FrameHeader::parse and split_locator decide what the bytes hold; open callees: split_locator (this file), parse (unit-store/src/page_view.rs or unit-store/src/publication/claims.rs), decode_locator (this file), with_locator_length (this file)
-rust/crates/unit-store/src/unit.rs	physical	shell	unit_range counts the range of the frame from the beginning of the unit
-rust/crates/unit-store/src/unit.rs	plaintext_digest	shell	one digest of what the source still holds; cursor_start decides where a cursor stands
-rust/crates/unit-store/src/unit.rs	plaintext_length	shell	frame_stored_length decides whether the header stands; the length is read from its place in it
-rust/crates/unit-store/src/unit.rs	read	shell	hashes the bytes that one read returned; open callees: moved (this file)
-rust/crates/unit-store/src/unit.rs	seal	shell	layout_tiles decides whether the layout covers the plaintext; seal_to seals it
-rust/crates/unit-store/src/unit.rs	seal_stream	shell	seal_to seals, and digest_is decides whether the source stayed what its digest says
-rust/crates/unit-store/src/unit.rs	seal_to	shell	seals under a current keyring; check_layout and Frames::seal_stream decide
-rust/crates/unit-store/src/unit.rs	split_locator	shell	frame_page_count and pages_fit decide what the bytes hold
-rust/crates/unit-store/src/unit.rs	stored_length	shell	reads the length through frame_stored_length; open callees: split_locator (this file), frame_stored_length (seal/src/frames.rs), with_locator_length (this file)
-rust/crates/unit-store/src/unit.rs	transfer	shell	chunk_after and chunk_joins decide which chunks one request reads
-rust/crates/unit-store/src/unit.rs	with_locator_length	shell	stored_end decides
-rust/crates/unit-store/src/unit.rs	write	shell	hashes the bytes that one write took; open callees: moved (this file)
+rust/crates/keys/src/unit.rs	check_layout	shell	pages_fit decides
+rust/crates/keys/src/unit.rs	chunk_key	shell	asks for a current keyring first, then derives the key of the page or of one column
+rust/crates/keys/src/unit.rs	corrupt	shell	puts one error together
+rust/crates/keys/src/unit.rs	corrupt_frame	shell	puts one error together from the text of the frame's
+rust/crates/keys/src/unit.rs	covering	shell	passes the range to the frame header, which decides
+rust/crates/keys/src/unit.rs	current	shell	asks the lease or the assignment, which decide
+rust/crates/keys/src/unit.rs	derived_salt	shell	derives the salt from the key of the first page, the name, the digest and the layout
+rust/crates/keys/src/unit.rs	digest	shell	one digest call
+rust/crates/keys/src/unit.rs	flush	shell	passes the call to the writer
+rust/crates/keys/src/unit.rs	hash_seekable	shell	hashes a file to its end and goes back to where it began
+rust/crates/keys/src/unit.rs	header_bytes	shell	adds the locator to the length that frame_header_bytes decides
+rust/crates/keys/src/unit.rs	invalid_range	shell	puts one error together
+rust/crates/keys/src/unit.rs	leaf_error	shell	maps each leaf error to the error of the same name with the object's key
+rust/crates/keys/src/unit.rs	matches_layout	shell	passes the layout to the frame header, which decides
+rust/crates/keys/src/unit.rs	moved	shell	gives the part of the buffer that a call moved, or its error
+rust/crates/keys/src/unit.rs	open	shell	opens the parsed unit through open_with_header
+rust/crates/keys/src/unit.rs	open_chunks	shell	Frames::open_chunks decides whether the chunks are authentic; the keyring must still be current afterwards; open callees: encode_locator (this file), open_error (this file)
+rust/crates/keys/src/unit.rs	open_error	shell	puts the error of each kind of frame fault together
+rust/crates/keys/src/unit.rs	open_parsed	shell	passes the parsed header and a fresh keyring to open_with_header
+rust/crates/keys/src/unit.rs	open_range	shell	Frames::open_range decides whether the bytes are authentic; the keyring must still be current afterwards
+rust/crates/keys/src/unit.rs	open_with_header	shell	body_start and Frames::open_body decide; the keyring must still be current afterwards
+rust/crates/keys/src/unit.rs	page_key	shell	asks the keyring for the key of one leaf, and keeps the one of the first page
+rust/crates/keys/src/unit.rs	page_range	shell	passes the call to the frame header; open callees: page_range (unit-store/src/unit_store.rs)
+rust/crates/keys/src/unit.rs	pages_covering	shell	range_within decides on each range, and the frame header on their pages
+rust/crates/keys/src/unit.rs	parse	shell	FrameHeader::parse and split_locator decide what the bytes hold; open callees: split_locator (this file), parse (unit-store/src/page_view.rs or unit-store/src/publication/claims.rs), decode_locator (this file), with_locator_length (this file)
+rust/crates/keys/src/unit.rs	physical	shell	unit_range counts the range of the frame from the beginning of the unit
+rust/crates/keys/src/unit.rs	plaintext_digest	shell	one digest of what the source still holds; cursor_start decides where a cursor stands
+rust/crates/keys/src/unit.rs	plaintext_length	shell	frame_stored_length decides whether the header stands; the length is read from its place in it
+rust/crates/keys/src/unit.rs	read	shell	hashes the bytes that one read returned; open callees: moved (this file)
+rust/crates/keys/src/unit.rs	seal	shell	layout_tiles decides whether the layout covers the plaintext; seal_to seals it
+rust/crates/keys/src/unit.rs	seal_stream	shell	seal_to seals, and digest_is decides whether the source stayed what its digest says
+rust/crates/keys/src/unit.rs	seal_to	shell	seals under a current keyring; check_layout and Frames::seal_stream decide
+rust/crates/keys/src/unit.rs	split_locator	shell	frame_page_count and pages_fit decide what the bytes hold
+rust/crates/keys/src/unit.rs	stored_length	shell	reads the length through frame_stored_length; open callees: split_locator (this file), frame_stored_length (seal/src/frames.rs), with_locator_length (this file)
+rust/crates/keys/src/unit.rs	transfer	shell	chunk_after and chunk_joins decide which chunks one request reads
+rust/crates/keys/src/unit.rs	with_locator_length	shell	stored_end decides
+rust/crates/keys/src/unit.rs	write	shell	hashes the bytes that one write took; open callees: moved (this file)
 rust/crates/unit-store/src/unit_name.rs	archive_manifest_in	shell	is_archive of the verified unit_name_step decides
 rust/crates/unit-store/src/unit_name.rs	directory_space	shell	lies_in of the verified unit_name_step and classify of the verified family decide; a directory is asked for by a child of it
 rust/crates/unit-store/src/unit_name.rs	exclusive_database	shell	part_between, family_part and closed_part of the verified unit_name_step decide; the parsers of ids refuse other names

@@ -308,7 +308,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/read_token.rs"
+        "rust/crates/storage-encoding/src/read_token.rs"
       ],
       "require": {
         "the answer token is bounded by the fixed handle and has a distinct replay purpose": "(?s)impl TokenPayload for AnswerReadToken.*?rtdb.read/answer-handle/v1.*?const MAX_BYTES: usize = AnswerHandle::WIDTH;.*?impl TokenPayload for AnswerRecipeToken.*?rtdb.read/answer-recipe/v1.*?const WIDTH: usize = 8 \\+ 32;"

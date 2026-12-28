@@ -850,7 +850,7 @@ fn node_with_logs<L>(
         registers.control_records(),
         reporter,
         node_heads,
-        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let due_memory = Arc::clone(&databases.opener().settings().memory);
     let pool_work = Arc::new(NodePoolDueWork::new(

@@ -170,6 +170,6 @@ mod tests {
 
     #[test]
     fn the_held_answer_floor_is_the_register_that_admits_no_deletion() {
-        assert_eq!(CollectionKind::HeldAnswerFloor.directory().unwrap().as_str(), crate::retirement::FLOOR);
+        assert_eq!(CollectionKind::HeldAnswerFloor.directory().unwrap().as_str(), crate::permanent::FLOOR);
     }
 }

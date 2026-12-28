@@ -118,7 +118,7 @@ USES = {
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity identity-records net',  # The peer cache serves over the member channels of the cell.
     'unit-store': 'blob dr-recovery keys lineage read-tiers reclaim scratch store',
-    'record-payload': 'blob keys unit-store',
+    'record-payload': 'blob keys',
     'token-issuer': 'blob keys store unit-store',
     'lineage': '',
     'served': 'log',
@@ -139,7 +139,7 @@ USES = {
     'tx': 'query',  # The ordered predecessor supplies the write judge in query.
     'adapter-feeds': 'plan query',  # It supplies captured sections and change windows over persisted pages.
     'database': 'query adapter-feeds',
-    'resolve': 'database eval plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
+    'resolve': 'eval plan query sql tx unit-store',  # It implements the resolution port of the transaction layer over the query engine.
     'cell-registers': 'cell-records head-look pool-feed',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-records cell-registers',
@@ -200,6 +200,19 @@ FORBIDDEN = {
     ('rtdb-cell-custody', 'rtdb-erasure'): 'Custody reads successors through fold-persisted without linking the erasure executor.',
     ('rtdb-dr-export', 'rtdb-tx'): 'Exports read durable history through fold-persisted replay ports without linking the transaction or query engine.',
     ('rtdb-writer-retention', 'rtdb-tx'): 'Parked floor projection opens cold roots through fold-persisted without linking the transaction or query engine.',
+    ('rtdb-record-payload', 'rtdb-unit-store'): 'A payload record names its unit through the key crate without linking the reader of stored units.',
+    ('rtdb-resolve', 'rtdb-database'): 'Resolution implements a port of the transaction layer and cannot reach the database that calls it.',
+    ('rtdb-iam', 'rtdb-dr-recovery'): 'Account policy names a witness key through the domain without linking the recovery path.',
+    ('rtdb-seal-history', 'rtdb-store'): 'Sealed history reads the register schema without linking the object store client.',
+    ('rtdb-cell-bridge', 'rtdb-store'): 'The bridge takes register types from the register schema, not from the object store client.',
+    ('rtdb-cell-custody', 'rtdb-store'): 'Custody takes register types from the register schema, not from the object store client.',
+    ('rtdb-format', 'rtdb-history'): 'A file format uses the shared encoding of ordered trees without linking history.',
+    ('rtdb-seal-history', 'rtdb-history'): 'Sealed history uses the shared restore interval without linking the history of a database.',
+    ('rtdb-fold-core', 'rtdb-history'): 'The fold uses the shared closure and erase values without linking history.',
+    ('rtdb-read-token', 'rtdb-index'): 'A read token uses the shared token encoding without linking the index.',
+    ('rtdb-plan', 'rtdb-schema'): 'The planner takes table names from the domain, not from the schema.',
+    ('rtdb-erasure', 'rtdb-schema'): 'The erasure executor takes table names from the domain, not from the schema.',
+    ('rtdb-guidance', 'rtdb-effects'): 'Test guidance owns its replay and does not reach the effects that it steers.',
     ('rtdb-cell-custody', 'rtdb-cell'): 'Custody implements pool contracts without depending on the lifecycle executor.',
     ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
     ('rtdb-flush-cut', 'rtdb-writer'): 'A frozen table cut writes files without reaching a live writer.',

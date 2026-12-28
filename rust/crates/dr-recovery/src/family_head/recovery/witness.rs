@@ -44,7 +44,7 @@ use crate::family_head::recovery::{
 };
 use exposure_slot::Naming;
 use record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, next_version, put_landed};
-use rtdb_domain::storage_domain::StorageDomain;
+use rtdb_domain::{storage_domain::StorageDomain, witness_key::{ParkedCut, WitnessKey}};
 use crate::{
     family_head::{FamilyAddress, FamilyWitness, FamilyWitnessRead, retired_floor::{expired, raised}},
 };
@@ -56,8 +56,6 @@ pub(super) mod authority_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exposure_slot;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod key;
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -76,78 +74,6 @@ const PAGE_READS: usize = 32;
 const RECORD: &[u8] = b"rtdb.recovery-witness-record/v3\0";
 const PARTS: &[u8] = b"rtdb.recovery-witness-parts/v1\0";
 const CHANGE: &[u8] = b"rtdb.recovery-witness-change/v1\0";
-
-/// One witness item's partition key: a kind and hex-encoded components, so no component can forge another's path.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct WitnessKey(String);
-
-impl WitnessKey {
-    fn new(kind: &'static str, parts: &[&[u8]]) -> Self {
-        Self(key::spell(kind, parts))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// Record kinds used to scope the partner grants to one cell.
-    pub const CELL: &'static str = "cell";
-    pub const EXPOSURE: &'static str = "exposure";
-
-    pub fn cell(cell: &str) -> Self {
-        Self::new(Self::CELL, &[cell.as_bytes()])
-    }
-
-    fn buckets(cell: &str, page: u8) -> Self {
-        Self::new("buckets", &[cell.as_bytes(), &[page]])
-    }
-
-    fn part(cell: &str, digest: [u8; 32], index: u32) -> Self {
-        Self::new("part", &[cell.as_bytes(), &digest, &index.to_be_bytes()])
-    }
-
-    fn barrier(cell: &str, barrier: NonZeroU64) -> Self {
-        Self::new("barrier", &[cell.as_bytes(), &barrier.get().to_be_bytes()])
-    }
-
-    fn parked(cell: &str, park: &ParkBinding) -> Self {
-        Self::new("parked", &[
-            cell.as_bytes(), park.database.as_bytes(), &park.segment.to_be_bytes(),
-            &park.root, &park.through.to_be_bytes(),
-        ])
-    }
-
-    fn manifest(cell: &str, digest: [u8; 32]) -> Self {
-        Self::new("manifest", &[cell.as_bytes(), &digest])
-    }
-
-    fn family_tip(family: &FamilyAddress) -> Self {
-        Self::new("family-tip", &[family.domain.as_str().as_bytes(), family.founder.as_bytes()])
-    }
-
-    fn family_revision(family: &FamilyAddress, revision: u64) -> Self {
-        Self::new("family", &[family.domain.as_str().as_bytes(), family.founder.as_bytes(), &revision.to_be_bytes()])
-    }
-
-    fn publication(family: &FamilyAddress, database: Uuid, writer: NonZeroU64) -> Self {
-        Self::new("publication", &[
-            family.domain.as_str().as_bytes(), family.founder.as_bytes(), database.as_bytes(), &writer.get().to_be_bytes(),
-        ])
-    }
-
-    fn tenure(domain: &str, database: Uuid, epoch: NonZeroU64, through: u64) -> Self {
-        Self::new("tenure", &[domain.as_bytes(), database.as_bytes(), &epoch.get().to_be_bytes(), &through.to_be_bytes()])
-    }
-
-    /// The complete first component and its separator, so a longer cell name cannot match.
-    pub fn exposure_prefix(cell: &str) -> String {
-        key::spell(Self::EXPOSURE, &[cell.as_bytes(), b""])
-    }
-
-    pub fn exposure(cell: &str, operation: Uuid, source: Uuid) -> Self {
-        Self::new(Self::EXPOSURE, &[cell.as_bytes(), operation.as_bytes(), source.as_bytes()])
-    }
-}
 
 /// One item as a strongly consistent read returned it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -508,6 +434,12 @@ pub struct ParkBinding {
     pub through: u64,
 }
 
+impl ParkBinding {
+    fn cut(&self) -> ParkedCut<'_> {
+        ParkedCut { database: self.database, segment: self.segment, root: &self.root, through: self.through }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 enum BarrierEntry {
@@ -801,14 +733,14 @@ impl RecoveryWitness {
         let page = self.read_page(cell, bucket_page(cut.bucket.database)).await?;
         let live = page.live_bucket(&cut.bucket).ok_or_else(|| fault("The park certificate has no live bucket"))?;
         cut.check_live(&live.live(), now)?;
-        update(self.registers(), &WitnessKey::parked(cell, park), |held| Self::decide_parked_record(held, &cut, certified)).await
+        update(self.registers(), &WitnessKey::parked(cell, park.cut()), |held| Self::decide_parked_record(held, &cut, certified)).await
     }
 
     /// The publication bound to this exact Cold checkpoint. Its live eligibility is checked by the census.
     /// `None` also if the family head moved since its certificate, because a restore refuses an image without the effects
     /// that a later head retired.
     pub async fn parked_cut(&self, cell: &str, park: &ParkBinding) -> Result<Option<DatabaseCut>> {
-        let stored = self.registers.get(&WitnessKey::parked(cell, park)).await?;
+        let stored = self.registers.get(&WitnessKey::parked(cell, park.cut())).await?;
         let Some(stored) = stored else { return Ok(None) };
         let ParkedRecord { cut, certified } = decode(&stored.value)?;
         if !witness_step::park_binding_matches(cut.bucket.database == park.database, cut.covered_position == park.through) {
@@ -858,7 +790,7 @@ impl RecoveryWitness {
     /// bucket, or when its family head moved, at the position that it had.
     pub async fn record_publication(&self, family: &FamilyAddress, cut: &DatabaseCut) -> Result<NonZeroU64> {
         require_bucket_family(family, &cut.bucket)?;
-        let key = WitnessKey::publication(family, cut.bucket.database, cut.writer_epoch);
+        let key = WitnessKey::publication(family.domain.as_str(), family.founder, cut.bucket.database, cut.writer_epoch);
         update(self.registers(), &key, |record: Option<NewestPublicationRecord>| match record {
             None => Ok(Step::Write(NewestPublicationRecord { revision: NonZeroU64::MIN, cut: cut.clone() }, NonZeroU64::MIN)),
             Some(newest) if newest.cut == *cut => Ok(Step::Done(newest.revision)),
@@ -926,7 +858,7 @@ impl RecoveryWitness {
     }
 
     async fn read_family_revision(&self, family: &FamilyAddress, revision: u64) -> Result<Option<HeadIdentity>> {
-        let Some(stored) = self.registers.get(&WitnessKey::family_revision(family, revision)).await? else {
+        let Some(stored) = self.registers.get(&WitnessKey::family_revision(family.domain.as_str(), family.founder, revision)).await? else {
             return Ok(None);
         };
         let record = decode::<FamilyRevisionRecord>(&stored.value)?;
@@ -950,7 +882,7 @@ impl RecoveryWitness {
     }
 
     async fn advance_family_tip(&self, family: &FamilyAddress, revision: u64) -> Result<()> {
-        update(self.registers(), &WitnessKey::family_tip(family), |record: Option<FamilyTipRecord>| match record {
+        update(self.registers(), &WitnessKey::family_tip(family.domain.as_str(), family.founder), |record: Option<FamilyTipRecord>| match record {
             Some(tip) if reaches(Some(tip.revision), Some(revision)) => Ok(Step::Done(())),
             _ => Ok(Step::Write(FamilyTipRecord { revision }, ())),
         }).await
@@ -970,7 +902,7 @@ impl FamilyWitnessRead for RecoveryWitness {
     /// The committed tip: from the tip hint, probe successive create-only revisions until one is absent.
     /// The absent probe is a strongly consistent read, so the returned revision was the tip at that read.
     async fn read_index(&self, family: &FamilyAddress) -> Result<Option<HeadIdentity>> {
-        let hint = match self.registers.get(&WitnessKey::family_tip(family)).await? {
+        let hint = match self.registers.get(&WitnessKey::family_tip(family.domain.as_str(), family.founder)).await? {
             Some(stored) => decode::<FamilyTipRecord>(&stored.value)?.revision,
             None => 0,
         };
@@ -1008,7 +940,7 @@ impl FamilyWitness for RecoveryWitness {
         {
             return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "The expected family head is not committed"));
         }
-        let key = WitnessKey::family_revision(family, successor.revision);
+        let key = WitnessKey::family_revision(family.domain.as_str(), family.founder, successor.revision);
         let record = encode(&FamilyRevisionRecord { identity: successor, predecessor: expected })?;
         match compare_and_put(self.registers(), &key, None, &record).await? {
             Settled::Applied => self.advance_family_tip(family, successor.revision).await,
@@ -1212,7 +1144,7 @@ impl CertificatePublications for RecoveryWitness {
     async fn newest_eligible(
         &self, family: &FamilyAddress, database: Uuid, writer: NonZeroU64, now: TimeWindow,
     ) -> std::result::Result<Option<CommittedCertificatePublication>, CertificateReadRefusal> {
-        let stored = self.registers.get(&WitnessKey::publication(family, database, writer)).await
+        let stored = self.registers.get(&WitnessKey::publication(family.domain.as_str(), family.founder, database, writer)).await
             .map_err(CertificateReadRefusal::Unavailable)?;
         let Some(stored) = stored else { return Ok(None) };
         let newest = decode::<NewestPublicationRecord>(&stored.value).map_err(CertificateReadRefusal::Integrity)?;

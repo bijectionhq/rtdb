@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Once, atomic::{AtomicBool, Ordering}},
 };
 
-use rtdb_effects::deterministic::replay;
+use rtdb_guidance::replay;
 
 #[derive(Clone, Default)]
 pub enum Mask {

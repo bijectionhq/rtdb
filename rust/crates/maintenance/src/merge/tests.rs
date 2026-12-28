@@ -9,7 +9,7 @@ use rtdb_format::{EventFile, batch::copy_compaction_batch, ipc::ArrowFile, metad
 use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
 use {rtdb_value::error::Kind, rtdb_storage_encoding::{logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields}};
 use super::input_io::{INPUT_WINDOW_BYTES, PrimaryReader, if_memory_available};
-use rtdb_unit_store::artefact_io::create_file;
+use rtdb_unit_store::input_io::create_file;
 use rtdb_format::event::StoredOperation;
 use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::build_event_batch;

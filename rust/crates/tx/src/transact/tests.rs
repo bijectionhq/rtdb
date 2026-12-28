@@ -30,7 +30,7 @@ fn test_key(bytes: &[u8]) -> RetryIdentity {
 fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: test_key(key), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
-        replayed: false, erasure: rtdb_history::erasure_time::legal_erase_by(Timestamp(30)),
+        replayed: false, erasure: rtdb_domain::erasure_time::legal_erase_by(Timestamp(30)),
         adapter: None, reservation_guard: None, decision: None,
     }
 }

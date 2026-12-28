@@ -2,7 +2,7 @@
   "summary": "Pure decisions for receipt seats, publication owners, history collection, catalog changes and decimal rounding.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
-    "rust/crates/unit-store/src/publication/ending.rs",
+    "rust/crates/unit-store/src/ending.rs",
     "rust/crates/erasure/src/passes/collection/history_floor.rs",
     "rust/crates/tx/src/transact/system_tables.rs",
     "rust/crates/storage-encoding/src/decimal_float.rs"
@@ -23,14 +23,14 @@
     "proof::receipt_admission_step::same_class": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
     "proof::receipt_admission_step::matches_slot": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
     "proof::receipt_admission_step::regressed_head": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
-    "proof::ending_step::data_prefix": "rust/crates/unit-store/src/publication/ending_step.rs",
-    "proof::ending_step::progress_prefix": "rust/crates/unit-store/src/publication/ending_step.rs",
-    "proof::ending_step::has_prefix": "rust/crates/unit-store/src/publication/ending_step.rs",
-    "proof::ending_step::after_data": "rust/crates/unit-store/src/publication/ending_step.rs",
-    "proof::ending_step::after_progress": "rust/crates/unit-store/src/publication/ending_step.rs",
-    "proof::ending_step::separator": "rust/crates/unit-store/src/publication/ending_step.rs",
-    "proof::ending_step::after_domain": "rust/crates/unit-store/src/publication/ending_step.rs",
-    "proof::ending_step::owner_end": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::ending_step::data_prefix": "rust/crates/unit-store/src/ending/ending_step.rs",
+    "proof::ending_step::progress_prefix": "rust/crates/unit-store/src/ending/ending_step.rs",
+    "proof::ending_step::has_prefix": "rust/crates/unit-store/src/ending/ending_step.rs",
+    "proof::ending_step::after_data": "rust/crates/unit-store/src/ending/ending_step.rs",
+    "proof::ending_step::after_progress": "rust/crates/unit-store/src/ending/ending_step.rs",
+    "proof::ending_step::separator": "rust/crates/unit-store/src/ending/ending_step.rs",
+    "proof::ending_step::after_domain": "rust/crates/unit-store/src/ending/ending_step.rs",
+    "proof::ending_step::owner_end": "rust/crates/unit-store/src/ending/ending_step.rs",
     "proof::history_floor_step::caught_up": "rust/crates/gc/src/history_floor_step.rs",
     "proof::history_floor_step::can_review_history": "rust/crates/gc/src/history_floor_step.rs",
     "proof::history_floor_step::retained_blocks": "rust/crates/gc/src/history_floor_step.rs",
@@ -213,14 +213,14 @@
       "defect": "Changes the first byte of the data path prefix.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "find": "    [100, 97, 116, 97, 47]",
           "replace": "    [0, 97, 116, 97, 47]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "function": "data_prefix",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Changes the first byte of the progress path prefix.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "find": "    [101, 114, 97, 115, 101, 45, 112, 114, 111, 103, 114, 101, 115, 115, 47]",
           "replace": "    [0, 114, 97, 115, 101, 45, 112, 114, 111, 103, 114, 101, 115, 115, 47]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "function": "progress_prefix",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Accepts a truncated prefix.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "find": "if key.len() < prefix.len() { return false; }",
           "replace": "if key.len() < prefix.len() { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "function": "has_prefix",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "Includes the data prefix in the next component.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "find": "{ Some(5) } else { None }",
           "replace": "{ Some(0) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "function": "after_data",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Includes the progress prefix in the next component.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "find": "{ Some(15) } else { None }",
           "replace": "{ Some(0) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "function": "after_progress",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "Misses a component delimiter.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "find": "if key[i] == 47 { return Some(i); }",
           "replace": "if key[i] == 47 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "function": "separator",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "Starts the progress name on the domain separator.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "find": "Some(end) => Some(end + 1)",
           "replace": "Some(end) => Some(end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "function": "after_domain",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +332,14 @@
       "defect": "Rejects a full simple database identifier.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "find": "Some(32) => Some(32)",
           "replace": "Some(32) => None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/publication/ending_step.rs",
+          "file": "rust/crates/unit-store/src/ending/ending_step.rs",
           "function": "owner_end",
           "category": "postcondition not satisfied"
         }

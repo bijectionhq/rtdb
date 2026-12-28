@@ -6195,7 +6195,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
     use bijection_effects::WallTime;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
+    use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
     use rtdb_typed_model::query::Shape;
     use rtdb_submit::submit::{Evidence, Refusal};
 

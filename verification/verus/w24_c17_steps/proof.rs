@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs"]
 mod receipt_admission_step;
-#[path = "../../../rust/crates/unit-store/src/publication/ending_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/ending/ending_step.rs"]
 mod ending_step;
 #[path = "../../../rust/crates/gc/src/history_floor_step.rs"]
 mod history_floor_step;

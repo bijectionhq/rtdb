@@ -1,7 +1,7 @@
 //! A source cell's witness policies. Partner identities and the replica policy share their exact key scopes.
 
 use rtdb_domain::names::CellName;
-use rtdb_dr_recovery::family_head::recovery::witness::WitnessKey;
+use rtdb_domain::witness_key::WitnessKey;
 use serde_json::{Value, json};
 
 use super::{Facts, acts::Act};

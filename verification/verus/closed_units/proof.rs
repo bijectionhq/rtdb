@@ -32,7 +32,7 @@ pub mod trie {
     pub use crate::filter_step::{admits, admits_entry, mark_entry};
 }
 
-#[path = "../../../rust/crates/unit-store/src/digest_step.rs"]
+#[path = "../../../rust/crates/blob/src/digest_step.rs"]
 pub mod digest_step;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]

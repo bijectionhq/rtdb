@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/dr-recovery/src/family_head.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness.rs",
+    "rust/crates/domain/src/witness_key.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs"
   ],
   "flags": [
@@ -44,7 +45,7 @@
     "proof::laws::a_closed_bucket_never_registers_again": "verification/verus/witness_record/laws.rs",
     "proof::laws::an_unknown_bucket_closes_nothing": "verification/verus/witness_record/laws.rs",
     "proof::laws::a_floor_never_goes_back": "verification/verus/witness_record/laws.rs",
-    "proof::key::spell": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
+    "proof::key::spell": "rust/crates/domain/src/witness_key/key.rs",
     "proof::laws::a_key_names_one_list": "verification/verus/witness_record/laws.rs",
     "proof::laws::reaches": "verification/verus/witness_record/laws.rs",
     "proof::record_step::after_advance": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
@@ -651,14 +652,14 @@
       "defect": "A key names its components without what keeps them apart, so one component forges the path of two.",
       "mutate": [
         {
-          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
+          "file": "rust/crates/domain/src/witness_key/key.rs",
           "find": "        out.push(b'/' as char);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
+          "file": "rust/crates/domain/src/witness_key/key.rs",
           "function": "spell",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -668,14 +669,14 @@
       "defect": "A key does not name its last component.",
       "mutate": [
         {
-          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
+          "file": "rust/crates/domain/src/witness_key/key.rs",
           "find": "while i < parts.len() {",
           "replace": "while i < parts.len() && i != parts.len() - 1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
+          "file": "rust/crates/domain/src/witness_key/key.rs",
           "function": "spell",
           "category": "assertion failed"
         }

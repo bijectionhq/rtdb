@@ -3946,6 +3946,7 @@ dependencies = [
  "aws-credential-types",
  "aws-sdk-dynamodb",
  "aws-sdk-kms",
+ "rtdb-domain",
  "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-keys",
@@ -4147,8 +4148,8 @@ dependencies = [
  "rtdb-identity",
  "rtdb-identity-records",
  "rtdb-recovery-proof",
+ "rtdb-register-schema",
  "rtdb-storage-encoding",
- "rtdb-store",
  "rtdb-tx-contract",
  "rtdb-unit-store",
  "rtdb-value",
@@ -4181,9 +4182,9 @@ dependencies = [
  "rtdb-log",
  "rtdb-observe",
  "rtdb-pool-feed",
+ "rtdb-register-schema",
  "rtdb-served",
  "rtdb-storage-encoding",
- "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",
  "tokio",
@@ -4673,6 +4674,7 @@ dependencies = [
  "libc",
  "rtdb-buggify",
  "rtdb-domain",
+ "rtdb-guidance",
  "rtdb-value",
  "tokio",
 ]
@@ -4871,7 +4873,6 @@ dependencies = [
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
- "rtdb-schema",
  "rtdb-storage-encoding",
  "rtdb-store",
  "rtdb-submit",
@@ -5076,7 +5077,6 @@ version = "0.1.0"
 dependencies = [
  "rtdb-budget",
  "rtdb-domain",
- "rtdb-history",
  "rtdb-scalar",
  "rtdb-storage-encoding",
  "rtdb-value",
@@ -5178,7 +5178,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-format-keys",
- "rtdb-history",
  "rtdb-ipc",
  "rtdb-scalar",
  "rtdb-schema-vocab",
@@ -5310,9 +5309,6 @@ dependencies = [
 [[package]]
 name = "rtdb-guidance"
 version = "0.1.0"
-dependencies = [
- "rtdb-effects",
-]
 
 [[package]]
 name = "rtdb-head-look"
@@ -5491,7 +5487,6 @@ dependencies = [
  "rtdb-blob",
  "rtdb-cell-records",
  "rtdb-domain",
- "rtdb-dr-recovery",
  "rtdb-identity-records",
  "rtdb-keys",
  "rtdb-register-schema",
@@ -6006,7 +6001,6 @@ dependencies = [
  "rtdb-keys",
  "rtdb-lang",
  "rtdb-scalar",
- "rtdb-schema",
  "rtdb-schema-vocab",
  "rtdb-storage-encoding",
  "rtdb-text",
@@ -6207,8 +6201,8 @@ dependencies = [
 name = "rtdb-read-token"
 version = "0.1.0"
 dependencies = [
- "rtdb-index",
  "rtdb-seal",
+ "rtdb-storage-encoding",
  "rtdb-value",
  "sha2 0.10.9",
  "zeroize",
@@ -6239,7 +6233,6 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-frame-evidence",
- "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-reclaim",
@@ -6271,7 +6264,6 @@ dependencies = [
  "rtdb-frame-evidence",
  "rtdb-keys",
  "rtdb-storage-encoding",
- "rtdb-unit-store",
  "rtdb-value",
  "tokio",
  "uuid",
@@ -6315,7 +6307,6 @@ dependencies = [
  "rtdb-buggify",
  "rtdb-catalog",
  "rtdb-columnar",
- "rtdb-database",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-eval",
@@ -6433,9 +6424,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "logkeeper-contract",
- "rtdb-history",
+ "rtdb-register-schema",
  "rtdb-storage-encoding",
- "rtdb-store",
  "rtdb-value",
 ]
 
@@ -6991,7 +6981,6 @@ dependencies = [
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-buggify",
- "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-format",
@@ -7006,7 +6995,6 @@ dependencies = [
  "rtdb-register-schema",
  "rtdb-scalar",
  "rtdb-scratch",
- "rtdb-seal",
  "rtdb-storage-encoding",
  "rtdb-store",
  "rtdb-unit-store",

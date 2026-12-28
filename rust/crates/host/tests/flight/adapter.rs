@@ -1197,7 +1197,7 @@ mod pool_desk {
         let desk = Arc::new(LifecycleDesk::new(
             &rtdb_effects::system::effects(),
             Cell::new("c"), records, HistoryPolicy::default(), 60_000, pool.clone(),
-            rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+            rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
         ));
         (desk, pool)
     }
@@ -1336,7 +1336,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     assert_eq!(unnamed.code(), tonic::Code::InvalidArgument);
     let deleted = client.delete_database(cell.request(order(Some(status.head_version.unwrap())))).await.unwrap().into_inner();
     let proof = proto::Dropped::decode(deleted.proof.as_slice()).unwrap();
-    let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    let bound = i64::try_from(rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_eq!((proof.database_id, proof.unreadable_by_micros), (Bytes::from_static(&TENANT.0), Some(1_000 + bound)));
     let acts = pool.acts.lock().unwrap().clone();
     assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Suspend { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");

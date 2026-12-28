@@ -92,7 +92,7 @@ pub(super) fn registered(
 pub const DEFAULT_ADAPTER_RECEIPT_RETENTION: Duration = rtdb_tx::transact::ADAPTER_RECEIPT_RETENTION;
 
 /// The legal erasure bound a deployment that names none runs with (`WriterOptions::legal_erasure_bound`): 30 days.
-pub const DEFAULT_LEGAL_ERASURE_BOUND: Duration = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
+pub const DEFAULT_LEGAL_ERASURE_BOUND: Duration = rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND;
 
 /// The memory a deployment that names none lets the erases of one database fill (`WriterOptions::erase_ledger_bytes`): about
 /// 150,000 erases of a unit of its own that carried one row of one version, or 700,000 more versions of rows already counted.

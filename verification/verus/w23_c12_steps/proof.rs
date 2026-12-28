@@ -10,7 +10,7 @@ mod memory_step;
 mod index_planning_step;
 #[path = "../../../rust/crates/query-scan/src/scan_tasks_step.rs"]
 mod scan_tasks_step;
-#[path = "../../../rust/crates/unit-store/src/artefact_io/input_step.rs"]
+#[path = "../../../rust/crates/unit-store/src/input_io/input_step.rs"]
 mod input_step;
 
 mod laws;

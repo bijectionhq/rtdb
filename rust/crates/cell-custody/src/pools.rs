@@ -13,7 +13,7 @@ use rtdb_log::{Admin, CommitPage, RtdbLog, SourceId, StorageRefusal};
 use rtdb_pool_feed::{CommitSource, DatabasePage, FeedChange, KeeperRoster, PoolFeed};
 use rtdb_served::served::{Revocations, journal_id};
 use rtdb_storage_encoding::coord::Lsn;
-use rtdb_store::register::{Cell, Db, NodeId, Pool};
+use rtdb_register_schema::register::{Cell, Db, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 

@@ -29,7 +29,8 @@ use rtdb_auth::{AuthConfig, Secret};
 use rtdb_columnar::read_value;
 use bijection_effects::{Skew, Skewed, WallClock, WallTime};
 use rtdb_buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats};
-use rtdb_effects::{deterministic::CallFault, deterministic::CallPolicy, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::SiteFilter, deterministic::StreamPolicy, deterministic::TraceEntry, deterministic::TraceKind, deterministic::TraceOutcome, deterministic::replay};
+use rtdb_effects::{deterministic::CallFault, deterministic::CallPolicy, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::SiteFilter, deterministic::StreamPolicy, deterministic::TraceEntry, deterministic::TraceKind, deterministic::TraceOutcome};
+use rtdb_guidance::replay;
 use rtdb_host::{
     assemble::assemble,
     config::NodeConfiguration,
@@ -648,7 +649,7 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
             assignment_root: None,
             genesis_databases: vec![database],
             clock_bounds: sim_clock_bounds(),
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
             modules: Vec::new(), configured_access: sim_auth(),
         }),
     }

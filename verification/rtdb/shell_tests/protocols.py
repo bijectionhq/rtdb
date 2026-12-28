@@ -2051,7 +2051,7 @@ class ProtocolsShellTests(ShellCase):
             ("Changes checks the encoded selection registration before charging feed memory",
              "let bytes = registration.encoded_len();", ("let bytes = interest.encoded_len();",)),
             ("Changes checks the encoded selection registration before charging feed memory",
-             "admission_step::registration_fits(kind, bytes, rtdb_index::read_token::READ_ENVELOPE_BYTES)",
+             "admission_step::registration_fits(kind, bytes, rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES)",
              ("admission_step::registration_fits(kind, bytes, CHANGE_FEED_BYTES)",)),
             ("shared gRPC construction uses the selected codec and applies each configured limit",
              "grpc = grpc.max_decoding_message_size(limit);", ("let _ = limit;",)),

@@ -23,10 +23,8 @@ mod gate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pay_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod permanent;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_run;
-pub(crate) use permanent::FLOOR;
+use crate::permanent;
 pub use gate::RetirementState;
 use admission::{Admission, Change, Request};
 use gate::{Barred, Job};
@@ -39,7 +37,7 @@ use rtdb_effects::plan::{drive, lent};
 use rtdb_reclaim::{Abandoned, Unneeded, decide_abandoned};
 use rtdb_value::error::{Anomaly, Code, ConflictKind, Kind, Result, UnavailableKind};
 
-use crate::{ephemeral::EphemeralCustody, publication::ending::require_open_name_owner, unit_name::{Custody, KeyFamily}};
+use crate::{ephemeral::EphemeralCustody, ending::require_open_name_owner, unit_name::{Custody, KeyFamily}};
 
 /// A validated, closed or settled register permanently excludes this name.
 /// No other storage conflict licenses selection of a replacement name.

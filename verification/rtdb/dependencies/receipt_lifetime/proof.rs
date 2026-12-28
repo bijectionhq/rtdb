@@ -129,7 +129,7 @@ pub mod basis {
 #[path = "../../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod coord;
 
-#[path = "../../../../rust/crates/history/src/basis/interval.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/restore_interval.rs"]
 mod interval;
 
 #[path = "../../../../rust/crates/history/src/basis/reverse.rs"]

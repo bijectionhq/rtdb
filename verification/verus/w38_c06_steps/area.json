@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the queue of a client handle, the prefixes of a closure scope, the ports of an egress policy and floor requests and stated answers.",
   "caller_sources": [
     "rust/crates/client/src/pipeline.rs",
-    "rust/crates/history/src/archive.rs",
+    "rust/crates/domain/src/closure_scope.rs",
     "rust/crates/outbound/src/egress.rs",
     "rust/crates/trust/src/session.rs"
   ],
@@ -20,10 +20,10 @@
     "proof::pipeline_w38_step::with_earlier": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
     "proof::pipeline_w38_step::still_behind": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
     "proof::pipeline_w38_step::next_ticket": "rust/crates/client/src/pipeline/pipeline_w38_step.rs",
-    "proof::archive_w38_step::prefix_of": "rust/crates/history/src/archive/archive_w38_step.rs",
-    "proof::archive_w38_step::place_of": "rust/crates/history/src/archive/archive_w38_step.rs",
-    "proof::archive_w38_step::marked": "rust/crates/history/src/archive/archive_w38_step.rs",
-    "proof::archive_w38_step::is_marked": "rust/crates/history/src/archive/archive_w38_step.rs",
+    "proof::archive_w38_step::prefix_of": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
+    "proof::archive_w38_step::place_of": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
+    "proof::archive_w38_step::marked": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
+    "proof::archive_w38_step::is_marked": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
     "proof::floor::raises_floor": "rust/crates/trust/src/session/floor.rs",
     "proof::floor::stating": "rust/crates/trust/src/session/floor.rs",
     "proof::laws::a_place_is_given_back": "verification/verus/w38_c06_steps/laws.rs",
@@ -140,14 +140,14 @@
       "defect": "Reads only the second byte of a unit.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "file": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
           "find": "    high as u16 * 256 + low as u16\n",
           "replace": "    low as u16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "file": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
           "function": "prefix_of",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "Puts prefixes that differ in their last bits at one place.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "file": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
           "find": "(prefix % 64) as u64)",
           "replace": "0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "file": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
           "function": "place_of",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "Forgets the unit that is added.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "file": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
           "find": "    word | (1u64 << bit)\n",
           "replace": "    word\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "file": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
           "function": "marked",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "Finds no unit in a scope.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "file": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
           "find": "    word & (1u64 << bit) != 0\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/archive/archive_w38_step.rs",
+          "file": "rust/crates/domain/src/closure_scope/closure_scope_step.rs",
           "function": "is_marked",
           "category": "postcondition not satisfied"
         }

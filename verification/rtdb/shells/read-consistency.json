@@ -81,7 +81,7 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
-        "Changes checks the encoded selection registration before charging feed memory": "let kind = admit_interest_form\\(open, positioned, interest, interests, id\\)\\?;\\s+let bytes = registration\\.encoded_len\\(\\);\\s+if !admission_step::registration_fits\\(kind, bytes, rtdb_index::read_token::READ_ENVELOPE_BYTES\\) \\{\\s+return Err\\(proto::Reason::LimitExceeded\\(proto::refusal::LimitExceeded \\{\\s+kind: proto::refusal::LimitKind::ReadRequestBytes\\.into\\(\\),\\s+limit: Some\\(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64\\),\\s+feed_item: None,\\s+\\}\\)\\);\\s+\\}\\s+let handle = registration\\.authority_handle\\.ok_or_else\\(invalid\\)\\?;\\s+let admission = interests\\.admission\\(handle\\)\\.ok_or_else\\(invalid\\)\\?;\\s+let mut charge = admission_step::entry_charge\\(bytes\\)\\s+\\.and_then\\(\\|bytes\\| memory\\.try_reserve\\(bytes\\)\\)\\.ok_or_else\\(change_feed_bytes_refusal\\)\\?;"
+        "Changes checks the encoded selection registration before charging feed memory": "let kind = admit_interest_form\\(open, positioned, interest, interests, id\\)\\?;\\s+let bytes = registration\\.encoded_len\\(\\);\\s+if !admission_step::registration_fits\\(kind, bytes, rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES\\) \\{\\s+return Err\\(proto::Reason::LimitExceeded\\(proto::refusal::LimitExceeded \\{\\s+kind: proto::refusal::LimitKind::ReadRequestBytes\\.into\\(\\),\\s+limit: Some\\(rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES as u64\\),\\s+feed_item: None,\\s+\\}\\)\\);\\s+\\}\\s+let handle = registration\\.authority_handle\\.ok_or_else\\(invalid\\)\\?;\\s+let admission = interests\\.admission\\(handle\\)\\.ok_or_else\\(invalid\\)\\?;\\s+let mut charge = admission_step::entry_charge\\(bytes\\)\\s+\\.and_then\\(\\|bytes\\| memory\\.try_reserve\\(bytes\\)\\)\\.ok_or_else\\(change_feed_bytes_refusal\\)\\?;"
       }
     },
     {
@@ -94,7 +94,7 @@
     },
     {
       "paths": [
-        "rust/crates/index/src/read_token.rs"
+        "rust/crates/storage-encoding/src/read_token.rs"
       ],
       "require": {
         "one four MiB read envelope also bounds the sealed recipe including its framing": "(?s)pub const READ_ENVELOPE_BYTES: usize = 4 \\* 1024 \\* 1024;.*?impl TokenPayload for AnswerRecipeToken \\{.*?const MAX_BYTES: usize = READ_ENVELOPE_BYTES - TOKEN_OVERHEAD;"

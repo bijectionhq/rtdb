@@ -15,7 +15,8 @@ use rtdb_schema::model::{Defined, Row, Value};
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
-use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPayload}};
+use rtdb_index::projection::VersionId;
+use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
 use {
     rtdb_storage_encoding::coord::{Cut, TimedCut},
     rtdb_value::error::Result,

@@ -20,20 +20,20 @@ writer = [
     "dep:rtdb-tx-contract",
 ]
 verus = [
+    "rtdb-register-schema/verus",
     "rtdb-cell-registers?/verus",
     "rtdb-domain?/verus",
     "rtdb-storage-encoding?/verus",
-    "rtdb-store/verus",
     "rtdb-tx-contract?/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-register-schema.workspace = true
 async-trait = { workspace = true, optional = true }
 rtdb-cell-registers = { workspace = true, optional = true }
 rtdb-domain = { workspace = true, optional = true }
-rtdb-store.workspace = true
 rtdb-tx-contract = { workspace = true, optional = true }
 rtdb-unit-store.workspace = true
 rtdb-storage-encoding = { workspace = true, optional = true }

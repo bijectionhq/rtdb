@@ -18,7 +18,7 @@ pub mod legs;
 #[path = "../../../rust/crates/format/src/frame_step.rs"]
 pub mod frame_step;
 
-#[path = "../../../rust/crates/unit-store/src/digest_step.rs"]
+#[path = "../../../rust/crates/blob/src/digest_step.rs"]
 pub mod digest_step;
 
 mod laws;

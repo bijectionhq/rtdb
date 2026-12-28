@@ -6,7 +6,7 @@ mod uri_step;
 mod template_step;
 #[path = "../../../rust/crates/recovery-proof/src/cell/cell_step.rs"]
 mod cell_step;
-#[path = "../../../rust/crates/unit-store/src/unit/unit_step.rs"]
+#[path = "../../../rust/crates/keys/src/unit/unit_step.rs"]
 mod unit_step;
 
 mod laws;

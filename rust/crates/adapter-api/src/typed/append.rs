@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_index::read_token::READ_ENVELOPE_BYTES;
+use rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES;
 use rtdb_schema::model::{MAX_KEY_BYTES, TableName};
 use rtdb_submit::submit::{SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords};
 use rtdb_value::error::Anomaly;

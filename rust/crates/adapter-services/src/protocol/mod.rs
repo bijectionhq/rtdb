@@ -46,12 +46,12 @@ pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
     max_mutations: SUBMIT_BATCH.max_mutations,
     max_bytes: SUBMIT_BATCH.max_bytes,
     max_bytes_per_operation: SUBMIT_BATCH.max_bytes_per_operation,
-    max_answer_recipe_bytes: rtdb_index::read_token::READ_ENVELOPE_BYTES as u32,
+    max_answer_recipe_bytes: rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES as u32,
 };
 
 // One message carries every batch that is admitted, its recipes included, so no caller divides one.
 const _: () = assert!(
-    SUBMIT_BATCH.max_bytes as usize + rtdb_index::read_token::READ_ENVELOPE_BYTES < change_feed::MAX_GRPC_MESSAGE_BYTES
+    SUBMIT_BATCH.max_bytes as usize + rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES < change_feed::MAX_GRPC_MESSAGE_BYTES
 );
 
 pub use rtdb_adapter_api::status::anomaly_refusal;

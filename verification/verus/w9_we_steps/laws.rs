@@ -10,6 +10,7 @@ use crate::successors_step::*;
 use crate::evidence_step::*;
 use crate::guidance_step::*;
 use crate::plan_step::*;
+use crate::replay_step::*;
 use crate::submission_step::*;
 use vstd::prelude::*;
 

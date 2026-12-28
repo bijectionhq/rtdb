@@ -621,7 +621,7 @@ async fn family_successors_commit_once_per_revision_and_reads_probe_past_the_tip
     assert_eq!(recovery.committed_at(&family(), 1).await.unwrap(), first);
 
     let second = HeadIdentity { revision: 2, digest: [2; 32] };
-    let key = WitnessKey::family_revision(&family(), 2);
+    let key = WitnessKey::family_revision(family().domain.as_str(), family().founder, 2);
     let record = encode(&FamilyRevisionRecord { identity: second, predecessor: Some(first) }).unwrap();
     assert_eq!(table.replica(THIRD).put(&key, None, &record).await.unwrap(), Put::Applied);
     assert_eq!(FamilyWitnessRead::read_index(recovery.as_ref(), &family()).await.unwrap(), Some(second));

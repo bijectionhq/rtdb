@@ -52,18 +52,18 @@
     "proof::adjacent_marker": "verification/verus/restore_spans/proof.rs",
     "proof::first_surviving": "verification/verus/restore_spans/proof.rs",
     "proof::nested_intervals": "verification/verus/restore_spans/proof.rs",
-    "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::UndoneSpan::reaches": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::UndoneSpan::advance": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::UndoneSpan::retained_prefix": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreMark::span": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreMark::cap_time_micros": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreMark::link": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::mark": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::below_floor": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::checked_time": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::contains": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::reaches": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::advance": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::retained_prefix": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreMark::span": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreMark::cap_time_micros": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreMark::link": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::span": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::mark": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::below_floor": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::checked_time": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::follows": "rust/crates/storage-encoding/src/restore_interval.rs",
     "proof::reverse::partition": "rust/crates/history/src/basis/reverse.rs",
     "proof::reverse::retain": "rust/crates/history/src/basis/reverse.rs",
     "proof::reverse::greatest": "rust/crates/history/src/basis/reverse.rs",
@@ -110,7 +110,7 @@
     "proof::feed_page::reads_nothing_undone": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
     "proof::feed_page::lowest": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
     "proof::feed_page::page": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
-    "proof::interval::UndoneSpan::valid": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::valid": "rust/crates/storage-encoding/src/restore_interval.rs",
     "proof::chain::extension": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::settle::newest": "verification/verus/restore_spans/settle.rs",
     "proof::settle::unhidden": "verification/verus/restore_spans/settle.rs",
@@ -281,14 +281,14 @@
       "defect": "A fork cut exactly at the position to which its parent was restored reports no restore, so a row that the restore undid passes for one that was never written.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "        self.cap <= cut\n",
           "replace": "        self.cap < cut\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -534,14 +534,14 @@
       "defect": "A surviving cap is treated as undone.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "self.cap < position && position < self.marker",
           "replace": "self.cap <= position && position < self.marker"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
@@ -551,14 +551,14 @@
       "defect": "A marker hides itself.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "self.cap < position && position < self.marker",
           "replace": "self.cap < position && position <= self.marker"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "A cursor stops inside the open interval.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if self.contains(position) { self.marker } else { position }",
           "replace": "if self.contains(position) { position } else { position }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -704,14 +704,14 @@
       "defect": "A marker at version zero gains a data instant.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "self.position > 0 && self.cap.0 != i64::MIN",
           "replace": "self.cap.0 != i64::MIN"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "cap_time_micros",
           "category": "postcondition not satisfied"
         }
@@ -721,14 +721,14 @@
       "defect": "An untimed cap acquires the epoch on reopening.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "let cap = match self.cap_time { Some(t) => t, None => Timestamp(i64::MIN) };",
           "replace": "let cap = match self.cap_time { Some(t) => t, None => Timestamp(0) };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "mark",
           "category": "postcondition not satisfied"
         }
@@ -738,14 +738,14 @@
       "defect": "Eviction discards the original marker instant.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "marker: Version(self.at), marker_commit }",
           "replace": "marker: Version(self.at), marker_commit: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "link",
           "category": "postcondition not satisfied"
         }
@@ -755,14 +755,14 @@
       "defect": "Any named predecessor before the new marker is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "at == p.marker.0 && start.0 < time.0",
           "replace": "start.0 < time.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "follows",
           "category": "postcondition not satisfied"
         }
@@ -772,14 +772,14 @@
       "defect": "Allow a named zero predecessor in the signed restore fields.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if at == 0 || at >= self.marker.0 { return None; }",
           "replace": "if at >= self.marker.0 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "checked_time",
           "category": "postcondition not satisfied"
         }
@@ -789,14 +789,14 @@
       "defect": "Allow a restore to name itself.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if at == 0 || at >= self.marker.0 { return None; }",
           "replace": "if at == 0 || at > self.marker.0 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "checked_time",
           "category": "postcondition not satisfied"
         }
@@ -806,14 +806,14 @@
       "defect": "Allow an untimed cap to carry a marker at the unavailable lower endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if time.0 == i64::MIN || time.0 == i64::MAX { return None; }",
           "replace": "if time.0 == i64::MAX { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "checked_time",
           "category": "postcondition not satisfied"
         }
@@ -823,14 +823,14 @@
       "defect": "Use a reserved commit after the last addressable microsecond.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if time.0 == i64::MIN || time.0 == i64::MAX { return None; }",
           "replace": "if time.0 == i64::MIN { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "checked_time",
           "category": "postcondition not satisfied"
         }
@@ -840,14 +840,14 @@
       "defect": "A repeated marker instant passes the chain check.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "&& start.0 < time.0",
           "replace": "&& start.0 <= time.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "follows",
           "category": "postcondition not satisfied"
         }
@@ -857,14 +857,14 @@
       "defect": "A restore is accepted with a cap at or beyond its own marker.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if self.cap.0 >= self.marker.0 { return None; }",
           "replace": "if self.cap.0 > self.marker.0 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "checked_time",
           "category": "postcondition not satisfied"
         }
@@ -874,14 +874,14 @@
       "defect": "A restore accepts a data instant at its own marker time.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if cap.0 >= time.0 { return None; }",
           "replace": "if cap.0 > time.0 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "checked_time",
           "category": "postcondition not satisfied"
         }
@@ -986,14 +986,14 @@
       "defect": "Discard an interval whose marker is exactly the new cap.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if older.marker <= cap { break; }",
           "replace": "if older.marker < cap { break; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "retained_prefix",
           "category": "postcondition not satisfied"
         }
@@ -1003,14 +1003,14 @@
       "defect": "A cap inside a discarded restore interval passes the scan.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if older.cap < cap { return None; }",
           "replace": "if older.cap < cap { return Some(keep); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "retained_prefix",
           "category": "postcondition not satisfied"
         }
@@ -1020,14 +1020,14 @@
       "defect": "A nested restore may no longer share its cap with an older one.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if older.cap < cap { return None; }",
           "replace": "if older.cap <= cap { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "retained_prefix",
           "category": "postcondition not satisfied"
         }
@@ -1071,14 +1071,14 @@
       "defect": "A compact restore makes a time claim for genesis.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if self.cap.0 == 0 || cap.0 == i64::MIN { return None; }",
           "replace": "if cap.0 == i64::MIN { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "checked_time",
           "category": "postcondition not satisfied"
         }
@@ -1088,14 +1088,14 @@
       "defect": "A compact restore accepts two encodings for an absent instant.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "if self.cap.0 == 0 || cap.0 == i64::MIN { return None; }",
           "replace": "if self.cap.0 == 0 { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "checked_time",
           "category": "postcondition not satisfied"
         }
@@ -1105,14 +1105,14 @@
       "defect": "Call a restored root collected while the floor is still below its marker.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "match self.marker_commit { Some(time) => time.0 <= floor.0, None => false }",
           "replace": "self.marker_commit.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "below_floor",
           "category": "postcondition not satisfied"
         }
@@ -1329,14 +1329,14 @@
       "defect": "An inherited gap with equal endpoints passes reopening.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "pub fn valid(self) -> bool {\n        self.cap < self.marker",
           "replace": "pub fn valid(self) -> bool {\n        self.cap <= self.marker"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "valid",
           "category": "postcondition not satisfied"
         }
@@ -1587,14 +1587,14 @@
       "defect": "A mark undoes nothing.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "marker: self.at }\n    }",
           "replace": "marker: self.position }\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "span",
           "category": "postcondition not satisfied"
         }
@@ -1604,14 +1604,14 @@
       "defect": "A link undoes nothing.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "marker: self.marker.0 }\n    }",
           "replace": "marker: self.cap.0 }\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "span",
           "category": "postcondition not satisfied"
         }

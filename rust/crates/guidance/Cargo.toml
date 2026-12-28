@@ -11,10 +11,9 @@ verify = true
 
 [features]
 sancov = []
-verus = ["rtdb-effects/verus"]
+verus = []
 
 [dependencies]
-rtdb-effects.workspace = true
 
 [lints]
 workspace = true

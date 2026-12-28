@@ -2978,7 +2978,7 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 
 | Prior law of `mark-fold` and `mark-compose-incremental-same-root` | What enforces it now |
 | --- | --- |
-| The part of `a range proof verifies only when ...` that names the size and the length of the run | The contract of `opens` in `history/src/merkle/opening.rs`. |
+| The part of `a range proof verifies only when ...` that names the size and the length of the run | The contract of `opens` in `storage-encoding/src/merkle/opening.rs`. |
 | `the trail's peaks merge once per trailing set bit of its size` and `an edited left path keeps the untouched right branch` | Nothing: `Peaks` and `MerkleTree` had no caller and are gone. |
 
 ## Restore marker placement and record key release

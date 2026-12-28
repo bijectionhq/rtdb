@@ -11,7 +11,7 @@ use arrow_array::{
 };
 use rtdb_arrow_ipc::reader::StreamReader;
 use arrow_schema::{DataType, Fields};
-use {rtdb_frame_evidence::{audit::{AuditScope, CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor, ReadAuditEvidence, RecordOpening, ReturnedRowAudit, RowAuditProof, VerifiedAudit, verify_read_audit}, certificate::{Invalid, SealedFrame}, fence_evidence::FenceClaim}, rtdb_history::merkle::{Hash, RangeProof, TreeRoot}};
+use {rtdb_frame_evidence::{audit::{AuditScope, CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor, ReadAuditEvidence, RecordOpening, ReturnedRowAudit, RowAuditProof, VerifiedAudit, verify_read_audit}, certificate::{Invalid, SealedFrame}, fence_evidence::FenceClaim}, rtdb_storage_encoding::merkle::{Hash, RangeProof, TreeRoot}};
 use rtdb_schema::model::{EXPIRES, ID, KEY_PREFIX, Row, UNITS, VALID_FROM, VALID_TO, Value};
 use rtdb_value::error::Result;
 
@@ -38,7 +38,7 @@ fn decode_sealed_frame(wire: &proto::owner_frame::Sealed) -> Result<SealedFrame>
 
 fn decode_tree_root(wire: &proto::AuditTreeRoot) -> Result<TreeRoot> {
     let root = take32(&wire.root)?;
-    if !audit_step::is_tree(wire.size, rtdb_history::merkle::MAX_LEAVES, root == rtdb_history::merkle::empty_root()) {
+    if !audit_step::is_tree(wire.size, rtdb_storage_encoding::merkle::MAX_LEAVES, root == rtdb_storage_encoding::merkle::empty_root()) {
         return Err(Invalid::Malformed.anomaly());
     }
     Ok(TreeRoot { root, size: wire.size })

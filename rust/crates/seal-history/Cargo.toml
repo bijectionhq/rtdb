@@ -8,9 +8,8 @@ publish.workspace = true
 
 [dependencies]
 logkeeper-contract.workspace = true
+rtdb-register-schema.workspace = true
 async-trait.workspace = true
-rtdb-history.workspace = true
-rtdb-store.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 

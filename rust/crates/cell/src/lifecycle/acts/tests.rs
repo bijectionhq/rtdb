@@ -694,7 +694,7 @@ async fn acts_executes_cover_seal_records_exact_hygiene_and_amendment_8_suspend_
         records.clone(),
         trace.clone(),
         trace.clone(),
-        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let db = Db(Uuid::from_u128(1));
     let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"k".to_vec(), began_by: rtdb_cell_registers::standing::SuspensionParty::caller("owner") };
@@ -1148,7 +1148,7 @@ async fn suspend_releases_tenancy_once_park_lands_even_if_exact_report_or_hygien
         records,
         trace.clone(),
         trace.clone(),
-        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let db = Db(Uuid::from_u128(3));
     let tenancy = residency.tenancy(db);
@@ -1204,7 +1204,7 @@ fn harness_for_pool(
         records.clone(),
         trace.clone(),
         trace.clone(),
-        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     (trace, acts, residency)
 }

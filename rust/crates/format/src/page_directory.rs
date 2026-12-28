@@ -5,7 +5,7 @@ use std::{io::{Read, Seek, SeekFrom}, ops::Range, sync::Arc};
 
 use arrow_buffer::Buffer;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use rtdb_history::merkle::TreeRoot;
+use rtdb_storage_encoding::merkle::TreeRoot;
 use sha2::{Digest, Sha256};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {

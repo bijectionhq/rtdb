@@ -4888,7 +4888,7 @@ async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(b"unit/unwritten")]);
     let receipt = submit(&mut root, root_epoch, erase).await;
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
-    let deadline = rtdb_history::erasure_time::legal_erase_by_bound(receipt.system_time, root.options.legal_erasure_bound).unwrap();
+    let deadline = rtdb_domain::erasure_time::legal_erase_by_bound(receipt.system_time, root.options.legal_erasure_bound).unwrap();
     assert_eq!(receipt.erasure, Some(deadline));
     let entry = rtdb_erase_ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap();
     let entry = rtdb_erase_ledger::erase_ledger::entry(root.store.as_ref(), &root.options.domain, DATABASE, *entry.last().unwrap()).await.unwrap();
@@ -4906,7 +4906,7 @@ async fn a_scope_erase_reopens_with_its_commit_deadline() {
     let bound = writer.options.legal_erasure_bound;
     let erase = submission(&cell, &writer, 3, vec![], vec![erase_unit(UNIT)]);
     let receipt = submit(&mut writer, epoch, erase).await;
-    let deadline = rtdb_history::erasure_time::legal_erase_by_bound(receipt.system_time, bound).unwrap();
+    let deadline = rtdb_domain::erasure_time::legal_erase_by_bound(receipt.system_time, bound).unwrap();
     assert_eq!(receipt.erasure, Some(deadline));
     let next = submission(&cell, &writer, 4, vec![], vec![erase_unit(b"unit/other")]);
     submit(&mut writer, epoch, next).await;

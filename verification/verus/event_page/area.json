@@ -11,7 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::digest_step::digest_is": "rust/crates/unit-store/src/digest_step.rs",
+    "proof::digest_step::digest_is": "rust/crates/blob/src/digest_step.rs",
     "proof::frame_step::frame_is": "rust/crates/format/src/frame_step.rs",
     "proof::legs::leg": "rust/crates/format/src/batch/legs.rs",
     "proof::legs::Legs::new": "rust/crates/format/src/batch/legs.rs",
@@ -63,14 +63,14 @@
       "defect": "An object whose bytes hash to another digest is taken for the published one.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/digest_step.rs",
+          "file": "rust/crates/blob/src/digest_step.rs",
           "find": "        if published[at] != read[at] { return false; }",
           "replace": "        if published[at] != read[at] { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/digest_step.rs",
+          "file": "rust/crates/blob/src/digest_step.rs",
           "function": "digest_is",
           "category": "postcondition not satisfied"
         }

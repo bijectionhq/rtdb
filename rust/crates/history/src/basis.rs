@@ -15,9 +15,7 @@ pub enum BasisSelector {
     Exact(Version),
 }
 
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod interval;
+pub(crate) use rtdb_storage_encoding::restore_interval as interval;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod line_start;
 pub use line_start::line_start;

@@ -200,7 +200,7 @@ impl Adapter {
 impl Adapter {
     /// Answer recipes are funded by one shared read envelope across guards rather than by the per-operation budget.
     pub(super) async fn shared_answer_recipe_budget(&mut self) -> Result<()> {
-        use rtdb_index::read_token::READ_ENVELOPE_BYTES;
+        use rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES;
         use rtdb_client_api::submit::SUBMIT_ENVELOPE;
 
         let per_operation = SUBMIT_ENVELOPE.max_bytes_per_operation as usize;

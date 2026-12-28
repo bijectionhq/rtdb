@@ -144,7 +144,7 @@ impl AdapterRows {
     pub async fn hold_answer(
         &mut self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_query::sections::query_witness::QueryReplay,
     ) -> Result<rtdb_typed_model::query_witness::QueryWitness> {
-        use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
+        use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
         let admission = self.custody.as_mut().ok_or_else(AnswerReadToken::invalid)?;
         tokens.seal_answer(admission, answer).await
     }
@@ -303,7 +303,7 @@ async fn read_typed_at_mode_inner(
     let head = &head.read_at(cut);
     let TypedReadOptions { request_query_witnesses, prefer_columnar, max_page_bytes } = options;
     engine_read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
-    use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
+    use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
 
     let observation = observe_physical_read(storage, work, scope);
     let storage = observation.as_ref().map_or(storage, |(files, _)| files);

@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/guidance/src/guidance_step.rs"]
 pub mod guidance_step;
 
+#[path = "../../../rust/crates/guidance/src/replay/replay_step.rs"]
+pub mod replay_step;
+
 #[path = "../../../rust/crates/effects/src/deterministic_step.rs"]
 pub mod deterministic_step;
 

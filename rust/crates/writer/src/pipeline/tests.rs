@@ -293,7 +293,7 @@ async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
         assert_eq!(erasure.recorded_deadline(position, time).await.unwrap_err().code,
             rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     }
-    assert_eq!(receipt.erasure, rtdb_history::erasure_time::legal_erase_by(receipt.system_time));
+    assert_eq!(receipt.erasure, rtdb_domain::erasure_time::legal_erase_by(receipt.system_time));
 }
 
 /// A native erase names its rows by id, which its kept fingerprint would confirm, so its receipt is withheld: every retry of
@@ -306,7 +306,7 @@ async fn an_armed_erase_retry_is_answered_before_parking_refuses_admission() {
     writer.apply_transaction(&put(1, 1, "subject")).await.unwrap();
     writer.apply_transaction(&erasable(2)).await.unwrap();
     let decision = cell.erase(&mut writer, &erase(3, 1)).await.unwrap();
-    assert_eq!(decision.erasure, rtdb_history::erasure_time::legal_erase_by(decision.system_time));
+    assert_eq!(decision.erasure, rtdb_domain::erasure_time::legal_erase_by(decision.system_time));
 
     let head = writer.db_log.head().await.unwrap();
     writer.seat.phase.begin_parking().unwrap();
@@ -1414,7 +1414,7 @@ async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_keys
     for name in unit_names(cell).await {
         let key = rtdb_blob::key::ObjectKey::new(name.clone()).unwrap();
         let sealed = cell.raw(&key).await.unwrap();
-        rings.insert(name, rtdb_unit_store::unit::UnitHeader::parse(&key, &sealed).unwrap().seal.ring());
+        rings.insert(name, rtdb_keys::unit::UnitHeader::parse(&key, &sealed).unwrap().seal.ring());
     }
     rings
 }
@@ -2828,7 +2828,7 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
     writer.options.due_reporter = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     let receipt = cell.erase(&mut writer, &erase(2, 1)).await.expect("the committed erase is acknowledged");
-    assert_eq!(receipt.erasure, rtdb_history::erasure_time::legal_erase_by(receipt.system_time), "the erase committed: {:?}", receipt.erasure);
+    assert_eq!(receipt.erasure, rtdb_domain::erasure_time::legal_erase_by(receipt.system_time), "the erase committed: {:?}", receipt.erasure);
     assert!(!due.has(DATABASE, &DueKey::Erase));
     assert!(writer.erasure_work().finish_erases().await.is_err(), "the due before the erase stays while the erase job is not armed");
 
@@ -4869,7 +4869,7 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
 #[tokio::test]
 async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_punctures_then_deletes() {
     use rtdb_keys::keyrings::PublicationKeys;
-    use rtdb_unit_store::unit::UnitHeader;
+    use rtdb_keys::unit::UnitHeader;
     use rtdb_unit_store::unit_name::is_unit;
     let (keyrings, failing) = failing_keyrings().await;
     let cell = Cell::with_keyrings(Arc::clone(&keyrings));
@@ -5104,7 +5104,7 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
 /// A released predecessor has no image for a pass to open, but its recorded answers stay until its disposal settles.
 #[tokio::test]
 async fn an_erase_settles_only_after_the_answers_of_a_released_lost_predecessor_are_retired() {
-    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_storage_encoding::read_token::AnswerHandle;
     use rtdb_reclaim_ledger::{collection::CollectionRecords, held_answers::HeldAnswers};
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;

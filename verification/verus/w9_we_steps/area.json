@@ -2,6 +2,7 @@
   "summary": "Pure Verus-verified state machines and decision steps carved out of effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission).",
   "caller_sources": [
     "rust/crates/guidance/src/lib.rs",
+    "rust/crates/guidance/src/replay.rs",
     "rust/crates/effects/src/deterministic.rs",
     "rust/crates/erasure/src/passes/erasure/plan.rs",
     "rust/crates/erasure/src/passes/erasure.rs",
@@ -51,10 +52,10 @@
     "proof::deterministic_step::sample_stream_policy": "rust/crates/effects/src/deterministic_step.rs",
     "proof::deterministic_step::dynamic_faults_is_empty": "rust/crates/effects/src/deterministic_step.rs",
     "proof::deterministic_step::fault_plan_is_empty": "rust/crates/effects/src/deterministic_step.rs",
-    "proof::deterministic_step::ddmin_boundary": "rust/crates/effects/src/deterministic_step.rs",
-    "proof::deterministic_step::ddmin_next_parts": "rust/crates/effects/src/deterministic_step.rs",
-    "proof::deterministic_step::ddmin_bisect": "rust/crates/effects/src/deterministic_step.rs",
-    "proof::deterministic_step::ddmin_trials_exhausted": "rust/crates/effects/src/deterministic_step.rs",
+    "proof::replay_step::ddmin_boundary": "rust/crates/guidance/src/replay/replay_step.rs",
+    "proof::replay_step::ddmin_next_parts": "rust/crates/guidance/src/replay/replay_step.rs",
+    "proof::replay_step::ddmin_bisect": "rust/crates/guidance/src/replay/replay_step.rs",
+    "proof::replay_step::ddmin_trials_exhausted": "rust/crates/guidance/src/replay/replay_step.rs",
     "proof::plan_step::precedes_erase": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
     "proof::plan_step::first_dependency_source": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
     "proof::plan_step::withheld_receipt": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
@@ -620,14 +621,14 @@
       "defect": "ddmin_boundary drops the remainder rem so i == parts falls short of len.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
           "find": "    i * width + rem\n}",
           "replace": "    i * width\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
           "function": "ddmin_boundary",
           "category": "postcondition not satisfied"
         }
@@ -637,14 +638,14 @@
       "defect": "ddmin_next_parts leaves parts unchanged instead of doubling.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
           "find": "pub fn ddmin_next_parts(parts: usize, len: usize) -> usize {\n    if parts <= len / 2 { parts * 2 } else { len }\n}",
           "replace": "pub fn ddmin_next_parts(parts: usize, len: usize) -> usize {\n    if parts <= len / 2 { parts } else { len }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
           "function": "ddmin_next_parts",
           "category": "postcondition not satisfied"
         }
@@ -654,14 +655,14 @@
       "defect": "ddmin_bisect rounds left down so left < right on odd width.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
           "find": "    let left = width / 2 + width % 2;\n    let right = width - left;",
           "replace": "    let left = width / 2;\n    let right = width - left;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
           "function": "ddmin_bisect",
           "category": "postcondition not satisfied"
         }
@@ -671,14 +672,14 @@
       "defect": "ddmin_trials_exhausted fires even when max_trials == 0 (unbounded).",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
           "find": "pub fn ddmin_trials_exhausted(max_trials: usize, trials: usize) -> bool {\n    max_trials != 0 && trials >= max_trials\n}",
           "replace": "pub fn ddmin_trials_exhausted(max_trials: usize, trials: usize) -> bool {\n    trials >= max_trials\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/deterministic_step.rs",
+          "file": "rust/crates/guidance/src/replay/replay_step.rs",
           "function": "ddmin_trials_exhausted",
           "category": "postcondition not satisfied"
         }

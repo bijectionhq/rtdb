@@ -5,7 +5,7 @@
         "rust/crates/cell-registers/src/records/drop.rs"
       ],
       "require": {
-        "the drop deadline uses checked native erasure arming and refuses overflow": "let admitted = rtdb_value::timestamp::Timestamp\\(fork_time_lo_micros\\);\\s*let deadline = rtdb_history::erasure_time::legal_erase_by_bound\\(admitted, legal_erasure_bound\\)\\s*\\.ok_or_else[\\s\\S]*?DROP_DEADLINE[\\s\\S]*?\\?;\\s*Ok\\(Self \\{\\s*unreadable_by_micros: deadline\\.0,"
+        "the drop deadline uses checked native erasure arming and refuses overflow": "let admitted = rtdb_value::timestamp::Timestamp\\(fork_time_lo_micros\\);\\s*let deadline = rtdb_domain::erasure_time::legal_erase_by_bound\\(admitted, legal_erasure_bound\\)\\s*\\.ok_or_else[\\s\\S]*?DROP_DEADLINE[\\s\\S]*?\\?;\\s*Ok\\(Self \\{\\s*unreadable_by_micros: deadline\\.0,"
       }
     },
     {

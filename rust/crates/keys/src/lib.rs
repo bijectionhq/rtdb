@@ -41,6 +41,7 @@ pub mod service;
 #[cfg(feature = "key-home")]
 pub mod session_state;
 pub mod tokens;
+pub mod unit;
 
 pub use bucket::{
     BucketKeyService, BucketPosture, KeyBucket, Medium, RegionalGenerations,

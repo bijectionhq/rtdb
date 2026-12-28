@@ -11,7 +11,7 @@ use {rtdb_storage_encoding::position::{TransactionKey, TxId}, rtdb_value::{error
 
 use super::{OpenTransaction, SqlResolve};
 use crate::lower::{put_localities, session_ops, unnamed_entities};
-use rtdb_database::resolution::{ResolutionBatch, ResolvedWrite, Resolver};
+use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver};
 use rtdb_tx_contract::returned_rows::ReturnedRows;
 use rtdb_tx::transact::RecordRoom;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};

@@ -5,7 +5,8 @@ use count_contributors_step as step;
 
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
-use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPayload}};
+use rtdb_index::projection::VersionId;
+use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 

@@ -3,9 +3,9 @@
 #[cfg(feature = "founder")]
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_unit_store::birth_records;
-use rtdb_store::register::Db;
+use rtdb_register_schema::register::Db;
 #[cfg(feature = "founder")]
-use rtdb_store::register::Cell;
+use rtdb_register_schema::register::Cell;
 #[cfg(feature = "founder")]
 use rtdb_cell_registers::founder_declaration::FounderAuthority;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -35,7 +35,7 @@ mod tests {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_identity_records::{NodeSubject, PoolAddress, SubjectCodec};
-    use rtdb_store::register::Pool;
+    use rtdb_register_schema::register::Pool;
     use rtdb_domain::stale_work::StaleWorkBound;
     use rtdb_value::error::{OutcomeEffect, Retry};
     use uuid::Uuid;

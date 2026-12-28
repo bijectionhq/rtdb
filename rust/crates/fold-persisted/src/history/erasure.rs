@@ -487,7 +487,7 @@ mod tests {
     use rtdb_storage_encoding::coord::Cut as Basis;
 
     use super::*;
-    use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
+    use rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND;
     use rtdb_storage_encoding::coord::{TimedCut as Cut, Version};
 
     const INC: [u8; 16] = [3; 16];
@@ -524,7 +524,7 @@ mod tests {
 
     fn erase_bounded(meta: &DbHead, position: u64, micros: i64, bound: std::time::Duration) -> DbHead {
         meta.advance(Cut { basis: Basis::new(INC, position), system_time: Timestamp(micros) }).unwrap()
-            .record_erase(rtdb_history::erasure_time::legal_erase_by_bound(Timestamp(micros), bound).unwrap()).unwrap()
+            .record_erase(rtdb_domain::erasure_time::legal_erase_by_bound(Timestamp(micros), bound).unwrap()).unwrap()
     }
 
     #[test]

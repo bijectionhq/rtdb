@@ -1536,7 +1536,7 @@ mod audited_page {
         evidence::audit::{canonical_row_bytes, verify_audited_read_page},
         typed::rows::{ReadExtra, ReadExtras, encode},
     };
-    use {rtdb_frame_evidence::{audit::{AuditScope, PUBLICATION_DIR_COMMITMENT_PREFIX, audit_dir_commitment, audit_page_leaf, audit_row_leaf, catalog_page_digest}, frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, audit_row_salt, hiding_digest, record_leaf}}, rtdb_history::merkle::{RangeProof, TreeRoot}};
+    use {rtdb_frame_evidence::{audit::{AuditScope, PUBLICATION_DIR_COMMITMENT_PREFIX, audit_dir_commitment, audit_page_leaf, audit_row_leaf, catalog_page_digest}, frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, audit_row_salt, hiding_digest, record_leaf}}, rtdb_storage_encoding::merkle::{RangeProof, TreeRoot}};
     use rtdb_schema::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_value::timestamp::Timestamp;
 

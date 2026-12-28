@@ -1431,8 +1431,8 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
         };
         assert!(!contains(&bytes, b"zebracorn"), "{} holds a written value in plaintext", object.key);
         assert!(!raw_secret(object.key.as_str(), &bytes), "{} holds a raw secret", object.key);
-        let sealed = rtdb_unit_store::unit::stored_length(&object.key, &bytes).is_ok_and(|length| length == bytes.len() as u64)
-            && rtdb_unit_store::unit::UnitHeader::parse(&object.key, &bytes).is_ok();
+        let sealed = rtdb_keys::unit::stored_length(&object.key, &bytes).is_ok_and(|length| length == bytes.len() as u64)
+            && rtdb_keys::unit::UnitHeader::parse(&object.key, &bytes).is_ok();
         if sealed {
             units += 1;
         } else if !passthrough(object.key.as_str()) {

@@ -18,7 +18,8 @@ use std::{collections::HashMap, num::NonZeroU64};
 
 use async_trait::async_trait;
 use aws_sdk_dynamodb::{Client, operation::put_item::PutItemError, primitives::Blob, types::AttributeValue};
-use rtdb_dr_recovery::family_head::recovery::witness::{Put, Stored, WitnessKey, WitnessRegisters};
+use rtdb_domain::witness_key::WitnessKey;
+use rtdb_dr_recovery::family_head::recovery::witness::{Put, Stored, WitnessRegisters};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::acts;

@@ -9,7 +9,7 @@ mod guard_token_step;
 
 use rtdb_value::error::Result;
 
-use crate::read_token::{AnswerReadToken, DerivedReadToken, TokenPayload};
+use rtdb_storage_encoding::read_token::{AnswerReadToken, DerivedReadToken, TokenPayload};
 
 /// A sealed read premise under the version of its form.
 ///

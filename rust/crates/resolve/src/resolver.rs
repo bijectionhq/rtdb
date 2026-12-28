@@ -100,7 +100,7 @@ async fn open_read_query(
     query.execute(context, arguments).await
 }
 
-/// The transaction write resolver implementing [`rtdb_database::resolution::Resolver`].
+/// The transaction write resolver implementing [`rtdb_tx::resolution::Resolver`].
 pub struct SqlResolve {
     context: ResolveContext,
     plans: Arc<MutationPlans>,

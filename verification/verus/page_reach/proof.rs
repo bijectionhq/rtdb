@@ -41,7 +41,7 @@ mod unit_name { pub(crate) use crate::family::KeyFamily; }
 mod routing;
 extern crate self as rtdb_blob;
 pub mod key { pub use crate::path::ObjectKey; }
-#[path = "../../../rust/crates/unit-store/src/retirement/permanent.rs"]
+#[path = "../../../rust/crates/unit-store/src/permanent.rs"]
 mod permanent;
 mod register;
 mod pagination;

@@ -125,7 +125,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/unit.rs"
+        "rust/crates/keys/src/unit.rs"
       ],
       "require": {
         "chunk reads check cached and fresh authority": "(?s)Self::Cached\\(ring, lease\\) => lease\\.live\\(\\)\\.then_some\\(ring\\),\\s+Self::Fresh\\(assignment\\) => assignment\\.current\\(\\),.*?UnitKeyring::Read\\(opening\\) => opening\\.current\\(self\\.object\\)\\?,.*?let page_key = self\\.page_key\\(ring, page\\)\\?;",
@@ -166,7 +166,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/unit.rs"
+        "rust/crates/keys/src/unit.rs"
       ],
       "require": {
         "in-memory and streamed unit seals both call the shared framed writer": "(?s)fn seal_to\\(.*?let keys = UnitKeys \\{ keyring: UnitKeyring::Write\\(keyring\\), object, seal, page0: std::cell::OnceCell::new\\(\\) \\};.*?Frames::seal_stream\\(&keys,.*?pub fn seal\\(.*?seal_to\\(keyring, seal, object, layout, &mut &plaintext\\[\\.\\.\\], &mut bytes\\)\\?.*?pub fn seal_stream\\(.*?seal_to\\(keyring, seal, object, layout, &mut source, &mut sink\\)\\?",
@@ -227,7 +227,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/unit.rs"
+        "rust/crates/keys/src/unit.rs"
       ],
       "require": {
         "a unit's pages are sealed for the object's name and the locator of its key": "\\.with_str\\(object\\.as_str\\(\\)\\)\\.with_part\\(locator\\)"

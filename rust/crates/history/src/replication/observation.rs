@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use bincode::Options;
 use crate::archive::{Digest, Refusal, RowKey, Relation, SourceTip};
+use rtdb_domain::closure_scope::ClosureScope;
 use rtdb_storage_encoding::{coord::TimedCut, key_id::KeyId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -202,7 +203,7 @@ pub fn continues(prior: &SourceTip, next: &SourceTip, minimum: u64) -> bool {
 /// Its digest still commits to the complete selection. Only a signed
 /// destination index may choose which dependency page to look up.
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
-pub struct ClosureBasis(SourceTip, crate::archive::ClosureScope);
+pub struct ClosureBasis(SourceTip, ClosureScope);
 
 impl ClosureBasis {
     pub fn new(tip: &SourceTip) -> Self {
@@ -210,12 +211,12 @@ impl ClosureBasis {
             writer: tip.writer, database: tip.database, incarnation: tip.incarnation,
             position: tip.position, timestamp_us: tip.timestamp_us, ancestry: tip.ancestry,
             relations: tip.relations.clone(), digest: tip.digest, dependencies: BTreeSet::new(),
-        }, crate::archive::ClosureScope::new(&tip.dependencies))
+        }, ClosureScope::new(&tip.dependencies))
     }
 
     /// Only for ancestry admission. This projection has no dependency authority.
     pub fn predecessor(&self) -> &SourceTip { &self.0 }
-    pub fn scope(&self) -> &crate::archive::ClosureScope { &self.1 }
+    pub fn scope(&self) -> &ClosureScope { &self.1 }
     pub fn database(&self) -> [u8; 16] { self.0.database }
     pub fn incarnation(&self) -> Option<[u8; 16]> { self.0.incarnation }
     pub fn writer(&self) -> Digest { self.0.writer }

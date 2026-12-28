@@ -10,9 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-dr-recovery/verus", "rtdb-keys/verus", "rtdb-value/verus"]
+verus = ["rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-keys/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-domain.workspace = true
 rtdb-dr-recovery.workspace = true
 rtdb-keys.workspace = true
 rtdb-value.workspace = true

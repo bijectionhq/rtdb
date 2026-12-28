@@ -9,7 +9,7 @@
     "rust/crates/lang/src/functions/spatial.rs",
     "rust/crates/lang/src/functions/spatial/execution.rs",
     "rust/crates/query/src/query_cpu.rs",
-    "rust/crates/index/src/read_token.rs",
+    "rust/crates/storage-encoding/src/read_token.rs",
     "rust/crates/keys/src/keyrings/ggm.rs"
   ],
   "flags": [
@@ -74,14 +74,14 @@
     "proof::query_cpu_step::sample_nanos": "rust/crates/query/src/query_cpu_step.rs",
     "proof::query_cpu_step::delta": "rust/crates/query/src/query_cpu_step.rs",
     "proof::query_cpu_step::elapsed": "rust/crates/query/src/query_cpu_step.rs",
-    "proof::read_token_step::locator_width": "rust/crates/index/src/read_token_step.rs",
-    "proof::read_token_step::record_overhead": "rust/crates/index/src/read_token_step.rs",
-    "proof::read_token_step::token_overhead": "rust/crates/index/src/read_token_step.rs",
-    "proof::read_token_step::sealed_limit": "rust/crates/index/src/read_token_step.rs",
-    "proof::read_token_step::witness_limit": "rust/crates/index/src/read_token_step.rs",
-    "proof::read_token_step::cursor_limit": "rust/crates/index/src/read_token_step.rs",
-    "proof::read_token_step::payload_fits": "rust/crates/index/src/read_token_step.rs",
-    "proof::read_token_step::handle_width": "rust/crates/index/src/read_token_step.rs",
+    "proof::read_token_step::locator_width": "rust/crates/storage-encoding/src/read_token_step.rs",
+    "proof::read_token_step::record_overhead": "rust/crates/storage-encoding/src/read_token_step.rs",
+    "proof::read_token_step::token_overhead": "rust/crates/storage-encoding/src/read_token_step.rs",
+    "proof::read_token_step::sealed_limit": "rust/crates/storage-encoding/src/read_token_step.rs",
+    "proof::read_token_step::witness_limit": "rust/crates/storage-encoding/src/read_token_step.rs",
+    "proof::read_token_step::cursor_limit": "rust/crates/storage-encoding/src/read_token_step.rs",
+    "proof::read_token_step::payload_fits": "rust/crates/storage-encoding/src/read_token_step.rs",
+    "proof::read_token_step::handle_width": "rust/crates/storage-encoding/src/read_token_step.rs",
     "proof::ggm_step::partition": "rust/crates/keys/src/keyrings/ggm_step.rs",
     "proof::ggm_step::children": "rust/crates/keys/src/keyrings/ggm_step.rs",
     "proof::ggm_step::below": "rust/crates/keys/src/keyrings/ggm_step.rs",
@@ -1072,14 +1072,14 @@
       "defect": "Sizes the purpose digest as two database identifiers.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "find": "    database as usize + 8 + purpose as usize\n",
           "replace": "    database as usize * 3 + 8\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "function": "locator_width",
           "category": "postcondition not satisfied"
         }
@@ -1089,14 +1089,14 @@
       "defect": "Ignores changes in the authentication tag width.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "find": "    magic as usize + 2 + tag as usize\n",
           "replace": "    magic as usize + 2 + 16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "function": "record_overhead",
           "category": "postcondition not satisfied"
         }
@@ -1106,14 +1106,14 @@
       "defect": "Omits the locator from token overhead.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "find": "    locator + record\n",
           "replace": "    record\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "function": "token_overhead",
           "category": "postcondition not satisfied"
         }
@@ -1123,14 +1123,14 @@
       "defect": "Drops the wire overhead from the sealed limit.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "find": "    payload + overhead\n",
           "replace": "    payload\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "function": "sealed_limit",
           "category": "postcondition not satisfied"
         }
@@ -1140,14 +1140,14 @@
       "defect": "Counts decimal kilobytes for derived witnesses.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "find": "    16 * 1024\n",
           "replace": "    16 * 1000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "function": "witness_limit",
           "category": "postcondition not satisfied"
         }
@@ -1157,14 +1157,14 @@
       "defect": "Reduces the cursor limit to kilobytes.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "find": "    32 * 1024 * 1024\n",
           "replace": "    32 * 1024\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "function": "cursor_limit",
           "category": "postcondition not satisfied"
         }
@@ -1174,14 +1174,14 @@
       "defect": "Refuses a payload that exactly fills its envelope.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "find": "    bytes <= limit\n",
           "replace": "    bytes < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "function": "payload_fits",
           "category": "postcondition not satisfied"
         }
@@ -1191,14 +1191,14 @@
       "defect": "Admits a truncated answer address to decoding.",
       "mutate": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "find": "    bytes == width\n",
           "replace": "    bytes <= width\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/read_token_step.rs",
+          "file": "rust/crates/storage-encoding/src/read_token_step.rs",
           "function": "handle_width",
           "category": "postcondition not satisfied"
         }

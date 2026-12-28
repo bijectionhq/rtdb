@@ -26,7 +26,7 @@ use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseCorrection
 use rtdb_fold_persisted::expiry_entries::ExpiryDeadline;
 use rtdb_index::section::IndexDelta;
 use rtdb_fold_persisted::expiry_entries::RowAddress;
-use rtdb_index::read_token::TokenPayload;
+use rtdb_storage_encoding::read_token::TokenPayload;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use {
     rtdb_storage_encoding::{coord::TimedCut, id::Iid, time::EventOp, key_id::KeyId},
@@ -1504,7 +1504,7 @@ fn check_witness_committed_positions(events: &[&StoredEvent], after: TimedCut) -
     if events.iter().filter(|event| crate::record_effect::event_after(event, after))
         .any(|event| !witness_event_position_valid(event, after.basis.position()))
     {
-        return Err(rtdb_index::read_token::DerivedReadToken::invalid());
+        return Err(rtdb_storage_encoding::read_token::DerivedReadToken::invalid());
     }
     Ok(())
 }

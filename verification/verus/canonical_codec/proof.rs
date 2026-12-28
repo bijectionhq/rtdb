@@ -33,11 +33,11 @@ pub mod posting_suffix;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/decision_kind.rs"]
 pub mod decision_kind;
 pub mod frame_header { pub use crate::decision_kind::DecisionKind; }
-#[path = "../../../rust/crates/index/src/read_token/stored.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/read_token/stored.rs"]
 pub mod answer_handle;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/stored.rs"]
 pub mod cold_root;
-#[path = "../../../rust/crates/history/src/merkle/stored.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/merkle/stored.rs"]
 pub mod tree_records;
 #[path = "../../../rust/crates/bounds/src/bound/timeline/stored.rs"]
 pub mod timeline_entries;

@@ -182,7 +182,7 @@ async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
         records.clone(),
         Arc::new(NoopReporter),
         Arc::new(StubHeads::default()),
-        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let desk = LifecycleDesk::new(
         &rtdb_effects::system::effects(),
@@ -191,7 +191,7 @@ async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
         HistoryPolicy::default(),
         60_000,
         Arc::new(Direct(acts)),
-        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
     );
     (records, desk)
 }

@@ -6,7 +6,7 @@ use rtdb_fold_persisted::read::over_bare_snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve};
-use rtdb_database::resolution::Resolver as _;
+use rtdb_tx::resolution::Resolver as _;
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use rtdb_tx_contract::{values::SqlArguments, returned_rows::ReturnedRows};
 use {rtdb_value::timestamp::Timestamp, rtdb_storage_encoding::value::Value};

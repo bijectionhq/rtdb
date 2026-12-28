@@ -9,7 +9,7 @@ use bijection_effects::WallClock;
 use rtdb_cell_registers::probe::{PeerProbes, Word};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_effects::plan::drive;
-use rtdb_store::register::{NodeId, Pool};
+use rtdb_register_schema::register::{NodeId, Pool};
 use tokio_util::sync::CancellationToken;
 
 use super::ServedLogWatch;

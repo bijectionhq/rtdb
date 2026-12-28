@@ -24,7 +24,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use sha2::{Digest as _, Sha256};
 
-use rtdb_index::{derive::signed, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, TokenPayload}, section::{SectionKey, Sign, WideSummary}, total};
+use rtdb_index::{derive::signed, projection::VersionId, section::{SectionKey, Sign, WideSummary}, total};
+use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, TokenPayload};
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
 use crate::sections::{
     query::{leaf_place, leaf_walk::{self, LeafHead}, LeafOrder, RankQuery, SpatialProbe},

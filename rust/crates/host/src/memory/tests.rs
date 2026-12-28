@@ -164,7 +164,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
                 stale_work_bound_micros: None,
             }],
             clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
     let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
@@ -428,7 +428,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
             assignment_root: None,
             genesis_databases: Vec::new(),
             clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
     let (handle, driver) = assemble(spec, providers).await.unwrap();
@@ -461,7 +461,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
             assignment_root: None,
             genesis_databases: Vec::new(),
             clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
     let refused = assemble(spec, non_control).await.err().unwrap();
@@ -486,7 +486,7 @@ async fn a_failover_reaches_control_without_a_writer_and_no_order_of_it_runs_whi
             assignment_root: None,
             genesis_databases: Vec::new(),
             clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
     let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
@@ -532,7 +532,7 @@ async fn a_control_operator_records_the_accounts_of_the_cell() {
             assignment_root: None,
             genesis_databases: Vec::new(),
             clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
     let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
@@ -580,7 +580,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
                 assignment_root: Some(rtdb_trust::access::AssignmentRoot::new(key(seed))),
                 genesis_databases: Vec::new(),
                 clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
-                legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+                legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
             }),
         };
         let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
@@ -632,7 +632,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
                 stale_work_bound_micros: Some(initial_bound),
             }],
             clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
 
@@ -784,7 +784,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
             assignment_root: None,
             genesis_databases: Vec::new(),
             clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND, modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }),
     };
     let ingress_spec = || ProcessSpec {

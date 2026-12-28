@@ -8,7 +8,7 @@ mod vectorized_join_step;
 mod spatial_step;
 #[path = "../../../rust/crates/query/src/query_cpu_step.rs"]
 mod query_cpu_step;
-#[path = "../../../rust/crates/index/src/read_token_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/read_token_step.rs"]
 mod read_token_step;
 #[path = "../../../rust/crates/keys/src/keyrings/ggm_step.rs"]
 mod ggm_step;

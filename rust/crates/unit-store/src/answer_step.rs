@@ -9,7 +9,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-use crate::digest_step::digest_is;
+use rtdb_blob::digest_step::digest_is;
 
 /// `None` for the one refusal that `known` names. Every other error stays one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -2,7 +2,7 @@
   "summary": "Stage retirements, artefact reads, receipt policy, inherited erase records, memory buckets and scan partitioning.",
   "caller_sources": [
     "rust/crates/maintenance/src/jobs/domain/index_planning.rs",
-    "rust/crates/unit-store/src/artefact_io/input.rs",
+    "rust/crates/unit-store/src/input_io.rs",
     "rust/crates/cell-registers/src/records/receipt_clock.rs",
     "rust/crates/fold-persisted/src/history/lineage_mask.rs",
     "rust/crates/keys/src/bucket/memory.rs",
@@ -56,14 +56,14 @@
     "proof::scan_tasks_step::stack_buckets": "rust/crates/query-scan/src/scan_tasks_step.rs",
     "proof::scan_tasks_step::stack_capacity": "rust/crates/query-scan/src/scan_tasks_step.rs",
     "proof::scan_tasks_step::plan_overhead": "rust/crates/query-scan/src/scan_tasks_step.rs",
-    "proof::input_step::retained_bytes": "rust/crates/unit-store/src/artefact_io/input_step.rs",
-    "proof::input_step::scratch_request": "rust/crates/unit-store/src/artefact_io/input_step.rs",
-    "proof::input_step::sealed_read": "rust/crates/unit-store/src/artefact_io/input_step.rs",
-    "proof::input_step::range_end": "rust/crates/unit-store/src/artefact_io/input_step.rs",
-    "proof::input_step::length_matches": "rust/crates/unit-store/src/artefact_io/input_step.rs",
-    "proof::input_step::needs_part": "rust/crates/unit-store/src/artefact_io/input_step.rs",
-    "proof::input_step::part_length": "rust/crates/unit-store/src/artefact_io/input_step.rs",
-    "proof::input_step::after_part": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+    "proof::input_step::retained_bytes": "rust/crates/unit-store/src/input_io/input_step.rs",
+    "proof::input_step::scratch_request": "rust/crates/unit-store/src/input_io/input_step.rs",
+    "proof::input_step::sealed_read": "rust/crates/unit-store/src/input_io/input_step.rs",
+    "proof::input_step::range_end": "rust/crates/unit-store/src/input_io/input_step.rs",
+    "proof::input_step::length_matches": "rust/crates/unit-store/src/input_io/input_step.rs",
+    "proof::input_step::needs_part": "rust/crates/unit-store/src/input_io/input_step.rs",
+    "proof::input_step::part_length": "rust/crates/unit-store/src/input_io/input_step.rs",
+    "proof::input_step::after_part": "rust/crates/unit-store/src/input_io/input_step.rs",
     "proof::laws::retirement_retries_only_an_unsettled_publication": "verification/verus/w23_c12_steps/laws.rs",
     "proof::laws::a_second_pass_cannot_increase_the_first_pass": "verification/verus/w23_c12_steps/laws.rs",
     "proof::laws::a_short_final_part_reaches_eof": "verification/verus/w23_c12_steps/laws.rs",
@@ -764,14 +764,14 @@
       "defect": "Underfunds reads whose retained allocation exceeds the request.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "find": "    if allocated > requested { allocated } else { requested }\n}",
           "replace": "    requested\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "function": "retained_bytes",
           "category": "postcondition not satisfied"
         }
@@ -781,14 +781,14 @@
       "defect": "Reserves scratch for an empty allocation.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "find": "    if bytes == 0 { None } else { Some(bytes) }\n}",
           "replace": "    Some(bytes)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "function": "scratch_request",
           "category": "postcondition not satisfied"
         }
@@ -798,14 +798,14 @@
       "defect": "Routes a nonzero offset to the whole-object reader.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "find": "    if position == 0 { sealed } else { None }\n}",
           "replace": "    sealed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "function": "sealed_read",
           "category": "postcondition not satisfied"
         }
@@ -815,14 +815,14 @@
       "defect": "Makes every range empty.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "find": "    position + length\n}",
           "replace": "    position\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "function": "range_end",
           "category": "postcondition not satisfied"
         }
@@ -832,14 +832,14 @@
       "defect": "Allows a truncated sealed input.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "find": "    plaintext == catalog\n}",
           "replace": "    plaintext <= catalog\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "function": "length_matches",
           "category": "postcondition not satisfied"
         }
@@ -849,14 +849,14 @@
       "defect": "Requests a part at EOF.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "find": "    position < size\n}",
           "replace": "    position <= size\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "function": "needs_part",
           "category": "postcondition not satisfied"
         }
@@ -866,14 +866,14 @@
       "defect": "Drops the download part limit.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "find": "    let left = size - position;\n    if left > 1_048_576 { 1_048_576 } else { left }\n}",
           "replace": "    size - position\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "function": "part_length",
           "category": "postcondition not satisfied"
         }
@@ -883,14 +883,14 @@
       "defect": "Skips the rest after the first part.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "find": "    range_end(position, part_length(position, size))\n}",
           "replace": "    size\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/artefact_io/input_step.rs",
+          "file": "rust/crates/unit-store/src/input_io/input_step.rs",
           "function": "after_part",
           "category": "postcondition not satisfied"
         }

@@ -24,6 +24,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", optional = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
+rtdb-guidance.workspace = true
 bijection-effects = { workspace = true, features = ["host"] }
 libc = "0.2"
 rtdb-buggify = { workspace = true, features = ["deterministic"] }

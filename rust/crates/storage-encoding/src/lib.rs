@@ -5,6 +5,9 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+// The verification areas mount `restore_interval` beside other crates, which name this one.
+extern crate self as rtdb_storage_encoding;
+
 /// The most rows one typed answer returns, and the limit a zero limit selects.
 pub const MAX_ANSWER_ROWS: u32 = 4096;
 
@@ -42,6 +45,9 @@ pub mod lawful_keys;
 #[allow(clippy::indexing_slicing, clippy::len_zero, reason = "Verus proves every index in bounds, over the length.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod near_list;
+pub mod merkle;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod merkle_bounds;
 pub mod object;
 pub mod order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -56,7 +62,11 @@ pub mod percentile;
 pub mod position;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod reach;
+pub mod read_token;
 pub mod record_reader;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod restore_interval;
 pub mod row_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod rows;

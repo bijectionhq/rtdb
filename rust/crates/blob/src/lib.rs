@@ -10,6 +10,9 @@
 pub mod contract;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod contract_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod digest_step;
 pub mod durable;
 pub mod error;
 #[cfg(any(test, feature = "test-support"))]

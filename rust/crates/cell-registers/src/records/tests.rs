@@ -772,7 +772,7 @@ fn a_drop_record_without_its_basis_is_refused() {
 fn a_drop_uses_the_same_checked_bound_as_an_erase() {
     let stamp = |at, duration| DropRecord::stamp(at, duration, DropOrigin::default(), DropBasis::Unbound);
     assert_eq!(stamp(31, Duration::from_nanos(1)).unwrap().unreadable_by_micros, 32);
-    let legal = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
+    let legal = rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND;
     let last = i64::MAX - i64::try_from(legal.as_micros()).unwrap();
     assert_eq!(stamp(last, legal).unwrap().unreadable_by_micros, i64::MAX);
     assert_eq!(stamp(last + 1, legal).unwrap_err().code, crate::errors::DROP_DEADLINE);

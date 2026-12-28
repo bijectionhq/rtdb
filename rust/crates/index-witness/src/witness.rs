@@ -7,7 +7,7 @@ use rtdb_storage_encoding::exact_sum::coefficient::{self, Coefficient};
 use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
 use rtdb_storage_encoding::index_key::{KeyRange, KeySpan, OrderedField, intersection, ordered_component, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_component};
-use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
+use rtdb_storage_encoding::read_token::{DerivedReadToken, TokenPayload};
 use {
     rtdb_storage_encoding::coord::{TimedCut, Version},
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},

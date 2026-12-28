@@ -11,7 +11,8 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{Put, Stored, WitnessKey, WitnessRegisters};
+use super::{Put, Stored, WitnessRegisters};
+use rtdb_domain::witness_key::WitnessKey;
 use rtdb_keys::errors::KEY_HOME;
 
 /// A scripted outcome for the next put a region sends.

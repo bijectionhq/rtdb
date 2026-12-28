@@ -10,44 +10,10 @@ use serde::{Deserialize, Serialize};
 #[path = "archive_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod archive_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod archive_w38_step;
 
 pub type Digest = [u8; 32];
 pub type RowKey = [u8; 32];
 pub type SubjectId = [u8; 32];
-
-/// Fixed-size conservative index of an immutable dependency selection.
-/// A missing prefix proves disjointness. A hit can require an extra visit
-/// but never replaces an exact membership or closure lookup.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct ClosureScope(Box<[[u64; 32]; 32]>);
-
-#[allow(clippy::indexing_slicing, reason = "A 16-bit prefix has two five-bit word coordinates and one six-bit offset.")]
-impl ClosureScope {
-    pub fn prefix(unit: &Digest) -> u16 {
-        let [a, b, ..] = *unit;
-        archive_w38_step::prefix_of(a, b)
-    }
-
-    pub fn new<'a>(units: impl IntoIterator<Item = &'a Digest>) -> Self {
-        let mut words = Box::new([[0; 32]; 32]);
-        for unit in units {
-            let (row, word, bit) = archive_w38_step::place_of(Self::prefix(unit));
-            words[row][word] = archive_w38_step::marked(words[row][word], bit);
-        }
-        Self(words)
-    }
-
-    pub fn contains_prefix(&self, prefix: u16) -> bool {
-        let (row, word, bit) = archive_w38_step::place_of(prefix);
-        archive_w38_step::is_marked(self.0[row][word], bit)
-    }
-
-    pub fn contains(&self, unit: &Digest) -> bool {
-        self.contains_prefix(Self::prefix(unit))
-    }
-}
 
 /// A row depends on a single opaque erasure unit. The owner chooses its
 /// policy label and the protected representation of the value.

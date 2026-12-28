@@ -25,7 +25,7 @@ mod timestamp;
 #[path = "../../../rust/crates/history/src/basis/reverse.rs"]
 mod reverse;
 
-#[path = "../../../rust/crates/history/src/basis/interval.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/restore_interval.rs"]
 mod interval;
 
 pub mod lineage {

@@ -2316,7 +2316,7 @@ async fn a_writer_that_wakes_before_the_cut_stores_its_file_and_one_that_wakes_a
 #[tokio::test]
 async fn a_loss_closes_its_claims_once_its_cut_is_recorded() {
     use rtdb_frame_evidence::frame_header::FrameCoordinates;
-    use rtdb_unit_store::publication::ending::{WriterKind, require_open};
+    use rtdb_unit_store::ending::{WriterKind, require_open};
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;

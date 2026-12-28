@@ -128,12 +128,12 @@ pub mod system_tables;
 /// The authenticated address retained by an answer guard.
 #[async_trait::async_trait]
 pub trait AnswerHolds: Send + Sync {
-    async fn redeem(&self, handle: rtdb_index::read_token::AnswerHandle) -> Result<bytes::Bytes>;
+    async fn redeem(&self, handle: rtdb_storage_encoding::read_token::AnswerHandle) -> Result<bytes::Bytes>;
 }
 
 #[async_trait::async_trait]
 impl AnswerHolds for rtdb_reclaim_ledger::held_answers::HeldAnswers {
-    async fn redeem(&self, handle: rtdb_index::read_token::AnswerHandle) -> Result<bytes::Bytes> {
+    async fn redeem(&self, handle: rtdb_storage_encoding::read_token::AnswerHandle) -> Result<bytes::Bytes> {
         self.get(handle).await
     }
 }
@@ -144,7 +144,8 @@ pub async fn open_query_replay(
     answers: &dyn AnswerHolds, dependency: &rtdb_typed_model::query_witness::QueryWitness,
     charge: impl FnOnce(usize, usize) -> Result<()>,
 ) -> Result<rtdb_query::sections::query_witness::QueryReplay> {
-    use rtdb_index::{guard_token::GuardToken, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken}};
+    use rtdb_index::guard_token::GuardToken;
+    use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken};
     let address = rtdb_token_issuer::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(&dependency.sealed)?).await?;
     let handle = AnswerHandle::from_bytes(&address)?;
     let recipe = rtdb_token_issuer::open_read_token::<AnswerRecipeToken>(database, keys, &dependency.recipe).await?;
@@ -158,7 +159,7 @@ async fn open_guard_answer(
     database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing, answers: &dyn AnswerHolds,
     dependency: &rtdb_typed_model::query_witness::QueryWitness, is_writer_bound: bool,
 ) -> Result<rtdb_query::sections::query_witness::QueryReplay> {
-    use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
+    use rtdb_storage_encoding::read_token::{AnswerReadToken, TokenPayload};
 
     let answer = open_query_replay(database, keys, answers, dependency, |_, _| Ok(())).await?;
     step::guard_answer(answer.query().is_all_place_series(), is_writer_bound, answer)

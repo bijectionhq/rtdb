@@ -41,7 +41,7 @@ use rtdb_flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::{rewrite_root, write_root};
 use rtdb_blob::key::ObjectKey;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission, ParkedObject, RegisteredRoot, Retirement, RetirementWrite, StagedRoot, TrimEvidence, TrimRefusal, WriterRoots};
-use rtdb_unit_store::publication::{UploadTag, ending::{self, EndMark}};
+use rtdb_unit_store::{ending::{self, EndMark}, publication::UploadTag};
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_storage_encoding::coord::Lsn;

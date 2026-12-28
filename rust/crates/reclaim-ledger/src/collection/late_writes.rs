@@ -6,7 +6,7 @@ use rtdb_keys::{keyrings::key_error, names::{KeyringId, UnitSeal}};
 use crate::deadline::Observation;
 use rtdb_reclaim::{Look, NameEvidence, RingClaims};
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
+use rtdb_unit_store::{ending::{self, EndMark}, publication::claims::Claimant};
 use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;

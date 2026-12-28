@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_domain::lapse::{self, WitnessedUpper}};
 
-use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
+use rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND;
 
 use super::{LineageErasures, bound_step};
 
@@ -365,7 +365,7 @@ mod tests {
         assert!(policy.with_bounds(policy.legal_bound, policy.rewrite_bound, policy.window, policy.rewrite_throughput).is_ok(), "the default is itself admissible");
         let regime = policy.with_bounds(90 * 24 * HOUR, ERASE_REWRITE_BOUND, ERASE_WINDOW, 1).unwrap();
         assert_eq!(
-            rtdb_history::erasure_time::legal_erase_by_bound(Timestamp(5), regime.legal_bound),
+            rtdb_domain::erasure_time::legal_erase_by_bound(Timestamp(5), regime.legal_bound),
             Some(Timestamp(5 + 90 * 24 * 3_600_000_000)),
         );
     }

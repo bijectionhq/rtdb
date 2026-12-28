@@ -15,7 +15,7 @@ pub mod token_place;
 
 use std::marker::PhantomData;
 
-use rtdb_index::read_token::{TOKEN_OVERHEAD, TokenPayload};
+use rtdb_storage_encoding::read_token::{TOKEN_OVERHEAD, TokenPayload};
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record};
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
@@ -91,7 +91,7 @@ impl TokenSealer {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_index::read_token::{AnswerReadToken, DerivedReadToken, SectionCursorToken};
+    use rtdb_storage_encoding::read_token::{AnswerReadToken, DerivedReadToken, SectionCursorToken};
     use rtdb_value::error::Anomaly;
 
     use super::{token_place::PLACE_BYTES, *};

@@ -2568,7 +2568,7 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_drop_deadlines_state_the_configured_bound(self):
         shell = "drop-deadline"
-        default = "rtdb_history::erasure_time::LEGAL_ERASURE_BOUND"
+        default = "rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND"
         for law, original, mutants in (
             ("the drop deadline uses checked native erasure arming and refuses overflow",
              "legal_erase_by_bound(admitted, legal_erasure_bound)",
@@ -2592,7 +2592,7 @@ class ControlPlaneShellTests(ShellCase):
              (f"{default},",)),
             ("the control process's desk takes the deployment's stated legal erasure bound (K11)",
              "&effects, legal_erasure_bound,",
-             ("&effects, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,",)),
+             ("&effects, rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,",)),
             ("the control process parses the bound its deployment states, and no other (K11)",
              "let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)",
              (f"let legal_erasure_bound = {default}; let _ = (&self.legal_erasure_bound)",)),
@@ -2624,7 +2624,7 @@ class ControlPlaneShellTests(ShellCase):
              (f"DropRecord::stamp(lo, {default},",)),
             ("a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)",
              "pub struct ControlPlane {",
-             ("fn stray(now: Timestamp) { rtdb_history::erasure_time::legal_erase_by(now); }\npub struct ControlPlane {",)),
+             ("fn stray(now: Timestamp) { rtdb_domain::erasure_time::legal_erase_by(now); }\npub struct ControlPlane {",)),
             ("a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)",
              "pub struct DueReportRecord {",
              ("const STRAY: i64 = LEGAL_ERASURE_BOUND;\npub struct DueReportRecord {",)),
@@ -2634,7 +2634,7 @@ class ControlPlaneShellTests(ShellCase):
               "const DROP_BOUND_SECS: u64 = 30 * 86_400;\npub struct ControlPlane {",
               "const DROP_BOUND_SECS: u64 = 2_592_000;\npub struct ControlPlane {")),
             ("no erase or drop deadline is a literal thirty days: it comes from the configured bound or the stamped record (K11)",
-             "const LEGAL_ERASURE_BOUND_SECS: u64 = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_secs();",
+             "const LEGAL_ERASURE_BOUND_SECS: u64 = rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND.as_secs();",
              ("const LEGAL_ERASURE_BOUND_SECS: u64 = 30 * 24 * 60 * 60;",)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)

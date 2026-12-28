@@ -1,4 +1,3 @@
-#[path = "input_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod input_step;
 

@@ -8,7 +8,8 @@ use rtdb_domain::scope::ScopeFilter;
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
-use rtdb_index::{projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, TokenPayload}};
+use rtdb_index::projection::VersionId;
+use rtdb_storage_encoding::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
 use crate::filter::{ValidSelect, WitnessSelection};
 use crate::{filter::Keyset, query::{Answer, Query, Shape}};

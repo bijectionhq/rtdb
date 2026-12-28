@@ -9,7 +9,7 @@
 //! family or does not follow the one before it is refused. Nobody takes it for "nothing is kept".
 //!
 //! It lies in the erase ledger, so its admission announces it, the mark that ends the erases of a database refuses it, and the
-//! disposal lists it ([`rtdb_unit_store::publication::ending::WriterKind::EraseLedger`]). A review that slept past the disposal
+//! disposal lists it ([`rtdb_unit_store::ending::WriterKind::EraseLedger`]). A review that slept past the disposal
 //! stores nothing.
 //!
 //! Nothing ships a marker to the recovery region. So a database that is opened from a recovery point finds none, and takes
@@ -342,7 +342,7 @@ mod tests {
     #[test]
     fn a_review_that_sleeps_past_the_disposal_stores_no_marker() {
         crate::run(async {
-            use rtdb_unit_store::publication::ending::{EndMark, close};
+            use rtdb_unit_store::ending::{EndMark, close};
 
             let store = rtdb_unit_store::memory::writer();
             let (ended, other) = (ISSUER, Uuid::from_u128(2));

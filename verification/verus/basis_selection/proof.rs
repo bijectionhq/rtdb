@@ -19,7 +19,7 @@ pub mod timestamp;
 #[path = "../../../rust/crates/domain/src/cut_selection.rs"]
 pub mod cut_selection;
 
-#[path = "../../../rust/crates/history/src/basis/interval.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/restore_interval.rs"]
 pub mod interval;
 pub mod basis { pub use crate::interval::RestoreLink; }
 

@@ -18,7 +18,7 @@ pub mod delivery;
 pub mod held_read;
 pub mod history;
 pub mod read_progress;
-pub mod resolution;
+pub use rtdb_tx::resolution;
 pub mod transaction;
 
 mod adapter;

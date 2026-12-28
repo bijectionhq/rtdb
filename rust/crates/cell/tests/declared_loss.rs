@@ -226,7 +226,7 @@ fn harness(effects: &rtdb_effects::Effects) -> (Arc<QuietHeads>, Arc<LifecycleAc
         records.clone(),
         Arc::new(NoopReporter),
         Arc::clone(&heads) as Arc<dyn HeadAuthority>,
-        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     (heads, acts, records)
 }

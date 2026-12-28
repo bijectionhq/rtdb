@@ -1,7 +1,5 @@
-mod input;
 mod staging;
 
-pub use input::{create_file, download_to, open_file, read_input_bytes, try_reserve_input_read};
 pub use staging::LocalArtefactStager;
 
 use std::io::{self, Read, Seek, Write};

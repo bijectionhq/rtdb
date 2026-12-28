@@ -11,7 +11,7 @@
 
 use rtdb_reclaim_ledger::deadline::RetirementClock;
 use super::{*, searched_step::{Judged, Relative, by_own_entry, by_shared_search, issuer_is_over, nothing_left, relative_gone, roots_remain}};
-use rtdb_unit_store::publication::ending::{EndMark, is_closed};
+use rtdb_unit_store::ending::{EndMark, is_closed};
 use crate::{passes::collection::current_roots_unbounded, progress::{EraseEvidence, EraseProgress, EraseProgressRecords}};
 
 impl Collector {

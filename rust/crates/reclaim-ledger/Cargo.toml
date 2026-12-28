@@ -12,7 +12,7 @@ verify = true
 [features]
 key-home = ["rtdb-keys/key-home", "rtdb-unit-store/key-home"]
 test-support = ["key-home"]
-verus = ["bijection-effects/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-log/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus", "rtdb-blob/verus", "rtdb-index/verus", "rtdb-keys/verus", "rtdb-reclaim/verus", "rtdb-seal/verus"]
+verus = ["bijection-effects/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-log/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus", "rtdb-blob/verus", "rtdb-keys/verus", "rtdb-reclaim/verus", "rtdb-seal/verus"]
 
 [dependencies]
 rtdb-scalar.workspace = true
@@ -25,7 +25,6 @@ rtdb-blob.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-frame-evidence.workspace = true
-rtdb-index.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-reclaim.workspace = true

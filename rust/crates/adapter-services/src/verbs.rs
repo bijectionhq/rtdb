@@ -673,10 +673,10 @@ async fn register<P: ChangeFeedPort>(
     let positioned = open.event_limits.is_some();
     let kind = admit_interest_form(open, positioned, interest, interests, id)?;
     let bytes = registration.encoded_len();
-    if !admission_step::registration_fits(kind, bytes, rtdb_index::read_token::READ_ENVELOPE_BYTES) {
+    if !admission_step::registration_fits(kind, bytes, rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES) {
         return Err(proto::Reason::LimitExceeded(proto::refusal::LimitExceeded {
             kind: proto::refusal::LimitKind::ReadRequestBytes.into(),
-            limit: Some(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64),
+            limit: Some(rtdb_storage_encoding::read_token::READ_ENVELOPE_BYTES as u64),
             feed_item: None,
         }));
     }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_domain::claim::evidence::ClaimEvidence;
 use rtdb_domain::claim::reads::ClaimReads;
 use rtdb_fold_persisted::read::Read;
-use rtdb_tx::transact::{CatalogEffect, RowEffect};
+use crate::transact::{CatalogEffect, RowEffect};
 use rtdb_tx_contract::{
     returned_rows::ReturnedRows,
     transaction_api::submission::SubmitOptions,
@@ -67,7 +67,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let catalog = vec![CatalogEffect::Declare {
             table: table.clone(),
-            change: rtdb_tx::transact::Declaration::Erasable,
+            change: crate::transact::Declaration::Erasable,
         }];
         let rows = vec![RowEffect::Erase {
             table,

@@ -375,7 +375,7 @@ async fn a_closed_erase_that_lost_its_mark_and_its_entry_is_never_passed_over() 
     assert!(writer.state().newest_root().unwrap().root_publish.frontier.0 >= second);
     drop(writer);
 
-    let closes = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND + EraseInflight::MAX;
+    let closes = rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND + EraseInflight::MAX;
     cell.at(2_000 + 2 * i64::try_from(closes.as_micros()).unwrap());
     let mut writer = cell.writer(DATABASE, 2).await;
     assert!(writer.state().transactions.owed_notice().is_none(), "the root covers both erases");
@@ -572,7 +572,7 @@ async fn an_overdue_erase_stays_in_the_due_report_after_its_entry_closed() {
     let first = writer.state().transactions.head().meta.earliest_erase_by(u64::MAX).unwrap();
     drop(writer);
 
-    let closes = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND + EraseInflight::MAX;
+    let closes = rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND + EraseInflight::MAX;
     cell.at(2_000 + 2 * i64::try_from(closes.as_micros()).unwrap());
     let mut writer = cell.writer(DATABASE, 2).await;
     cell.erase(&mut writer, &erase(4, 2)).await.unwrap();

@@ -9,11 +9,11 @@ pub const LEGAL_ERASURE_BOUND: Duration = Duration::from_secs(30 * 24 * 60 * 60)
 
 /// Computes an erase's legal physical-unreadability deadline from its committed system time under the deployment's `bound`
 /// (`domainStorage.legalErasureBound`, SHARD-v2 §5.1 K11): the deadline the erase's receipt states and its ledger entry holds.
-/// It is the one arming rule ([`rtdb_domain::lapse::arm`], Logkeeper `arm_deadline`; an erase's time is its `Stamp`, so this
+/// It is the one arming rule ([`crate::lapse::arm`], Logkeeper `arm_deadline`; an erase's time is its `Stamp`, so this
 /// is `Stamp.arm`): never early, `bound` rounded up to whole microseconds. `None` past the timestamp range: the obligation
 /// is refused, never saturated, and the erase that would owe it is not admitted (`rtdb_tx::time_window::erase_by`).
 pub fn legal_erase_by_bound(system_time: Timestamp, bound: Duration) -> Option<Timestamp> {
-    rtdb_domain::lapse::arm(system_time, bound)
+    crate::lapse::arm(system_time, bound)
 }
 
 /// Computes an erase's deadline under the default bound [`LEGAL_ERASURE_BOUND`]: for an engine with no deployment to state
@@ -25,10 +25,10 @@ pub fn legal_erase_by(system_time: Timestamp) -> Option<Timestamp> { legal_erase
 pub const PURGE_TARGET: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Computes an erase's operational purge target from its committed system time, through the one arming rule
-/// ([`rtdb_domain::lapse::arm`]). `None` past the timestamp range: there is no target earlier than the legal deadline, and
+/// ([`crate::lapse::arm`]). `None` past the timestamp range: there is no target earlier than the legal deadline, and
 /// the store alerts on that alone (liveness only).
 pub fn purge_target(system_time: Timestamp) -> Option<Timestamp> {
-    rtdb_domain::lapse::arm(system_time, PURGE_TARGET)
+    crate::lapse::arm(system_time, PURGE_TARGET)
 }
 
 #[cfg(test)]

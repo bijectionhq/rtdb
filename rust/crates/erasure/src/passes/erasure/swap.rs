@@ -15,7 +15,7 @@ use super::retractions::{Beside, ViewVersions};
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
-use rtdb_unit_store::{publication::{LandedSwaps, UploadTag, claims::ClaimName, ending::{self, WriterKind}}, unit_store::UnitStore};
+use rtdb_unit_store::{ending::{self, WriterKind}, publication::{LandedSwaps, UploadTag, claims::ClaimName}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {
@@ -1770,7 +1770,7 @@ async fn an_attempt_for_a_retired_erase_is_refused_after_its_intent() {
 
 #[tokio::test]
 async fn an_attempt_announces_its_swaps_until_the_disposal_ends_the_erases_of_the_issuer() {
-    use rtdb_unit_store::publication::ending::EndMark;
+    use rtdb_unit_store::ending::EndMark;
 
     let store = Arc::new(rtdb_unit_store::memory::units());
     let issuer = Uuid::from_u128(1);

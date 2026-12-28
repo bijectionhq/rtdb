@@ -29,7 +29,7 @@ use rtdb_format::{EventFile, batch::EventBatch, parquet::{ParquetEventWriter, Pa
 use rtdb_format_keys::DataFormat;
 use rtdb_scratch::{ScratchFile, ScratchRegion};
 use rtdb_store::ExpectedObject;
-use rtdb_unit_store::{artefact_io::download_to, unit_store::UnitStore};
+use rtdb_unit_store::{input_io::download_to, unit_store::UnitStore};
 use rtdb_value::error::Result;
 use sha2::{Digest as _, Sha256};
 use tokio_util::sync::CancellationToken;

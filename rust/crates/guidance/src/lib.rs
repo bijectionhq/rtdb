@@ -2,7 +2,7 @@
 //! branch lineage shrinking, and frontier corpus persistence for Antithesis-style multiverse DST.
 //!
 //! Shared across both `rtdb-embedded` (`vopr_tree`) and `rtdb-sim` (`sim_tree`) without
-//! introducing any crate-graph edges beyond Foundation (`rtdb-effects`).
+//! introducing any crate-graph edges.
 //!
 //! When the opt-in `sancov` Cargo feature is enabled together with LLVM's `sancov-module` pass
 //! (`-C passes=sancov-module -C llvm-args=-sanitizer-coverage-level=3
@@ -27,8 +27,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod guidance_step;
+pub mod replay;
 
-use rtdb_effects::deterministic::replay;
 use crate::guidance_step::{
     DeduperAction, DeduperWeightKind, EdgeMergeKind, ExtremityUpdate,
 };

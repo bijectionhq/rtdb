@@ -14,7 +14,7 @@ use rtdb_storage_encoding::reach::{Reach, limit_of};
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_grpc::request_body::DecodeMemory;
-use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
+use rtdb_storage_encoding::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_changes::changes::ChangeLimits;
 use rtdb_query::sections::read::AnswerWitness;
 use rtdb_storage_encoding::coord::{DatabaseId, Version, WriterEpoch};

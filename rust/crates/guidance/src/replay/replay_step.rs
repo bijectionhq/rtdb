@@ -1,0 +1,81 @@
+//! The bounds of a ddmin reduction: where a plan is cut, how fine the cuts get, and when its trials are spent.
+//!
+//! `verification/verus/w9_we_steps` mounts this file and `rust/crates/guidance` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Computes partition boundary `i` when splitting `len` steps into `parts` balanced chunks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        parts > 0,
+        parts <= len,
+        i <= parts,
+    ensures
+        out <= len,
+        (i == 0) ==> (out == 0),
+        (i == parts) ==> (out == len),
+))]
+pub fn ddmin_boundary(len: usize, parts: usize, i: usize) -> usize {
+    let width = len / parts;
+    let extra = len % parts;
+    let rem = if i < extra { i } else { extra };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(parts * width + extra == len) by (nonlinear_arith)
+            requires parts > 0, width == len / parts, extra == len % parts;
+        assert(i * width <= parts * width) by (nonlinear_arith)
+            requires i <= parts, width >= 0;
+        assert(extra < parts) by (nonlinear_arith)
+            requires parts > 0, extra == len % parts;
+        assert(rem <= extra);
+        if i == 0 {
+            assert(i * width == 0) by (nonlinear_arith) requires i == 0;
+        }
+        if i == parts {
+            assert(rem == extra);
+        }
+    }
+    i * width + rem
+}
+
+/// Doubles the ddmin granularity `parts`, clamped to `len`.
+#[cfg_attr(verus_keep_ghost, verus_spec(next =>
+    requires
+        parts > 0,
+        parts <= len,
+    ensures
+        parts <= next && next <= len,
+        (parts <= len / 2) ==> (next == parts * 2),
+        (parts > len / 2) ==> (next == len),
+))]
+pub fn ddmin_next_parts(parts: usize, len: usize) -> usize {
+    if parts <= len / 2 { parts * 2 } else { len }
+}
+
+/// Splits a ddmin bucket of `width >= 2` into two positive halves `(left, right)` with `left >= right`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        width >= 2,
+    ensures
+        out.0 + out.1 == width,
+        out.0 >= out.1,
+        out.1 >= 1,
+        out.0 < width,
+))]
+pub fn ddmin_bisect(width: usize) -> (usize, usize) {
+    let left = width / 2 + width % 2;
+    let right = width - left;
+    (left, right)
+}
+
+/// Whether a hierarchical ddmin run has exhausted a positive `max_trials` budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(exhausted =>
+    ensures
+        exhausted == (max_trials != 0 && trials >= max_trials),
+))]
+pub fn ddmin_trials_exhausted(max_trials: usize, trials: usize) -> bool {
+    max_trials != 0 && trials >= max_trials
+}

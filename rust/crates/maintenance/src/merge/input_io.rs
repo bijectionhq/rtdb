@@ -9,7 +9,7 @@ use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
 use rtdb_ipc::inspect_file_reserved;
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
 use rtdb_store::{ExpectedObject, ObjectRead};
-use rtdb_unit_store::{artefact_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
+use rtdb_unit_store::{input_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
 use rtdb_value::error::Result;
 use bijection_effects::{Monotonic, Task};
 use tokio_util::sync::CancellationToken;

@@ -13,7 +13,7 @@ use std::{
 use bytes::Bytes;
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 use rtdb_crypto::symmetric::hkdf_sha256;
-use rtdb_keys::{
+use crate::{
     keyrings::{Keyring, Leaf, LeafError, PAGE_BITS},
     names::{LineageId, UnitSeal},
 };
@@ -25,7 +25,7 @@ use rtdb_seal::{
 use rtdb_value::error::Anomaly;
 use sha2::{Digest, Sha256};
 
-pub use rtdb_keys::keyrings::SealingKeyring;
+pub use crate::keyrings::SealingKeyring;
 pub use rtdb_seal::LeaseStopped as LeaseEnded;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -33,7 +33,7 @@ mod locator;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unit_step;
 
-use crate::digest_step::digest_is;
+use rtdb_blob::digest_step::digest_is;
 use locator::{LOCATOR_BYTES, Located};
 use unit_step as step;
 
@@ -128,7 +128,7 @@ impl UnitHeader {
 
     pub fn plaintext_length(&self) -> u64 { self.frame.plaintext_length() }
 
-    pub(crate) fn matches_layout(&self, layout: &PageLayout) -> bool { self.frame.matches_layout(layout) }
+    pub fn matches_layout(&self, layout: &PageLayout) -> bool { self.frame.matches_layout(layout) }
 
     pub fn page_count(&self) -> u32 { self.frame.page_count() }
 
@@ -204,15 +204,20 @@ impl<T: AsRef<[u8]>> SealSource for std::io::Cursor<T> {
     }
 }
 
-impl SealSource for rtdb_scratch::ScratchReader {
-    fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
-        hash_seekable(self)
-    }
+/// A source that is read once for its digest and then again from the position where it stood.
+pub struct SeekableSource<'a, R>(pub &'a mut R);
+
+impl<R: Read> Read for SeekableSource<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> { self.0.read(buf) }
+}
+
+impl<R: Read + Seek> SealSource for SeekableSource<'_, R> {
+    fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> { hash_seekable(self.0) }
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Opening<'a> {
-    Cached(&'a Keyring, &'a rtdb_keys::keyrings::RangeLease),
+pub enum Opening<'a> {
+    Cached(&'a Keyring, &'a crate::keyrings::RangeLease),
     Fresh(&'a dyn SealingKeyring),
 }
 
@@ -235,7 +240,7 @@ struct UnitKeys<'a> {
     object: &'a ObjectKey,
     seal: UnitSeal,
     /// Cached page-0 key derived during salt generation and reused by page-0 chunk sealing.
-    page0: std::cell::OnceCell<rtdb_keys::keyrings::PageKey>,
+    page0: std::cell::OnceCell<crate::keyrings::PageKey>,
 }
 
 fn leaf_error(object: &ObjectKey, error: LeafError) -> Error {
@@ -248,7 +253,7 @@ fn leaf_error(object: &ObjectKey, error: LeafError) -> Error {
 }
 
 impl UnitKeys<'_> {
-    fn page_key(&self, ring: &Keyring, page: u32) -> Result<rtdb_keys::keyrings::PageKey> {
+    fn page_key(&self, ring: &Keyring, page: u32) -> Result<crate::keyrings::PageKey> {
         if page == 0 {
             if let Some(cached) = self.page0.get() {
                 return Ok(cached.clone());
@@ -427,7 +432,7 @@ pub fn open_parsed(keyring: &impl SealingKeyring, object: &ObjectKey, header: &U
     open_with_header(Opening::Fresh(keyring), object, header, sealed)
 }
 
-pub(crate) fn open_with_header(keyring: Opening<'_>, object: &ObjectKey, header: &UnitHeader, sealed: &[u8]) -> Result<Bytes> {
+pub fn open_with_header(keyring: Opening<'_>, object: &ObjectKey, header: &UnitHeader, sealed: &[u8]) -> Result<Bytes> {
     let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: header.seal, page0: std::cell::OnceCell::new() };
     let chunks = step::body_start(LOCATOR_BYTES, header.frame.header_bytes()).and_then(|start| sealed.get(start..))
         .ok_or_else(|| corrupt(object, "The framed ciphertext is truncated"))?;
@@ -441,7 +446,7 @@ impl UnitHeader {
     pub fn chunk_count(&self) -> usize { self.frame.chunk_count() }
 
     /// The chunks one request reads from `start`: that one, and each next one while their sealed bytes stay within `target`.
-    pub(crate) fn transfer(&self, start: usize, target: u64) -> Range<usize> {
+    pub fn transfer(&self, start: usize, target: u64) -> Range<usize> {
         let from = self.physical(&(start..start)).start;
         let mut end = start + 1;
         while let Some(next) = step::chunk_after(end, self.chunk_count())
@@ -452,7 +457,7 @@ impl UnitHeader {
         start..end
     }
 
-    pub(crate) fn open_chunks(
+    pub fn open_chunks(
         &self, keyring: Opening<'_>, object: &ObjectKey, chunks: Range<usize>, sealed: &[u8],
     ) -> Result<zeroize::Zeroizing<Vec<u8>>> {
         let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: self.seal, page0: std::cell::OnceCell::new() };
@@ -464,7 +469,7 @@ impl UnitHeader {
 }
 
 /// Opens `range` from the sealed bytes at `header.physical(header.covering(range))`.
-pub(crate) fn open_range(
+pub fn open_range(
     keyring: Opening<'_>, object: &ObjectKey, header: &UnitHeader, range: Range<u64>, sealed: &[u8],
 ) -> Result<Bytes> {
     let keys = UnitKeys { keyring: UnitKeyring::Read(keyring), object, seal: header.seal, page0: std::cell::OnceCell::new() };
@@ -711,7 +716,7 @@ mod tests {
     /// A plaintext source that moves the lease clock past `L_KEY` once `lapse_after` of its bytes have been read.
     struct LapsingSource<'a> {
         body: &'a [u8],
-        clock: std::sync::Arc<rtdb_keys::memory::ManualLeaseClock>,
+        clock: std::sync::Arc<crate::memory::ManualLeaseClock>,
         lapse_after: usize,
         read: usize,
     }
@@ -720,7 +725,7 @@ mod tests {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
             let count = std::io::Read::read(&mut &self.body[self.read..], buffer)?;
             if self.read < self.lapse_after && self.read + count >= self.lapse_after {
-                self.clock.advance(rtdb_keys::keyrings::L_KEY);
+                self.clock.advance(crate::keyrings::L_KEY);
             }
             self.read += count;
             Ok(count)
@@ -736,8 +741,8 @@ mod tests {
     #[tokio::test]
     async fn a_lease_that_lapses_during_the_plaintext_reads_stops_the_seal_before_the_next_encryption() {
         use std::sync::Arc;
-        use rtdb_keys::keyrings::PublicationKeys;
-        use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
+        use crate::keyrings::PublicationKeys;
+        use crate::memory::{ManualLeaseClock, memory_keyrings};
 
         let clock = Arc::new(ManualLeaseClock::default());
         let keyrings = memory_keyrings(clock.clone()).unwrap();

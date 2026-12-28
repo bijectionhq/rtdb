@@ -14,7 +14,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use zeroize::Zeroizing;
 
-use rtdb_unit_store::unit::{self, SealingKeyring};
+use rtdb_keys::unit::{self, SealingKeyring};
 
 pub mod errors;
 

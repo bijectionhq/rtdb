@@ -177,16 +177,16 @@
     "proof::routing::labels": "verification/verus/page_reach/routing.rs",
     "proof::routing::directory": "verification/verus/page_reach/routing.rs",
     "proof::routing::route": "verification/verus/page_reach/routing.rs",
-    "proof::permanent::labels": "rust/crates/unit-store/src/retirement/permanent.rs",
-    "proof::permanent::object": "rust/crates/unit-store/src/retirement/permanent.rs",
-    "proof::permanent::protected": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::permanent::labels": "rust/crates/unit-store/src/permanent.rs",
+    "proof::permanent::object": "rust/crates/unit-store/src/permanent.rs",
+    "proof::permanent::protected": "rust/crates/unit-store/src/permanent.rs",
     "proof::register::directories": "verification/verus/page_reach/register.rs",
     "proof::register::admission": "verification/verus/page_reach/register.rs",
     "proof::register::entry": "verification/verus/page_reach/register.rs",
     "proof::register::separation": "verification/verus/page_reach/register.rs",
-    "proof::permanent::mutation": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::permanent::mutation": "rust/crates/unit-store/src/permanent.rs",
     "proof::register::catalog": "verification/verus/page_reach/register.rs",
-    "proof::permanent::project": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::permanent::project": "rust/crates/unit-store/src/permanent.rs",
     "proof::fixed::ascii_push": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::push_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::address::sequence": "rust/crates/catalog/src/page_names/address.rs",
@@ -205,7 +205,7 @@
     "proof::space::FamilySpace::extent": "rust/crates/blob/src/key/space.rs",
     "proof::path::ObjectKey::located": "rust/crates/blob/src/key/path.rs",
     "proof::mounted::addressed": "verification/verus/page_reach/mounted.rs",
-    "proof::permanent::gated": "rust/crates/unit-store/src/retirement/permanent.rs",
+    "proof::permanent::gated": "rust/crates/unit-store/src/permanent.rs",
     "proof::register::family_round_trip": "verification/verus/page_reach/register.rs",
     "proof::pages::after_page": "rust/crates/blob/src/object/gathering.rs",
     "proof::pages::is_whole": "rust/crates/blob/src/object/gathering.rs",
@@ -686,14 +686,14 @@
       "defect": "Allow admission only for units and lose the unsealed root gate.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": "Some(KeyFamily::classify(key.as_str().as_bytes())?.requires_close())",
           "replace": "Some(KeyFamily::classify(key.as_str().as_bytes())?.sealed())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "gated",
           "category": "postcondition not satisfied"
         }
@@ -958,14 +958,14 @@
       "defect": "Lose the unknown logical name on a rejected register.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": "else { return Err(key); };",
           "replace": "else { return Ok(None); };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "project",
           "category": "postcondition not satisfied"
         }
@@ -975,14 +975,14 @@
       "defect": "Allow a register for a family outside the closure protocol.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": "if required { Ok(Some(key)) } else { Ok(None) }",
           "replace": "Ok(Some(key))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "project",
           "category": "postcondition not satisfied"
         }
@@ -992,14 +992,14 @@
       "defect": "Accept a recognized permanent name on the ordinary path.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": "if protected(key) { return Err(()); }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "mutation",
           "category": "postcondition not satisfied"
         }
@@ -1009,14 +1009,14 @@
       "defect": "Treat an unknown name as an ordinary register.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": "let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Ok(None); };",
           "replace": "let Some(family) = KeyFamily::classify(key.as_str().as_bytes()) else { return Ok(Some(KeyFamily::CollectionOfNames)); };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "mutation",
           "category": "postcondition not satisfied"
         }
@@ -1026,14 +1026,14 @@
       "defect": "Replace a permitted name with a mutable register family.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": "    Ok(Some(family))\n}",
           "replace": "    Ok(Some(KeyFamily::CollectionOfNames))\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "mutation",
           "category": "postcondition not satisfied"
         }
@@ -1043,14 +1043,14 @@
       "defect": "Let a general writer change the held-answer floor.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": " || below(key.as_str(), FLOOR)",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "protected",
           "category": "postcondition not satisfied"
         }
@@ -1060,14 +1060,14 @@
       "defect": "Permit raw retirement of an object admission.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": "below(key.as_str(), ADMISSION) || ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "protected",
           "category": "postcondition not satisfied"
         }
@@ -1077,14 +1077,14 @@
       "defect": "Return an object from a different catalog subtree.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": "if key.is_under(directory) { Some(key) } else { None }",
           "replace": "Some(key)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "object",
           "category": "postcondition not satisfied"
         }
@@ -1094,14 +1094,14 @@
       "defect": "Change the admission root while keeping raw protection in sync.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "find": "const ADMISSION: &str = \"collection/object-admission\";",
           "replace": "const ADMISSION: &str = \"collection/object-admitted\";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/retirement/permanent.rs",
+          "file": "rust/crates/unit-store/src/permanent.rs",
           "function": "labels",
           "category": "postcondition not satisfied"
         }

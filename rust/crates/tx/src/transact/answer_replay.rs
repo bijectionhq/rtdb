@@ -61,7 +61,7 @@ impl AnswerReplays {
             pinned.snapshot().lineage_erasures() == head.snapshot().lineage_erasures(),
             pinned.applied_version().0, head.applied_version().0, assigned.0, time.0,
         ) {
-            use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
+            use rtdb_storage_encoding::read_token::{DerivedReadToken, TokenPayload};
             return Err(DerivedReadToken::invalid());
         }
         let mut reads = self.reads();

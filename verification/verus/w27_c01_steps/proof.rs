@@ -11,13 +11,13 @@ mod supervision;
 use supervision::{HostAct, HostSource, Supervising};
 use supervision::supervision_step;
 
-#[path = "../../../rust/crates/history/src/merkle_bounds.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/merkle_bounds.rs"]
 mod merkle_bounds;
 
 pub type Hash = [u8; 32];
-#[path = "../../../rust/crates/history/src/merkle/shape.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/merkle/shape.rs"]
 mod shape;
-#[path = "../../../rust/crates/history/src/merkle/opening.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/merkle/opening.rs"]
 mod opening;
 
 #[path = "../../../rust/crates/writer/src/pipeline/fork/projection_step.rs"]

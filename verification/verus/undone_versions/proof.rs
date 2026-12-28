@@ -20,7 +20,7 @@ pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 
-#[path = "../../../rust/crates/history/src/basis/interval.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/restore_interval.rs"]
 pub mod interval;
 pub mod basis { pub use crate::interval::UndoneSpan; }
 

@@ -25,7 +25,7 @@ use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names:
 
 pub use super::plaintext_cache::PlaintextTier;
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
-use crate::{unit, unit::FIXED_BYTES, unit::UnitHeader};
+use rtdb_keys::unit::{self, FIXED_BYTES, UnitHeader};
 use rtdb_store::{ExpectedObject, ObjectRead, StoredObject, digest_mismatch, sha256, wrong_size};
 use rtdb_blob::{
     CreateOutcome, FamilySpace, ReadContext, ReadContextSource, ReplaceOutcome, Tag, error::Error, error::Result, key::ObjectKey,
@@ -35,14 +35,14 @@ use crate::unit_name::{KeyFamily, UnitName, is_unit};
 use crate::page_view::{PageView, UnitSource};
 use crate::answer_step::unless;
 use crate::copy_trust::{FromCopy, stands};
-use crate::publication::writer_kind::{Announcement, announcement};
-use crate::digest_step::digest_is;
+use crate::writer_kind::{Announcement, announcement};
+use rtdb_blob::digest_step::digest_is;
 use crate::damaged::StoredKind;
 use crate::recovery_point::{Reached, Recorded, Shipment};
 
 /// Ordinary operations must leave both permanent registers to their dedicated writers.
 fn mutation_family(key: &ObjectKey) -> Result<KeyFamily> {
-    crate::retirement::permanent::mutation(key)
+    crate::permanent::mutation(key)
         .map_err(|()| Error::InvalidKey(key.to_string()))?
         .ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
 }
@@ -101,6 +101,7 @@ impl SealedFile {
         if layout.length() != length {
             return Err(Error::MalformedUnit { key: name.to_string(), reason: "The page layout does not tile the source".into() });
         }
+        let reader = &mut unit::SeekableSource(reader);
         if !assigned.has_live_lease() { return Ok(Err(unit::LeaseEnded)); }
         let stager = LocalArtefactStager(parent);
         let directory = stager.directory().map_err(io)?;

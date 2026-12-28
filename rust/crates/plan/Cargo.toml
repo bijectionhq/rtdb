@@ -10,11 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-schema/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-lang/verus", "rtdb-schema-vocab/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-text/verus", "rtdb-typed-model/verus", "rtdb-typed-plan/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-lang/verus", "rtdb-schema-vocab/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-text/verus", "rtdb-typed-model/verus", "rtdb-typed-plan/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-typed-plan.workspace = true
-rtdb-schema.workspace = true
 rtdb-scalar.workspace = true
 async-trait.workspace = true
 futures.workspace = true

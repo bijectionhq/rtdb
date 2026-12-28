@@ -2,8 +2,8 @@
 
 use rtdb_cell_registers::standing::Standing;
 use rtdb_domain::placement::DbRef;
-use rtdb_store::register::ScopeRef;
-use rtdb_store::register::Db;
+use rtdb_register_schema::register::ScopeRef;
+use rtdb_register_schema::register::Db;
 use rtdb_storage_encoding::coord::{SuspensionFence, WriterEpoch};
 use rtdb_tx_contract::writer_admission::WriterAdmission;
 use rtdb_value::error::Result;
@@ -43,7 +43,7 @@ mod step;
 mod tests {
     use rtdb_cell_registers::standing::{EvidenceDigest, ParkedCut, Quarantine, Service, StandingEvent, SuspensionId, SuspensionParty};
     use rtdb_domain::placement::{PoolId, Scope};
-    use rtdb_store::register::{Cell, Pool};
+    use rtdb_register_schema::register::{Cell, Pool};
     use rtdb_storage_encoding::coord::{Lsn, Version};
     use uuid::Uuid;
 

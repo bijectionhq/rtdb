@@ -15,8 +15,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::RestoreLink::span": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::contains": "rust/crates/storage-encoding/src/restore_interval.rs",
     "proof::request_step::whole_key": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::request_step::unsigned_flag": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::route_feed_step::journal_gate": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",

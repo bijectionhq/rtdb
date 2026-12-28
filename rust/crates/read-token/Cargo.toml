@@ -11,10 +11,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-index/verus", "rtdb-seal/verus", "rtdb-value/verus"]
+verus = ["rtdb-storage-encoding/verus", "rtdb-seal/verus", "rtdb-value/verus"]
 
 [dependencies]
-rtdb-index.workspace = true
+rtdb-storage-encoding.workspace = true
 rtdb-seal.workspace = true
 rtdb-value.workspace = true
 sha2.workspace = true

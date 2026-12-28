@@ -157,7 +157,7 @@ impl ErasureRecords<'_> {
         }
         marks.unproven().record(self.issuer, basis.position(), &rtdb_erase_ledger::unproven::UnprovenErase {
             erased: rtdb_storage_encoding::coord::TimedCut { basis, system_time: entry.t_e },
-            target: rtdb_history::erasure_time::purge_target(entry.t_e).unwrap_or(entry.erase_by),
+            target: rtdb_domain::erasure_time::purge_target(entry.t_e).unwrap_or(entry.erase_by),
             erase_by: entry.erase_by,
             erase_ordinals: entry.erase_ordinals.clone(), missing,
         }).await?;

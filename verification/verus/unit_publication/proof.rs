@@ -20,11 +20,11 @@ mod unit_name {
     pub use crate::family::KeyFamily;
 }
 
-#[path = "../../../rust/crates/unit-store/src/digest_step.rs"]
+#[path = "../../../rust/crates/blob/src/digest_step.rs"]
 mod digest_step;
 #[path = "../../../rust/crates/unit-store/src/answer_step.rs"]
 mod answer_step;
-#[path = "../../../rust/crates/unit-store/src/publication/writer_kind.rs"]
+#[path = "../../../rust/crates/unit-store/src/writer_kind.rs"]
 mod writer_kind;
 
 mod laws;

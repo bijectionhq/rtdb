@@ -13,7 +13,7 @@
 //! Verus area `closed_units`.
 #![allow(unexpected_cfgs)]
 
-use rtdb_unit_store::digest_step::digest_is;
+use rtdb_blob::digest_step::digest_is;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

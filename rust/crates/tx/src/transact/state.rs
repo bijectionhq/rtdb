@@ -1595,7 +1595,7 @@ impl TransactState {
         Self {
             reports: Arc::default(), head: Held::opened(head), memory, owed: OwedErase::none(),
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
-            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+            legal_erasure_bound: rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
             index_reads: None,
         }
     }
@@ -1921,7 +1921,7 @@ impl TransactState {
     pub fn adapter_receipt_retention(&self) -> std::time::Duration { self.adapter_receipt_retention }
 
     /// This state, whose decisions stamp an erase's legal deadline with `bound` (`domainStorage.legalErasureBound`) instead of
-    /// the default [`rtdb_history::erasure_time::LEGAL_ERASURE_BOUND`]. The deadline a decision stamps is the receipt's and the
+    /// the default [`rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND`]. The deadline a decision stamps is the receipt's and the
     /// ledger entry's from then on, whatever bound a later state holds.
     pub fn with_legal_erasure_bound(mut self, bound: std::time::Duration) -> Self {
         self.legal_erasure_bound = bound;

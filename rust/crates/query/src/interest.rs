@@ -44,7 +44,7 @@ pub async fn registry_at<S: SectionSource>(
     predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
     let encoding = rtdb_index_witness::witness::witness_encoding();
     let mut digest = Sha256::new_with_prefix(b"rtdb.changes.registry\x01");
-    let invalid = <rtdb_index::read_token::DerivedReadToken as rtdb_index::read_token::TokenPayload>::invalid;
+    let invalid = <rtdb_storage_encoding::read_token::DerivedReadToken as rtdb_storage_encoding::read_token::TokenPayload>::invalid;
     let identity = encoding.serialize(&(predicate, projection, scope.read_fingerprint())).map_err(|_| invalid())?;
     digest.update((identity.len() as u64).to_le_bytes());
     digest.update(identity);
@@ -110,7 +110,7 @@ pub trait RegistryHistory {
 pub async fn indexed_change_window(
     after: u64, through: u64, expected: Option<Digest>, history: &mut (impl RegistryHistory + Send),
 ) -> Result<IndexedChangeWindow> {
-    use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
+    use rtdb_storage_encoding::read_token::{DerivedReadToken, TokenPayload};
 
     let opening = history.capture(after).await?;
     let same = expected.map(|digest| digest == opening.pin.digest);
@@ -185,7 +185,7 @@ impl WitnessInterest {
             let rows = self.rows.as_ref().map(|rows| witness_encoding().serialized_size(rows)).transpose()?;
             Ok(interest_step::captured_bytes(evidence, rows))
         };
-        sized().map_err(|_| <rtdb_index::read_token::DerivedReadToken as rtdb_index::read_token::TokenPayload>::invalid())
+        sized().map_err(|_| <rtdb_storage_encoding::read_token::DerivedReadToken as rtdb_storage_encoding::read_token::TokenPayload>::invalid())
     }
 
     pub fn new(evidence: WitnessEvidence<WitnessSelection, SummaryWitness>, filter: Option<Filter>, positioned: bool) -> Self {

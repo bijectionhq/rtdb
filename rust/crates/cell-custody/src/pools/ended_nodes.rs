@@ -19,7 +19,7 @@ use rtdb_effects::HeldSince;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_log::{MutationError, State, StorageRefusal, root_digest};
 use rtdb_served::served::Revocations;
-use rtdb_store::register::{Cell, NodeId, Pool};
+use rtdb_register_schema::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result, Retry};
 use tokio_util::sync::CancellationToken;
 

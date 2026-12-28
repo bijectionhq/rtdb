@@ -1160,8 +1160,8 @@ fn has_sections(
 
 fn require_witness_through(parts: &[WitnessPart], witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, through: Version) -> Result<()> {
     if parts.is_empty() || witness.cut().basis.position() > through.0 {
-        use rtdb_index::read_token::TokenPayload;
-        return Err(rtdb_index::read_token::DerivedReadToken::invalid());
+        use rtdb_storage_encoding::read_token::TokenPayload;
+        return Err(rtdb_storage_encoding::read_token::DerivedReadToken::invalid());
     }
     Ok(())
 }
@@ -1264,8 +1264,8 @@ pub async fn live_witness(
         })
     }).await?;
     let Some(part) = part else {
-        use rtdb_index::read_token::TokenPayload;
-        return Err(rtdb_index::read_token::DerivedReadToken::invalid());
+        use rtdb_storage_encoding::read_token::TokenPayload;
+        return Err(rtdb_storage_encoding::read_token::DerivedReadToken::invalid());
     };
     judge_witness_parts(witness, vec![part], head.cut().frontier(head.applied_version()), now)
 }

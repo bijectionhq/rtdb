@@ -102,16 +102,16 @@
     "proof::judge_step::decide_receipt": "rust/crates/query/src/judge/judge_step.rs",
     "proof::event::Operation::erases_history": "rust/crates/format/src/event/operation.rs",
     "proof::event::Operation::document": "rust/crates/format/src/event/operation.rs",
-    "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::UndoneSpan::advance": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::UndoneSpan::retained_prefix": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreMark::span": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreMark::cap_time_micros": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreMark::link": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::mark": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::checked_time": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::contains": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::advance": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::retained_prefix": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreMark::span": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreMark::cap_time_micros": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreMark::link": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::span": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::mark": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::checked_time": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::follows": "rust/crates/storage-encoding/src/restore_interval.rs",
     "proof::reverse::partition": "rust/crates/history/src/basis/reverse.rs",
     "proof::reverse::retain": "rust/crates/history/src/basis/reverse.rs",
     "proof::reverse::greatest": "rust/crates/history/src/basis/reverse.rs",
@@ -155,7 +155,7 @@
     "proof::lookup::scan": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::lookup::newest": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::lookup::done": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
-    "proof::interval::UndoneSpan::valid": "rust/crates/history/src/basis/interval.rs",
+    "proof::interval::UndoneSpan::valid": "rust/crates/storage-encoding/src/restore_interval.rs",
     "proof::chain::extension": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::Restores::checked": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::exact_mask_observation": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -1178,14 +1178,14 @@
       "defect": "An inherited gap with equal endpoints passes reopening.",
       "mutate": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "find": "pub fn valid(self) -> bool {\n        self.cap < self.marker",
           "replace": "pub fn valid(self) -> bool {\n        self.cap <= self.marker"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/history/src/basis/interval.rs",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
           "function": "valid",
           "category": "postcondition not satisfied"
         }

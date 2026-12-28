@@ -21,7 +21,7 @@ use rtdb_read_tiers::peer_cache::{MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFet
 use rtdb_keys::memory::ManualLeaseClock;
 use rtdb_unit_store::unit_store::{PlaintextTier, UnitStore};
 use rtdb_keys::keyrings::UnitKeyrings;
-use rtdb_unit_store::unit::UnitHeader;
+use rtdb_keys::unit::UnitHeader;
 
 const LINEAGE: rtdb_keys::names::LineageId = rtdb_keys::names::LineageId([6; 16]);
 

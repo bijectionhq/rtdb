@@ -177,7 +177,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/publication/ending.rs"
+        "rust/crates/unit-store/src/ending.rs"
       ],
       "require": {
         "a writer asks the provider for the mark that the disposal wrote, and an unread mark refuses": "store\\.put\\(\\&mark\\.record\\(\\)\\.of\\(database\\)\\?\\.into_key\\(\\), Bytes::from_static\\(\\&\\[1\\]\\)\\)\\.await\\s+\\}[\\s\\S]*?Ok\\(found\\(store\\.read_object\\(\\&mark\\.record\\(\\)\\.of\\(database\\)\\?\\.into_key\\(\\), ObjectRead::Fresh\\)\\.await\\)\\?\\.is_some\\(\\)\\)[\\s\\S]*?if !is_closed\\(store, database, kind\\.ended_by\\(\\)\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s+Err\\(",

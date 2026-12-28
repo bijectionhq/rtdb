@@ -647,7 +647,7 @@ async fn the_state_before_a_leap_is_kept_until_a_window_has_passed_the_leap() {
 /// The window ends an answer at the first collection after the head stopped reading its cut, and never before that.
 #[tokio::test]
 async fn the_history_window_ends_a_held_answer_once_the_head_refuses_its_cut() {
-    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_storage_encoding::read_token::AnswerHandle;
     use rtdb_reclaim_ledger::held_answers::HeldAnswers;
 
     let cell = Cell::new();
@@ -694,7 +694,7 @@ async fn the_history_window_ends_a_held_answer_once_the_head_refuses_its_cut() {
 /// is, so an answer of the head stays while nobody commits.
 #[tokio::test]
 async fn a_held_answer_ends_a_day_after_the_commit_that_replaced_its_cut() {
-    use rtdb_index::read_token::AnswerHandle;
+    use rtdb_storage_encoding::read_token::AnswerHandle;
     use rtdb_reclaim_ledger::held_answers::HeldAnswers;
 
     const DAY: i64 = 86_400_000_000;

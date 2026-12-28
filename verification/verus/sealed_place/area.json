@@ -10,7 +10,7 @@
   "caller_sources": [
     "rust/crates/seal/src/key_source.rs",
     "rust/crates/seal/src/frames.rs",
-    "rust/crates/unit-store/src/unit.rs",
+    "rust/crates/keys/src/unit.rs",
     "rust/crates/reclaim-ledger/src/held_answers/home.rs",
     "rust/crates/scratch/src/lib.rs",
     "rust/crates/session/src/portable.rs"

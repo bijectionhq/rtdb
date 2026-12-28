@@ -6,7 +6,7 @@
     "rust/crates/recovery-proof/src/cell.rs",
     "rust/crates/recovery-proof/src/verified.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs",
-    "rust/crates/unit-store/src/unit.rs"
+    "rust/crates/keys/src/unit.rs"
   ],
   "flags": [
     "--edition",
@@ -82,16 +82,16 @@
     "proof::cell_step::birth_certified": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::digest_blank": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::installation_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
-    "proof::unit_step::pages_fit": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::unit_step::stored_end": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::unit_step::range_within": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::unit_step::unit_range": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::unit_step::chunk_joins": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::unit_step::chunk_after": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::unit_step::layout_tiles": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::unit_step::cursor_start": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::unit_step::body_start": "rust/crates/unit-store/src/unit/unit_step.rs",
-    "proof::unit_step::seal_capacity": "rust/crates/unit-store/src/unit/unit_step.rs",
+    "proof::unit_step::pages_fit": "rust/crates/keys/src/unit/unit_step.rs",
+    "proof::unit_step::stored_end": "rust/crates/keys/src/unit/unit_step.rs",
+    "proof::unit_step::range_within": "rust/crates/keys/src/unit/unit_step.rs",
+    "proof::unit_step::unit_range": "rust/crates/keys/src/unit/unit_step.rs",
+    "proof::unit_step::chunk_joins": "rust/crates/keys/src/unit/unit_step.rs",
+    "proof::unit_step::chunk_after": "rust/crates/keys/src/unit/unit_step.rs",
+    "proof::unit_step::layout_tiles": "rust/crates/keys/src/unit/unit_step.rs",
+    "proof::unit_step::cursor_start": "rust/crates/keys/src/unit/unit_step.rs",
+    "proof::unit_step::body_start": "rust/crates/keys/src/unit/unit_step.rs",
+    "proof::unit_step::seal_capacity": "rust/crates/keys/src/unit/unit_step.rs",
     "proof::cell_step::opening": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::laws::a_cut_needs_one_opening_at_or_above_its_floor": "verification/verus/w14_c05_steps/laws.rs"
   },
@@ -1290,14 +1290,14 @@
       "defect": "Admits a unit with more pages than leaves.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "    !(pages > leaves)",
           "replace": "    pages >= leaves"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "pages_fit",
           "category": "postcondition not satisfied"
         }
@@ -1307,14 +1307,14 @@
       "defect": "Leaves the locator out of the stored length.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "{ Some(frame + locator) }",
           "replace": "{ Some(frame) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "stored_end",
           "category": "postcondition not satisfied"
         }
@@ -1324,14 +1324,14 @@
       "defect": "Refuses the range that ends with the plaintext.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "    start <= end && end <= length\n}\n\n/// A range",
           "replace": "    start <= end && end < length\n}\n\n/// A range"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "range_within",
           "category": "postcondition not satisfied"
         }
@@ -1341,14 +1341,14 @@
       "defect": "Begins a range before its locator.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "    (start + locator, end + locator)",
           "replace": "    (start, end + locator)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "unit_range",
           "category": "postcondition not satisfied"
         }
@@ -1358,14 +1358,14 @@
       "defect": "Reads past the target of a request.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "    from <= end && end - from <= target\n}",
           "replace": "    from <= end\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "chunk_joins",
           "category": "postcondition not satisfied"
         }
@@ -1375,14 +1375,14 @@
       "defect": "Goes on past the last chunk.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "    if chunk < count { Some(chunk + 1) } else { None }",
           "replace": "    if chunk < count { Some(chunk + 1) } else { Some(count) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "chunk_after",
           "category": "postcondition not satisfied"
         }
@@ -1392,14 +1392,14 @@
       "defect": "Admits a layout longer than its plaintext.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "    layout == plaintext\n",
           "replace": "    layout >= plaintext\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "layout_tiles",
           "category": "postcondition not satisfied"
         }
@@ -1409,14 +1409,14 @@
       "defect": "Reads a cursor from its beginning.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "{ position as usize } else { length }",
           "replace": "{ 0 } else { length }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "cursor_start",
           "category": "postcondition not satisfied"
         }
@@ -1426,14 +1426,14 @@
       "defect": "Opens the header as a chunk.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "{ Some(locator + header) }",
           "replace": "{ Some(locator) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "body_start",
           "category": "postcondition not satisfied"
         }
@@ -1443,14 +1443,14 @@
       "defect": "Reserves nothing for the locator.",
       "mutate": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "find": "        plaintext + locator + spare\n    } else {",
           "replace": "        plaintext + spare\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/unit-store/src/unit/unit_step.rs",
+          "file": "rust/crates/keys/src/unit/unit_step.rs",
           "function": "seal_capacity",
           "category": "postcondition not satisfied"
         }

@@ -21,7 +21,6 @@ verus = [
     "rtdb-format/verus",
     "rtdb-plan/verus",
     "rtdb-query/verus",
-    "rtdb-database/verus",
     "rtdb-schema-vocab/verus",
     "rtdb-tx/verus",
     "rtdb-tx-contract/verus",
@@ -52,7 +51,6 @@ rtdb-plan.workspace = true
 rtdb-query = { workspace = true, features = ["persisted"] }
 rtdb-eval.workspace = true
 rtdb-sql.workspace = true
-rtdb-database.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
 arrow-array.workspace = true
