@@ -1950,6 +1950,9 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_feed_rejects_a_page_from_another_head(self):
+        self.check_rejected_replacements(
+            "change-feed", "the Multi change source retains its head argument",
+            "serving_step::change_floor(floor, named)", ("serving_step::change_floor(floor, None)",))
         read = "change_page(self.change_source_with(&head, storage, floor), request, scope).await"
         self.check_rejected_replacements(
             "change-feed", "the Multi feed reads each page on its selected head",

@@ -25555,6 +25555,7 @@
         "rtdb_database::serving::observations::observations_step::stamps": "rust/crates/database/src/serving/observations/observations_step.rs",
         "rtdb_database::serving::role::ServingRole::is_stateless_analytical": "rust/crates/database/src/serving/role.rs",
         "rtdb_database::serving::serving_step::applied_router_scan_needed": "rust/crates/database/src/serving/serving_step.rs",
+        "rtdb_database::serving::serving_step::change_floor": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::floor_raise_wakes": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::judge_cut_opening": "rust/crates/database/src/serving/serving_step.rs",
         "rtdb_database::serving::serving_step::needs_answer_witness": "rust/crates/database/src/serving/serving_step.rs",
@@ -25613,6 +25614,13 @@
           "find": "    if !purged || issuer != local { None } else { dues }",
           "replace": "    if !purged { None } else { dues }",
           "defect": "Arms local collection for a purged ancestor."
+        },
+        "database_named_floor_replaces_live_floor": {
+          "function": "rtdb_database::serving::serving_step::change_floor",
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "Some(at) if at > live => at,",
+          "replace": "Some(at) if at < live => at,",
+          "defect": "Admits an earlier change cursor by taking the lesser of the two bounds."
         },
         "database_needs_answer_witness": {
           "function": "rtdb_database::serving::serving_step::needs_answer_witness",

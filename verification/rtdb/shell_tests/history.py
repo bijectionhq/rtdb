@@ -3278,10 +3278,12 @@ class HistoryShellTests(ShellCase):
 
     def test_a_restored_database_judges_a_witness_at_the_time_that_stands(self):
         for law, original, replacement in (
+            ("placed histories force judgment and wake the single-owner wait even without matching rows",
+             "serving_step::witness_activity_gate(head.meta.placed(), through, after)", "serving_step::witness_activity_gate(false, through, after)"),
             ("a witness is judged at the time its version has in the history that stands",
-             "cut: Cut { system_time, ..cut }, head", "cut, head"),
+             "AdapterWitnessHead::at_time(head, system_time)", "AdapterWitnessHead::at_time(head, cut.system_time)"),
             ("an applied ordered deadline wakes before skipping a disjoint window",
-             "due <= self.judged_time(head.registers(), position).await?", "due <= head.cut().system_time"),
+             "head.feed_time(&self.storage, position).await?.0", "head.cut().system_time.0"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
 

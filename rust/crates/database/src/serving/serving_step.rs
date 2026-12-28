@@ -184,6 +184,21 @@ pub fn witness_cause_time_source(at: u64, observed_version: u64) -> WitnessTimeS
     }
 }
 
+/// The first permitted change cursor meets both the live floor and the head's named erase floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= live,
+    match named {
+        Some(at) => out >= at && (out == live || out == at),
+        None => out == live,
+    },
+))]
+pub(crate) fn change_floor(live: u64, named: Option<u64>) -> u64 {
+    match named {
+        Some(at) if at > live => at,
+        Some(_) | None => live,
+    }
+}
+
 /// Forks and successors of a lost database can inherit erases their own log never records.
 /// Only a history that began here can serve a feed page without checking family masks.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -205,6 +220,23 @@ pub(crate) fn needs_answer_witness(record_answers: bool, strict_scan: bool) -> b
 ))]
 pub(crate) fn premise_reached(due: i64, judged: i64) -> bool {
     due <= judged
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn change_floor_respects_both_bounds() {
+    assert_eq!(change_floor(9, None), 9);
+    assert_eq!(change_floor(9, Some(8)), 9);
+    assert_eq!(change_floor(9, Some(9)), 9);
+    assert_eq!(change_floor(9, Some(u64::MAX)), u64::MAX);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn placement_requires_judgment_even_on_an_empty_window() {
+    assert_eq!(witness_activity_gate(true, 9, 9), WitnessActivityAction::RequireJudgment);
+    assert_eq!(witness_activity_gate(false, 9, 9), WitnessActivityAction::Empty);
+    assert_eq!(witness_activity_gate(false, 10, 9), WitnessActivityAction::ScanApplied);
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

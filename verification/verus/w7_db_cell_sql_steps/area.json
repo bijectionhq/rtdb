@@ -26,6 +26,7 @@
     "proof::serving_step::should_recheck_family_on_read_err": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::witness_activity_gate": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::applied_router_scan_needed": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::serving_step::change_floor": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::floor_raise_wakes": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::witness_cause_time_source": "rust/crates/database/src/serving/serving_step.rs",
     "proof::adapter_changes_step::keyed_scan_limit": "rust/crates/adapter-feeds/src/feeds/adapter_changes_step.rs",
@@ -121,6 +122,23 @@
     "proof::typed_step::place_operand": "rust/crates/adapter-api/src/typed_step.rs"
   },
   "controls": {
+    "change_cursor_ignores_named_erases": {
+      "defect": "The feed ignores a named erase floor above the live floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "find": "Some(at) if at > live => at,",
+          "replace": "Some(at) if at > live => live,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/serving_step.rs",
+          "function": "change_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fork_skips_family_mask": {
       "defect": "A fork without a loss predecessor trusts only its own erase log.",
       "mutate": [

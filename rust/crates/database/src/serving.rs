@@ -317,8 +317,8 @@ impl HostedDatabase {
     }
 
     fn change_source_with<'a>(&'a self, head: &'a CapturedHead, storage: &'a DatabaseFiles, floor: u64) -> ChangeSource<'a> {
-        let named = head.state().erases_named_from(|_| false).map_or(0, |at| at.0);
-        ChangeSource { head, storage, memory: &self.memory, floor: floor.max(named) }
+        let named = head.state().erases_named_from(|_| false).map(|at| at.0);
+        ChangeSource { head, storage, memory: &self.memory, floor: serving_step::change_floor(floor, named) }
     }
 
     /// The log stream number of this database when this node is its writer.
@@ -1001,21 +1001,22 @@ impl HostedDatabase {
 
     /// One activity window at the same judged cut, before selecting which witnesses to evaluate.
     pub async fn adapter_witness_activity(&self, observed: &AdapterWitnessHead, after: u64) -> FeedActivity {
-        use rtdb_adapter_feeds::read_capture::analytical_read_only_refusal;
-use rtdb_adapter_feeds::read_progress::router_rows_changed;
+        use rtdb_adapter_feeds::read_progress::router_rows_changed;
+        use serving_step::WitnessActivityAction;
         let mut activity = FeedActivity::default();
         let through = observed.cut().basis.position();
-        if observed.captured().state().meta.placed() {
-            activity.require_judgment();
-            return activity;
+        let head = observed.captured().state();
+        match serving_step::witness_activity_gate(head.meta.placed(), through, after) {
+            WitnessActivityAction::RequireJudgment => {
+                activity.require_judgment();
+                return activity;
+            }
+            WitnessActivityAction::Empty => return activity,
+            WitnessActivityAction::ScanApplied => {}
         }
-        if matches!(serving_step::witness_activity_gate(false, through, after), serving_step::WitnessActivityAction::Empty) {
-            return activity;
-        }
-        let head = observed.captured().state().clone();
-        activity.add_applied(&head, after, through);
-        if !activity.is_uncertain() && router_rows_changed(&head, after) {
-            self.record_router_activity(&head, after, through, &mut activity).await;
+        activity.add_applied(head, after, through);
+        if !activity.is_uncertain() && router_rows_changed(head, after) {
+            self.record_router_activity(head, after, through, &mut activity).await;
         }
         activity
     }
