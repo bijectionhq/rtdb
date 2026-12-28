@@ -2,18 +2,19 @@
 
 extern crate self as rtdb_tx;
 extern crate self as rtdb_tx_contract;
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/value/src/coord/line.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
-#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord {
     pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::Version};
 }
-#[path = "../../../rust/crates/value/src/position/key.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]
 mod key;
 pub mod position { pub use crate::key::{TransactionKey, TxId}; }
 #[path = "../../../rust/crates/value/src/instant_text/instant.rs"]

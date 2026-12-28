@@ -24,7 +24,7 @@
     "proof::basis::judged_at": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::resolves_again": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::shape": "rust/crates/session/src/txn/basis.rs",
-    "proof::join::raised": "rust/crates/value/src/algebra/join.rs",
+    "proof::join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::basis::hears": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::moves_zone": "rust/crates/session/src/txn/basis.rs",
     "proof::basis::rows": "rust/crates/session/src/txn/basis.rs",
@@ -247,14 +247,14 @@
       "defect": "A commit at an earlier position hides a commit that the client was told of.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/algebra/join.rs",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
           "find": "if reaches(held, to) { held } else { to }",
           "replace": "to"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/algebra/join.rs",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
           "function": "raised",
           "category": "postcondition not satisfied"
         }
