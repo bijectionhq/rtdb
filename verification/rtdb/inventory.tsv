@@ -2331,6 +2331,7 @@ rust/crates/domain/src/lapse.rs	w33_c05_steps	verus	keep	r-w1-core	W33-C05: Pure
 rust/crates/domain/src/lapse/clock_step.rs	w19_c02_steps	verus	keep	r-w1-core	W19-C02: Pure decisions for directory evidence, SQL metadata, pin registers, lease clocks, restore ports and erasure walks. (w19_c02_steps)	design	active
 rust/crates/domain/src/lapse/deadline.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/domain/src/lapse/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
+rust/crates/domain/src/lapse/witnessed.rs	receipt_lifetime	verus	keep	r-w1-log-link	Witnessed lower and upper bounds preserve the reopened floor and the strict holder cutoff.	design	active
 rust/crates/domain/src/liveness.rs	adapter_feed_policy	verus	keep	r-w11-adapter	Expiry checks for adapter feed reads with a liveness clock [spec/read.allium]	design	active
 rust/crates/domain/src/liveness.rs	change_images	verus	keep	r-w4-query	RTDB.Transaction.StoredHistory.live: when a row with an expiry is live, and when time alone can end it	design	active
 rust/crates/domain/src/liveness.rs	claim_step	verus	keep	r-w1-core	RTDB.Writer.SessionClaim crosses/boundary/later: a version changes a session's claim if it was written after the claim's cut or if its valid time begins or ends between the read and the commit (claim_step)	design	active

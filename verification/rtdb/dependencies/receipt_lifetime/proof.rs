@@ -84,6 +84,9 @@ mod timestamp;
 #[path = "../../../../rust/crates/domain/src/lapse/deadline.rs"]
 mod deadline;
 
+#[path = "../../../../rust/crates/domain/src/lapse/witnessed.rs"]
+mod witnessed;
+
 #[path = "../../../../rust/crates/fold-persisted/src/history/witness.rs"]
 mod witness;
 
@@ -299,8 +302,12 @@ fn one_lapse(
 ) {
     let persisted = witness::HeadWitness(lower).persisted();
     let recovered = witness::reopened(persisted);
-    let use_now = deadline::before(end, upper);
-    let lease = deadline::lapsed(end, recovered.0);
+    let floor = match recovered.0 {
+        Some(at) => Some(witnessed::WitnessedLower::from_persisted_widened(at)),
+        None => None,
+    };
+    let use_now = witnessed::before(end, witnessed::WitnessedUpper::from_widened(upper));
+    let lease = witnessed::lapsed(end, floor);
     let retry = ledger::expired(Some(end), recovered.0);
     let hold = kernel_step::retention_hold_step(Some(end.0), tombstone, destroyed, persisted);
     let raw = witnessed_time::witness_passed(persisted, end.0);

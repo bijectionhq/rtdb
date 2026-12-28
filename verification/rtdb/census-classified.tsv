@@ -10704,7 +10704,6 @@ rust/crates/domain/src/lapse.rs	from_durable_fact	shell	wraps a bound that is wi
 rust/crates/domain/src/lapse.rs	from_safe_lower	shell	wraps a bound that is widened already
 rust/crates/domain/src/lapse.rs	held_for	shell	clock_step::held_nanoseconds and the verified law of logkeeper-law decide; reads the counts
 rust/crates/domain/src/lapse.rs	holder_lease_holds	shell	clock_step::holder_terms and the verified law of logkeeper-law decide
-rust/crates/domain/src/lapse.rs	lapsed	shell	Projects an optional witnessed lower bound to the same optional timestamp. deadline::lapsed decides whether the deadline has passed.
 rust/crates/domain/src/lapse.rs	micros_up	shell	clock_step::or_most and the verified checked_micros_up decide
 rust/crates/domain/src/lapse.rs	parts	shell	reads the two parts of a duration
 rust/crates/domain/src/lapse.rs	rate_inflated	shell	the verified law of logkeeper-law decides

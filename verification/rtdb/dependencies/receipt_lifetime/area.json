@@ -320,7 +320,16 @@
     "proof::replay_equality": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::deadline::answering": "rust/crates/domain/src/lapse/deadline.rs",
     "proof::deadline::arm_less": "rust/crates/domain/src/lapse/deadline.rs",
-    "proof::deadline::before_reserve": "rust/crates/domain/src/lapse/deadline.rs"
+    "proof::deadline::before_reserve": "rust/crates/domain/src/lapse/deadline.rs",
+    "proof::witnessed::WitnessedLower::as_timestamp": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedLower::as_micros": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedLower::from_persisted_widened": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedUpper::as_timestamp": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedUpper::from_decided": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::WitnessedUpper::from_widened": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::before": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::before_reserve": "rust/crates/domain/src/lapse/witnessed.rs",
+    "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
     "foreign_opening_reserves_a_slot": {
@@ -3327,6 +3336,176 @@
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "arm_less",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decided_bound_loses_its_time": {
+      "defect": "The decision time used as an upper bound is reset to the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "pub const fn from_decided(decided: Timestamp) -> Self {\n        Self(decided)",
+          "replace": "pub const fn from_decided(decided: Timestamp) -> Self {\n        Self(Timestamp(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "from_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_spends_the_delivery_reserve": {
+      "defect": "The public holder check spends the entire reserved delivery interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "deadline::before_reserve(ceiling, recorded, reserve, witnessed_upper.0)",
+          "replace": "deadline::before_reserve(ceiling, recorded, 0, witnessed_upper.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "before_reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_persisted_widened_bound_loses_its_time": {
+      "defect": "Reopening a persisted floor resets it to the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "pub const fn from_persisted_widened(widened: Timestamp) -> Self {\n        Self(widened)",
+          "replace": "pub const fn from_persisted_widened(widened: Timestamp) -> Self {\n        Self(Timestamp(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "from_persisted_widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_widened_bound_loses_its_time": {
+      "defect": "The fresh round loses its upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "pub const fn from_widened(widened: Timestamp) -> Self {\n        Self(widened)",
+          "replace": "pub const fn from_widened(widened: Timestamp) -> Self {\n        Self(Timestamp(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "from_widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lower_microseconds_lose_the_floor": {
+      "defect": "Reading the floor in microseconds always returns zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "pub const fn as_micros(self) -> i64 {\n        self.0.0",
+          "replace": "pub const fn as_micros(self) -> i64 {\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "as_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_holder_uses_the_deadline_as_its_witness": {
+      "defect": "A holder refuses every fresh upper bound by comparing the deadline to itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "deadline::before(deadline, witnessed_upper.0)",
+          "replace": "deadline::before(deadline, deadline)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "witnessed_upper_as_timestamp_answers_zero": {
+      "defect": "The upper bound projects to the epoch regardless of the witnessed round.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ceiling()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        self.0",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ceiling()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        Timestamp(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "as_timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silence_ends_a_claim": {
+      "defect": "A missing floor releases a live claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "        None => None,\n    };\n    deadline::lapsed(deadline, floor)",
+          "replace": "        None => Some(deadline),\n    };\n    deadline::lapsed(deadline, floor)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "witnessed_lower_as_timestamp_answers_zero": {
+      "defect": "The lower bound projects to the epoch regardless of the persisted floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        self.0\n    }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.at()))]\n    pub const fn as_timestamp(self) -> Timestamp {\n        Timestamp(0)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/witnessed.rs",
+          "function": "as_timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_uses_an_unrepresentable_cutoff": {
+      "defect": "A holder may act when the reserved cutoff cannot be armed.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "Some(by) => before(by, witnessed_upper),\n        None => false,",
+          "replace": "Some(by) => before(by, witnessed_upper),\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "function": "before_reserve",
           "category": "postcondition not satisfied"
         }
       ]
