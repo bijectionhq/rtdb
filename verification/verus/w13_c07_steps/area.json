@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::temporal_text_step::DurationLiteral::from_parts": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::DurationLiteral::parts": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+    "proof::temporal_text_step::DurationLiteral::nanoseconds": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
     "proof::join_filters_step::summarized_fields": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
     "proof::join_filters_step::page_eligible": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
     "proof::join_filters_step::page_probe": "rust/crates/query-operators/src/join_filters/join_filters_step.rs",
@@ -119,6 +122,74 @@
     "proof::join_filters_step::probe_seed_step": "rust/crates/query-operators/src/join_filters/join_filters_step.rs"
   },
   "controls": {
+    "duration_wraps_positive_overflow": {
+      "defect": "Narrow a negated minimum second without checking the signed upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "find": "seconds > i64::MAX as i128 || !normalized_fraction(nanosecond)",
+          "replace": "!normalized_fraction(nanosecond)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "function": "from_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duration_loses_fraction": {
+      "defect": "Drop the normalized nanosecond fraction when reading a duration.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "find": "Some(Self { seconds: seconds as i64, nanosecond })",
+          "replace": "Some(Self { seconds: seconds as i64, nanosecond: 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "function": "from_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duration_wire_loses_seconds": {
+      "defect": "Serialize only the fractional part of a duration.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "find": "fn parts(self) -> (i64, u32) { (self.seconds, self.nanosecond) }",
+          "replace": "fn parts(self) -> (i64, u32) { (0, self.nanosecond) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duration_truncates_to_seconds": {
+      "defect": "Read total nanoseconds at whole-second precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "find": "super::interval_step::total_nanos(self.seconds, self.nanosecond)",
+          "replace": "super::interval_step::total_nanos(self.seconds, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "function": "nanoseconds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "join_summarized_fields": {
       "defect": "An unsummarized page is treated as evidence that no keys exist.",
       "mutate": [{"file":"rust/crates/query-operators/src/join_filters/join_filters_step.rs","find":"if missing { None } else { Some(schema) }","replace":"if !missing { None } else { Some(schema) }"}],

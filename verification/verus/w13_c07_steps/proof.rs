@@ -10,6 +10,8 @@ mod analysis_step;
 mod catalog_relation_step;
 #[path = "../../../rust/crates/storage-encoding/src/logical/logical_step.rs"]
 mod logical_step;
+#[path = "../../../rust/crates/storage-encoding/src/temporal_text/interval_step.rs"]
+mod interval_step;
 #[path = "../../../rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs"]
 mod temporal_text_step;
 

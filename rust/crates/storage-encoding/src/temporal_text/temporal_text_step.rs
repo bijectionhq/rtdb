@@ -65,6 +65,47 @@ pub(crate) fn normalized_fraction(nanos: u32) -> bool {
     nanos < 1_000_000_000
 }
 
+/// A parsed ISO 8601 duration in signed seconds with a normalized nanosecond fraction.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "(i64, u32)", into = "(i64, u32)"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+pub struct DurationLiteral {
+    seconds: i64,
+    nanosecond: u32,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl DurationLiteral {
+    pub closed spec fn components(self) -> (i64, u32) { (self.seconds, self.nanosecond) }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl DurationLiteral {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> (i64::MIN <= seconds <= i64::MAX && nanosecond < 1_000_000_000),
+        out matches Some(value) ==> value.components() == (seconds as i64, nanosecond),
+    ))]
+    pub(super) fn from_parts(seconds: i128, nanosecond: u32) -> Option<Self> {
+        if seconds < i64::MIN as i128 || seconds > i64::MAX as i128 || !normalized_fraction(nanosecond) {
+            return None;
+        }
+        Some(Self { seconds: seconds as i64, nanosecond })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.components()))]
+    pub(super) fn parts(self) -> (i64, u32) { (self.seconds, self.nanosecond) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.components().0 * 1_000_000_000 + self.components().1,
+    ))]
+    pub fn nanoseconds(self) -> i128 {
+        super::interval_step::total_nanos(self.seconds, self.nanosecond)
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires start <= bytes.len(),
     ensures start <= out <= bytes.len(),

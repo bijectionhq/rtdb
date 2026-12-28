@@ -6,7 +6,7 @@ pub mod iso_interval;
 use iso_interval::interval_step;
 
 use std::fmt;
-use serde::{Deserialize, Serialize};
+pub use temporal_text_step::DurationLiteral;
 use {crate::{
     calendar::{CivilDate, CivilDateTime},
     logical::TimeUnit,
@@ -211,33 +211,18 @@ pub fn timestamp_range(lower: i64, upper: i64) -> Result<String> {
     Ok(format!("[{} {}]", endpoint(lower)?, endpoint(upper)?))
 }
 
-/// A parsed ISO 8601 duration in signed seconds with a normalized nanosecond fraction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "(i64, u32)", into = "(i64, u32)")]
-pub struct DurationLiteral {
-    seconds: i64,
-    nanosecond: u32,
-}
-
 impl DurationLiteral {
     /// Maximum bytes of ISO text for a duration in the signed-second range.
     pub const MAX_TEXT_LEN: usize = "PT-2562047788015215H-59M-59.999999999S".len();
 
     pub fn parse(text: &str) -> std::result::Result<Self, &'static str> {
-        let nanos = parse_iso_duration_nanos(text)?;
-        Ok(Self {
-            seconds: nanos.div_euclid(NANOS_PER_SECOND) as i64,
-            nanosecond: nanos.rem_euclid(NANOS_PER_SECOND) as u32,
-        })
-    }
-
-    pub fn nanoseconds(self) -> i128 {
-        interval_step::total_nanos(self.seconds, self.nanosecond)
+        let (seconds, fraction) = read_duration(text)?;
+        Self::from_parts(seconds, fraction).ok_or("Text cannot be parsed to a Duration: overflow")
     }
 
     /// Microseconds, or nanoseconds where the text names a part of a microsecond. A whole second decides nothing here.
     pub fn unit(self) -> TimeUnit {
-        crate::exact_ticks::exact_ticks(self.nanosecond.into()).map_or(TimeUnit::Microsecond, |(_, unit)| unit)
+        crate::exact_ticks::exact_ticks(self.parts().1.into()).map_or(TimeUnit::Microsecond, |(_, unit)| unit)
     }
 
     /// The exact ticks of [`Self::unit`], or an overflow where 64 bits do not hold them.
@@ -259,16 +244,13 @@ impl TryFrom<(i64, u32)> for DurationLiteral {
     type Error = &'static str;
 
     fn try_from((seconds, nanosecond): (i64, u32)) -> std::result::Result<Self, Self::Error> {
-        if !temporal_text_step::normalized_fraction(nanosecond) {
-            return Err("Invalid duration nanosecond fraction");
-        }
-        Ok(Self { seconds, nanosecond })
+        Self::from_parts(seconds.into(), nanosecond).ok_or("Invalid duration nanosecond fraction")
     }
 }
 
 impl From<DurationLiteral> for (i64, u32) {
     fn from(duration: DurationLiteral) -> Self {
-        (duration.seconds, duration.nanosecond)
+        duration.parts()
     }
 }
 
@@ -281,6 +263,10 @@ impl fmt::Display for DurationLiteral {
 /// Parses `[+-]?P([+-]?[0-9]+D)?(T([+-]?[0-9]+H)?([+-]?[0-9]+M)?([+-]?[0-9]+([.,][0-9]{0,9})?S)?)?`
 /// case-insensitively with overflow checking.
 pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'static str> {
+    DurationLiteral::parse(text).map(DurationLiteral::nanoseconds)
+}
+
+fn read_duration(text: &str) -> std::result::Result<(i128, u32), &'static str> {
     const INVALID: &str = "Text cannot be parsed to a Duration";
     const OVERFLOW: &str = "Text cannot be parsed to a Duration: overflow";
 
@@ -425,14 +411,12 @@ pub fn parse_iso_duration_nanos(text: &str) -> std::result::Result<i128, &'stati
     finish_duration(whole_seconds, fraction_str, seconds, negate_all)
 }
 
-fn finish_duration(whole_seconds: i64, fraction_str: Option<&str>, seconds: Option<&str>, negate_all: bool) -> std::result::Result<i128, &'static str> {
-    const OVERFLOW: &str = "Text cannot be parsed to a Duration: overflow";
+fn finish_duration(whole_seconds: i64, fraction_str: Option<&str>, seconds: Option<&str>, negate_all: bool) -> std::result::Result<(i128, u32), &'static str> {
     let negative = seconds.is_some_and(|s| s.starts_with('-'));
     let fraction = iso_interval::parse_fraction(fraction_str.unwrap_or_default(), negative)
         .map_err(|_| "Text cannot be parsed to a Duration: fraction")?;
-    let (seconds, fraction) = interval_step::normalized_duration(whole_seconds, fraction, negate_all)
-        .ok_or(OVERFLOW)?;
-    Ok(interval_step::total_nanos(i64::try_from(seconds).map_err(|_| OVERFLOW)?, fraction))
+    interval_step::normalized_duration(whole_seconds, fraction, negate_all)
+        .ok_or("Text cannot be parsed to a Duration: overflow")
 }
 
 #[allow(clippy::expect_used, reason = "A `String` takes every write, and `write_iso_duration` fails for nothing else.")]
@@ -827,7 +811,10 @@ mod tests {
             ("PT-0.000000001S", (-1, 999_999_999)),
             ("-PT9223372036854775807.999999999S", (i64::MIN, 1)),
         ] {
-            assert_eq!(<(i64, u32)>::from(DurationLiteral::parse(text).unwrap()), expected, "{text}");
+            let literal = DurationLiteral::parse(text).unwrap();
+            assert_eq!(<(i64, u32)>::from(literal), expected, "{text}");
+            assert_eq!(DurationLiteral::try_from(expected).unwrap(), literal);
+            assert_eq!(parse_iso_duration_nanos(text).unwrap(), i128::from(expected.0) * NANOS_PER_SECOND + i128::from(expected.1));
             assert_eq!(iso_interval::duration(text).unwrap(), expected, "{text}");
         }
         for text in [

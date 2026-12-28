@@ -100049,6 +100049,9 @@
         }
       },
       "required": {
+        "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::from_parts": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+        "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::parts": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+        "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::nanoseconds": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
         "rtdb_storage_encoding::calendar::physical::CalendarDate::new": "rust/crates/storage-encoding/src/calendar/physical.rs",
         "rtdb_storage_encoding::calendar::physical::CalendarDate::date": "rust/crates/storage-encoding/src/calendar/physical.rs",
         "rtdb_storage_encoding::calendar::physical::CalendarDate::unit": "rust/crates/storage-encoding/src/calendar/physical.rs",
@@ -101461,6 +101464,34 @@
         "rtdb_storage_encoding::zone::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs"
       },
       "controls": {
+        "duration_wraps_positive_overflow": {
+          "function": "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::from_parts",
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "find": "seconds > i64::MAX as i128 || !normalized_fraction(nanosecond)",
+          "replace": "!normalized_fraction(nanosecond)",
+          "defect": "Narrow a negated minimum second without checking the signed upper bound."
+        },
+        "duration_loses_fraction": {
+          "function": "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::from_parts",
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "find": "Some(Self { seconds: seconds as i64, nanosecond })",
+          "replace": "Some(Self { seconds: seconds as i64, nanosecond: 0 })",
+          "defect": "Drop the normalized nanosecond fraction when reading a duration."
+        },
+        "duration_wire_loses_seconds": {
+          "function": "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::parts",
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "find": "fn parts(self) -> (i64, u32) { (self.seconds, self.nanosecond) }",
+          "replace": "fn parts(self) -> (i64, u32) { (0, self.nanosecond) }",
+          "defect": "Serialize only the fractional part of a duration."
+        },
+        "duration_truncates_to_seconds": {
+          "function": "rtdb_storage_encoding::temporal_text::temporal_text_step::DurationLiteral::nanoseconds",
+          "file": "rust/crates/storage-encoding/src/temporal_text/temporal_text_step.rs",
+          "find": "super::interval_step::total_nanos(self.seconds, self.nanosecond)",
+          "replace": "super::interval_step::total_nanos(self.seconds, 0)",
+          "defect": "Read total nanoseconds at whole-second precision."
+        },
         "calendar_forces_days": {
           "function": "rtdb_storage_encoding::calendar::physical::CalendarDate::new",
           "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
