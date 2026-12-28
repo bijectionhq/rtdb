@@ -3412,7 +3412,7 @@ rust/crates/blob/src/key.rs	new	shell	Converts Wording to a string, passes it to
 rust/crates/blob/src/key.rs	object_prefix	shell	Validates the configured prefix and executes the join, base, root or bare plan from prefix_step.
 rust/crates/blob/src/key.rs	parse	shell	trims separators and validates the remaining root name
 rust/crates/blob/src/key.rs	provider_directory_prefix	shell	materializes the directory plan and translates an oversized listing
-rust/crates/blob/src/key.rs	qualify	shell	joins the key to the prefix, if there is one
+rust/crates/blob/src/key.rs	qualify	shell	Materializes the single key or joined path selected by key_step::qualify.
 rust/crates/blob/src/key.rs	root	shell	constructs the unprefixed storage root
 rust/crates/blob/src/key.rs	serialize	shell	passes the text to serde
 rust/crates/blob/src/key.rs	space_key	shell	allocates the located key and maps the size refusal
@@ -3440,7 +3440,7 @@ rust/crates/blob/src/memory.rs	new	shell	in-memory simulated BlobStore: one look
 rust/crates/blob/src/memory.rs	next	shell	Stores the successor returned by next_version or reports exhaustion without updating the counter.
 rust/crates/blob/src/memory.rs	observe_head	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	observe_read	shell	Slices the held version only when readable accepts the range and returns that version with its bytes.
-rust/crates/blob/src/memory.rs	open_decorated	shell	opens the provider over the leaf that the caller decorated; open callees: from_probed (blob/src/spaces.rs)
+rust/crates/blob/src/memory.rs	open_decorated	shell	Wraps both blob ports with the caller’s decorator and returns the original retirement handle.
 rust/crates/blob/src/memory.rs	open_with_retirement	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	owned	shell	looks up the key and gives its metadata only while the asking creator owns it
 rust/crates/blob/src/memory.rs	place_hold	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
@@ -3468,7 +3468,7 @@ rust/crates/blob/src/object.rs	listed_child	shell	parses a provider name and che
 rust/crates/blob/src/object.rs	listed_directory	shell	validates and deduplicates a child prefix
 rust/crates/blob/src/object.rs	listed_entry	shell	translates the entry_kind result to a provider observation
 rust/crates/blob/src/object.rs	mint	shell	initializes a tagged upload token or a fresh operation identity
-rust/crates/blob/src/object.rs	new	shell	initializes a continuation token or checksum state
+rust/crates/blob/src/object.rs	new	shell	Wraps the supplied token text in a list continuation.
 rust/crates/blob/src/object.rs	open	shell	Compares the request only for a matching handle and maps a fork_reply refusal to CorruptUnit.
 rust/crates/blob/src/object.rs	parse_hex	shell	delegates strict operation identity parsing
 rust/crates/blob/src/object.rs	provider_page	shell	extracts a provider continuation and limits page size
@@ -3476,7 +3476,7 @@ rust/crates/blob/src/object.rs	reply	shell	Attaches the cloned fork token and th
 rust/crates/blob/src/object.rs	sha256	shell	one digest call
 rust/crates/blob/src/object.rs	verify_namespace	shell	checks the stored namespace and reports a foreign token
 rust/crates/blob/src/object.rs	wrong_size	shell	constructs the immutable length error
-rust/crates/blob/src/object/reading.rs	begin	shell	takes the next draw
+rust/crates/blob/src/object/reading.rs	begin	shell	Draws the initial read position and starts a fresh ListingWalk with open progress.
 rust/crates/blob/src/object/reading.rs	draw	shell	takes the next number of the process-wide order from its atomic counter
 rust/crates/blob/src/object/reading.rs	finish	shell	refuses a listing that verified `is_whole` refuses, and dates the rest
 rust/crates/blob/src/object/reading.rs	map	shell	gives the value to the caller's function and keeps the span
@@ -3489,7 +3489,7 @@ rust/crates/blob/src/probe.rs	allocate_fork	shell	asks the probe and passes the 
 rust/crates/blob/src/probe.rs	awaits_create	shell	Reports whether the before slot still contains an interposed future while holding its mutex.
 rust/crates/blob/src/probe.rs	before_next_create	shell	Pins the supplied future and stores it with its key fragment under the before mutex. The matching create takes it before polling it.
 rust/crates/blob/src/probe.rs	cancel_fork	shell	passes the call to the inner store
-rust/crates/blob/src/probe.rs	certifies_tagged_absence	shell	passes the call to the inner store; open callees: certifies_tagged_absence (blob/src/store.rs)
+rust/crates/blob/src/probe.rs	certifies_tagged_absence	shell	Forwards the inner store’s tagged absence capability without injecting a probe fault.
 rust/crates/blob/src/probe.rs	complete	shell	asks the probe and passes the call to the inner store
 rust/crates/blob/src/probe.rs	completed	shell	passes the call to the inner store
 rust/crates/blob/src/probe.rs	completed_fork	shell	passes the call to the inner store
@@ -3524,7 +3524,7 @@ rust/crates/blob/src/probe.rs	stage	shell	asks the probe and passes the call to 
 rust/crates/blob/src/probe.rs	stop_writes_after	shell	Installs the supplied count under the left mutex. write_step decides whether each write passes.
 rust/crates/blob/src/probe.rs	transfer_fork	shell	asks the probe and passes the call to the inner store
 rust/crates/blob/src/probe.rs	write	shell	probe_step::write_step decides
-rust/crates/blob/src/profile.rs	fmt	shell	writes the name of the arm and what was observed
+rust/crates/blob/src/profile.rs	fmt	shell	Redacts version cursors and formats capability reports using the labels supplied by profile_step.
 rust/crates/blob/src/profile.rs	format_report	shell	write an observed value or a redacted port using the profile labels
 rust/crates/blob/src/profile.rs	read	shell	one read of the file
 rust/crates/blob/src/profile.rs	seek	shell	one seek of the file
@@ -3603,24 +3603,24 @@ rust/crates/blob/src/read_reservation.rs	read_context	shell	hands the charges of
 rust/crates/blob/src/read_reservation.rs	reserve_read	shell	makes the reservations of a read; read_reservation_step::scratch_request decides
 rust/crates/blob/src/read_reservation.rs	slice	shell	slices the bytes and keeps the charge of all of them
 rust/crates/blob/src/spaces.rs	abort	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
-rust/crates/blob/src/spaces.rs	allocate_fork	shell	allocates at the qualified key; check_fork_token decides whether the token is for it; open callees: check_fork_token (this file)
-rust/crates/blob/src/spaces.rs	cancel_fork	shell	cancels after check_fork_token, which decides whether the token is for the key; open callees: check_fork_token (this file), open (blob/src/object.rs)
-rust/crates/blob/src/spaces.rs	certifies_tagged_absence	shell	passes the call to the store; open callees: certifies_tagged_absence (blob/src/store.rs)
-rust/crates/blob/src/spaces.rs	check_fork_token	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
-rust/crates/blob/src/spaces.rs	check_upload_token	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
-rust/crates/blob/src/spaces.rs	complete_staged	shell	checks the token through check_upload_token and passes it to publish_staged; open callees: check_upload_token (this file), publish_staged (blob/src/publish.rs)
+rust/crates/blob/src/spaces.rs	allocate_fork	shell	Qualifies the key and asks the store for a handle, then applies check_fork_token to the reply.
+rust/crates/blob/src/spaces.rs	cancel_fork	shell	Checks the handle before cancellation and opens the store reply against that handle and the unit request.
+rust/crates/blob/src/spaces.rs	certifies_tagged_absence	shell	Returns the tagged absence capability of the mounted register store.
+rust/crates/blob/src/spaces.rs	check_fork_token	shell	Checks the provider namespace and passes the ID and qualified key comparisons to fork_token_matches.
+rust/crates/blob/src/spaces.rs	check_upload_token	shell	Checks the namespace and passes the result of stripping the mount prefix to upload_token_in_mount.
+rust/crates/blob/src/spaces.rs	complete_staged	shell	Passes the expected digest and size through the mount to publish_staged after check_upload_token.
 rust/crates/blob/src/spaces.rs	completed	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	completed_fork	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	covers_leases	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	covers_registers	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	create	shell	one conditional create of the qualified key
 rust/crates/blob/src/spaces.rs	delete_tagged	shell	one conditional delete of the qualified key
-rust/crates/blob/src/spaces.rs	erase	shell	one erase of the key in its space; open callees: space_key (blob/src/key.rs), erase (blob/src/memory.rs)
+rust/crates/blob/src/spaces.rs	erase	shell	Builds the physical family key through space_key and submits one erase to the retirement port.
 rust/crates/blob/src/spaces.rs	faulty	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	fenced_evidence	shell	Reads the fenced key and delegates size, digest and tag checks to by_head, holds and stable_read.
 rust/crates/blob/src/spaces.rs	fill	shell	one conditional replace of the qualified key
 rust/crates/blob/src/spaces.rs	from_probed	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
-rust/crates/blob/src/spaces.rs	get_if_changed	shell	one conditional read of the qualified key; open callees: get_if_changed (blob/src/store.rs)
+rust/crates/blob/src/spaces.rs	get_if_changed	shell	Passes the qualified key, known tag and read context to the mounted conditional read.
 rust/crates/blob/src/spaces.rs	get_tagged	shell	one tagged read of the qualified key
 rust/crates/blob/src/spaces.rs	head	shell	reads the metadata of the qualified key and names it by the caller's key
 rust/crates/blob/src/spaces.rs	into_publication	shell	Passes both identity comparisons, both digests and both lengths to matches_transfer before returning the receipt.
@@ -3638,7 +3638,7 @@ rust/crates/blob/src/spaces.rs	physical_prefix	shell	thin mounted blob-space wra
 rust/crates/blob/src/spaces.rs	publish	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	qualify	shell	passes the key to ObjectKey::join
 rust/crates/blob/src/spaces.rs	read	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
-rust/crates/blob/src/spaces.rs	replace	shell	one conditional replace of the qualified key; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
+rust/crates/blob/src/spaces.rs	replace	shell	Qualifies the register key and forwards the supplied tag and bytes to one conditional replacement.
 rust/crates/blob/src/spaces.rs	reserve	shell	one conditional create of the marker
 rust/crates/blob/src/spaces.rs	resume	shell	thin mounted blob-space wrapper delegating pure key, token, prefix, marker, and coverage decisions to spaces_step/read_back/key
 rust/crates/blob/src/spaces.rs	settle_attached	shell	Races cancellation with the ownership lookup, follows committed_first and recheck_after_cancel, then performs only the read-back authorized by attachment.
