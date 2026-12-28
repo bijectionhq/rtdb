@@ -159,19 +159,6 @@ pub use split_history::{IdleRefusal, SplitHistory, split_history};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod commitment;
 
-impl HeaderCommitment {
-    pub fn idle_tail(tail: BTreeMap<SegmentId, SegmentHeader>) -> Option<Self> {
-        Self::idle(logkeeper_law::ClockBounds::EXACT, tail)
-    }
-
-    pub fn idle(
-        floor: logkeeper_law::ClockBounds,
-        tail: BTreeMap<SegmentId, SegmentHeader>,
-    ) -> Option<Self> {
-        wire::idle_commitment(floor, tail)
-    }
-}
-
 mod control;
 pub use control::{ControlCommitment, ControlKind, mark_fold_digest, xact_control_digest};
 

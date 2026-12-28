@@ -125,17 +125,30 @@ fn is_founded(birth: &Birth) -> bool {
     }
 }
 
-/// The evidence of an idle Beacon. The exact floor over no earlier segment needs none.
-#[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
-    (out is None) == (floor == ClockBounds::EXACT && tail@.is_empty()),
-    out matches Some(commitment) ==>
-        (commitment matches Commitment::IdleTail(evidence) && evidence.floor == floor && evidence.tail == tail),
-))]
-pub(super) fn idle_commitment(floor: ClockBounds, tail: BTreeMap<SegmentId, SegmentHeader>) -> Option<HeaderCommitment> {
-    if floor == ClockBounds::EXACT && tail.is_empty() {
-        return None;
+#[cfg_attr(all(verus_keep_ghost, header_image_model), verus_verify)]
+impl Commitment<IdleEvidence> {
+    /// An exact clock still needs the headers of any earlier segments.
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
+        (out is None) == tail@.is_empty(),
+        out matches Some(commitment) ==>
+            (commitment matches Commitment::IdleTail(evidence) && evidence.floor == ClockBounds::EXACT && evidence.tail == tail),
+    ))]
+    pub fn idle_tail(tail: BTreeMap<SegmentId, SegmentHeader>) -> Option<Self> {
+        Self::idle(ClockBounds::EXACT, tail)
     }
-    Some(Commitment::IdleTail(IdleEvidence { floor, tail }))
+
+    /// The exact floor over no earlier segment is the only case that needs no evidence.
+    #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_spec(out => ensures
+        (out is None) == (floor == ClockBounds::EXACT && tail@.is_empty()),
+        out matches Some(commitment) ==>
+            (commitment matches Commitment::IdleTail(evidence) && evidence.floor == floor && evidence.tail == tail),
+    ))]
+    pub fn idle(floor: ClockBounds, tail: BTreeMap<SegmentId, SegmentHeader>) -> Option<Self> {
+        if floor == ClockBounds::EXACT && tail.is_empty() {
+            return None;
+        }
+        Some(Self::IdleTail(IdleEvidence { floor, tail }))
+    }
 }
 
 #[cfg_attr(all(verus_keep_ghost, header_image_model), verus_verify)]
@@ -208,7 +221,7 @@ impl ContinuingHeader {
                 return match idle::decode(bytes, segment) {
                     Ok((floor, idle_rounds, tail)) => Ok(Self {
                         segment, idle_rounds, time: ContinuingTime::Idle(Timestamp(bound)), coordinates,
-                        digest: sheet.digest, commitment: idle_commitment(floor, tail),
+                        digest: sheet.digest, commitment: HeaderCommitment::idle(floor, tail),
                     }),
                     Err(refusal) => Err(refusal),
                 };

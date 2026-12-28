@@ -44,7 +44,8 @@
     "proof::layout::Sheet::write": "rust/crates/frame-evidence/src/frame_header/layout.rs",
     "proof::header::FrameHeader::extension": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::wire::is_founded": "rust/crates/frame-evidence/src/frame_header/wire.rs",
-    "proof::wire::idle_commitment": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+    "proof::commitment::Commitment::idle_tail": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+    "proof::commitment::Commitment::idle": "rust/crates/frame-evidence/src/frame_header/wire.rs",
     "proof::header::ContinuingHeader::encode": "rust/crates/frame-evidence/src/frame_header/wire.rs",
     "proof::header::ContinuingHeader::of": "rust/crates/frame-evidence/src/frame_header/wire.rs",
     "proof::header::FrameHeader::encode": "rust/crates/frame-evidence/src/frame_header/wire.rs",
@@ -573,6 +574,40 @@
         }
       ]
     },
+    "exact_clock_discards_predecessors": {
+      "defect": "An exact clock omits the membership headers for earlier rounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+          "find": "Self::idle(ClockBounds::EXACT, tail)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+          "function": "idle_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "idle_floor_lost_without_predecessors": {
+      "defect": "An idle Beacon omits its widened floor whenever the tail is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+          "find": "if floor == ClockBounds::EXACT && tail.is_empty() {",
+          "replace": "if tail.is_empty() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/wire.rs",
+          "function": "idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_folded_segment_is_dropped": {
       "defect": "An idle Beacon loses the headers of the segments whose rounds it folds.",
       "mutate": [
@@ -585,7 +620,7 @@
       "expect": [
         {
           "file": "rust/crates/frame-evidence/src/frame_header/wire.rs",
-          "function": "idle_commitment",
+          "function": "idle",
           "category": "postcondition not satisfied"
         }
       ]
