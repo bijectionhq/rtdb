@@ -75390,6 +75390,419 @@
           "find": "if range.last > open.last { open =",
           "replace": "if range.last < open.last { open =",
           "defect": "Cuts the open range back to a shorter one and drops the leaves of a longer one."
+        },
+        "a_closed_unit_alone_leaves_the_model": {
+          "function": "rtdb_index::activation_step::takes_model",
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "    trained_by_closed_unit || (table_lost_a_row && (!same",
+          "replace": "    trained_by_closed_unit && (table_lost_a_row && (!same",
+          "defect": "Keeps a model that a closed unit trained unless the table also lost a row."
+        },
+        "the_first_router_that_serves_is_refused": {
+          "function": "rtdb_index::activation_step::takes_over",
+          "file": "rust/crates/index/src/activation_step.rs",
+          "find": "        (None, _) => true,",
+          "replace": "        (None, _) => false,",
+          "defect": "Refuses a router that serves where none was held."
+        },
+        "a_vector_without_a_route_has_a_cell": {
+          "function": "rtdb_index::answer_rules::posting",
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "find": "if components == dimensions && routable =>",
+          "replace": "if components == dimensions || routable =>",
+          "defect": "Gives a cell to a vector that cannot be routed or has another length."
+        },
+        "a_part_on_the_right_leaves_the_slices_whole": {
+          "function": "rtdb_index::derive::ended::Ended::whole",
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "find": "&& self.left.is_none() && self.right.is_none()",
+          "replace": "&& self.left.is_none()",
+          "defect": "Calls the slices ended whole where a part after the edit is left."
+        },
+        "a_put_retracts_its_slice": {
+          "function": "rtdb_index::derive::entry_changes::put",
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "let out = Change { asserts: true, slice: match holding",
+          "replace": "let out = Change { asserts: false, slice: match holding",
+          "defect": "Retracts the slice that a put shows."
+        },
+        "a_removal_leaves_the_view_as_it_was": {
+          "function": "rtdb_index::derive::moves::apply",
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "    if edit.lo >= edit.hi {\n        if edit.puts",
+          "replace": "    if edit.lo >= edit.hi || !edit.puts {\n        if edit.puts",
+          "defect": "Passes over an edit that only removes, so the view still finds what it covers."
+        },
+        "a_single_edit_moves_nothing": {
+          "function": "rtdb_index::derive::moves::moved",
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "    let mut out: Vec<Moved> = Vec::new();\n    let mut i: usize = 0;\n",
+          "replace": "    let mut out: Vec<Moved> = Vec::new();\n    if edits.len() == 1 { return out; }\n    let mut i: usize = 0;\n",
+          "defect": "Tells no move where there is one edit."
+        },
+        "two_versions_are_always_layered": {
+          "function": "rtdb_index::derive::row_changes::is_layered",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "    let mut gone = false;\n    let mut index = history.len();\n",
+          "replace": "    if history.len() == 2 { return true; }\n    let mut gone = false;\n    let mut index = history.len();\n",
+          "defect": "Takes a history of two versions as layered without a look at what is left of them."
+        },
+        "a_basis_of_one_version_lost_nothing": {
+          "function": "rtdb_index::derive::row_changes::lost_one",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "fn lost_one(history: &[Past], basis: usize) -> bool {\n",
+          "replace": "fn lost_one(history: &[Past], basis: usize) -> bool {\n    if basis == 1 { return false; }\n",
+          "defect": "Reports nothing lost where the only version of the basis may be masked."
+        },
+        "the_first_version_has_no_place": {
+          "function": "rtdb_index::derive::row_changes::place",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "span: (i64, i64), owner: usize) {\n",
+          "replace": "span: (i64, i64), owner: usize) {\n    if owner == 0 { return; }\n",
+          "defect": "Leaves out the slice of the first version."
+        },
+        "a_row_that_changed_has_no_image": {
+          "function": "rtdb_index::derive::row_changes::row_changes",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "    Some(images)\n}",
+          "replace": "    Some(Vec::new())\n}",
+          "defect": "Drops every image that was collected and still reports an answer."
+        },
+        "an_empty_mask_is_told_as_a_whole_one": {
+          "function": "rtdb_index::derive::row_changes::told",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "=> matches!(now, Left::Empty),",
+          "replace": "=> matches!(now, Left::Whole),",
+          "defect": "Expects a whole version where one of the two masks left it empty."
+        },
+        "an_erased_row_is_never_settled": {
+          "function": "rtdb_index::derive::timeline::Timeline::settled",
+          "file": "rust/crates/index/src/derive/timeline.rs",
+          "find": "        self.erased || covers\n",
+          "replace": "        !self.erased && covers\n",
+          "defect": "Reports an erased row as open."
+        },
+        "a_single_field_is_never_covered": {
+          "function": "rtdb_index::kept_total::coverage::ErasedColumns::covers_any",
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "fn covers_any(self, fields: &[String]) -> bool {\n",
+          "replace": "fn covers_any(self, fields: &[String]) -> bool {\n        if fields.len() == 1 { return false; }\n",
+          "defect": "Reports no erased field where the list holds one."
+        },
+        "a_declaration_needs_both_policies": {
+          "function": "rtdb_index::kept_total::coverage::ErasedColumns::covers_declaration",
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "(keep || fold) && (self",
+          "replace": "(keep && fold) && (self",
+          "defect": "Misses an erased column of a declaration that either keeps or folds."
+        },
+        "a_single_sum_is_never_covered": {
+          "function": "rtdb_index::kept_total::coverage::ErasedColumns::covers_projection",
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "find": "filters: &[String], sums: &[SumColumn],\n    ) -> bool {\n",
+          "replace": "filters: &[String], sums: &[SumColumn],\n    ) -> bool {\n        if sums.len() == 1 { return false; }\n",
+          "defect": "Misses an erased column that is the only sum of the projection."
+        },
+        "a_key_too_short_holds_a_version": {
+          "function": "rtdb_index::moved_entry::holds_version",
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "find": "if key.len() < VERSION + SLICE { return false; }",
+          "replace": "if key.len() < VERSION + SLICE { return true; }",
+          "defect": "Finds the version in a key that has no room for one."
+        },
+        "a_key_of_another_version_counts_as_replaced": {
+          "function": "rtdb_index::moved_entry::replace_version",
+          "file": "rust/crates/index/src/moved_entry.rs",
+          "find": "if !holds_version(key, prior) { return false; }",
+          "replace": "if !holds_version(key, prior) { return true; }",
+          "defect": "Reports a replacement in a key that names another version."
+        },
+        "a_retired_router_is_still_active": {
+          "function": "rtdb_index::router_rules::activation",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "RouterGenerationState::Active { activated_at } => Some(activated_at),\n",
+          "replace": "RouterGenerationState::Active { activated_at } => Some(activated_at),\n        RouterGenerationState::Retired { retired_at } => Some(retired_at),\n",
+          "defect": "Names an activation for a router that is retired."
+        },
+        "one_neighbour_goes_uncounted": {
+          "function": "rtdb_index::router_rules::found_in",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "    count\n}",
+          "replace": "    if count > 0 { count - 1 } else { 0 }\n}",
+          "defect": "Counts one neighbour fewer than the cells hold."
+        },
+        "a_router_retires_as_it_is_staged": {
+          "function": "rtdb_index::router_rules::in_order",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "RouterGenerationState::Retired { retired_at } => staged_at.0 < retired_at.0,",
+          "replace": "RouterGenerationState::Retired { retired_at } => staged_at.0 <= retired_at.0,",
+          "defect": "Accepts a retirement at the version of the staging."
+        },
+        "a_router_retires_when_it_was_tainted": {
+          "function": "rtdb_index::router_rules::retired",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "Some(RouterGenerationState::Retired { retired_at: at })",
+          "replace": "Some(RouterGenerationState::Retired { retired_at: tainted_at })",
+          "defect": "Stamps the retirement with the version of the taint."
+        },
+        "a_retired_router_is_tainted_again": {
+          "function": "rtdb_index::router_rules::tainted",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "RouterGenerationState::Retired { .. } => return None,",
+          "replace": "RouterGenerationState::Retired { .. } => return Some(state),",
+          "defect": "Answers a taint of a retired router with its retired state."
+        },
+        "a_reach_forgets_its_last_position": {
+          "function": "rtdb_index::section::blocks::Reach::with",
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "last_at: if self.last_at < at { at } else { self.last_at },",
+          "replace": "last_at: at,",
+          "defect": "Ends the reach at the new entry, though an earlier one stands later."
+        },
+        "a_reach_starts_at_the_later_slice": {
+          "function": "rtdb_index::section::blocks::Reach::with_slice",
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "from: if from < self.from { from } else { self.from },",
+          "replace": "from: if from < self.from { self.from } else { from },",
+          "defect": "Keeps the later of two starts, so the earlier slice falls out of the reach."
+        },
+        "a_clip_runs_to_the_end_of_its_block": {
+          "function": "rtdb_index::section::blocks::clip",
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "start <= at < end by {}\n    }\n    out\n}",
+          "replace": "start <= at < end by {}\n    }\n    Clip { past: end, ..out }\n}",
+          "defect": "Takes the entries of the block that lie behind the range."
+        },
+        "an_empty_range_covers_a_block": {
+          "function": "rtdb_index::section::blocks::covering",
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "if first >= past { return (0, 0); }",
+          "replace": "if first >= past { return (0, 1); }",
+          "defect": "Names one block for a range without an entry."
+        },
+        "a_slice_shows_at_its_expiry": {
+          "function": "rtdb_index::section::blocks::live_width",
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "if now < expiry && low < high { high as i128",
+          "replace": "if now <= expiry && low < high { high as i128",
+          "defect": "Measures a slice at the instant at which it expires."
+        },
+        "a_single_delta_has_no_prefix": {
+          "function": "rtdb_index::section::blocks::prefixes",
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "    let mut out: Vec<(u64, usize)> = Vec::new();\n",
+          "replace": "    let mut out: Vec<(u64, usize)> = Vec::new();\n    if deltas.len() == 1 { return out; }\n",
+          "defect": "Returns no prefix where there is one delta."
+        },
+        "the_last_prefix_at_the_cut_is_missed": {
+          "function": "rtdb_index::section::blocks::standing",
+          "file": "rust/crates/index/src/section/blocks.rs",
+          "find": "    standing\n}",
+          "replace": "    if standing > 0 { standing - 1 } else { standing }\n}",
+          "defect": "Leaves out the last prefix that stands at the cut."
+        },
+        "a_slice_without_an_end_has_a_boundary": {
+          "function": "rtdb_index::section::clock::clock_at_valid_boundary",
+          "file": "rust/crates/index/src/section/clock.rs",
+          "find": "if boundary <= valid_at || boundary == i64::MAX { return None; }",
+          "replace": "if boundary <= valid_at { return None; }",
+          "defect": "Names a clock instant for the end of a slice that never ends."
+        },
+        "a_lone_boundary_is_lost": {
+          "function": "rtdb_index::section::clock::earliest",
+          "file": "rust/crates/index/src/section/clock.rs",
+          "find": "(Some(left), None) => Some(left),",
+          "replace": "(Some(_), None) => None,",
+          "defect": "Names no instant where only the first of two is known."
+        },
+        "the_last_finite_expiry_is_none": {
+          "function": "rtdb_index::section::clock::expiry_boundary",
+          "file": "rust/crates/index/src/section/clock.rs",
+          "find": "if expiry < i64::MAX { Some(expiry) }",
+          "replace": "if expiry < i64::MAX - 1 { Some(expiry) }",
+          "defect": "Takes the last finite expiry for one that never comes."
+        },
+        "equal_sections_differ": {
+          "function": "rtdb_index::section::key::SectionKey::eq",
+          "file": "rust/crates/index/src/section/key_order.rs",
+          "find": "{ self.same(other) }",
+          "replace": "{ !self.same(other) }",
+          "defect": "Tells two keys of one section apart and takes all others as equal."
+        },
+        "a_table_of_another_schema_is_the_same": {
+          "function": "rtdb_index::section::key::SectionKey::same",
+          "file": "rust/crates/index/src/section/key.rs",
+          "find": "            && self.table.schema.as_str() == other.table.schema.as_str()\n",
+          "replace": "",
+          "defect": "Takes two sections as one where only their schemas differ."
+        },
+        "a_greater_key_is_before": {
+          "function": "rtdb_index::section::key_run::before",
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "{ matches!(lex_native::compare(left, right), Ordering::Less) }",
+          "replace": "{ matches!(lex_native::compare(left, right), Ordering::Greater) }",
+          "defect": "Orders two keys the other way round."
+        },
+        "a_piece_of_the_exact_size_is_too_small": {
+          "function": "rtdb_index::section::key_run::leaves",
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "span.0 <= at && at - span.0 >= bytes",
+          "replace": "span.0 <= at && at - span.0 > bytes",
+          "defect": "Refuses a cut that leaves exactly the wanted bytes."
+        },
+        "a_piece_is_cut_at_the_first_slot": {
+          "function": "rtdb_index::section::key_run::piece",
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "{ Some((from, at)) }",
+          "replace": "{ Some((slots.0, at)) }",
+          "defect": "Cuts at the first slot, which leaves nothing before the cut."
+        },
+        "a_seek_ends_past_its_slot": {
+          "function": "rtdb_index::section::key_run::seek",
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "    Ok(past - 1)\n",
+          "replace": "    Ok(past)\n",
+          "defect": "Names the slot behind the one where the read must start."
+        },
+        "any_two_events_of_opposite_signs_cancel": {
+          "function": "rtdb_index::section::page_rows::cancels",
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "find": "    same_version && last_asserts != next_asserts\n",
+          "replace": "    same_version || last_asserts != next_asserts\n",
+          "defect": "Cancels two events of different versions."
+        },
+        "a_single_sum_is_not_read": {
+          "function": "rtdb_index::section::run_read::numbers",
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "    let count = bytes.len() / 16;\n",
+          "replace": "    let count = bytes.len() / 16;\n    if count == 1 { return sums; }\n",
+          "defect": "Reads no number from the bytes of one."
+        },
+        "a_run_gives_back_no_entry": {
+          "function": "rtdb_index::section::run_read::read_run",
+          "file": "rust/crates/index/src/section/run_read.rs",
+          "find": "    Ok(kept)\n}",
+          "replace": "    Ok(Vec::new())\n}",
+          "defect": "Drops the selected entries of a run that was read to its end."
+        },
+        "a_version_with_one_count_does_not_stand": {
+          "function": "rtdb_index::section::selection::Net::standing",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "if self.sum > 0 { self.assertion }",
+          "replace": "if self.sum > 1 { self.assertion }",
+          "defect": "Hides a version whose parts add up to one."
+        },
+        "an_entry_adds_nothing_to_the_sum": {
+          "function": "rtdb_index::section::selection::Net::with",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "        out\n    }\n\n    /// An entry that asserts the version",
+          "replace": "        Self { sum, assertion: out.assertion }\n    }\n\n    /// An entry that asserts the version",
+          "defect": "Returns the sum as it was before the entry."
+        },
+        "a_block_that_begins_at_the_cut_is_skipped": {
+          "function": "rtdb_index::section::selection::Selection::may_meet",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "        reach.first_at <= cut && match self {",
+          "replace": "        reach.first_at < cut && match self {",
+          "defect": "Skips a block whose first entry is at the cut."
+        },
+        "a_read_of_all_counts_nothing": {
+          "function": "rtdb_index::section::selection::Selection::weight",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "            Self::All => 1,",
+          "replace": "            Self::All => 0,",
+          "defect": "Gives no weight to an entry in a read that selects all of them."
+        },
+        "a_pair_across_the_horizon_is_dropped": {
+          "function": "rtdb_index::section::selection::pair",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "{ Pair::Kept } else { Pair::Dropped }",
+          "replace": "{ Pair::Dropped } else { Pair::Kept }",
+          "defect": "Drops the pair that a later cut can split and keeps the one that no cut can."
+        },
+        "an_entry_without_a_slice_has_a_width": {
+          "function": "rtdb_index::section::selection::shown_width",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "now, slice.expiry),\n        None => 0,",
+          "replace": "now, slice.expiry),\n        None => 1,",
+          "defect": "Gives a width to an entry that has no slice."
+        },
+        "a_reach_ends_where_the_slice_begins": {
+          "function": "rtdb_index::section::selection::taking",
+          "file": "rust/crates/index/src/section/selection.rs",
+          "find": "slice.from, slice.to, slice.expiry),\n        None => reach,",
+          "replace": "slice.from, slice.from, slice.expiry),\n        None => reach,",
+          "defect": "Widens the reach to the start of the slice and not to its end."
+        },
+        "a_meeting_past_the_own_range_is_canonical": {
+          "function": "rtdb_index::spatial::leaf_range::canonical_meeting",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "if own.first <= at && at <= own.last =>",
+          "replace": "if own.first <= at =>",
+          "defect": "Claims a meeting that lies behind the own range."
+        },
+        "no_envelope_keeps_every_leaf": {
+          "function": "rtdb_index::spatial::leaf_range::clip",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "let Some(envelope) = envelope else { return kept };",
+          "replace": "let Some(envelope) = envelope else { return leaves };",
+          "defect": "Keeps all leaves where there is no envelope to hold them."
+        },
+        "the_first_leaf_of_a_cell_is_passed": {
+          "function": "rtdb_index::spatial::leaf_range::first_in",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "        Some(at)\n    } else {",
+          "replace": "        Some(if at < cell.last { at + 1 } else { at })\n    } else {",
+          "defect": "Names the leaf behind the first one that the cell holds."
+        },
+        "a_single_range_intersects_nothing": {
+          "function": "rtdb_index::spatial::leaf_range::intersect",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "    let mut i = 0usize;\n    let mut j = 0usize;\n",
+          "replace": "    if sought.len() == 1 { return kept; }\n    let mut i = 0usize;\n    let mut j = 0usize;\n",
+          "defect": "Finds no common leaf where one range is sought."
+        },
+        "a_near_lookahead_does_not_settle": {
+          "function": "rtdb_index::spatial::leaf_range::settles",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "        Some(true) => true,",
+          "replace": "        Some(true) => reached,",
+          "defect": "Leaves a page open though the lookahead is within reach."
+        },
+        "a_single_ring_hides_what_is_uncovered": {
+          "function": "rtdb_index::spatial::leaf_range::uncovered",
+          "file": "rust/crates/index/src/spatial/leaf_range.rs",
+          "find": "    let mut left: Vec<LeafRange> = Vec::with_capacity(ranges.len());\n",
+          "replace": "    let mut left: Vec<LeafRange> = Vec::with_capacity(ranges.len());\n    if scanned.len() == 1 { return left; }\n",
+          "defect": "Reports nothing uncovered after a single range was scanned."
+        },
+        "an_unexpired_row_counts_as_a_folded_one": {
+          "function": "rtdb_index::total_rule::counts_ended",
+          "file": "rust/crates/index/src/total_rule.rs",
+          "find": "        _ => counts_erased(keeps_erased, expires, ended_at),",
+          "replace": "        _ => folds,",
+          "defect": "Decides on a row that had not expired by the rule for expired ones."
+        },
+        "an_unexpired_row_counts_without_the_policy": {
+          "function": "rtdb_index::total_rule::counts_erased",
+          "file": "rust/crates/index/src/total_rule.rs",
+          "find": "Some(end) => keeps_erased && ended_at < end,",
+          "replace": "Some(end) => keeps_erased || ended_at < end,",
+          "defect": "Counts an erased row though the total keeps none."
+        },
+        "a_section_with_entries_counts_none": {
+          "function": "rtdb_index::zone_rules::SectionZoneMap::may_count",
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "find": "if self.is_empty { return false; }",
+          "replace": "if !self.is_empty { return false; }",
+          "defect": "Rules out each section that holds an entry."
+        },
+        "a_map_stays_empty_with_its_first_entry": {
+          "function": "rtdb_index::zone_rules::SectionZoneMap::with",
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "find": "            is_empty: false,\n            has_unplaced_entry: self",
+          "replace": "            is_empty: self.is_empty,\n            has_unplaced_entry: self",
+          "defect": "Leaves the map marked empty after it took an entry."
         }
       }
     },
