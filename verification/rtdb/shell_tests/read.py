@@ -2187,7 +2187,7 @@ class ReadShellTests(ShellCase):
              "self.retirement_keys(&directory, page.entries, floor, &matches).await?",
              ("self.retirement_keys(&directory, page.entries, 0, &matches).await?",)),
             ("a continued vector page reads the routers of its first page",
-             "!places.is_empty() && !mode.requires_exact() {", ("!places.is_empty() && !mode.requires_exact() && after.as_ref().is_none() {",)),
+             "places.len(), mode.requires_exact()) {", ("places.len(), mode.requires_exact()) && after.as_ref().is_none() {",)),
             ("a count page issues the exact contributor position offered for continuation",
              "step::contributor_fields(&position.key, position.valid_from, position.delivered)",
              ("step::contributor_fields(&[], position.valid_from, position.delivered)",
