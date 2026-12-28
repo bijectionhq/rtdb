@@ -21,6 +21,7 @@
     "proof::valid_coverage::ValidCoverage::covers": "rust/crates/storage-encoding/src/valid_coverage.rs",
     "proof::valid_coverage::ValidCoverage::uncovered": "rust/crates/storage-encoding/src/valid_coverage.rs",
     "proof::valid_coverage::ValidCoverage::cover": "rust/crates/storage-encoding/src/valid_coverage.rs",
+    "proof::timeline::Timeline::new": "rust/crates/index/src/derive/timeline.rs",
     "proof::timeline::Timeline::take": "rust/crates/index/src/derive/timeline.rs",
     "proof::timeline::Timeline::settled": "rust/crates/index/src/derive/timeline.rs",
     "proof::start::undecided": "rust/crates/fold-persisted/src/persisted/visible/start.rs",
@@ -788,7 +789,7 @@
       ]
     },
     "timeline_new_answers_true": {
-      "defect": "`new` answers `true` where it must answer `false`.",
+      "defect": "A fresh timeline starts erased, hiding every instant before any edit is taken.",
       "mutate": [
         {
           "file": "rust/crates/index/src/derive/timeline.rs",
