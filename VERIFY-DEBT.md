@@ -12319,6 +12319,11 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Regenerate v1 bindings and descriptor budgets, reconcile persisted names and review protocol diffs. Compile and lint adapter-api, adapter-services, native-api, client, conformance and host consumers.
   - [ ] Run targeted admission, unknown field, receipt, history pin, publication, relay, retry, erasure and native transaction tests, including malformed mixed requests. Recheck transaction shells and Verus told and service proofs. Review direct callers and the remaining separation between execution plans.
 
+- `refactor(history): report one pin count limit (unverified)`
+  - [ ] Regenerate both error descriptors via `cargo build --locked -p rtdb-wire` and check the persisted name inventory.
+  - [ ] Run `cargo test --locked -p rtdb-value -p rtdb-wire -p rtdb-history -p rtdb-fold-persisted -p rtdb-adapter-api`, `dev/check-static.sh` and `python3 -I verification/verify_queue.py --plan`.
+    Qualify the pin charge, refusal and error codec proofs and mutation coverage, including rejection of retired tags.
+
 - **refactor(tx) — retire the R84 tenure register (Wave 31, cut 91, 2026-12-28, unverified).**
   Implementation used source inspection, diff review and symbol searches only.
   This supersedes the open core-ledger item in the 2026-12-27 protocol removal.

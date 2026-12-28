@@ -67,10 +67,7 @@ pub enum LimitKind {
     RecordSize,
     /// A reduction exceeds its stored value byte limit or a write exceeds the retained series metadata budget.
     SeriesBytes,
-    PinRead,
-    PinDurable,
-    PinSystem,
-    PinAccount,
+    PinCount,
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]

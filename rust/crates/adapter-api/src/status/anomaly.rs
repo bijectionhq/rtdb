@@ -553,7 +553,7 @@ mod tests {
         for class in [AnomalyLimit::MemoryBudget, AnomalyLimit::Configuration, AnomalyLimit::Program,
             AnomalyLimit::MessageSize, AnomalyLimit::RequestSize, AnomalyLimit::QuerySpill, AnomalyLimit::KeySize,
             AnomalyLimit::RowCount, AnomalyLimit::RecordSize, AnomalyLimit::BatchSize, AnomalyLimit::SeriesBytes,
-            AnomalyLimit::PinRead, AnomalyLimit::PinDurable, AnomalyLimit::PinSystem, AnomalyLimit::PinAccount] {
+            AnomalyLimit::PinCount] {
             let number = table::refused_limit_number(class);
             assert_eq!(table::refused_limit_of(number), Some(class));
             assert_eq!(format!("{:?}", LimitKind::try_from(number).unwrap()), format!("{class:?}"), "the table and the schema give one name");

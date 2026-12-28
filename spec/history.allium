@@ -1115,7 +1115,8 @@ rule PinAccountQuota {
     -- Settlement disarms a surviving pin and keeps its account charged until the pin ends.
     -- A live cursor reopen preserves omitted terms and rejects a different account or quota, including across writer recovery.
     -- Acknowledgement and supersession preserve the recorded account without readmission.
-    -- Native capacity limits distinguish PinRead, PinDurable, PinSystem and PinAccount; data CapacityExceeded retains the class or scoped account.
+    -- Every pin capacity refusal has the same PinCount limit.
+    -- The register keeps the class or scoped account in the refusal context for CapacityExceeded.
     -- Lean RTDB.Core.PinCharge: scan_counts, placement_charge, installed_admits_within_quota.
     -- The refusal that names the account is the contract of history_pin take_slot (Verus area pin_charge).
     when: PinAccountAsked(account, pin, handed_over)

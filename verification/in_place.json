@@ -57033,8 +57033,6 @@
         "rtdb_history::feed_coverage::feed_coverage_step::told": "rust/crates/history/src/feed_coverage_step.rs",
         "rtdb_history::history_pin::policy::HistoryPinState::covers_acknowledgement": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin::policy::HistoryPinState::holds": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::policy::PinClass::from_limit": "rust/crates/history/src/history_pin/policy.rs",
-        "rtdb_history::history_pin::policy::PinClass::limit": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin::policy::PinClass::number": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin::policy::PinClass::of_number": "rust/crates/history/src/history_pin/policy.rs",
         "rtdb_history::history_pin::policy::PinLimits::of": "rust/crates/history/src/history_pin/policy.rs",
@@ -57371,12 +57369,6 @@
           "find": "            Timer::FirstExpiry => Self { first_expiry: true, ..self },\n",
           "replace": "            Timer::FirstExpiry => self,\n"
         },
-        "a_durable_limit_names_the_system_class": {
-          "function": "rtdb_history::history_pin::policy::PinClass::from_limit",
-          "file": "rust/crates/history/src/history_pin/policy.rs",
-          "find": "LimitKind::PinDurable => Some(Self::Durable)",
-          "replace": "LimitKind::PinDurable => Some(Self::System)"
-        },
         "a_fork_counts_as_created": {
           "function": "rtdb_history::lineage::birth::Birth::forked",
           "file": "rust/crates/history/src/lineage/birth.rs",
@@ -57544,12 +57536,6 @@
           "file": "rust/crates/history/src/history_pin/policy.rs",
           "find": "            Self::Read => 1,",
           "replace": "            Self::Read => 3,"
-        },
-        "a_read_pin_is_limited_as_durable": {
-          "function": "rtdb_history::history_pin::policy::PinClass::limit",
-          "file": "rust/crates/history/src/history_pin/policy.rs",
-          "find": "            Self::Read => LimitKind::PinRead,",
-          "replace": "            Self::Read => LimitKind::PinDurable,"
         },
         "a_receipt_number_is_read_as_another": {
           "function": "rtdb_history::history_pin::policy::SettlesOn::of_number",

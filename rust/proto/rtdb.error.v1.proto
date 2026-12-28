@@ -25,10 +25,7 @@ enum LimitKind {
   LIMIT_KIND_ROW_COUNT = 9;
   reserved 10;
   reserved "LIMIT_KIND_CALLER_LABEL_BYTES";
-  LIMIT_KIND_PIN_READ = 12;
-  LIMIT_KIND_PIN_DURABLE = 13;
-  LIMIT_KIND_PIN_SYSTEM = 14;
-  LIMIT_KIND_PIN_ACCOUNT = 15;
+  LIMIT_KIND_PIN_COUNT = 18;
   // The log record of the decision is larger than one append of the log carries.
   LIMIT_KIND_RECORD_SIZE = 16;
   // A reduction exceeds its stored value byte limit or a write exceeds the retained series metadata budget.

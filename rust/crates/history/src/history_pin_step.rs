@@ -88,7 +88,7 @@ pub const fn window_refusal_adds_remedy(early: bool) -> bool {
     early
 }
 
-/// Whether a capacity refusal anomaly corresponds to `LimitKind::PinAccount`.
+/// Whether a capacity refusal anomaly corresponds to `LimitKind::PinCount`.
 #[cfg_attr(verus_keep_ghost, verus_spec(matches =>
     ensures
         matches == is_pin_account,

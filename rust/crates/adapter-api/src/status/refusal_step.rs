@@ -56,7 +56,7 @@ pub(super) enum Limit {
 
 /// A diagnostic can specialize only the matching resource class.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Pins <==> (pins && (class is PinRead || class is PinDurable || class is PinSystem || class is PinAccount)),
+    out is Pins <==> (pins && (class is PinCount)),
     out is Vector <==> (vector && class is RowCount),
     out is Page <==> (page && class is MemoryBudget),
     out is Series <==> class is SeriesBytes,
@@ -64,7 +64,7 @@ pub(super) enum Limit {
 ))]
 pub(super) fn limit(class: LimitKind, pins: bool, vector: bool, page: bool) -> Limit {
     match class {
-        LimitKind::PinRead | LimitKind::PinDurable | LimitKind::PinSystem | LimitKind::PinAccount => {
+        LimitKind::PinCount => {
             if pins { Limit::Pins } else { Limit::Ordinary(class) }
         }
         LimitKind::RowCount if vector => Limit::Vector,

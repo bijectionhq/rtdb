@@ -524,7 +524,7 @@ fn floor(witnessed: Option<WitnessedLower>) -> Option<i64> {
 
 /// The refusal of a pin that would take its account past its quota, naming the account and the refused pin.
 pub fn account_refusal(account: PinAccount, holder: &str) -> Anomaly {
-    Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinAccount)).code(), "Pin account full")
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinCount)).code(), "Pin account full")
         .with_context("pin-account", rtdb_value::ordered_hex::hex_bytes(&account.id).into())
         .with_context("pin-quota", i64::from(account.quota).into())
         .with_context("pin", holder.into())
@@ -532,7 +532,7 @@ pub fn account_refusal(account: PinAccount, holder: &str) -> Anomaly {
 
 /// The quota account a capacity refusal names, if the pin register refused over an account's quota.
 pub fn refused_account(refusal: &Anomaly) -> Option<[u8; 32]> {
-    if !history_pin_step::refused_account_matches_limit(refusal.limit() == Some(LimitKind::PinAccount)) { return None; }
+    if !history_pin_step::refused_account_matches_limit(refusal.limit() == Some(LimitKind::PinCount)) { return None; }
     rtdb_value::ordered_hex::parse_hex_bytes(refusal.context.get("pin-account")?.as_str()?)
 }
 
@@ -614,8 +614,7 @@ pub fn capacity_refusal(class: PinClass, holder: &str) -> Anomaly {
 
 /// A recovered register has no requesting holder.
 pub fn class_refusal(class: PinClass) -> Anomaly {
-    let limit = class.limit();
-    Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)).code(), "Pin class full")
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinCount)).code(), "Pin class full")
         .with_context("pin-class", class.name().into())
 }
 
@@ -805,7 +804,9 @@ fn closed_eviction_victim<'a>(closed: impl IntoIterator<Item = (&'a String, &'a 
 
 /// The register class a capacity refusal names, if it came from the pin register.
 pub fn refused_class(refusal: &Anomaly) -> Option<PinClass> {
-    PinClass::from_limit(refusal.limit()?)
+    if refusal.limit()? != LimitKind::PinCount { return None; }
+    let name = refusal.context.get("pin-class")?.as_str()?;
+    [PinClass::Read, PinClass::Durable, PinClass::System].into_iter().find(|class| class.name() == name)
 }
 
 /// The typed data-plane hold request, before binding it to an authenticated principal.
@@ -833,6 +834,20 @@ pub fn feed_pin_name(principal: &[u8], pin_id: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_limit_preserves_the_local_reason_for_a_full_register() {
+        for class in [PinClass::Read, PinClass::Durable, PinClass::System] {
+            let error = class_refusal(class);
+            assert_eq!(error.limit(), Some(LimitKind::PinCount));
+            assert_eq!(refused_class(&error), Some(class));
+            assert_eq!(refused_account(&error), None);
+        }
+        let error = account_refusal(PinAccount::of(b"reader", 1), "reader");
+        assert_eq!(error.limit(), Some(LimitKind::PinCount));
+        assert_eq!(refused_class(&error), None);
+        assert!(refused_account(&error).is_some());
+    }
+
     use super::*;
     use std::collections::BTreeMap;
 
@@ -883,7 +898,7 @@ mod tests {
         let pins = BTreeMap::from([(String::from("first"), held)]);
         let new = HistoryPinState { expires: Timestamp(30), at: Some(4), ..held };
         let full = fold_pin("second", new, &pins, ONE_EACH, at_least(Timestamp(19))).unwrap_err();
-        assert_eq!(full.limit(), Some(LimitKind::PinRead));
+        assert_eq!(full.limit(), Some(LimitKind::PinCount));
         assert_eq!(refused_class(&full), Some(PinClass::Read));
         assert_eq!(full.context.get("pin").and_then(|pin| pin.as_str()), Some("second"), "the refusal names the requesting holder");
         assert_eq!(full.context.len(), 2, "the refusal discloses no other holder and no count");
