@@ -8,6 +8,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The cache and directory ownership of a registered store.
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Family,
+    Installation,
+    Attachment,
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(PartialEq, Eq))]
 pub(crate) enum Profile {
@@ -130,6 +138,28 @@ pub(super) open spec fn opens(layout: Layout, profile: Profile) -> Opening {
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Family <==> kind is Family,
+    out is Installation <==> kind is Installation,
+    out is Attachment <==> kind is Attachment,
+))]
+pub(crate) fn registered_profile(kind: Kind) -> Profile {
+    match kind {
+        Kind::Family => Profile::Family,
+        Kind::Installation => Profile::Installation,
+        Kind::Attachment => Profile::Attachment,
+    }
+}
+
+/// Only a family releases the cache lock while the session is still live.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(kind is Family)))]
+pub(super) fn exclusive(kind: Kind) -> bool {
+    match kind {
+        Kind::Family => false,
+        Kind::Installation | Kind::Attachment => true,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> one == other))]

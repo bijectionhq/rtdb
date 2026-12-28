@@ -3,7 +3,7 @@ use std::{io, sync::Arc};
 
 use logkeeper_local::{LocalMemory, SimDisk};
 
-use crate::site::{AlreadyOpen, Files, ImageTurns, Profile, Session, Site, is_unfinished, markers};
+use crate::site::{AlreadyOpen, Files, ImageTurns, Kind, Profile, Session, Site, is_unfinished, markers, registered_profile};
 
 mod simulation_step;
 mod simulation_w41_step;
@@ -65,12 +65,12 @@ impl Simulation {
     /// Holds the published site of a standalone database for one session.
     pub fn open(&self) -> io::Result<Site> { self.open_as(Profile::Standalone) }
 
-    pub fn create_registered(&self, kind: crate::site::Kind) -> io::Result<Site> {
-        self.create_as(kind.into())
+    pub fn create_registered(&self, kind: Kind) -> io::Result<Site> {
+        self.create_as(registered_profile(kind))
     }
 
-    pub fn open_registered(&self, kind: crate::site::Kind) -> io::Result<Site> {
-        self.open_as(kind.into())
+    pub fn open_registered(&self, kind: Kind) -> io::Result<Site> {
+        self.open_as(registered_profile(kind))
     }
 
     pub(crate) fn create_as(&self, profile: Profile) -> io::Result<Site> {

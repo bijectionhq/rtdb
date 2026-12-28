@@ -21,28 +21,12 @@ use logkeeper_durable::{Disk, SyncPolicy, sync_directory};
 #[cfg(feature = "sim")]
 use logkeeper_local::LocalMemory;
 
-/// The cache and directory ownership of a registered store.
-#[derive(Clone, Copy)]
-pub enum Kind {
-    Family,
-    Installation,
-    Attachment,
-}
-
-impl Kind {
-    fn exclusive(self) -> bool {
-        match self {
-            Self::Family => false,
-            Self::Installation | Self::Attachment => true,
-        }
-    }
-}
-
 mod site_step;
 use site_step::Part;
 mod site_w40_step;
 use site_w40_step::{Claiming, Layout, Mark, Opening, Sighting};
-pub(crate) use site_w40_step::{Profile, markers};
+pub use site_w40_step::Kind;
+pub(crate) use site_w40_step::{Profile, markers, registered_profile};
 
 const LOCK: &str = "session.lock";
 const IMAGE_LOCK: &str = "images.lock";
@@ -50,16 +34,6 @@ const LOG: &str = "log";
 const IMAGES: &str = "images";
 const STAGED: &str = ".tmp";
 const CACHE_LOCK: &str = "cache.lock";
-
-impl From<Kind> for Profile {
-    fn from(kind: Kind) -> Self {
-        match kind {
-            Kind::Family => Self::Family,
-            Kind::Installation => Self::Installation,
-            Kind::Attachment => Self::Attachment,
-        }
-    }
-}
 
 /// Another process, or another handle of this one, has the database open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +46,7 @@ impl fmt::Display for AlreadyOpen {
 impl std::error::Error for AlreadyOpen {}
 
 impl From<AlreadyOpen> for io::Error {
-    fn from(error: AlreadyOpen) -> Self { Self::new(io::ErrorKind::ResourceBusy, error) }
+    fn from(error: AlreadyOpen) -> Self { io::Error::new(io::ErrorKind::ResourceBusy, error) }
 }
 
 /// Keeps every other opening out until the last clone is gone.
@@ -287,10 +261,10 @@ pub fn create(path: &Path) -> io::Result<Site> {
     begin(claim, session)
 }
 
-/// The same for an opaque journal. An `exclusive` one keeps the lock of its creation for as long as it is open.
+/// Installations and attachments keep the creation lock for the life of the session.
 pub fn create_registered(path: &Path, kind: Kind) -> io::Result<Site> {
-    let exclusive = kind.exclusive();
-    let claim = Claim::acquire(path, kind.into())?;
+    let exclusive = site_w40_step::exclusive(kind);
+    let claim = Claim::acquire(path, registered_profile(kind))?;
     let session: Session = if exclusive { Arc::new(claim.cache.try_clone()?) } else { Arc::new(()) };
     begin(claim, session)
 }
@@ -313,14 +287,15 @@ pub fn open(path: &Path) -> io::Result<Site> {
 
 /// Family opens exclude creators only while they open. The head register of the log decides their takeover.
 pub fn open_registered(path: &Path, kind: Kind) -> io::Result<Site> {
-    let exclusive = kind.exclusive();
-    let path = published(path, kind.into())?;
+    let exclusive = site_w40_step::exclusive(kind);
+    let profile = registered_profile(kind);
+    let path = published(path, profile)?;
     let cache = OpenOptions::new().read(true).write(true).open(path.join(CACHE_LOCK))?;
     let locked = if exclusive { cache.try_lock() } else { cache.try_lock_shared() };
     locked.map_err(io::Error::from)?;
     let cache = Arc::new(cache);
     let session: Session = if exclusive { cache.clone() } else { Arc::new(()) };
-    take(path, kind.into(), session)
+    take(path, profile, session)
 }
 
 /// The host checks both parts of the site. Logkeeper validates the log's contents.
@@ -479,6 +454,39 @@ mod tests {
             assert!(matches!(marker(ready), Some(Mark::Ready(owner)) if owner == profile));
         }
         assert!(marker("creating.unknown").is_none());
+    }
+
+    #[test]
+    fn registered_sessions_keep_the_cache_lock_only_for_installations_and_attachments() -> io::Result<()> {
+        for (kind, profile, exclusive) in [
+            (Kind::Family, Profile::Family, false),
+            (Kind::Installation, Profile::Installation, true),
+            (Kind::Attachment, Profile::Attachment, true),
+        ] {
+            let parent = tempfile::tempdir()?;
+            let path = parent.path();
+            let site = create_registered(path, kind)?;
+            private_dir(&path.join(LOG))?;
+            site.created()?;
+            assert!(path.join(markers(profile).1).is_file());
+            let cache = private_file().open(path.join(CACHE_LOCK))?;
+            let check_session = |site: Site| -> io::Result<()> {
+                let session = site.session.clone();
+                drop(site);
+                if exclusive {
+                    assert!(matches!(cache.try_lock(), Err(TryLockError::WouldBlock)));
+                } else {
+                    cache.try_lock()?;
+                    cache.unlock()?;
+                }
+                drop(session);
+                cache.try_lock()?;
+                cache.unlock()
+            };
+            check_session(site)?;
+            check_session(open_registered(path, kind)?)?;
+        }
+        Ok(())
     }
 
     #[test]

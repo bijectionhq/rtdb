@@ -21,6 +21,8 @@
     "proof::key_home_w40_step::area_of": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
     "proof::key_home_w40_step::names_domain": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
     "proof::key_home_w40_step::names_purpose": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+    "proof::site_w40_step::registered_profile": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::exclusive": "rust/crates/local-log/src/site/site_w40_step.rs",
     "proof::site_w40_step::is_same": "rust/crates/local-log/src/site/site_w40_step.rs",
     "proof::site_w40_step::nothing_seen": "rust/crates/local-log/src/site/site_w40_step.rs",
     "proof::site_w40_step::observe": "rust/crates/local-log/src/site/site_w40_step.rs",
@@ -187,6 +189,40 @@
         {
           "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
           "function": "names_purpose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-site-registered-profile": {
+      "defect": "Uses the installation markers for an attachment.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "Kind::Attachment => Profile::Attachment,",
+          "replace": "Kind::Attachment => Profile::Installation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "registered_profile",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40-c03-site-exclusive": {
+      "defect": "Lets installations and attachments release the cache lock while their sessions are live.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "Kind::Installation | Kind::Attachment => true,",
+          "replace": "Kind::Installation | Kind::Attachment => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "exclusive",
           "category": "postcondition not satisfied"
         }
       ]
