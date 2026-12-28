@@ -34,8 +34,9 @@ pub(super) open spec fn justified(effectless: bool, manifest: bool, metadata: bo
 }
 
 /// Compare adjacent keys once, ruling out repeats anywhere in the list.
+#[allow(clippy::indexing_slicing, reason = "The empty check guards index zero and the loop guard bounds each later index.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projection(key),
+    requires projection::<T, K>(key),
     ensures out <==> rising(items@, key, items@.len() as int),
 ))]
 pub(super) fn rises<T, K: Fn(&T) -> u128>(items: &[T], key: K) -> bool {
@@ -44,7 +45,7 @@ pub(super) fn rises<T, K: Fn(&T) -> u128>(items: &[T], key: K) -> bool {
     let mut at = 1usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            projection(key),
+            projection::<T, K>(key),
             1 <= at <= items@.len(),
             previous == value(key, items@[at - 1]),
             rising(items@, key, at as int),
