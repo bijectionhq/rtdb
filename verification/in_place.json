@@ -58017,6 +58017,27 @@
           "find": "    has_metadata_size && !is_parquet\n}",
           "replace": "    has_metadata_size || !is_parquet\n}",
           "defect": "Asks for the page directory of a Parquet file."
+        },
+        "a_fork_root_on_another_cut_is_taken": {
+          "function": "rtdb_fold_persisted::durable_roots::root_evidence::forks_at",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
+          "find": "    cut_of == parent && through == at\n}",
+          "replace": "    cut_of == parent\n}",
+          "defect": "Takes a fork root whose cut does not end at the position of the inherited root."
+        },
+        "a_cut_of_another_database_ends_here": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::ends_at",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "-> bool { cut_of_basis == db && through == at }",
+          "replace": "-> bool { through == at }",
+          "defect": "Takes the cut of another database that ends at the same position."
+        },
+        "a_boundary_cut_freezes_nothing": {
+          "function": "rtdb_fold_persisted::sections::catalog::cut::FlushCut::through_tx",
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
+          "find": "Self::Boundary { through_tx, .. } => *through_tx,",
+          "replace": "Self::Boundary { .. } => None,",
+          "defect": "Says that a cut at a boundary freezes no transaction."
         }
       }
     },
@@ -137748,6 +137769,223 @@
           "find": "    !has_cells || !predates_gen\n",
           "replace": "    !has_cells || predates_gen\n",
           "defect": "Takes a put that is older than the table and refuses a newer one."
+        },
+        "an_unbounded_room_has_counted": {
+          "function": "rtdb_tx::due_room::DueRoom::unbounded",
+          "file": "rust/crates/tx/src/due_room.rs",
+          "find": "Self { left: None, any: false, counted: false }",
+          "replace": "Self { left: None, any: false, counted: true }",
+          "defect": "Says that a row was counted before any was taken."
+        },
+        "a_spent_bound_hides_the_first_row": {
+          "function": "rtdb_tx::due_room::DueRoom::is_open",
+          "file": "rust/crates/tx/src/due_room.rs",
+          "find": "Some(left) => self.any || left > 0,",
+          "replace": "Some(left) => left > 0,",
+          "defect": "Closes a room of zero bytes that still takes one row."
+        },
+        "the_last_level_below_is_refused": {
+          "function": "rtdb_tx::family::nesting::Room::below",
+          "file": "rust/crates/tx/src/family/nesting.rs",
+          "find": "if levels <= self.left {",
+          "replace": "if levels < self.left {",
+          "defect": "Refuses a nested message that takes the whole room."
+        },
+        "maintenance_is_recorded_as_a_publication": {
+          "function": "rtdb_tx::family::request::kept_arm::kind_of",
+          "file": "rust/crates/tx/src/family/request/kept_arm.rs",
+          "find": "Answered::Applied if maintains => SubmissionKind::Maintenance,",
+          "replace": "Answered::Applied if maintains => SubmissionKind::Publication,",
+          "defect": "Records an order of the writer as a publication."
+        },
+        "an_empty_payload_has_no_place": {
+          "function": "rtdb_tx::family::request::placed::split_place",
+          "file": "rust/crates/tx/src/family/request/placed.rs",
+          "find": "bytes.len() - tag.len() < 4 {",
+          "replace": "bytes.len() - tag.len() <= 4 {",
+          "defect": "Finds no place where nothing follows it."
+        },
+        "an_erase_also_writes": {
+          "function": "rtdb_tx::model::effect_use::EffectUse::with",
+          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "find": "Does::Erases => Self { erases: true, writes: self.writes },",
+          "replace": "Does::Erases => Self { erases: true, writes: true },",
+          "defect": "Asks for the right to write where an effect only erases."
+        },
+        "one_branch_that_erases_is_not_enough": {
+          "function": "rtdb_tx::model::effect_use::EffectUse::and",
+          "file": "rust/crates/tx/src/model/effect_use.rs",
+          "find": "erases: self.erases || other.erases,",
+          "replace": "erases: self.erases && other.erases,",
+          "defect": "Asks for no right to erase where only one branch erases."
+        },
+        "a_catalog_effect_writes_nothing": {
+          "function": "rtdb_tx::model::effects::Effects::used",
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "writes: !self.catalog.is_empty() }",
+          "replace": "writes: false }",
+          "defect": "Asks for no right to write where a branch only declares a table."
+        },
+        "a_clock_sample_forgets_the_head": {
+          "function": "rtdb_tx::model::granted::GrantedTime::for_cut",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "None => Some(Self { predecessor: prior,",
+          "replace": "None => Some(Self { predecessor: None,",
+          "defect": "Samples the clock without the time of the last decision."
+        },
+        "a_supplied_grant_is_dropped": {
+          "function": "rtdb_tx::model::granted::GrantedTime::at_head",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "match Self::for_cut(head, now, supplied) {",
+          "replace": "match Self::for_cut(head, now, None) {",
+          "defect": "Samples the clock although the decision has a grant."
+        },
+        "a_time_at_the_snapshot_is_not_rebound": {
+          "function": "rtdb_tx::model::granted::GrantedTime::rebound",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if time.0 < snapshot.0 { return Ok(None); }",
+          "replace": "if time.0 <= snapshot.0 { return Ok(None); }",
+          "defect": "Gives up the work of a submit whose time is that of its snapshot."
+        },
+        "a_frame_leaves_out_the_lead": {
+          "function": "rtdb_tx::model::granted::FrameOrder::fields",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "(Some(observed), hint, g.lead, prior)",
+          "replace": "(Some(observed), hint, None, prior)",
+          "defect": "Writes a granted frame without the lead of its grant."
+        },
+        "an_ungranted_frame_goes_back_in_time": {
+          "function": "rtdb_tx::model::granted::OrderFields::open",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "if time < last { return None; }",
+          "replace": "if time < last && observed < last { return None; }",
+          "defect": "Opens a frame that is earlier than its predecessor if its clock was not."
+        },
+        "the_first_frame_is_not_accepted": {
+          "function": "rtdb_tx::model::granted::RecordOrder::accepts",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "(None, None) => true,",
+          "replace": "(None, None) => false,",
+          "defect": "Refuses a frame without a predecessor at a head without a decision."
+        },
+        "a_decision_is_not_bound": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::with_decision",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { decision, ..held })",
+          "replace": "Some(AdapterSubmission { decision: None, ..held })",
+          "defect": "Drops the commitment that the recorded decision signs."
+        },
+        "looked_up_answers_are_lost": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::with_looked_up",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { looked_up: Some(own), ..held })",
+          "replace": "Some(AdapterSubmission { looked_up: None, ..held })",
+          "defect": "Forgets the closed units that the write looked up."
+        },
+        "submit_work_is_lost": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::with_submit_work",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { work, ..held })",
+          "replace": "Some(AdapterSubmission { work: None, ..held })",
+          "defect": "Forgets the work that the submission carries."
+        },
+        "a_delete_is_not_told_to_the_versions": {
+          "function": "rtdb_tx::record_effect::kind::EffectKind::version_entry",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::Delete | Self::DeletePlaced => Entry::Row,",
+          "replace": "Self::Delete | Self::DeletePlaced => Entry::Keeps,",
+          "defect": "Tells the versions nothing of a delete."
+        },
+        "erased_versions_leave_the_ledger": {
+          "function": "rtdb_tx::record_effect::kind::EffectKind::ledger_part",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::EraseVersions => LedgerPart::Versions,",
+          "replace": "Self::EraseVersions => LedgerPart::Keeps,",
+          "defect": "Says that an erase of versions changes nothing beside rows."
+        },
+        "a_group_count_stages_no_row": {
+          "function": "rtdb_tx::record_effect::kind::EffectKind::stages_row",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::EraseIid | Self::CountGroup => true,\n            Self::EraseVersions",
+          "replace": "Self::EraseIid => true,\n            Self::CountGroup | Self::EraseVersions",
+          "defect": "Says that a group count stages no row, although it stages its own."
+        },
+        "owed_rows_are_not_erased": {
+          "function": "rtdb_tx::record_effect::kind::EffectKind::erases",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::EraseVersions | Self::FamilyErase | Self::RowsOwed => true,\n            Self::Put",
+          "replace": "Self::EraseVersions | Self::FamilyErase => true,\n            Self::RowsOwed | Self::Put",
+          "defect": "Says that an erase which still owes its rows is none."
+        },
+        "a_folded_expiry_is_a_change_of_its_own": {
+          "function": "rtdb_tx::record_effect::kind::EffectKind::is_tally",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::CensusIndex | Self::FoldExpired => true,\n            Self::Put",
+          "replace": "Self::CensusIndex => true,\n            Self::FoldExpired | Self::Put",
+          "defect": "Takes the fold of expired events for a change that no row write moved."
+        },
+        "a_suspended_database_takes_a_put": {
+          "function": "rtdb_tx::record_effect::kind::EffectKind::commits_beyond_erasure",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex | Self::Place => true,",
+          "replace": "Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex | Self::Place => false,",
+          "defect": "Lets a suspended database record puts, deletes and placements."
+        },
+        "a_whole_row_stages_no_event": {
+          "function": "rtdb_tx::record_effect::kind::RowChange::stages_event",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::Slice | Self::Row => true,",
+          "replace": "Self::Slice => true,\n            Self::Row => false,",
+          "defect": "Stages no event of a change to the whole row."
+        },
+        "a_typed_row_changes_unsigned": {
+          "function": "rtdb_tx::record_effect::kind::RowChange::is_unsigned",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::Row => typed,",
+          "replace": "Self::Row => !typed,",
+          "defect": "Lets a typed row change whole, which no signed address names, and refuses an untyped one."
+        },
+        "a_row_without_a_place_owes_an_address": {
+          "function": "rtdb_tx::record_effect::kind::RowChange::owes_an_address",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::Slice | Self::Row => typed && keyed,",
+          "replace": "Self::Slice | Self::Row => typed,",
+          "defect": "Asks for the address of a row whose key has no place."
+        },
+        "the_head_follows_itself": {
+          "function": "rtdb_tx::replay::replay_order::following",
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    head.checked_add(1)\n",
+          "replace": "    Some(head)\n",
+          "defect": "Asks for the record of the head again instead of the next."
+        },
+        "a_recorded_target_is_not_compared": {
+          "function": "rtdb_tx::replay::replay_order::resume",
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "        return Resume::Verify;\n",
+          "replace": "        return Resume::Current;\n",
+          "defect": "Takes a retained record at the target for current without comparing it."
+        },
+        "an_image_at_the_last_removed_position_is_refused": {
+          "function": "rtdb_tx::replay::replay_order::admits_checkpoint",
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    predecessor <= through\n}",
+          "replace": "    predecessor < through\n}",
+          "defect": "Refuses the image that just reaches the last removed position."
+        },
+        "a_hold_above_the_floor_sets_the_horizon": {
+          "function": "rtdb_tx::replay::control_order::horizon",
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "Some(held) if held < floor => held,",
+          "replace": "Some(held) if held > floor => held,",
+          "defect": "Drops versions that a hold below the floor still reads."
+        },
+        "a_fork_opens_over_applied_records": {
+          "function": "rtdb_tx::replay::control_order::opens_fork",
+          "file": "rust/crates/tx/src/replay/control_order.rs",
+          "find": "    !rooted && at == 1 && head == 0\n",
+          "replace": "    !rooted && at == 1\n",
+          "defect": "Opens a fork on a state that has applied a record."
         }
       }
     },
