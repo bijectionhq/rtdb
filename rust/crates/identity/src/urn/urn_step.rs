@@ -23,6 +23,12 @@ pub(super) enum PlacementFault {
     Unbound,
 }
 
+/// A certificate states each kind of URI at most once, and never without a value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !empty && !held))]
+pub(super) fn named_once(empty: bool, held: bool) -> bool {
+    !empty && !held
+}
+
 /// A URI outside Logkeeper's namespace still has to pass the process role reader.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == !names_step::leads(uri@, prefix@),

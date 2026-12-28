@@ -9168,7 +9168,9 @@
         "rtdb_auth::token::token_step::pool_order": "rust/crates/auth/src/token/token_step.rs",
         "rtdb_auth::token::token_step::range_count": "rust/crates/auth/src/token/token_step.rs",
         "rtdb_auth::token::token_step::range_has_end": "rust/crates/auth/src/token/token_step.rs",
-        "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs"
+        "rtdb_auth::token::token_step::within_limit": "rust/crates/auth/src/token/token_step.rs",
+        "rtdb_auth::auth_step::source_network": "rust/crates/auth/src/auth_step.rs",
+        "rtdb_auth::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs"
       },
       "controls": {
         "auth_malformed_key_restriction": {
@@ -9922,6 +9924,20 @@
           "file": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
           "find": "agrees(said.purpose) && agrees(said.operations)",
           "replace": "agrees(said.purpose)"
+        },
+        "auth_source_counts_the_host_bits": {
+          "function": "rtdb_auth::auth_step::source_network",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    bits & !0xffff_ffff_ffff_ffffu128\n}",
+          "replace": "    bits\n}",
+          "defect": "Each address of one /64 network gets its own login share."
+        },
+        "auth_bearers_ignored_for_the_sole_actor": {
+          "function": "rtdb_auth::auth_step::sole_actor",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    one_account && !bearers\n}",
+          "replace": "    one_account\n}",
+          "defect": "One actor takes every place although bearer tokens can name others."
         }
       }
     },
@@ -68869,7 +68885,8 @@
         "rtdb_identity::trust_step::starts_later": "rust/crates/identity/src/trust/trust_step.rs",
         "rtdb_identity::urn::urn_step::outside_namespace": "rust/crates/identity/src/urn/urn_step.rs",
         "rtdb_identity::urn::urn_step::peer_names": "rust/crates/identity/src/urn/urn_step.rs",
-        "rtdb_identity::urn::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs"
+        "rtdb_identity::urn::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs",
+        "rtdb_identity::urn::urn_step::named_once": "rust/crates/identity/src/urn/urn_step.rs"
       },
       "controls": {
         "a_chain_is_valid_at_its_end": {
@@ -69535,6 +69552,13 @@
           "find": "    wait\n",
           "replace": "    first\n",
           "defect": "Return the initial pause after every failure."
+        },
+        "urn_repeated_kind_admitted": {
+          "function": "rtdb_identity::urn::urn_step::named_once",
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "    !empty && !held\n}",
+          "replace": "    !empty\n}",
+          "defect": "A certificate that states two nodes is read as the last one."
         }
       }
     },

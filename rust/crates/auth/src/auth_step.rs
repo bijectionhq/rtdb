@@ -288,6 +288,25 @@ pub fn one_password_account(accounts: PasswordAccounts) -> bool {
     }
 }
 
+/// The part of an IPv6 address that names its source: the network of 64 bits, since one host has every address of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >> 64 == bits >> 64, out & 0xffff_ffff_ffff_ffff == 0,
+))]
+pub(crate) fn source_network(bits: u128) -> u128 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((bits & !0xffff_ffff_ffff_ffffu128) >> 64 == bits >> 64) by (bit_vector);
+        assert((bits & !0xffff_ffff_ffff_ffffu128) & 0xffff_ffff_ffff_ffff == 0) by (bit_vector);
+    }
+    bits & !0xffff_ffff_ffff_ffffu128
+}
+
+/// One actor may have every place only where nobody else can log in, by an account or by a bearer token.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> one_account && !bearers))]
+pub(crate) fn sole_actor(one_account: bool, bearers: bool) -> bool {
+    one_account && !bearers
+}
+
 /// Only the explicit development mode supplies an owner without a login.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> mode is InsecureLocalRoot))]
 pub fn embedded_owner(mode: AuthModeKind) -> bool {
@@ -304,8 +323,8 @@ pub fn embedded_owner(mode: AuthModeKind) -> bool {
 pub(crate) fn account_incarnation<T>(mode: AuthModeKind, root_name: bool, fixed: T, listed: Option<T>) -> Option<T> {
     match mode {
         AuthModeKind::UserList => listed,
-        AuthModeKind::SingleRoot | AuthModeKind::InsecureLocalRoot if root_name => Some(fixed),
-        AuthModeKind::SingleRoot | AuthModeKind::InsecureLocalRoot | AuthModeKind::Disabled | AuthModeKind::OpenIdConnect => None,
+        AuthModeKind::SingleRoot | AuthModeKind::InsecureLocalRoot => if root_name { Some(fixed) } else { None },
+        AuthModeKind::Disabled | AuthModeKind::OpenIdConnect => None,
     }
 }
 

@@ -125,7 +125,9 @@
     "proof::laws::active_erasure_outcomes_partition": "verification/verus/auth_db_engine_steps/laws.rs",
     "proof::laws::selectivity_bps_floors_at_one": "verification/verus/auth_db_engine_steps/laws.rs",
     "proof::principal_step::local_name": "rust/crates/trust/src/principal/principal_step.rs",
-    "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs"
+    "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs",
+    "proof::auth_step::source_network": "rust/crates/auth/src/auth_step.rs",
+    "proof::auth_step::sole_actor": "rust/crates/auth/src/auth_step.rs"
   },
   "controls": {
     "cache_request_waits_for_backstop": {
@@ -1875,6 +1877,40 @@
         {
           "file": "rust/crates/auth/src/auth_step.rs",
           "function": "user_list_password_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_source_counts_the_host_bits": {
+      "defect": "Each address of one /64 network gets its own login share.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    bits & !0xffff_ffff_ffff_ffffu128\n}",
+          "replace": "    bits\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "source_network",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "auth_bearers_ignored_for_the_sole_actor": {
+      "defect": "One actor takes every place although bearer tokens can name others.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "    one_account && !bearers\n}",
+          "replace": "    one_account\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "function": "sole_actor",
           "category": "postcondition not satisfied"
         }
       ]

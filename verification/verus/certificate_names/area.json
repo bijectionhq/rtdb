@@ -41,7 +41,8 @@
     "proof::names_step::process_role": "rust/crates/identity-records/src/names_step.rs",
     "proof::urn_step::outside_namespace": "rust/crates/identity/src/urn/urn_step.rs",
     "proof::urn_step::peer_names": "rust/crates/identity/src/urn/urn_step.rs",
-    "proof::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs"
+    "proof::urn_step::certified_placement": "rust/crates/identity/src/urn/urn_step.rs",
+    "proof::urn_step::named_once": "rust/crates/identity/src/urn/urn_step.rs"
   },
   "controls": {
     "another_order_is_the_same_name": {
@@ -521,6 +522,23 @@
         {
           "file": "rust/crates/identity/src/urn/urn_step.rs",
           "function": "certified_placement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "urn_repeated_kind_admitted": {
+      "defect": "A certificate that states two nodes is read as the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "find": "    !empty && !held\n}",
+          "replace": "    !empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/urn/urn_step.rs",
+          "function": "named_once",
           "category": "postcondition not satisfied"
         }
       ]

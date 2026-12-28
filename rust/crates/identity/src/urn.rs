@@ -19,9 +19,10 @@ const SAN_PREFIX: &str = "urn:logkeeper:";
 const ROLE_PREFIX: &str = "urn:rtdb:role:";
 
 fn put<'a>(slot: &mut Option<&'a str>, value: &'a str) -> Result<()> {
-    if value.is_empty() || slot.replace(value).is_some() {
+    if !urn_step::named_once(value.is_empty(), slot.is_some()) {
         return Err(invalid("The certificate has an empty or repeated URI kind"));
     }
+    *slot = Some(value);
     Ok(())
 }
 

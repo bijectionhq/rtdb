@@ -12,13 +12,13 @@ use rtdb_budget::shares::{Share, Shares};
 use rtdb_value::error::{Anomaly, Overload};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::Authenticator;
+use crate::{Authenticator, auth_step};
 
 /// Whose share a login from `address` counts in: an IPv6 network of 64 bits is one source, since one host has all of it.
 pub fn source_ip(address: IpAddr) -> IpAddr {
     match address.to_canonical() {
         IpAddr::V4(address) => address.into(),
-        IpAddr::V6(address) => Ipv6Addr::from_bits(address.to_bits() & 0xffff_ffff_ffff_ffff_0000_0000_0000_0000).into(),
+        IpAddr::V6(address) => Ipv6Addr::from_bits(auth_step::source_network(address.to_bits())).into(),
     }
 }
 
@@ -83,7 +83,7 @@ pub type ActorShare = Share<[u8; 32]>;
 /// The shares of `total` places among the actors that can log in. One has every place where no other can: a single
 /// account, and no trust roots by which a capability chain or bearer token could name somebody else.
 pub fn actor_shares(total: usize, authenticator: &Authenticator, bearers: bool) -> Arc<ActorShares> {
-    if !bearers && authenticator.has_one_account() {
+    if auth_step::sole_actor(authenticator.has_one_account(), bearers) {
         ActorShares::of_one(total)
     } else {
         ActorShares::of(total)
