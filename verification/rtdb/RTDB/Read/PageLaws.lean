@@ -22,6 +22,14 @@ still holds show what the whole log shows at the page's cut. That is the law of 
 
 namespace RTDB.Read.PageLaws
 
+/-- A lifetime range and a declared order both require row access. -/
+def orderedAccess (allowed lifetime declared : Bool) : Prop :=
+  allowed = true ∧ (lifetime = true ∨ declared = true)
+
+theorem hidden_has_no_ordered_access (lifetime declared : Bool) :
+    ¬ orderedAccess false lifetime declared := by
+  simp [orderedAccess]
+
 /-- Speculative costing stops on memory refusal or when no range slot remains. -/
 def mayCost (exhausted : Bool) (ranges : Nat) : Prop :=
   exhausted = false ∧ ranges > 0

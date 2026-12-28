@@ -79822,6 +79822,7 @@
         "rtdb_query::sections::read::read_w42_step::access_flags": "rust/crates/query/src/sections/read/read_w42_step.rs",
         "rtdb_query::sections::read::read_w42_step::empty_replay": "rust/crates/query/src/sections/read/read_w42_step.rs",
         "rtdb_query::sections::read::read_w42_step::spatial_scan": "rust/crates/query/src/sections/read/read_w42_step.rs",
+        "rtdb_query::sections::read::read_w43_step::ordered_access": "rust/crates/query/src/sections/read/read_w43_step.rs",
         "rtdb_query::sections::read::read_w43_step::may_filter_spatial": "rust/crates/query/src/sections/read/read_w43_step.rs",
         "rtdb_query::sections::read::read_w43_step::may_order_expiry": "rust/crates/query/src/sections/read/read_w43_step.rs",
         "rtdb_query::sections::read::read_w43_step::resolve": "rust/crates/query/src/sections/read/read_w43_step.rs",
@@ -83134,6 +83135,13 @@
           "find": "    } else if region {\n        Some(Scan::Region)",
           "replace": "    } else if region {\n        Some(Scan::Distance)",
           "defect": "Walks a nonempty region in distance order."
+        },
+        "read_w43_step_ordered_access": {
+          "function": "rtdb_query::sections::read::read_w43_step::ordered_access",
+          "file": "rust/crates/query/src/sections/read/read_w43_step.rs",
+          "find": "if !allowed { return None; }",
+          "replace": "if !allowed && expiry.is_none() { return None; }",
+          "defect": "Lets a hidden reader use the lifetime index."
         },
         "w43-a03-may-filter-spatial": {
           "function": "rtdb_query::sections::read::read_w43_step::may_filter_spatial",

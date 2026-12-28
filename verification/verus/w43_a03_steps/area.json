@@ -23,7 +23,8 @@
     "proof::laws::spatial_filtering_needs_a_live_clock": "verification/verus/w43_a03_steps/laws.rs",
     "proof::laws::membership_or_a_resume_excludes_lifetime_order": "verification/verus/w43_a03_steps/laws.rs",
     "proof::timeseries_store_w43_step::same_extent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
-    "proof::timeseries_store_w43_step::same_projection": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs"
+    "proof::timeseries_store_w43_step::same_projection": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::read_w43_step::ordered_access": "rust/crates/query/src/sections/read/read_w43_step.rs"
   },
   "controls": {
     "w43-a03-read-resolve": {
@@ -124,6 +125,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
           "function": "same_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_w43_step_ordered_access": {
+      "defect": "Lets a hidden reader use the lifetime index.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/sections/read/read_w43_step.rs",
+          "find": "if !allowed { return None; }",
+          "replace": "if !allowed && expiry.is_none() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/sections/read/read_w43_step.rs",
+          "function": "ordered_access",
           "category": "postcondition not satisfied"
         }
       ]

@@ -9,6 +9,13 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_admits_ordered_access (allowed lifetime declared : Bool) :
+    admits_ordered_access allowed lifetime declared ↔ PageLaws.orderedAccess allowed lifetime declared := by
+  rfl
+
+#print axioms link_admits_ordered_access
+#print axioms PageLaws.hidden_has_no_ordered_access
+
 theorem link_may_cost_spec (exhausted : Bool) (ranges : Nat) :
     may_cost_spec exhausted ranges ↔ PageLaws.mayCost exhausted ranges := by
   cases exhausted <;> simp [may_cost_spec, PageLaws.mayCost]

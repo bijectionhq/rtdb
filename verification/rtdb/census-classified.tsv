@@ -35662,7 +35662,6 @@ rust/crates/query/src/sections/read.rs	evaluate_pages	shell	Dispatches a page ba
 rust/crates/query/src/sections/read.rs	evaluate_sequence	shell	Executes dependent queries at one cut, retaining their answers and work in input order.
 rust/crates/query/src/sections/read.rs	execute_vector	shell	Dispatches the chosen rank strategy and feeds the scoped ranges and admitted additions to its scorer.
 rust/crates/query/src/sections/read.rs	expand_queries	shell	Checks fusion cursors and projections and expands component requests alongside their slot markers.
-rust/crates/query/src/sections/read.rs	expiry_order	shell	Checks lifetime index eligibility with may_order_expiry before obtaining the admitted expiry range.
 rust/crates/query/src/sections/read.rs	finish_aggregate	shell	Uses is_fragment to assemble the resumed page or final summary with the selected contributor digest.
 rust/crates/query/src/sections/read.rs	finish_ordered	shell	Encodes exhaustion, the first excluded row or a work-limited section cursor with the corresponding observed range.
 rust/crates/query/src/sections/read.rs	finish_text	shell	Charges epoch evidence with statistics_bytes and finishes the bounded page with its ranked footprint.
@@ -35716,7 +35715,6 @@ rust/crates/query/src/sections/read.rs	open_next	shell	read_w30_step::turn decid
 rust/crates/query/src/sections/read.rs	open_prefixes	shell	Projects the requested completeness and column width into the prefix walk.
 rust/crates/query/src/sections/read.rs	opens_found_places	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/query/src/sections/read.rs	opens_whole_section	shell	thin projection, arithmetic or adapter shell within ceiling 8
-rust/crates/query/src/sections/read.rs	ordered	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/query/src/sections/read.rs	ordered_answer	shell	Binds admitted runs to the page boundary and reports the completed ordered read.
 rust/crates/query/src/sections/read.rs	ordered_batch	shell	Collects whole merge candidates under batch_has_room and decodes each row key.
 rust/crates/query/src/sections/read.rs	ordered_bounds	shell	Charges each permitted ordered run with range_bytes before retaining it.
@@ -35732,6 +35730,7 @@ rust/crates/query/src/sections/read.rs	page_order	shell	one projection of the sh
 rust/crates/query/src/sections/read.rs	page_rows	shell	copies the rows that page_bytes takes
 rust/crates/query/src/sections/read.rs	page_takes	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/query/src/sections/index_seek.rs	point_ids_for	shell	passes the placed row and closed-place facts to admits_point_key_query and the full row conjunction to point_ids
+rust/crates/query/src/sections/read.rs	plan	shell	TypedPages borrows the queries without a byte cap. OrderedQuery passes eligible lifetime bounds and declared eligibility to ordered_access and opens the selected shape.
 rust/crates/query/src/sections/read.rs	point_keys	shell	delegates point-key admission to read_step::admits_point_key_query and point_ids
 rust/crates/query/src/sections/read.rs	prefix_batch	shell	Uses batch_has_room, aggregate_stops and aggregate_batch_splits to buffer whole prefixes and leave the first excluded key pending.
 rust/crates/query/src/sections/read.rs	prefix_bytes	shell	Translates checked scratch addition failure into resource exhaustion.
@@ -35798,7 +35797,6 @@ rust/crates/query/src/sections/read.rs	section_places	shell	thin forwarding shel
 rust/crates/query/src/sections/read.rs	section_time	shell	Pairs the selected valid window, when present, with the supplied read time.
 rust/crates/query/src/sections/read.rs	sections	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	seek_outcome	shell	read_step::seek_outcome_kind decides
-rust/crates/query/src/sections/read.rs	select	shell	projects the shape; answer_step::may_order decides whether an ordered index may answer
 rust/crates/query/src/sections/read.rs	select_page	shell	puts a page together from page_candidates and page_rows; select_step::goes_on decides on a cursor
 rust/crates/query/src/sections/read.rs	selected_tables	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	selector_matches	shell	asks select_step::is_whole_key and ends_fit for the values that answer_step admits
@@ -35845,7 +35843,6 @@ rust/crates/query/src/sections/read.rs	unit_ranges	shell	Reads the places of a u
 rust/crates/query/src/sections/read.rs	unit_row_units	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	unit_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	unknown_table	shell	thin forwarding shell delegating to its underlying helper or verified rule
-rust/crates/query/src/sections/read.rs	unordered	shell	maps each shape to its operator
 rust/crates/query/src/sections/read.rs	vector_ann_answer	shell	Binds the learned cursor to the ordered router and flat inputs and orchestrates their calibrated ranking.
 rust/crates/query/src/sections/read.rs	vector_column	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/query/src/sections/read.rs	vector_footprint	shell	Installs the exact or router-sensitive dependency selected by ignores_routers.

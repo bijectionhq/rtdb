@@ -2228,20 +2228,24 @@ fn opens_found_places(operator: &PageOperator<'_, OrderedQuery<'_>>) -> bool {
 
 impl<'a> OrderedQuery<'a> {
     fn plan(query: &Query, def: &'a TableDef, access: RowAccess, unit: Option<&Posting>) -> Option<Self> {
-        if !access.is_allowed() { return None; }
+        use read_w43_step::OrderedAccess;
+        let allowed = access.is_allowed();
         // The lifetime index omits rows without a deadline. A comparison on _expires excludes them.
-        if read_w43_step::may_order_expiry(
+        let expiry = if allowed && read_w43_step::may_order_expiry(
             def.expires, query.orders_by_expiry(), query.staged.is_empty(), unit.is_some(),
             query.predicate.has_membership(), query.section_after.is_some(),
-        ) && let Some((from, to)) = query.predicate.row_filter().and_then(rtdb_typed_model::seek::expiry_range) {
-            return Some(Self::Expiries { from, to });
-        }
-        if !answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry()) { return None; }
-        match &query.shape {
-            Shape::Rows { order, after, .. } => ordered_row_plan(def, query, order, after.as_ref()).map(Self::Rows),
-            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } =>
-                index::aggregate_index(def, query).map(Self::Aggregate),
-            _ => None,
+        ) {
+            query.predicate.row_filter().and_then(rtdb_typed_model::seek::expiry_range)
+        } else { None };
+        let declared = answer_step::may_order(unit.is_some(), query.staged.is_empty(), query.reads_expiry());
+        match read_w43_step::ordered_access(allowed, expiry, declared)? {
+            OrderedAccess::Expiries((from, to)) => Some(Self::Expiries { from, to }),
+            OrderedAccess::Declared => match &query.shape {
+                Shape::Rows { order, after, .. } => ordered_row_plan(def, query, order, after.as_ref()).map(Self::Rows),
+                Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } =>
+                    index::aggregate_index(def, query).map(Self::Aggregate),
+                _ => None,
+            },
         }
     }
 }

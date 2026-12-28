@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_lifetime_range_bypasses_row_access",
+    "file": "rust/crates/query/src/sections/read/read_w43_step.rs",
+    "find": "    allowed && (lifetime || declared)",
+    "replace": "    lifetime || (allowed && declared)",
+    "theorem": "link_admits_ordered_access"
+  },
+  {
     "name": "a_refused_seek_keeps_costing",
     "file": "rust/crates/query/src/sections/read/cost_step.rs",
     "find": "    !exhausted && ranges > 0",
