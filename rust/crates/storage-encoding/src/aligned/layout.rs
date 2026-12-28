@@ -7,6 +7,39 @@ use vstd::{bytes::spec_u32_from_le_bytes, prelude::*};
 
 use super::aligned_step;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub struct AlignedFrameRef<'a> {
+    pub(super) bytes: &'a [u8],
+    pub(super) count: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl<'a> AlignedFrameRef<'a> {
+        pub closed spec fn frame(self) -> (Seq<u8>, usize) { (self.bytes@, self.count) }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> AlignedFrameRef<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.frame().0))]
+    pub fn as_bytes(self) -> &'a [u8] {
+        self.bytes
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.frame().1))]
+    pub fn len(self) -> usize {
+        self.count
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.frame().1 == 0)))]
+    pub fn is_empty(self) -> bool {
+        self.count == 0
+    }
+}
+
 pub(super) const HEADER: usize = 16;
 pub(super) const ENTRY: usize = 16;
 

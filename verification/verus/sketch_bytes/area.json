@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::registers::Hll::as_bytes": "rust/crates/storage-encoding/src/hll/registers.rs",
+    "proof::registers::Hll::into_bytes": "rust/crates/storage-encoding/src/hll/registers.rs",
     "proof::registers::Unsound::reason": "rust/crates/storage-encoding/src/hll/registers.rs",
     "proof::registers::one_size": "rust/crates/storage-encoding/src/hll/registers.rs",
     "proof::registers::register_at": "rust/crates/storage-encoding/src/hll/registers.rs",

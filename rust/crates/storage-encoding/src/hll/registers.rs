@@ -12,6 +12,26 @@ use super::register_step::{MAX_RANK, raised, union};
 #[cfg(verus_keep_ghost)]
 use {rtdb_value::field::be_number, vstd::prelude::*};
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub struct Hll { pub(super) bytes: Vec<u8> }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl Hll {
+        pub closed spec fn register_bytes(&self) -> Seq<u8> { self.bytes@ }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Hll {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.register_bytes()))]
+    pub fn as_bytes(&self) -> &[u8] { &self.bytes }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.register_bytes()))]
+    pub fn into_bytes(self) -> Vec<u8> { self.bytes }
+}
+
 /// Why stored bytes are no sketch, or two of them have no union.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

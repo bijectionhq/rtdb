@@ -9,6 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::layout::AlignedFrameRef::as_bytes": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::AlignedFrameRef::len": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::layout::AlignedFrameRef::is_empty": "rust/crates/storage-encoding/src/aligned/layout.rs",
     "proof::layout::word": "rust/crates/storage-encoding/src/aligned/layout.rs",
     "proof::layout::offsets": "rust/crates/storage-encoding/src/aligned/layout.rs",
     "proof::layout::header_count": "rust/crates/storage-encoding/src/aligned/layout.rs",

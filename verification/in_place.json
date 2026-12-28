@@ -97498,11 +97498,7 @@
       ],
       "in_part": [
         "rust/crates/storage-encoding/src/exact_sum.rs",
-        "rust/crates/storage-encoding/src/hash.rs",
-        "rust/crates/storage-encoding/src/object.rs",
-        "rust/crates/storage-encoding/src/aligned.rs",
-        "rust/crates/storage-encoding/src/hll.rs",
-        "rust/crates/storage-encoding/src/page_layout.rs"
+        "rust/crates/storage-encoding/src/hash.rs"
       ],
       "left_out": {
         "rust/crates/storage-encoding/src/keyed.rs": 2
@@ -98087,8 +98083,8 @@
         "rtdb_storage_encoding::coord::cut::Cut::to_bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
         "rtdb_storage_encoding::coord::basis::LogId::from_bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
         "rtdb_storage_encoding::coord::basis::LogId::bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
-        "rtdb_storage_encoding::object::ObjectSpace::from_bytes": "rust/crates/storage-encoding/src/object.rs",
-        "rtdb_storage_encoding::object::ObjectSpace::bytes": "rust/crates/storage-encoding/src/object.rs",
+        "rtdb_storage_encoding::object::object_step::ObjectSpace::from_bytes": "rust/crates/storage-encoding/src/object_step.rs",
+        "rtdb_storage_encoding::object::object_step::ObjectSpace::bytes": "rust/crates/storage-encoding/src/object_step.rs",
         "rtdb_storage_encoding::id::placement_rule::reserved_column": "rust/crates/storage-encoding/src/id/placement_rule.rs",
         "rtdb_storage_encoding::exact_sum::coefficients::read_word": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
         "rtdb_storage_encoding::exact_sum::coefficients::decode": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
@@ -98100,13 +98096,13 @@
         "rtdb_storage_encoding::exact_sum::state::ExactSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
         "rtdb_storage_encoding::exact_sum::state::LinearSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
         "rtdb_storage_encoding::exact_sum::DecimalSum::default": "rust/crates/storage-encoding/src/exact_sum.rs",
-        "rtdb_storage_encoding::aligned::AlignedFrameRef::as_bytes": "rust/crates/storage-encoding/src/aligned.rs",
-        "rtdb_storage_encoding::aligned::AlignedFrameRef::len": "rust/crates/storage-encoding/src/aligned.rs",
-        "rtdb_storage_encoding::aligned::AlignedFrameRef::is_empty": "rust/crates/storage-encoding/src/aligned.rs",
-        "rtdb_storage_encoding::hll::Hll::as_bytes": "rust/crates/storage-encoding/src/hll.rs",
-        "rtdb_storage_encoding::hll::Hll::into_bytes": "rust/crates/storage-encoding/src/hll.rs",
-        "rtdb_storage_encoding::page_layout::PageLayout::pages": "rust/crates/storage-encoding/src/page_layout.rs",
-        "rtdb_storage_encoding::page_layout::PageLayout::page_count": "rust/crates/storage-encoding/src/page_layout.rs"
+        "rtdb_storage_encoding::aligned::layout::AlignedFrameRef::as_bytes": "rust/crates/storage-encoding/src/aligned/layout.rs",
+        "rtdb_storage_encoding::aligned::layout::AlignedFrameRef::len": "rust/crates/storage-encoding/src/aligned/layout.rs",
+        "rtdb_storage_encoding::aligned::layout::AlignedFrameRef::is_empty": "rust/crates/storage-encoding/src/aligned/layout.rs",
+        "rtdb_storage_encoding::hll::registers::Hll::as_bytes": "rust/crates/storage-encoding/src/hll/registers.rs",
+        "rtdb_storage_encoding::hll::registers::Hll::into_bytes": "rust/crates/storage-encoding/src/hll/registers.rs",
+        "rtdb_storage_encoding::page_layout::layout_step::PageLayout::pages": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+        "rtdb_storage_encoding::page_layout::layout_step::PageLayout::page_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs"
       },
       "controls": {
         "sketch_shape_blames_rank": {
@@ -99619,14 +99615,14 @@
           "replace": "[u8; 32] { [0; 32] }"
         },
         "object_space_from_bytes_loses_identity": {
-          "function": "rtdb_storage_encoding::object::ObjectSpace::from_bytes",
-          "file": "rust/crates/storage-encoding/src/object.rs",
+          "function": "rtdb_storage_encoding::object::object_step::ObjectSpace::from_bytes",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "Self { Self(bytes) }",
           "replace": "Self { Self([0; 32]) }"
         },
         "object_space_bytes_loses_identity": {
-          "function": "rtdb_storage_encoding::object::ObjectSpace::bytes",
-          "file": "rust/crates/storage-encoding/src/object.rs",
+          "function": "rtdb_storage_encoding::object::object_step::ObjectSpace::bytes",
+          "file": "rust/crates/storage-encoding/src/object_step.rs",
           "find": "[u8; 32] { self.0 }",
           "replace": "[u8; 32] { [0; 32] }"
         },
@@ -99703,44 +99699,44 @@
           "replace": "fn default() -> Self { let mut value = DecimalSum::empty(); value.contributors = 1; value }"
         },
         "frame_discards_payload": {
-          "function": "rtdb_storage_encoding::aligned::AlignedFrameRef::as_bytes",
-          "file": "rust/crates/storage-encoding/src/aligned.rs",
+          "function": "rtdb_storage_encoding::aligned::layout::AlignedFrameRef::as_bytes",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "find": "        self.bytes\n    }",
           "replace": "        &[]\n    }"
         },
         "frame_reports_zero_rows": {
-          "function": "rtdb_storage_encoding::aligned::AlignedFrameRef::len",
-          "file": "rust/crates/storage-encoding/src/aligned.rs",
+          "function": "rtdb_storage_encoding::aligned::layout::AlignedFrameRef::len",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "find": "        self.count\n    }",
           "replace": "        0\n    }"
         },
         "singleton_frame_empty": {
-          "function": "rtdb_storage_encoding::aligned::AlignedFrameRef::is_empty",
-          "file": "rust/crates/storage-encoding/src/aligned.rs",
+          "function": "rtdb_storage_encoding::aligned::layout::AlignedFrameRef::is_empty",
+          "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
           "find": "self.count == 0",
           "replace": "self.count <= 1"
         },
         "hll_borrows_empty_bytes": {
-          "function": "rtdb_storage_encoding::hll::Hll::as_bytes",
-          "file": "rust/crates/storage-encoding/src/hll.rs",
+          "function": "rtdb_storage_encoding::hll::registers::Hll::as_bytes",
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
           "find": "&[u8] { &self.bytes }",
           "replace": "&[u8] { &[] }"
         },
         "hll_loses_registers": {
-          "function": "rtdb_storage_encoding::hll::Hll::into_bytes",
-          "file": "rust/crates/storage-encoding/src/hll.rs",
+          "function": "rtdb_storage_encoding::hll::registers::Hll::into_bytes",
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
           "find": "Vec<u8> { self.bytes }",
           "replace": "Vec<u8> { Vec::new() }"
         },
         "layout_hides_pages": {
-          "function": "rtdb_storage_encoding::page_layout::PageLayout::pages",
-          "file": "rust/crates/storage-encoding/src/page_layout.rs",
+          "function": "rtdb_storage_encoding::page_layout::layout_step::PageLayout::pages",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "find": "{ &self.pages }",
           "replace": "{ &[] }"
         },
         "layout_counts_zero_pages": {
-          "function": "rtdb_storage_encoding::page_layout::PageLayout::page_count",
-          "file": "rust/crates/storage-encoding/src/page_layout.rs",
+          "function": "rtdb_storage_encoding::page_layout::layout_step::PageLayout::page_count",
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
           "find": "{ self.pages.len() }",
           "replace": "{ 0 }"
         }

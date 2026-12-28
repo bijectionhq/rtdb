@@ -3,6 +3,8 @@
   "caller_sources": ["rust/crates/effects/src/entropy.rs", "rust/crates/storage-encoding/src/coord.rs", "rust/crates/storage-encoding/src/object.rs"],
   "flags": ["--edition", "2024", "--no-external-by-default"],
   "required_functions": {
+    "proof::object_step::ObjectSpace::from_bytes": "rust/crates/storage-encoding/src/object_step.rs",
+    "proof::object_step::ObjectSpace::bytes": "rust/crates/storage-encoding/src/object_step.rs",
     "proof::layout::uuid_v4": "rust/crates/effects/src/entropy/layout.rs",
     "proof::coord_step::producer_name": "rust/crates/storage-encoding/src/coord/coord_step.rs",
     "proof::object_step::is_default_space": "rust/crates/storage-encoding/src/object_step.rs",

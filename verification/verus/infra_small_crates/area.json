@@ -36,6 +36,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::layout_step::PageLayout::pages": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+    "proof::layout_step::PageLayout::page_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::layout_step::next_fixed_page_len": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::layout_step::fixed_needs_empty_page": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
     "proof::layout_step::fixed_page_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",

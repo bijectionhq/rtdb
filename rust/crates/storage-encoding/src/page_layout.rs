@@ -6,8 +6,6 @@ pub mod layout_step;
 use std::io::{Cursor, Read, Seek};
 
 use rtdb_value::error::{Anomaly, Result};
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
 
 pub fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(rtdb_value::errors::PAGE_LAYOUT, message.to_string())
@@ -15,29 +13,7 @@ pub fn invalid(message: impl std::fmt::Display) -> Anomaly {
 
 /// The page length of an object that is not a columnar file.
 pub use layout_step::FIXED_PAGE_BYTES;
-
-/// What a chunk holds: the bytes of its page outside any column, or top-level column `ordinal`'s buffers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub enum ChunkOf {
-    Page,
-    Column(u16),
-}
-
-/// One chunk of a page: a contiguous run of plaintext.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub struct Chunk {
-    pub length: u32,
-    pub of: ChunkOf,
-}
-
-/// The pages of one object, in order, each a non-empty list of chunks that together tile the object.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub struct PageLayout {
-    pages: Vec<Vec<Chunk>>,
-}
+pub use layout_step::{Chunk, ChunkOf, PageLayout};
 
 impl PageLayout {
     /// `length` bytes in pages of [`FIXED_PAGE_BYTES`]; an empty object has one empty page.
@@ -62,25 +38,7 @@ impl PageLayout {
         }
         Ok(Self { pages })
     }
-}
 
-#[cfg(verus_keep_ghost)]
-verus! {
-    impl PageLayout {
-        pub closed spec fn directory(&self) -> Seq<Vec<Chunk>> { self.pages@ }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl PageLayout {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.directory()))]
-    pub fn pages(&self) -> &[Vec<Chunk>] { &self.pages }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.directory().len()))]
-    pub fn page_count(&self) -> usize { self.pages.len() }
-}
-
-impl PageLayout {
     pub fn chunk_count(&self) -> usize { self.pages.iter().map(Vec::len).sum() }
 
     /// The plaintext length the layout tiles.

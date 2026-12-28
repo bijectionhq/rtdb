@@ -7,6 +7,47 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What a chunk holds: the bytes of its page outside any column, or top-level column `ordinal`'s buffers.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub enum ChunkOf {
+    Page,
+    Column(u16),
+}
+
+/// One chunk of a page: a contiguous run of plaintext.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub struct Chunk {
+    pub length: u32,
+    pub of: ChunkOf,
+}
+
+/// The pages of one object, in order, each a non-empty list of chunks that together tile the object.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub struct PageLayout {
+    pub(super) pages: Vec<Vec<Chunk>>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl PageLayout {
+        pub closed spec fn directory(&self) -> Seq<Vec<Chunk>> { self.pages@ }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PageLayout {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.directory()))]
+    pub fn pages(&self) -> &[Vec<Chunk>] { &self.pages }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.directory().len()))]
+    pub fn page_count(&self) -> usize { self.pages.len() }
+}
+
 /// The page length of an object that is not a columnar file.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FIXED_PAGE_BYTES: u64 = 64 * 1024;

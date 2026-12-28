@@ -13,10 +13,8 @@ mod aligned_w35_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
-pub use layout::FrameError;
+pub use layout::{AlignedFrameRef, FrameError};
 use layout::{ENTRY, HEADER, aligned, payload};
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
 
 const MAGIC: &[u8; 8] = b"RTDBAF01";
 
@@ -36,47 +34,13 @@ pub struct AlignedRowView<'a> {
     pub epoch: &'a [u8; 8],
 }
 
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub struct AlignedFrameRef<'a> {
-    bytes: &'a [u8],
-    count: usize,
-}
-
 impl<'a> AlignedFrameRef<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self, FrameError> {
         let count = layout::header_count(bytes, bytes.as_ptr().align_offset(8), bytes.first_chunk::<8>() == Some(MAGIC))?;
         layout::check_directory(bytes, count)?;
         Ok(Self { bytes, count })
     }
-}
 
-#[cfg(verus_keep_ghost)]
-verus! {
-    impl<'a> AlignedFrameRef<'a> {
-        pub closed spec fn frame(self) -> (Seq<u8>, usize) { (self.bytes@, self.count) }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<'a> AlignedFrameRef<'a> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.frame().0))]
-    pub fn as_bytes(self) -> &'a [u8] {
-        self.bytes
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.frame().1))]
-    pub fn len(self) -> usize {
-        self.count
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.frame().1 == 0)))]
-    pub fn is_empty(self) -> bool {
-        self.count == 0
-    }
-}
-
-impl<'a> AlignedFrameRef<'a> {
     pub fn row(self, index: usize) -> Option<AlignedRowView<'a>> {
         let [key, value, label, epoch] = layout::borrow_row(self.bytes, self.count, index)?;
         Some(AlignedRowView { key, value, label, epoch: epoch.try_into().ok()? })
