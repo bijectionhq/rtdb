@@ -113759,6 +113759,16 @@
         "rust/crates/value/src/tree.rs": 2
       },
       "required": {
+        "rtdb_value::calendar::civil_date::CivilDate::year": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::month": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::day": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::CivilDateTime::midnight": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::CivilDateTime::date": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::CivilDateTime::nano_of_day": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::CivilDateTime::nano": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::CivilDateTime::second_of_day": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::CivilDateTime::epoch_second": "rust/crates/value/src/calendar/checked.rs",
+        "rtdb_value::calendar::checked::CivilDateTime::epoch_nanos": "rust/crates/value/src/calendar/checked.rs",
         "rtdb_value::error::anomaly::Anomaly::erased_unit": "rust/crates/value/src/error/report.rs",
         "rtdb_value::error::anomaly::Anomaly::admits_calibration_bound": "rust/crates/value/src/error/report.rs",
         "rtdb_value::error::anomaly::Anomaly::moved_to": "rust/crates/value/src/error/report.rs",
@@ -115335,6 +115345,66 @@
         "rtdb_value::zone_label::zone_label_w41_step::hashed_length": "rust/crates/value/src/zone_label/zone_label_w41_step.rs"
       },
       "controls": {
+        "civil_date_loses_year": {
+          "function": "rtdb_value::calendar::civil_date::CivilDate::year",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "self.ymd().0",
+          "replace": "0"
+        },
+        "civil_date_loses_month": {
+          "function": "rtdb_value::calendar::civil_date::CivilDate::month",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "self.ymd().1",
+          "replace": "0"
+        },
+        "civil_date_loses_day": {
+          "function": "rtdb_value::calendar::civil_date::CivilDate::day",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "self.ymd().2",
+          "replace": "0"
+        },
+        "local_clock_loses_midnight": {
+          "function": "rtdb_value::calendar::checked::CivilDateTime::midnight",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "Self { date, nano_of_day: 0 }",
+          "replace": "Self { date, nano_of_day: 1 }"
+        },
+        "local_clock_loses_date": {
+          "function": "rtdb_value::calendar::checked::CivilDateTime::date",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "\n        self.date\n",
+          "replace": "\n        match CivilDate::from_epoch_day(0) { Ok(epoch) => epoch, Err(_) => self.date }\n"
+        },
+        "local_clock_loses_nano_of_day": {
+          "function": "rtdb_value::calendar::checked::CivilDateTime::nano_of_day",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "{ self.nano_of_day }",
+          "replace": "{ 0 }"
+        },
+        "local_clock_loses_nano": {
+          "function": "rtdb_value::calendar::checked::CivilDateTime::nano",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "calendar_step::nano_at(self.nano_of_day)",
+          "replace": "0"
+        },
+        "local_clock_loses_second_of_day": {
+          "function": "rtdb_value::calendar::checked::CivilDateTime::second_of_day",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "calendar_step::second_at(self.nano_of_day)",
+          "replace": "0"
+        },
+        "local_clock_loses_epoch_second": {
+          "function": "rtdb_value::calendar::checked::CivilDateTime::epoch_second",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "calendar_step::epoch_second_at(self.date.epoch_day(), self.second_of_day())",
+          "replace": "calendar_step::epoch_second_at(0, self.second_of_day())"
+        },
+        "local_clock_loses_epoch_nanos": {
+          "function": "rtdb_value::calendar::checked::CivilDateTime::epoch_nanos",
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "calendar_step::epoch_nanos_at(self.epoch_second(), self.nano())",
+          "replace": "calendar_step::epoch_nanos_at(self.epoch_second(), 0)"
+        },
         "anomaly_misreports_erased_unit": {
           "function": "rtdb_value::error::anomaly::Anomaly::erased_unit",
           "file": "rust/crates/value/src/error/report.rs",

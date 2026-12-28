@@ -33,10 +33,6 @@ impl CivilDate {
         let year = parts.next().and_then(written_year).ok_or_else(invalid)?;
         Self::from_ymd(year, month, day)
     }
-
-    pub fn year(self) -> i32 { self.ymd().0 }
-    pub fn month(self) -> u32 { self.ymd().1 }
-    pub fn day(self) -> u32 { self.ymd().2 }
 }
 
 /// The number that a month or a day of two digits writes.
@@ -87,8 +83,6 @@ impl CalendarDate {
 }
 
 impl CivilDateTime {
-    pub fn midnight(date: CivilDate) -> Self { Self { date, nano_of_day: 0 } }
-
     /// Parses `ISO_LOCAL_DATE_TIME`, requiring a date, `T` separator and local clock without an offset.
     pub fn parse_iso(text: &str) -> Result<Self> {
         let (date, time) = text.split_once(['T', 't']).ok_or_else(invalid)?;
@@ -102,12 +96,6 @@ impl CivilDateTime {
         let date = CivilDate::from_epoch_day(seconds.div_euclid(86_400))?;
         Ok(Self { date, nano_of_day: calendar_step::day_nanos(seconds.rem_euclid(86_400) as u64, nanos) })
     }
-    pub fn date(self) -> CivilDate { self.date }
-    pub fn nano_of_day(self) -> u64 { self.nano_of_day }
-    pub fn nano(self) -> u32 { calendar_step::nano_at(self.nano_of_day) }
-    pub fn second_of_day(self) -> u32 { calendar_step::second_at(self.nano_of_day) }
-    pub fn epoch_second(self) -> i64 { calendar_step::epoch_second_at(self.date.epoch_day(), self.second_of_day()) }
-    pub fn epoch_nanos(self) -> i128 { calendar_step::epoch_nanos_at(self.epoch_second(), self.nano()) }
 }
 
 /// The nanoseconds after the seconds field, with an absent fraction denoting zero.

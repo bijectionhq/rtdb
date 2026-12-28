@@ -11,6 +11,16 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::civil_date::CivilDate::year": "rust/crates/value/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::month": "rust/crates/value/src/calendar/checked.rs",
+    "proof::civil_date::CivilDate::day": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::midnight": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::date": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::nano_of_day": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::nano": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::second_of_day": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::epoch_second": "rust/crates/value/src/calendar/checked.rs",
+    "proof::checked::CivilDateTime::epoch_nanos": "rust/crates/value/src/calendar/checked.rs",
     "proof::checked::CivilDateTime::new": "rust/crates/value/src/calendar/checked.rs",
     "proof::civil_date::CivilDate::from_epoch_day": "rust/crates/value/src/calendar/checked.rs",
     "proof::civil_date::CivilDate::from_ymd": "rust/crates/value/src/calendar/checked.rs",
@@ -67,6 +77,176 @@
     "proof::offsets::without_a_turn_one_offset": "rust/crates/value/src/zone/offsets.rs"
   },
   "controls": {
+    "civil_date_loses_year": {
+      "defect": "The calendar returns zero in place of the year.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "self.ymd().0",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "year",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "civil_date_loses_month": {
+      "defect": "The calendar returns zero in place of the month.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "self.ymd().1",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "month",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "civil_date_loses_day": {
+      "defect": "The calendar returns zero in place of the day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "self.ymd().2",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_clock_loses_midnight": {
+      "defect": "Midnight begins one nanosecond late.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "Self { date, nano_of_day: 0 }",
+          "replace": "Self { date, nano_of_day: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "midnight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_clock_loses_date": {
+      "defect": "The date of a local time is replaced by the epoch date.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "\n        self.date\n",
+          "replace": "\n        match CivilDate::from_epoch_day(0) { Ok(epoch) => epoch, Err(_) => self.date }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "date",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_clock_loses_nano_of_day": {
+      "defect": "Every clock reports midnight.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "{ self.nano_of_day }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "nano_of_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_clock_loses_nano": {
+      "defect": "The fractional part of a second is discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "calendar_step::nano_at(self.nano_of_day)",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "nano",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_clock_loses_second_of_day": {
+      "defect": "All times are in the first second of the day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "calendar_step::second_at(self.nano_of_day)",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "second_of_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_clock_loses_epoch_second": {
+      "defect": "The epoch second ignores the day.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "calendar_step::epoch_second_at(self.date.epoch_day(), self.second_of_day())",
+          "replace": "calendar_step::epoch_second_at(0, self.second_of_day())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "epoch_second",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_clock_loses_epoch_nanos": {
+      "defect": "The epoch count is rounded down to whole seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "find": "calendar_step::epoch_nanos_at(self.epoch_second(), self.nano())",
+          "replace": "calendar_step::epoch_nanos_at(self.epoch_second(), 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/calendar/checked.rs",
+          "function": "epoch_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_month_too_short_keeps_the_day": {
       "defect": "A month too short keeps the day.",
       "mutate": [

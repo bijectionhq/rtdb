@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 use crate::error::{Anomaly, Result};
-use super::civil_date::CivilDate;
+use super::{calendar_step, civil_date::CivilDate};
 #[cfg(verus_keep_ghost)]
 use super::civil_date::{
     MAX_CALENDAR_YEAR, MIN_CALENDAR_YEAR, day_number, in_calendar, month_days, one_date_a_day, outside_the_calendar, real,
@@ -68,6 +68,24 @@ impl CivilDate {
     })))]
     pub fn from_ymd(year: i32, month: u32, day: u32) -> Result<Self> { Self::on_date(year, month, day, invalid) }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_calendar(self.day_spec()),
+        ensures exists|m: int, d: int| real(out as int, m, d) && #[trigger] day_number(out as int, m, d) == self.day_spec(),
+    ))]
+    pub fn year(self) -> i32 { self.ymd().0 }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_calendar(self.day_spec()),
+        ensures exists|y: int, d: int| real(y, out as int, d) && #[trigger] day_number(y, out as int, d) == self.day_spec(),
+    ))]
+    pub fn month(self) -> u32 { self.ymd().1 }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_calendar(self.day_spec()),
+        ensures exists|y: int, m: int| real(y, m, out as int) && #[trigger] day_number(y, m, out as int) == self.day_spec(),
+    ))]
+    pub fn day(self) -> u32 { self.ymd().2 }
+
     /// Adds calendar days and fails when the resulting date leaves the supported year range.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures ({
         let day = self.day_spec() + days;
@@ -125,6 +143,38 @@ impl CivilDateTime {
         if nano_of_day >= NANOS_PER_DAY { return Err(Anomaly::from_code(crate::errors::INVALID_TIME, "Time is outside a day")); }
         Ok(Self { date, nano_of_day })
     }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.date_spec() == date, out.nanos_spec() == 0))]
+    pub fn midnight(date: CivilDate) -> Self { Self { date, nano_of_day: 0 } }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.date_spec()))]
+    pub fn date(self) -> CivilDate {
+        self.date
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.nanos_spec()))]
+    pub fn nano_of_day(self) -> u64 { self.nano_of_day }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.nanos_spec() % 1_000_000_000))]
+    pub fn nano(self) -> u32 { calendar_step::nano_at(self.nano_of_day) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.nanos_spec() < NANOS_PER_DAY,
+        ensures out < 86_400, out == self.nanos_spec() / 1_000_000_000,
+    ))]
+    pub fn second_of_day(self) -> u32 { calendar_step::second_at(self.nano_of_day) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_calendar(self.date_spec().day_spec()), self.nanos_spec() < NANOS_PER_DAY,
+        ensures out == self.date_spec().day_spec() * 86_400 + self.nanos_spec() / 1_000_000_000,
+    ))]
+    pub fn epoch_second(self) -> i64 { calendar_step::epoch_second_at(self.date.epoch_day(), self.second_of_day()) }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_calendar(self.date_spec().day_spec()), self.nanos_spec() < NANOS_PER_DAY,
+        ensures out == self.date_spec().day_spec() * NANOS_PER_DAY + self.nanos_spec(),
+    ))]
+    pub fn epoch_nanos(self) -> i128 { calendar_step::epoch_nanos_at(self.epoch_second(), self.nano()) }
 }
 
 /// The number two ASCII digits write.

@@ -49,6 +49,8 @@ pub mod error {
 
 #[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
 pub mod civil_date;
+#[path = "../../../rust/crates/value/src/calendar/calendar_step.rs"]
+mod calendar_step;
 #[path = "../../../rust/crates/value/src/calendar/checked.rs"]
 pub mod checked;
 #[path = "../../../rust/crates/value/src/zone/fixed.rs"]
