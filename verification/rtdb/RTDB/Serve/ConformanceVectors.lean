@@ -22,6 +22,14 @@ theorem point_transition (images : Nat) :
     priorMatches images = true ↔ images = 0 ∨ images = 1 := by
   simp [priorMatches] <;> omega
 
+/-- A fixed frame leaves valid time unrestricted. A moving frame pins it to the evaluation instant. -/
+def frameInstant (moving : Bool) (liveAt : Int) : Option Int :=
+  if moving then some liveAt else none
+
+theorem frame_instant_exact (moving : Bool) (liveAt instant : Int) :
+    frameInstant moving liveAt = some instant ↔ moving = true ∧ liveAt = instant := by
+  cases moving <;> simp [frameInstant]
+
 def pageLimit : Nat := 32
 
 /-- The fixture exercises an embedded zero between the tenant and its local key. -/

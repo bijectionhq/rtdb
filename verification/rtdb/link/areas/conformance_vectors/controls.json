@@ -40,5 +40,12 @@
     "find": "    images <= 1",
     "replace": "    images <= 2",
     "theorem": "link_prior_matches_spec"
+  },
+  {
+    "name": "pin_fixed_frame",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "if moving { Some(live_at) } else { None }",
+    "replace": "if moving { None } else { Some(live_at) }",
+    "theorem": "link_frame_instant_spec"
   }
 ]

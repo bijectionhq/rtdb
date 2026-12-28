@@ -32,7 +32,6 @@ verification/verus/conformance_vectors/proof.rs	query::Projection	carrier	crate	
 verification/verus/conformance_vectors/proof.rs	query::Query	model	crate	Empty staged edits model the default with neither rows nor instant series. Section cursors are opaque.
 verification/verus/conformance_vectors/proof.rs	query::Shape	carrier	crate	Rows, Text and Total retain their fields. Cursor, order and group elements and other shapes are opaque.
 verification/verus/conformance_vectors/proof.rs	submit::Mutation	carrier	crate	Only Define and PrepareIndex are constructed. Both carry the schema and the latter carries the lease.
-verification/verus/conformance_vectors/proof.rs	total::TotalFrame	carrier	crate	The optional frame passes through without inspection.
 verification/verus/contributor_page/proof.rs	filter::Column	model	crate	The real type has more columns. The mounted code builds only these two
 verification/verus/contributor_page/proof.rs	filter::Compare	model	crate	The real type has more comparisons. The mounted code builds only these two
 verification/verus/contributor_page/proof.rs	filter::Filter	model	crate	The real type has more filters. The mounted code builds only these

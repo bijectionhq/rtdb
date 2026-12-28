@@ -21,6 +21,10 @@ theorem link_prior_matches_spec (images : Nat) :
     prior_matches_spec images ↔ priorMatches images = true := by
   simp [prior_matches_spec, priorMatches]
 
+theorem link_frame_instant_spec (moving : Bool) (liveAt : Int) :
+    frame_instant_spec moving liveAt = frameInstant moving liveAt := by
+  cases moving <;> simp [frame_instant_spec, frameInstant]
+
 theorem link_page_limit_spec : page_limit_spec = pageLimit := by
   simp [page_limit_spec, pageLimit]
 
@@ -33,6 +37,8 @@ theorem link_home_spec : home_spec = home := by decide
 #print axioms link_prior_matches_spec
 #print axioms RTDB.Serve.ConformanceVectors.contributor_membership
 #print axioms RTDB.Serve.ConformanceVectors.point_transition
+#print axioms link_frame_instant_spec
+#print axioms RTDB.Serve.ConformanceVectors.frame_instant_exact
 #print axioms link_page_limit_spec
 #print axioms link_home_spec
 #print axioms RTDB.Serve.ConformanceVectors.retention_exact

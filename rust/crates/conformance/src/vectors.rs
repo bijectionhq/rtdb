@@ -1244,11 +1244,7 @@ impl Fixture {
         fold.expires = true;
         fold.indexes.push(total_index(OnExpire::Fold));
         let make = |name, features: &'static [&'static str], def: &TableDef, event, moving, retained| {
-            let frame = |live_at| {
-                let mut query = total(def, Some(TotalFrame { live_at, moving_valid_time: moving }));
-                query.predicate.valid = frame_selector(moving, live_at.0);
-                query
-            };
+            let frame = |live_at| framed_total(def, live_at, moving);
             Vector {
                 name, features,
                 setup: vec![self.batch(1, vec![define(def)])],

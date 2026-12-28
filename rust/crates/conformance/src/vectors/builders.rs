@@ -50,6 +50,18 @@ pub open spec fn prior_matches_spec(images: usize) -> bool {
     images <= 1
 }
 
+// lean-link: conformance_vectors = RTDB.Serve.ConformanceVectors.frameInstant
+pub open spec fn frame_instant_spec(moving: bool, live_at: i64) -> Option<i64> {
+    if moving { Some(live_at) } else { None }
+}
+
+pub open spec fn frame_valid(moving: bool, live_at: i64) -> ValidSelect {
+    match frame_instant_spec(moving, live_at) {
+        Some(instant) => ValidSelect::At(instant),
+        None => ValidSelect::All,
+    }
+}
+
 pub open spec fn body_index(index: IndexDef) -> bool {
     index.name@ == "by_body"@ && match index.kind {
         IndexKind::Text { column, analyzer, filter_fields } =>
@@ -58,14 +70,14 @@ pub open spec fn body_index(index: IndexDef) -> bool {
     }
 }
 
-pub open spec fn selects(p: Predicate, def: TableDef, place: Seq<u8>) -> bool {
+pub open spec fn selects(p: Predicate, def: TableDef, place: Seq<u8>, valid: ValidSelect) -> bool {
     cloned(def.table, p.table) && p.places.deep_view() == set![place]
         && p.families.deep_view() == Set::<Seq<u8>>::empty()
-        && p.valid == ValidSelect::All && p.filter.is_none()
+        && p.valid == valid && p.filter.is_none()
 }
 
 pub open spec fn fresh(q: Query, def: TableDef) -> bool {
-    selects(q.predicate, def, home_spec()) && q.staged.is_empty() && q.section_after.is_none()
+    selects(q.predicate, def, home_spec(), ValidSelect::All) && q.staged.is_empty() && q.section_after.is_none()
 }
 
 }
@@ -146,7 +158,7 @@ pub(super) fn total_index(on_expire: OnExpire) -> IndexDef {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures selects(out, *def, place@),
+    ensures selects(out, *def, place@, ValidSelect::All),
 ))]
 pub(super) fn predicate(def: &TableDef, place: &[u8]) -> Predicate {
     let mut places = BTreeSet::new();
@@ -333,10 +345,28 @@ pub(super) fn fixture_micros(epoch: i64, seconds: i64) -> Option<i64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if moving { ValidSelect::At(live_at) } else { ValidSelect::All },
+    ensures out == frame_valid(moving, live_at),
 ))]
-pub(super) fn frame_selector(moving: bool, live_at: i64) -> ValidSelect {
+fn frame_selector(moving: bool, live_at: i64) -> ValidSelect {
     if moving { ValidSelect::At(live_at) } else { ValidSelect::All }
+}
+
+/// A moving total selects the same instant at which the frame is evaluated.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        selects(out.predicate, *def, home_spec(), frame_valid(moving, live_at.0)),
+        out.staged.is_empty() && out.section_after.is_none(),
+        match out.shape {
+            Shape::Total { index, group, frame } =>
+                index@ == "total"@ && group@.len() == 0
+                && frame == Some(TotalFrame { live_at, moving_valid_time: moving }),
+            _ => false,
+        },
+))]
+pub(super) fn framed_total(def: &TableDef, live_at: Timestamp, moving: bool) -> Query {
+    let mut query = total(def, Some(TotalFrame { live_at, moving_valid_time: moving }));
+    query.predicate.valid = frame_selector(moving, live_at.0);
+    query
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -9900,7 +9900,7 @@ rust/crates/conformance/src/vectors.rs	row	shell	Copies the place, id and body i
 rust/crates/conformance/src/vectors.rs	summary_contributor_witnesses	shell	Pairs equal-valued contributor swaps with expected guard conflicts.
 rust/crates/conformance/src/vectors.rs	table_unit	shell	Copies the UTF-8 bytes of the table name.
 rust/crates/conformance/src/vectors.rs	time	shell	Wraps fixture_micros at the sample epoch and requires a representable timestamp.
-rust/crates/conformance/src/vectors.rs	total_frames	shell	Supplies fixed moving, expiring and folded examples and gets each valid selector from frame_selector.
+rust/crates/conformance/src/vectors.rs	total_frames	shell	Supplies moving, expiring and folded examples to framed_total and a separate invalid query without the moving instant.
 rust/crates/conformance/src/vectors.rs	uniqueness	shell	Lists unique holder edits and their expected outcomes.
 rust/crates/conformance/src/vectors.rs	vectors	shell	Concatenates the fixed scenario roster at the supplied epoch.
 rust/crates/conformance/src/vectors.rs	visibility_declarations	shell	Wires labelled and unlabelled rows to fixed declaration, drop and edit steps.

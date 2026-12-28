@@ -48,12 +48,19 @@ pub enum Expected {
     Other(Vec<u8>),
 }
 pub enum ReadAnswer { Total { count: u64, sums: Vec<i128> }, Other(Vec<u8>) }
-pub mod timestamp { pub struct Timestamp(pub i64); }
+pub mod timestamp {
+    #[derive(Clone, Copy)]
+    pub struct Timestamp(pub i64);
+}
 pub mod lifecycle { pub struct StageLease { pub owner: Vec<u8>, pub expires_at_micros: i64 } }
 pub mod total {
+    use super::timestamp::Timestamp;
     #[derive(Clone, Copy)]
     pub enum Overflow { Refuse, Clamp }
-    pub struct TotalFrame(pub Vec<u8>);
+    pub struct TotalFrame {
+        pub live_at: Timestamp,
+        pub moving_valid_time: bool,
+    }
 }
 pub mod model {
     use super::*;
