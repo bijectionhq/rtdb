@@ -158,9 +158,9 @@ pub async fn read_strict_scan_at(
         custody: None,
         witnessed_lo: head.witnessed_lo(),
         cut, incarnation: head.incarnation_at(version.0), local_sections: true,
-        answers, columnar_answers: BTreeMap::new(), query_dependencies: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
+        answers, columnar_answers: BTreeMap::new(), query_dependencies: Vec::new(), fuse_records: Default::default(), commit: None,
         read_bindings: vec![scan_binding(head, query, cut, *cells)?],
-        scan: Some(ScanPage { window, predecessor }), frame: None,
+        scan: Some(ScanPage { window, predecessor }),
         work,
         memory: Arc::new(budget),
     })

@@ -60,8 +60,16 @@ use {
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest, adapter_read_step};
 
-/// The answer of each query at one cut, and when asked for, the SHA-256 of
-/// the stored frame committed at the cut's position (none at position zero, whose anchor is the genesis).
+/// The committed packet that shows the cut of a read.
+#[derive(Clone, Debug)]
+pub enum CutCommit {
+    /// The frame at `at` of `packet` ends at the cut.
+    Frame { at: rtdb_storage_encoding::coord::Lsn, packet: rtdb_log::CommittedPacket },
+    /// The database was born at the cut, and the first frame of this packet states its birth.
+    Birth(rtdb_log::CommittedPacket),
+}
+
+/// The answer of each query at one cut, and when asked for, the commit that shows the cut.
 /// `work` is read off the same view as the answers, in request order when asked for.
 #[derive(Debug)]
 pub struct AdapterRows {
@@ -77,13 +85,10 @@ pub struct AdapterRows {
     pub columnar_answers: BTreeMap<usize, rtdb_typed_model::read::ColumnarRows>,
     pub query_dependencies: Vec<Option<QueryReplay>>,
     pub fuse_records: BTreeMap<usize, Vec<Option<QueryReplay>>>,
-    pub frame_digest: Option<[u8; 32]>,
-    pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
-    /// The signed birth record that opens the cut this database was born at. Then the three frame fields are absent.
-    pub birth: Option<Box<rtdb_log::sealed_frame::SealedBirth>>,
+    /// The read itself never fills it in: whoever serves the read asks the log.
+    pub commit: Option<CutCommit>,
     pub read_bindings: Vec<rtdb_typed_model::read::ReadBinding>,
     pub scan: Option<ScanPage>,
-    pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
     pub work: Vec<QueryWork>,
     /// Holds the read's memory admission through response projection.
     pub memory: Arc<ReadBudget>,
@@ -340,7 +345,7 @@ async fn read_typed_at_mode_inner(
         custody: None,
         witnessed_lo: head.witnessed_lo(),
         cut, incarnation, local_sections: true,
-        answers: result.answers, columnar_answers, query_dependencies, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: result.work,
+        answers: result.answers, columnar_answers, query_dependencies, fuse_records, commit: None, work: result.work,
         read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })

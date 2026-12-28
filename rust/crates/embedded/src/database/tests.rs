@@ -25,7 +25,7 @@ fn existing(config: EmbeddedConfig) -> EmbeddedConfig { EmbeddedConfig { when_ab
 fn a_refused_barrier_reopens_on_the_same_handle() {
     use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
     use bijection_effects::{Entropy, EntropyFailed};
-    use rtdb_frame_evidence::decision_log::Refusal;
+    use crate::decision_log::Refusal;
 
     struct Draws {
         source: Arc<dyn Entropy>,
