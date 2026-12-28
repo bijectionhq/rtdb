@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::physical::CalendarDate::new": "rust/crates/storage-encoding/src/calendar/physical.rs",
+    "proof::physical::CalendarDate::date": "rust/crates/storage-encoding/src/calendar/physical.rs",
+    "proof::physical::CalendarDate::unit": "rust/crates/storage-encoding/src/calendar/physical.rs",
     "proof::subscription_step::copy_prefix": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::last_open": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::successor": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
@@ -83,6 +86,57 @@
     "proof::laws::date_round_trip": "verification/verus/w14_c09_steps/laws.rs"
   },
   "controls": {
+    "calendar_forces_days": {
+      "defect": "Discard a request for millisecond storage at construction.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
+          "find": "Self { date, unit }",
+          "replace": "Self { date, unit: DateUnit::Day }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_reads_epoch": {
+      "defect": "Read the Unix epoch in place of the stored date.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
+          "find": "fn date(self) -> CivilDate { self.date }",
+          "replace": "fn date(self) -> CivilDate { match CivilDate::on_day(0, || ()) { Ok(epoch) => epoch, Err(()) => self.date } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
+          "function": "date",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calendar_forces_millis": {
+      "defect": "Report milliseconds for a day-valued date.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
+          "find": "fn unit(self) -> DateUnit { self.unit }",
+          "replace": "fn unit(self) -> DateUnit { DateUnit::Millisecond }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
+          "function": "unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "date32_loses_its_first_day": {
       "defect": "The smallest signed day is unnecessarily kept as a wide calendar object.",
       "mutate": [

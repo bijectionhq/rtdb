@@ -10,6 +10,7 @@ fn calendar_objects_roundtrip_their_validated_date_and_selected_unit() {
     for date in [CivilDate::MIN, CivilDate::from_ymd(1970, 1, 1).unwrap(), CivilDate::MAX] {
         for unit in [DateUnit::Day, DateUnit::Millisecond] {
             let value = CalendarDate::new(date, unit);
+            assert_eq!((value.date(), value.unit()), (date, unit));
             let encoded = serde_json::to_string(&value).unwrap();
             assert_eq!(serde_json::from_str::<CalendarDate>(&encoded).unwrap(), value);
         }

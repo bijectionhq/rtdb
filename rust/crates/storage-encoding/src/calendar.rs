@@ -22,7 +22,7 @@ use calendar_step::YearForm;
 pub(crate) use civil_date::{day_in_calendar, day_number, in_calendar, month_days, one_date_a_day, real, within_its_year, year_starts_rise};
 pub use civil_date::{CivilDate, MAX_CALENDAR_YEAR, MAX_EPOCH_DAY, MIN_CALENDAR_YEAR, MIN_EPOCH_DAY};
 
-pub use physical::{DateUnit, MILLIS_PER_DAY};
+pub use physical::{CalendarDate, DateUnit, MILLIS_PER_DAY};
 
 impl CivilDate {
     /// Parses the strict `ISO_LOCAL_DATE` spelling, including signed extended years.
@@ -69,17 +69,6 @@ impl<'de> serde::Deserialize<'de> for CivilDate {
         let text = <String as serde::Deserialize>::deserialize(deserializer)?;
         Self::parse_iso(&text).map_err(serde::de::Error::custom)
     }
-}
-
-/// A validated calendar object retaining its requested date unit before physical vector admission.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct CalendarDate { date: CivilDate, unit: DateUnit }
-
-impl CalendarDate {
-    pub fn new(date: CivilDate, unit: DateUnit) -> Self { Self { date, unit } }
-    pub fn date(self) -> CivilDate { self.date }
-    pub fn unit(self) -> DateUnit { self.unit }
-
 }
 
 impl CivilDateTime {
