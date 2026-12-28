@@ -49415,9 +49415,11 @@
         "rtdb_frame_evidence::chain_page::ChainPage::unanchored": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::ClaimedEnd::after_head": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::RestoreContinuation::marker": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::admits_envelope": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::budget": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::graded": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::matches_frame": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::requirement": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -50148,6 +50150,36 @@
           "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "find": "pub(super) fn budget(most: usize, used: usize) -> Option<usize> {\n    if used <= most { Some(most - used) } else { None }\n}\n",
           "replace": "pub(super) fn budget(most: usize, used: usize) -> Option<usize> {\n    if used <= most { Some(most) } else { None }\n}\n"
+        },
+        "w29_c11_empty_path": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::admits_envelope",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "Some((kind, size)) => kind == path_kind && size != 0,",
+          "replace": "Some((kind, _)) => kind == path_kind,"
+        },
+        "w29_c11_foreign_database": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::matches_frame",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "same_database && version == wanted_version && same_digest",
+          "replace": "version == wanted_version && same_digest"
+        },
+        "w29_c11_foreign_digest": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::matches_frame",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "same_database && version == wanted_version && same_digest",
+          "replace": "same_database && version == wanted_version"
+        },
+        "w29_c11_foreign_path": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::admits_envelope",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "Some((kind, size)) => kind == path_kind && size != 0,",
+          "replace": "Some((_, size)) => size != 0,"
+        },
+        "w29_c11_foreign_version": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::matches_frame",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "same_database && version == wanted_version && same_digest",
+          "replace": "same_database && same_digest"
         },
         "w29_c11_graded": {
           "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::graded",
