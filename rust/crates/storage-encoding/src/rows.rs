@@ -23,7 +23,10 @@ use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub type Stays<T> = spec_fn(T) -> bool;
+/// Every result the callback can return agrees with this filter.
+pub open spec fn filters<T, F: Fn(&T) -> bool>(keeps: F, stays: spec_fn(T) -> bool) -> bool {
+    forall|row: &T, said: bool| #[trigger] keeps.ensures((row,), said) ==> said == stays(*row)
+}
 
 broadcast use {
     lemma_btree_map_get_mut_ensures_if_obeys_cmp_concrete_eq,
@@ -132,11 +135,12 @@ pub fn gather<U, F: Fn(usize) -> Option<U>>(count: usize, choose: F) -> Vec<U> {
 
 /// Leaves in `rows` those that `keeps` holds of, in their order.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    with Ghost(stays): Ghost<Stays<T>>
-    requires
-        forall|row: &T| #[trigger] keeps.requires((row,)),
-        forall|row: &T, said: bool| #[trigger] keeps.ensures((row,), said) ==> said == stays(*row),
-    ensures final(rows)@ == old(rows)@.filter(stays),
+    requires forall|row: &T| #[trigger] keeps.requires((row,)),
+    ensures
+        final(rows)@.len() <= old(rows)@.len(),
+        forall|i: int| 0 <= i < final(rows)@.len() ==> keeps.ensures((&#[trigger] final(rows)@[i],), true),
+        forall|stays: spec_fn(T) -> bool| #[trigger] filters(keeps, stays)
+            ==> final(rows)@ == old(rows)@.filter(stays),
 ))]
 #[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing, reason = "Verus proves the sums in range and every index in bounds.")]
 pub fn keep<T, F: Fn(&T) -> bool>(rows: &mut Vec<T>, keeps: F) {
@@ -145,10 +149,11 @@ pub fn keep<T, F: Fn(&T) -> bool>(rows: &mut Vec<T>, keeps: F) {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             forall|row: &T| #[trigger] keeps.requires((row,)),
-            forall|row: &T, said: bool| #[trigger] keeps.ensures((row,), said) ==> said == stays(*row),
             kept <= at <= rows@.len(),
             rows@.len() == old(rows)@.len(),
-            rows@.take(kept as int) == old(rows)@.take(at as int).filter(stays),
+            forall|i: int| 0 <= i < kept ==> keeps.ensures((&#[trigger] rows@[i],), true),
+            forall|stays: spec_fn(T) -> bool| #[trigger] filters(keeps, stays)
+                ==> rows@.take(kept as int) == old(rows)@.take(at as int).filter(stays),
             forall|i: int| at <= i < rows@.len() ==> #[trigger] rows@[i] == old(rows)@[i],
         decreases rows@.len() - at,
     ))]
@@ -162,7 +167,11 @@ pub fn keep<T, F: Fn(&T) -> bool>(rows: &mut Vec<T>, keeps: F) {
         proof! {
             let prefix = old(rows)@.take(at as int);
             assert(old(rows)@.take(at + 1) =~= prefix.push(row));
-            prefix.lemma_filter_push(row, stays);
+            assert forall|stays: spec_fn(T) -> bool| #[trigger] filters(keeps, stays) implies
+                old(rows)@.take(at + 1).filter(stays) ==
+                    (if stays(row) { held.push(row) } else { held }) by {
+                prefix.lemma_filter_push(row, stays);
+            }
         }
         if keeps(&rows[at]) {
             if kept != at { rows.swap(kept, at); }

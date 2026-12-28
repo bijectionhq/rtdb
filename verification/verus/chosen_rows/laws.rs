@@ -83,7 +83,8 @@ fn a_copy_and_a_cut_agree(rows: Vec<u64>, least: u64) -> (out: (Vec<u64>, Vec<u6
     let keeps = |row: &u64| -> (said: bool)
         ensures said == (stays_g@)(*row),
     { *row >= least };
-    #[verus_spec(with Ghost(stays))] keep(&mut rows, keeps);
+    assert(filters(keeps, stays));
+    keep(&mut rows, keeps);
     proof { a_list_gathered_is_the_list_kept(all, stays); }
     (copied, rows)
 }

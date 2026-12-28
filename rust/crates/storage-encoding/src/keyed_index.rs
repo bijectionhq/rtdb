@@ -29,8 +29,6 @@ pub struct Noted<A> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub type GroupModel<G> = spec_fn(G) -> bool;
-
     /// The calendar and the marks say of `key` what `noted` says, and nothing else.
     pub open spec fn notes<A, K, Times: Contained<(A, K)>, Marks: Contained<K>>(times: Times, marks: Marks, key: K, noted: Noted<A>) -> bool {
         &&& forall|at: A| #[trigger] times.has((at, key)) <==> noted.at == Some(at)
@@ -121,16 +119,16 @@ pub fn list_under<G, T: Copy, S: Grouped<T>, M: Rows<G, S>>(map: &mut M, group: 
 
 /// Lists `item` under each of `groups` where `stands` says so, and no longer under the others of them.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    with Ghost(model): Ghost<GroupModel<G>>
     requires
         no_empty_list::<G, T, S, M>(*old(map)),
         forall|group: &G| #[trigger] stands.requires((group,)),
-        forall|group: &G, out: bool| #[trigger] stands.ensures((group,), out) ==> out == model(*group),
     ensures
         no_empty_list::<G, T, S, M>(*final(map)),
         forall|group: G| !groups@.contains(group) ==> #[trigger] final(map).held(group) == old(map).held(group),
-        forall|group: G, one: T| #[trigger] listed(*final(map), group, one)
-            == if groups@.contains(group) && one == item { model(group) } else { listed(*old(map), group, one) },
+        forall|group: G| groups@.contains(group)
+            ==> stands.ensures((&group,), #[trigger] listed(*final(map), group, item)),
+        forall|group: G, one: T| one != item
+            ==> #[trigger] listed(*final(map), group, one) == listed(*old(map), group, one),
 ))]
 pub fn relist<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(map: &mut M, item: T, groups: Vec<G>, stands: Stands) {
     let mut left = groups;
@@ -140,11 +138,12 @@ pub fn relist<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(
         invariant
             no_empty_list::<G, T, S, M>(*map),
             forall|group: &G| #[trigger] stands.requires((group,)),
-            forall|group: &G, out: bool| #[trigger] stands.ensures((group,), out) ==> out == model(*group),
             forall|group: G| #[trigger] groups@.contains(group) <==> done.contains(group) || left@.contains(group),
             forall|group: G| !done.contains(group) ==> #[trigger] map.held(group) == old(map).held(group),
-            forall|group: G, one: T| #[trigger] listed(*map, group, one)
-                == if done.contains(group) && one == item { model(group) } else { listed(*old(map), group, one) },
+            forall|group: G| done.contains(group)
+                ==> stands.ensures((&group,), #[trigger] listed(*map, group, item)),
+            forall|group: G, one: T| one != item
+                ==> #[trigger] listed(*map, group, one) == listed(*old(map), group, one),
         ensures left@.len() == 0,
         decreases left@.len(),
     ))]

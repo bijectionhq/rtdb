@@ -98103,6 +98103,18 @@
         "rtdb_storage_encoding::page_layout::layout_step::PageLayout::page_count": "rust/crates/storage-encoding/src/page_layout/layout_step.rs"
       },
       "controls": {
+        "relist_skips_single_group": {
+          "function": "rtdb_storage_encoding::keyed_index::relist",
+          "file": "rust/crates/storage-encoding/src/keyed_index.rs",
+          "find": "    let mut left = groups;",
+          "replace": "    if groups.len() == 1 { return; }\n    let mut left = groups;"
+        },
+        "retention_skips_singleton": {
+          "function": "rtdb_storage_encoding::rows::keep",
+          "file": "rust/crates/storage-encoding/src/rows.rs",
+          "find": "    let mut kept = 0;",
+          "replace": "    if rows.len() == 1 { return; }\n    let mut kept = 0;"
+        },
         "sketch_shape_blames_rank": {
           "function": "rtdb_storage_encoding::hll::registers::Unsound::reason",
           "file": "rust/crates/storage-encoding/src/hll/registers.rs",

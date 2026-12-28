@@ -3,7 +3,7 @@
 use crate::{
     id::Iid,
     keyed::{Contained, EmptyGroup, Grouped, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe, stored_key, stored_pair},
-    keyed_index::{Noted, _VERUS_VERIFIED_relist, asked_by, least_times, list_under, listed, no_empty_list, notes, reaches, relist, renote, requested, supplied},
+    keyed_index::{Noted, asked_by, least_times, list_under, listed, no_empty_list, notes, reaches, relist, renote, requested, supplied},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, obeys_clone_eq}, prelude::*, std_specs::btree::*};
@@ -495,10 +495,14 @@ fn a_row_is_found_where_it_counts<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stan
         forall|group: G, other: T| other != item ==> #[trigger] listed(*final(map), group, other) == listed(*old(map), group, other),
 {
     let ghost named = changed@;
-    let _done = #[verus_spec(with Ghost(after))] relist(map, item, changed, stands);
+    relist(map, item, changed, stands);
     proof {
         assert forall|group: G| #[trigger] listed(*map, group, item) == after(group) by {
-            if !named.contains(group) { assert(listed(*old(map), group, item) == before(group)); }
+            if named.contains(group) {
+                assert(stands.ensures((&group,), listed(*map, group, item)));
+            } else {
+                assert(listed(*old(map), group, item) == before(group));
+            }
         }
         assert forall|group: G| (#[trigger] map.held(group)) is Some <==>
             (after(group) || (exists|other: T| other != item && #[trigger] listed(*old(map), group, other))) by {
