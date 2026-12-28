@@ -20204,12 +20204,12 @@ rust/crates/host/src/process.rs	node_domain	shell	refuses media of another key r
 rust/crates/host/src/process.rs	open_domain	shell	opens the units with the caches and incidents that are configured
 rust/crates/host/src/process.rs	open_read	shell	admit_database decides; narrows the scope and opens the cut view
 rust/crates/host/src/process.rs	peer	shell	hands the stream to accept_pool_relay; open callees: accept_pool_relay (grpc/src/server.rs)
+rust/crates/host/src/process.rs	policy_for	shell	Checks the cell with serves_policy before requesting the specified versions from the policy cache.
 rust/crates/host/src/process.rs	reader	shell	the admission of the pool reads, the governor and PoolReadDemand::place decide
 rust/crates/host/src/process.rs	recheck_certified_read	shell	the admission of the pool reads and still_serves decide
-rust/crates/host/src/process.rs	require_policy	shell	Rejects a different cell before asking the observed roots to validate the policy digest.
+rust/crates/host/src/process.rs	require_policy	shell	Checks the cell with serves_policy before asking the observed roots to validate the policy digest.
 rust/crates/host/src/process.rs	resolved_analytical_endpoints	shell	endpoint_joins decides
 rust/crates/host/src/process.rs	root_resolver	shell	clones the resolver held by the logs or reports the missing log tier input
-rust/crates/host/src/process.rs	roots_for	shell	refuses another cell and hands the versions to its roots
 rust/crates/host/src/process.rs	serving_node	shell	projects the name of the node
 rust/crates/host/src/process.rs	session_state_keyring	shell	stages the key and wraps it
 rust/crates/host/src/process.rs	staged_session_state_keyring	shell	opens the staged key and wraps it

@@ -90,6 +90,7 @@
     "proof::sql_time_step::time_offset_admitted": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::fraction_scale": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::time_in_day": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
+    "proof::process_step::serves_policy": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::still_serves": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::endpoint_joins": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::may_start": "rust/crates/host/src/process/process_step.rs",
@@ -1331,6 +1332,23 @@
         {
           "file": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
           "function": "time_in_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_serves_policy": {
+      "defect": "Admits another cell's policy request and rejects the served cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    requested == served\n}",
+          "replace": "    !(requested == served)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "serves_policy",
           "category": "postcondition not satisfied"
         }
       ]

@@ -699,14 +699,14 @@ impl rtdb_auth::PolicyLookup for CellTrustRoots {
     async fn policy_for(
         &self, cell: &str, versions: rtdb_trust::policy::PolicyVersions,
     ) -> Result<Arc<rtdb_auth::policy_cache::PolicyCache>> {
-        if cell != self.cell {
+        if !step::serves_policy(cell, &self.cell) {
             return Err(rtdb_trust::policy::unavailable());
         }
         self.roots.for_version(versions).await
     }
 
     fn require_policy(&self, cell: &str, digest: &[u8; 32]) -> Result<()> {
-        if cell != self.cell {
+        if !step::serves_policy(cell, &self.cell) {
             return Err(rtdb_trust::policy::unavailable());
         }
         self.roots.observed()?.require_policy(digest)

@@ -13,6 +13,15 @@ pub open spec fn least(value: int, limit: int) -> int { if value <= limit { valu
 pub open spec fn compacting(threads: usize) -> bool { threads > 0 }
 }
 
+/// A policy version or digest can be checked only against its own cell's roots.
+#[cfg(not(feature = "servers"))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (requested@ == served@),
+))]
+pub(super) fn serves_policy(requested: &str, served: &str) -> bool {
+    requested == served
+}
+
 /// A followed read goes on only while the name leads to the same database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (current == followed),
