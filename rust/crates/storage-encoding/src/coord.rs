@@ -4,12 +4,12 @@ use crate::domain_hash;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
 
 /// Ordinal of the sole owner on the aligned Home log.
 pub const HOME_OWNER: u32 = 0;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod basis;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod coord_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -21,6 +21,7 @@ mod cut_line;
 mod line;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod terminal;
+pub use basis::{LogCut, LogId};
 pub use cut::{Cut, DatabaseId, TimedCut};
 pub use line::{Lsn, Version, WriterEpoch};
 pub use terminal::{SuspensionFence, TerminalCut};
@@ -36,18 +37,6 @@ impl fmt::Display for Version {
 
 impl fmt::Display for Lsn {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl DatabaseId {
-    /// Admits the exact 16-byte database identity from a protocol message.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Some <==> bytes@.len() == 16,
-        out matches Some(id) ==> id.0@ == bytes@,
-    ))]
-    pub fn from_slice(bytes: &[u8]) -> Option<Self> {
-        Some(Self(cut_line::database(bytes)?))
-    }
 }
 
 impl DatabaseId {
@@ -90,31 +79,10 @@ impl SpaceId {
     }
 }
 
-/// The log identity a submission binds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
-#[cfg_attr(verus_keep_ghost, verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub struct LogId([u8; 32]);
-
 impl LogId {
     pub fn of(database: DatabaseId) -> Self {
-        Self(domain_hash::of(b"rtdb.adapter.v1.log\0", &database.0))
+        Self::from_bytes(domain_hash::of(b"rtdb.adapter.v1.log\0", &database.0))
     }
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-    impl LogId {
-        pub closed spec fn identity(self) -> Seq<u8> { self.0@ }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl LogId {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.identity() == bytes@))]
-    pub const fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.identity()))]
-    pub const fn bytes(self) -> [u8; 32] { self.0 }
 }
 
 /// The precedence of an intake event within its source.
@@ -141,25 +109,6 @@ pub enum EraseBy {
     Unknown,
 }
 
-/// A submitted predecessor or result on one database log.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
-#[cfg_attr(verus_keep_ghost, verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub struct LogCut {
-    pub log: LogId,
-    pub through: Version,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl LogCut {
-    /// Log identifiers are opaque. An equal version in another log is incomparable.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == cut_line::order_spec(self.log.identity() == other.log.identity(), self.through.0, other.through.0),
-    ))]
-    pub fn order(self, other: Self) -> Option<std::cmp::Ordering> {
-        cut_line::order(cut_line::same_log(self.log.0, other.log.0), self.through.0, other.through.0)
-    }
-}
-
 /// The identity of a speculative head generation within one incarnation of the head.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SpeculativeGeneration {
@@ -180,27 +129,6 @@ pub struct PageToken {
     pub erasure: [u8; 32],
     /// The digest of the `offset` rows that the earlier pages sent.
     pub sent: [u8; 32],
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Cut {
-    pub const WIDTH: usize = 24;
-
-    /// The order of `self` and `other` on their database's version line, or `None` when they name different databases
-    /// and no order exists between them.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == cut_line::order_spec(self.database == other.database, self.version.0, other.version.0),
-    ))]
-    pub fn order(self, other: Self) -> Option<std::cmp::Ordering> {
-        cut_line::order(self.database.same(other.database), self.version.0, other.version.0)
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out@ == cut_line::basis_spec(self.database.0@, self.version.0),
-    ))]
-    pub fn to_bytes(self) -> [u8; Self::WIDTH] {
-        cut_line::encode(self.database.0, self.version.0)
-    }
 }
 
 impl Cut {

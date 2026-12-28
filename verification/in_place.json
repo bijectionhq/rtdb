@@ -97553,7 +97553,6 @@
       "in_part": [
         "rust/crates/storage-encoding/src/exact_sum.rs",
         "rust/crates/storage-encoding/src/hash.rs",
-        "rust/crates/storage-encoding/src/coord.rs",
         "rust/crates/storage-encoding/src/object.rs",
         "rust/crates/storage-encoding/src/aligned.rs",
         "rust/crates/storage-encoding/src/hll.rs",
@@ -98136,12 +98135,12 @@
         "rtdb_storage_encoding::order_time::OrderTime::of_head": "rust/crates/storage-encoding/src/order_time.rs",
         "rtdb_storage_encoding::order_time::OrderTime::timestamp": "rust/crates/storage-encoding/src/order_time.rs",
         "rtdb_storage_encoding::order_time::OrderTime::as_micros": "rust/crates/storage-encoding/src/order_time.rs",
-        "rtdb_storage_encoding::coord::cut::DatabaseId::from_slice": "rust/crates/storage-encoding/src/coord.rs",
-        "rtdb_storage_encoding::coord::LogCut::order": "rust/crates/storage-encoding/src/coord.rs",
-        "rtdb_storage_encoding::coord::cut::Cut::order": "rust/crates/storage-encoding/src/coord.rs",
-        "rtdb_storage_encoding::coord::cut::Cut::to_bytes": "rust/crates/storage-encoding/src/coord.rs",
-        "rtdb_storage_encoding::coord::LogId::from_bytes": "rust/crates/storage-encoding/src/coord.rs",
-        "rtdb_storage_encoding::coord::LogId::bytes": "rust/crates/storage-encoding/src/coord.rs",
+        "rtdb_storage_encoding::coord::cut::DatabaseId::from_slice": "rust/crates/storage-encoding/src/coord/basis.rs",
+        "rtdb_storage_encoding::coord::basis::LogCut::order": "rust/crates/storage-encoding/src/coord/basis.rs",
+        "rtdb_storage_encoding::coord::cut::Cut::order": "rust/crates/storage-encoding/src/coord/basis.rs",
+        "rtdb_storage_encoding::coord::cut::Cut::to_bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
+        "rtdb_storage_encoding::coord::basis::LogId::from_bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
+        "rtdb_storage_encoding::coord::basis::LogId::bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
         "rtdb_storage_encoding::object::ObjectSpace::from_bytes": "rust/crates/storage-encoding/src/object.rs",
         "rtdb_storage_encoding::object::ObjectSpace::bytes": "rust/crates/storage-encoding/src/object.rs",
         "rtdb_storage_encoding::id::placement_rule::reserved_column": "rust/crates/storage-encoding/src/id/placement_rule.rs",
@@ -99639,37 +99638,37 @@
         },
         "database_admits_no_identity": {
           "function": "rtdb_storage_encoding::coord::cut::DatabaseId::from_slice",
-          "file": "rust/crates/storage-encoding/src/coord.rs",
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
           "find": "Some(Self(cut_line::database(bytes)?))",
           "replace": "None"
         },
         "compare_across_logs": {
-          "function": "rtdb_storage_encoding::coord::LogCut::order",
-          "file": "rust/crates/storage-encoding/src/coord.rs",
+          "function": "rtdb_storage_encoding::coord::basis::LogCut::order",
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
           "find": "cut_line::same_log(self.log.0, other.log.0)",
           "replace": "true"
         },
         "compare_across_databases": {
           "function": "rtdb_storage_encoding::coord::cut::Cut::order",
-          "file": "rust/crates/storage-encoding/src/coord.rs",
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
           "find": "self.database.same(other.database)",
           "replace": "true"
         },
         "basis_loses_version": {
           "function": "rtdb_storage_encoding::coord::cut::Cut::to_bytes",
-          "file": "rust/crates/storage-encoding/src/coord.rs",
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
           "find": "cut_line::encode(self.database.0, self.version.0)",
           "replace": "cut_line::encode(self.database.0, 0)"
         },
         "log_id_from_bytes_loses_identity": {
-          "function": "rtdb_storage_encoding::coord::LogId::from_bytes",
-          "file": "rust/crates/storage-encoding/src/coord.rs",
+          "function": "rtdb_storage_encoding::coord::basis::LogId::from_bytes",
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
           "find": "Self { Self(bytes) }",
           "replace": "Self { Self([0; 32]) }"
         },
         "log_id_bytes_loses_identity": {
-          "function": "rtdb_storage_encoding::coord::LogId::bytes",
-          "file": "rust/crates/storage-encoding/src/coord.rs",
+          "function": "rtdb_storage_encoding::coord::basis::LogId::bytes",
+          "file": "rust/crates/storage-encoding/src/coord/basis.rs",
           "find": "[u8; 32] { self.0 }",
           "replace": "[u8; 32] { [0; 32] }"
         },

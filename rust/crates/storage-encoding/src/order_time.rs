@@ -9,7 +9,8 @@ use vstd::prelude::*;
 ///
 /// It is not the time of the data, which goes back with a restore, and it is not a keeper witness: a commit can be timed
 /// ahead of true time, so nothing may be released or destroyed by it (`rtdb_domain::lapse`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct OrderTime(Timestamp);
 

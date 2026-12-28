@@ -31780,7 +31780,7 @@ rust/crates/storage-encoding/src/cbor_record.rs	decode	shell	Decodes one CBOR va
 rust/crates/storage-encoding/src/coord.rs	catalog	shell	Passes the catalog domain and database bytes to domain_hash::of.
 rust/crates/storage-encoding/src/coord.rs	fmt	shell	formats the number or the identity that it wraps
 rust/crates/storage-encoding/src/coord.rs	from	shell	Forwards the UUID conversion to from_uuid or constructs a UUID from the database bytes.
-rust/crates/storage-encoding/src/coord.rs	from_bytes	shell	canonical-outputs checks the exact log bytes and the database and version returned by the basis decoder
+rust/crates/storage-encoding/src/coord.rs	from_bytes	shell	Constructs the cut from the database and version returned by cut_line::decode and propagates its refusal.
 rust/crates/storage-encoding/src/coord.rs	from_log_number	shell	Wraps the standard big-endian byte representation of the log number.
 rust/crates/storage-encoding/src/coord.rs	from_uuid	shell	Wraps the sixteen bytes returned by Uuid::into_bytes.
 rust/crates/storage-encoding/src/coord.rs	hex	shell	spells the identity as a simple UUID

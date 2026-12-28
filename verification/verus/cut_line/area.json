@@ -7,6 +7,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::cut::DatabaseId::from_slice": "rust/crates/storage-encoding/src/coord/basis.rs",
+    "proof::basis::LogId::from_bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
+    "proof::basis::LogId::bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
+    "proof::basis::LogCut::order": "rust/crates/storage-encoding/src/coord/basis.rs",
+    "proof::cut::Cut::order": "rust/crates/storage-encoding/src/coord/basis.rs",
+    "proof::cut::Cut::to_bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
     "proof::terminal::SuspensionFence::told": "rust/crates/storage-encoding/src/coord/terminal.rs",
     "proof::laws::a_suspension_survives_relocation": "verification/verus/cut_line/laws.rs",
     "proof::cut_line::same_log": "rust/crates/storage-encoding/src/coord/cut_line.rs",

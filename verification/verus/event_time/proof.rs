@@ -6,6 +6,8 @@ extern crate self as rtdb_value;
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/storage-encoding/src/order_time.rs"]
+pub mod order_time;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 pub mod line;
 pub mod coord {

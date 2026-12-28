@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::order_time::OrderTime::of_head": "rust/crates/storage-encoding/src/order_time.rs",
+    "proof::order_time::OrderTime::timestamp": "rust/crates/storage-encoding/src/order_time.rs",
+    "proof::order_time::OrderTime::as_micros": "rust/crates/storage-encoding/src/order_time.rs",
     "proof::timestamp::Timestamp::epoch_micros": "rust/crates/value/src/timestamp.rs",
     "proof::timestamp::Timestamp::epoch_parts": "rust/crates/value/src/timestamp.rs",
     "proof::laws::epoch_parts_read_back": "verification/verus/event_time/laws.rs",
