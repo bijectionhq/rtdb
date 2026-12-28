@@ -2,7 +2,6 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use {logkeeper_contract::{ClusterId, GroupId, KeyDigest, Lsn, NodeId as LogNode, Record}, logkeeper_proto::{Head, Next, Cause, WriteFailure}};
-use logkeeper_net::Discovery;
 use logkeeper_proto::{Admission, HintState, KeeperHint, NamedBuckets, index_hint, provision_zone};
 use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_log::{CellLimits, memory::named};
@@ -157,7 +156,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     assert_eq!(tier.refresh_keepers().await.unwrap(), live.len(),
         "the live hints of the cell's zones, and no expired hint, stray object, other zone or other cell");
     for hint in &live {
-        assert_eq!(directory.discovery().locate(hint.keeper).await.unwrap(), hint.addresses);
+        assert_eq!(directory.discovery().addresses(hint.keeper).await.unwrap().as_ref(), Some(&hint.addresses));
     }
 
     let root = hint_members_key("cell", &logkeeper_contract::Zone::new("euw1-az1").unwrap(), HintBucket::ROOT);

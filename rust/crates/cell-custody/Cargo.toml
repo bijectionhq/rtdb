@@ -78,7 +78,6 @@ rtdb-identity-records.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-store = { workspace = true, features = ["test-support"] }
 logkeeper-segment-keys.workspace = true
-logkeeper-net.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }

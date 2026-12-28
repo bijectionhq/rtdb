@@ -12613,6 +12613,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] refactor(cell-custody): narrow key generation and journal diagnostics (Wave 37 Lane 4, unverified)
   - [ ] Build and typecheck custody with default and keeper features, served, host and deploy against locked dependencies.
     Exercise pool rotation retries, shared generation caching, service certificate rejection, register conditions, served incident labels and node disposal, including the host integration fixtures.
+    Check keeper directory refresh with live, foreign, expired and missing hints after removing the transport test dependency.
     Recheck certificate interoperability at the identity boundary, including the writer role and service pools.
   - [ ] Run lint, code generation, graph, census and shell checks, Verus served_watch and head_objects controls and related Lean and TLA+ checks.
     The host supplies generation operations on the shared key service until the Band 2 log provides that capability.
