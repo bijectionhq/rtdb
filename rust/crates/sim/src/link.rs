@@ -1,4 +1,4 @@
-//! Decisions made between drawing a link fault and delivering a call.
+//! Caller pin names, link fault sampling and call delivery.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
@@ -10,6 +10,11 @@ use crate::trace::{Call, CallEnd, EffectKind};
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: sim_values = RTDB.Serve.SimValues.pinId
+pub open spec fn pin_id_spec(draw: u128) -> nat {
+    (draw as nat) % 18446744073709551616
+}
+
 // lean-link: sim_values = RTDB.Serve.SimValues.samples
 pub open spec fn sample_enabled(chance: u32) -> bool {
     chance > 0
@@ -39,6 +44,12 @@ pub open spec fn reply_visible(request_lost: bool, answer_lost: bool) -> bool {
 pub open spec fn caller_answer(delivered: bool, ready: bool) -> bool {
     delivered && ready
 }
+}
+
+/// A pin takes the low word of one full caller draw.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == pin_id_spec(draw)))]
+pub(crate) fn pin_id(draw: u128) -> u64 {
+    (draw % 0x1_0000_0000_0000_0000) as u64
 }
 
 /// A disabled fault must leave the next draw for the next enabled fault.
@@ -219,6 +230,13 @@ pub(crate) fn retry_after_pause(awaited: Awaited) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pin_names_keep_exactly_the_low_word() {
+        assert_eq!(pin_id(1u128 << 64), 0);
+        assert_eq!(pin_id(u64::MAX as u128), u64::MAX);
+        assert_eq!(pin_id(0xfedc_ba98_7654_3210_0123_4567_89ab_cdef), 0x0123_4567_89ab_cdef);
+    }
 
     #[test]
     fn faults_consume_only_enabled_draws_and_use_half_open_buckets() {

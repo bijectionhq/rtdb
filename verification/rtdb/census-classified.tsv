@@ -30162,12 +30162,15 @@ rust/crates/sim/src/handle.rs	arrow_page	shell	Forwards one analytical page and 
 rust/crates/sim/src/handle.rs	ask	shell	Attaches caller authority to the session and propagates the machine call result after link::deliver resolves pending and lost replies.
 rust/crates/sim/src/handle.rs	changes	shell	Subscribes before looking, marks the observed turn before each follow call and waits on the watch receiver between pending looks.
 rust/crates/sim/src/handle.rs	draw	shell	Forwards schema request naming to the machine's caller entropy stream.
+rust/crates/sim/src/handle.rs	fresh_id	shell	Decodes one caller draw in little-endian order for link::pin_id and propagates draw failure.
 rust/crates/sim/src/handle.rs	from	shell	Uses link::prior_use_unknown for both conversions, marking only an uncertain anomaly and wrapping it as Unknown or a definite failure as NotApplied.
 rust/crates/sim/src/handle.rs	now	shell	Polls the pinned embedded call once with a no-op waker and exposes only a ready result.
 rust/crates/sim/src/handle.rs	pause	shell	Advances virtual time only for the retry selected by link::retry_after_pause.
-rust/crates/sim/src/handle.rs	query_join	shell	Forwards the join request through ask with the Join trace tag.
+rust/crates/sim/src/handle.rs	place	shell	Forwards the supplied pin through ask under the Pin trace tag and polls the embedded placement once.
 rust/crates/sim/src/handle.rs	raise_floor	shell	Forwards the requested floor through ask with the RaiseFloor trace tag.
 rust/crates/sim/src/handle.rs	read	shell	Forwards the read request through ask with the Read trace tag.
+rust/crates/sim/src/handle.rs	release	shell	Forwards the supplied ID through ask under the Unpin trace tag and polls the embedded release once.
+rust/crates/sim/src/handle.rs	release_on_drop	shell	Polls release once on the same handle with the dropped pin ID and discards the outcome because drop has no result channel.
 rust/crates/sim/src/handle.rs	retained_floor	shell	Forwards the floor lookup through ask with the RetainedFloor trace tag.
 rust/crates/sim/src/handle.rs	submit	shell	Forwards the submission through ask with the Submit trace tag.
 rust/crates/sim/src/handle.rs	unavailable	shell	Builds the client anomaly from the unavailable kind's code and the supplied message.

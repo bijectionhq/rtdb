@@ -14,6 +14,9 @@ theorem link_end_mismatch (common left right : Nat) :
   unfold end_mismatch endMismatch
   split <;> split <;> first | rfl | omega
 
+theorem link_pin_id_spec (draw : Nat) : pin_id_spec draw = pinId draw := by
+  rfl
+
 theorem link_sample_enabled (chance : Nat) : sample_enabled chance ↔ samples chance := by
   rfl
 

@@ -14,6 +14,13 @@
     "theorem": "link_end_mismatch"
   },
   {
+    "name": "drop_top_pin_bit",
+    "file": "rust/crates/sim/src/link.rs",
+    "find": "(draw as nat) % 18446744073709551616",
+    "replace": "(draw as nat) % 9223372036854775808",
+    "theorem": "link_pin_id_spec"
+  },
+  {
     "name": "skip_first_bucket",
     "file": "rust/crates/sim/src/link.rs",
     "find": "chance > 0",

@@ -1,5 +1,5 @@
 {
-  "summary": "Simulation fault profiles, sampling, request and reply delivery, virtual time, disk translation and trace divergence.",
+  "summary": "Simulation fault profiles, pin IDs, sampling, request and reply delivery, virtual time, disk translation and trace divergence.",
   "caller_sources": [
     "rust/crates/sim/src/clock.rs",
     "rust/crates/sim/src/database.rs",
@@ -18,6 +18,7 @@
     "proof::trace::EffectTrace::effects": "rust/crates/sim/src/trace.rs",
     "proof::trace::EffectTrace::divergence": "rust/crates/sim/src/trace.rs",
     "proof::Duration::from_millis": "verification/verus/sim_values/proof.rs",
+    "proof::link::pin_id": "rust/crates/sim/src/link.rs",
     "proof::link::needs_draw": "rust/crates/sim/src/link.rs",
     "proof::link::injects": "rust/crates/sim/src/link.rs",
     "proof::link::delay_micros": "rust/crates/sim/src/link.rs",
@@ -46,6 +47,23 @@
     "proof::trace::tend_effect": "rust/crates/sim/src/trace.rs"
   },
   "controls": {
+    "sim_pin_id": {
+      "defect": "Names the pin with the high word of the caller draw.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "find": "(draw % 0x1_0000_0000_0000_0000) as u64",
+          "replace": "(draw / 0x1_0000_0000_0000_0000) as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/link.rs",
+          "function": "pin_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sim_new": {
       "defect": "Rejects certainty.",
       "mutate": [

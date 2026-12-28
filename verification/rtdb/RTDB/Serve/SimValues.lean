@@ -15,6 +15,13 @@ theorem prefix_agreement (left right : Nat) :
   unfold endMismatch
   split <;> simp_all <;> omega
 
+def pinId (draw : Nat) : Nat := draw % 18446744073709551616
+
+theorem pin_id_low_word (high low : Nat) (bounded : low < 18446744073709551616) :
+    pinId (high * 18446744073709551616 + low) = low := by
+  unfold pinId
+  omega
+
 def samples (chance : Nat) : Prop := 0 < chance
 
 def injects (chance draw : Nat) : Prop := chance > draw % 1000

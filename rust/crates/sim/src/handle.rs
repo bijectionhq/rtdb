@@ -96,7 +96,9 @@ impl Database for SimHandle {
 impl PinStore for SimHandle {
     fn database(&self) -> DatabaseId { self.id() }
 
-    fn fresh_id(&self) -> Result<u64, Anomaly> { Ok(u128::from_le_bytes(self.machine.draw()?) as u64) }
+    fn fresh_id(&self) -> Result<u64, Anomaly> {
+        Ok(link::pin_id(u128::from_le_bytes(self.machine.draw()?)))
+    }
 
     async fn place(&self, pin: rtdb_client_api::Pin) -> Result<rtdb_client_api::Cut, Anomaly> {
         self.ask(Call::Pin, |session| now(session.place(pin)))
