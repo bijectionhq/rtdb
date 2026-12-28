@@ -140979,6 +140979,426 @@
           "find": "fn eq(&self, other: &Self) -> bool { self.0 == other.0 }",
           "replace": "fn eq(&self, other: &Self) -> bool { self.0 != other.0 }",
           "defect": "Takes two different times for equal ones."
+        },
+        "every_overload_is_told_as_one_of_forks": {
+          "function": "rtdb_value::error::kind::Kind::overload",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "Self::Busy(BusyKind::Overloaded(dimension)) => Some(*dimension),",
+          "replace": "Self::Busy(BusyKind::Overloaded(_)) => Some(Overload::Forks),",
+          "defect": "Names the forks for a limit of any other dimension."
+        },
+        "a_move_tells_the_first_generation": {
+          "function": "rtdb_value::error::kind::Kind::moved_to",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "Self::Route(RouteRefusal::Moved { pool, generation }) => Some((pool.as_str(), *generation)),",
+          "replace": "Self::Route(RouteRefusal::Moved { pool, generation: _ }) => Some((pool.as_str(), 0)),",
+          "defect": "Tells generation 0 for the route of a database that moved later."
+        },
+        "an_erased_unit_without_bytes_is_not_named": {
+          "function": "rtdb_value::error::kind::Kind::erased_unit",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "Self::Conflict(ConflictKind::Erased { unit }) => Some(unit.as_slice()),",
+          "replace": "Self::Conflict(ConflictKind::Erased { unit }) => if unit.len() == 0 { None } else { Some(unit.as_slice()) },",
+          "defect": "Hides that an erase refused the write where its unit has no bytes."
+        },
+        "a_database_without_a_writer_is_gone": {
+          "function": "rtdb_value::error::kind::Kind::is_gone",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "matches!(self, Self::Route(RouteRefusal::Gone))",
+          "replace": "matches!(self, Self::Route(RouteRefusal::Gone | RouteRefusal::NoWriter))",
+          "defect": "Says that a database ended while it only has no writer."
+        },
+        "only_a_redirect_is_elsewhere": {
+          "function": "rtdb_value::error::kind::Kind::is_not_here",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "matches!(self, Self::Route(RouteRefusal::NotHere { .. }))",
+          "replace": "matches!(self, Self::Route(RouteRefusal::NotHere { redirect: Some(_) }))",
+          "defect": "Forgets a database that is elsewhere where the refusal names no node."
+        },
+        "every_missing_answer_admits_a_calibration_bound": {
+          "function": "rtdb_value::error::kind::Kind::admits_calibration_bound",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "matches!(self, Self::Unavailable(UnavailableKind::VectorUncalibrated)",
+          "replace": "matches!(self, Self::Unavailable(_)",
+          "defect": "Lets a stopping node name the bound of a vector read."
+        },
+        "a_failed_authentication_judges_no_root": {
+          "function": "rtdb_value::error::kind::Kind::judges_grant_root",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "Self::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed)",
+          "replace": "Self::Forbidden(ForbiddenKind::PermissionDenied)",
+          "defect": "Keeps the refused grant root from a credential that failed."
+        },
+        "a_conflict_blames_nobody": {
+          "function": "rtdb_value::error::kind::Kind::is_caller_error",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "{ !self.category().leaves_unjudged() }",
+          "replace": "{ !self.category().leaves_unjudged() && !matches!(self, Self::Conflict(_)) }",
+          "defect": "Says that a conflicting request is not why it was refused."
+        },
+        "a_doubtful_request_waits_and_repeats": {
+          "function": "rtdb_value::error::kind::Kind::retry_under",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if doubt { Retry::ResolveFirst } else { self.retry() }",
+          "replace": "if doubt { Retry::Later } else { self.retry() }",
+          "defect": "Repeats a request later whose earlier use may have applied."
+        },
+        "a_doubt_denies_the_effect": {
+          "function": "rtdb_value::error::kind::Kind::effect_under",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if doubt { OutcomeEffect::MayHaveApplied } else { self.effect() }",
+          "replace": "if doubt { OutcomeEffect::NotApplied } else { self.effect() }",
+          "defect": "Says that nothing applied exactly where an earlier use is in doubt."
+        },
+        "every_refusal_has_an_unknown_fate": {
+          "function": "rtdb_value::error::kind::Kind::fate_under",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "classify(self.effect_under(doubt), self.retry_under(doubt), doubt, false)",
+          "replace": "classify(self.effect_under(doubt), self.retry_under(doubt), doubt, true)",
+          "defect": "Reads a definite refusal as an interrupted attempt."
+        },
+        "a_reply_forgets_the_earlier_use": {
+          "function": "rtdb_value::error::kind::Kind::fate_of_reply",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "classify(self.effect_under(doubt), self.retry_under(doubt), doubt, interrupted)",
+          "replace": "classify(self.effect_under(doubt), self.retry_under(doubt), false, interrupted)",
+          "defect": "Sends the same key again where an earlier use has to be resolved first."
+        },
+        "a_busy_refusal_of_its_own_has_no_name": {
+          "function": "rtdb_value::error::kind::Kind::busy_name",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "None => Some(own),",
+          "replace": "None => None,",
+          "defect": "Loses the name of the producer where no peer sent one."
+        },
+        "every_refusal_tells_the_name_of_a_busy_one": {
+          "function": "rtdb_value::error::kind::Kind::told_name",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "None => otherwise,",
+          "replace": "None => own,",
+          "defect": "Tells the name of the producer for a refusal that is not Busy."
+        },
+        "a_refused_name_clears_the_kept_one": {
+          "function": "rtdb_value::error::kind::Kind::kept_name",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "return held;",
+          "replace": "return None;",
+          "defect": "Drops the name that was kept when another one cannot be."
+        },
+        "an_empty_name_is_sendable": {
+          "function": "rtdb_value::error::reading::is_sendable",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "    name.len() > 0\n}",
+          "replace": "    true\n}",
+          "defect": "Lets a peer give a name without text."
+        },
+        "an_applied_effect_adds_no_doubt": {
+          "function": "rtdb_value::error::reading::doubt_after",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "OutcomeEffect::MayHaveApplied => true,",
+          "replace": "OutcomeEffect::MayHaveApplied => held,",
+          "defect": "Keeps no doubt after an effect that may have applied."
+        },
+        "a_stopped_read_may_have_applied": {
+          "function": "rtdb_value::error::reading::told_end",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "(said, effect)",
+          "replace": "(said, OutcomeEffect::MayHaveApplied)",
+          "defect": "Tells a stopped read that it may have written."
+        },
+        "the_first_record_has_no_time": {
+          "function": "rtdb_value::error::reading::cut_time",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "if position > 0 { time } else { None }",
+          "replace": "if position > 1 { time } else { None }",
+          "defect": "Leaves the cut at position one without its recorded time."
+        },
+        "a_refusal_without_a_message_says_nothing": {
+          "function": "rtdb_value::error::reading::words",
+          "file": "rust/crates/value/src/error/reading.rs",
+          "find": "None => name.to_owned(),",
+          "replace": "None => \"\".to_owned(),",
+          "defect": "Says nothing where the name stands for a missing message."
+        },
+        "a_new_framing_forgets_its_domain": {
+          "function": "rtdb_value::framing::Framing::new",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "        Self(bytes)\n",
+          "replace": "        Self(Vec::new())\n",
+          "defect": "Starts a framing without the domain that parts it from the others."
+        },
+        "a_fixed_part_clears_the_framing": {
+          "function": "rtdb_value::framing::Framing::fixed",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "proof! { assert(self@ =~= old(self)@ + part@); }",
+          "replace": "proof! { assert(self@ =~= old(self)@ + part@); }\n        self.0 = Vec::new();",
+          "defect": "Drops all that was framed after a part is added."
+        },
+        "a_tag_is_written_twice": {
+          "function": "rtdb_value::framing::Framing::tag",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "proof! { assert(self@ =~= old(self)@ + seq![tag]); }",
+          "replace": "proof! { assert(self@ =~= old(self)@ + seq![tag]); }\n        self.0.push(tag);",
+          "defect": "Writes the tag two times."
+        },
+        "a_word_is_halved": {
+          "function": "rtdb_value::framing::Framing::word",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "self.fixed(&big_endian::encode(n));",
+          "replace": "self.fixed(&big_endian::encode(n / 2));",
+          "defect": "Writes one word for two numbers."
+        },
+        "a_half_word_has_a_fifth_byte": {
+          "function": "rtdb_value::framing::Framing::half",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "proof! { assert(self@ =~= old(self)@ + half(n)); }",
+          "replace": "proof! { assert(self@ =~= old(self)@ + half(n)); }\n        self.0.push(0);",
+          "defect": "Adds a byte after the four of the number."
+        },
+        "a_count_is_halved": {
+          "function": "rtdb_value::framing::Framing::count",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "self.word(count as u64);",
+          "replace": "self.word(count as u64 / 2);",
+          "defect": "Writes one count for lists of two lengths."
+        },
+        "a_framed_part_is_written_twice": {
+          "function": "rtdb_value::framing::Framing::bytes",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "proof! { assert(self@ =~= old(self)@ + framed_layout(part@)); }",
+          "replace": "proof! { assert(self@ =~= old(self)@ + framed_layout(part@)); }\n        self.fixed(part);",
+          "defect": "Repeats the bytes of a part after their length was written once."
+        },
+        "a_finished_framing_gains_a_byte": {
+          "function": "rtdb_value::framing::Framing::into_bytes",
+          "file": "rust/crates/value/src/framing.rs",
+          "find": "pub fn into_bytes(self) -> Vec<u8> { self.0 }",
+          "replace": "pub fn into_bytes(self) -> Vec<u8> { let mut bytes = self.0; bytes.push(0); bytes }",
+          "defect": "Adds a byte that no part framed."
+        },
+        "a_version_holds_before_it_starts": {
+          "function": "rtdb_value::valid_time::ValidTime::contains",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "contains(self.from, self.to, instant)",
+          "replace": "contains(i64::MIN, self.to, instant)",
+          "defect": "Shows a version at instants before its start."
+        },
+        "a_version_starts_with_time": {
+          "function": "rtdb_value::valid_time::ValidTime::from",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "pub fn from(&self) -> i64 { self.from }",
+          "replace": "pub fn from(&self) -> i64 { i64::MIN }",
+          "defect": "Tells the first instant of time as the start of every version."
+        },
+        "an_open_end_is_told_as_it_is_stored": {
+          "function": "rtdb_value::valid_time::ValidTime::to",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "pub fn to(&self) -> Option<i64> { self.to }",
+          "replace": "pub fn to(&self) -> Option<i64> { match self.to { Some(end) => Some(end), None => Some(i64::MAX) } }",
+          "defect": "Tells an end for a version that has none."
+        },
+        "a_new_version_has_no_end": {
+          "function": "rtdb_value::valid_time::ValidTime::new",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "if from < to.unwrap_or(i64::MAX) { Some(Self { from, to }) } else { None }",
+          "replace": "if from < to.unwrap_or(i64::MAX) { Some(Self { from, to: None }) } else { None }",
+          "defect": "Makes a version that never ends from edges that end."
+        },
+        "an_end_after_the_epoch_is_open": {
+          "function": "rtdb_value::valid_time::ValidTime::stored",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "if end == i64::MAX { None } else { Some(end) }",
+          "replace": "if end >= 0 { None } else { Some(end) }",
+          "defect": "Reads a stored end after the epoch as no end."
+        },
+        "a_version_overlaps_past_its_own_end": {
+          "function": "rtdb_value::valid_time::ValidTime::overlaps",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "overlaps(self.from, self.to, other.from, other.to)",
+          "replace": "overlaps(self.from, None, other.from, other.to)",
+          "defect": "Lets a version meet one that starts after it ended."
+        },
+        "the_edges_of_an_overwrite_are_swapped": {
+          "function": "rtdb_value::valid_time::ValidTime::overwrite_edges",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "Some([before, after])",
+          "replace": "Some([after, before])",
+          "defect": "Gives what is left after the edit as what is left before it."
+        },
+        "an_intersection_starts_with_the_earlier": {
+          "function": "rtdb_value::valid_time::ValidTime::intersection",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "let from = if self.from < other.from { other.from } else { self.from };",
+          "replace": "let from = if self.from > other.from { other.from } else { self.from };",
+          "defect": "Starts the shared part where only one version holds."
+        },
+        "a_version_holds_at_its_end": {
+          "function": "rtdb_value::valid_time::contains",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "Some(end) => at < end,",
+          "replace": "Some(end) => at <= end,",
+          "defect": "Shows a version at the instant at which it stops holding."
+        },
+        "a_version_meets_the_one_that_ends_at_its_start": {
+          "function": "rtdb_value::valid_time::overlaps",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "Some(end) => from < end,",
+          "replace": "Some(end) => from <= end,",
+          "defect": "Lets two versions meet that only touch."
+        },
+        "an_overwrite_leaves_nothing": {
+          "function": "rtdb_value::valid_time::kept_parts",
+          "file": "rust/crates/value/src/valid_time.rs",
+          "find": "    kept\n}",
+          "replace": "    Vec::new()\n}",
+          "defect": "Drops every part that the edit does not cover."
+        },
+        "every_later_time_is_as_far_as_can_be": {
+          "function": "rtdb_value::timestamp::Timestamp::micros_until",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if self.0 < end.0 { (end.0 as i128 - self.0 as i128) as u64 } else { 0 }",
+          "replace": "if self.0 < end.0 { u64::MAX } else { 0 }",
+          "defect": "Tells the greatest distance for every later time."
+        },
+        "the_time_after_is_the_same": {
+          "function": "rtdb_value::timestamp::Timestamp::following",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "Ok(Self(self.0 + 1))",
+          "replace": "Ok(self)",
+          "defect": "Gives a time as the one that follows it."
+        },
+        "the_last_time_is_followed_by_the_first": {
+          "function": "rtdb_value::timestamp::Timestamp::following_or_last",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if self.0 == i64::MAX { self } else { Self(self.0 + 1) }",
+          "replace": "if self.0 == i64::MAX { Self(i64::MIN) } else { Self(self.0 + 1) }",
+          "defect": "Wraps the unbounded end to the start of time."
+        },
+        "the_first_time_is_preceded_by_the_last": {
+          "function": "rtdb_value::timestamp::Timestamp::preceding_or_first",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if self.0 == i64::MIN { self } else { Self(self.0 - 1) }",
+          "replace": "if self.0 == i64::MIN { Self(i64::MAX) } else { Self(self.0 - 1) }",
+          "defect": "Wraps the unbounded start to the end of time."
+        },
+        "a_deadline_comes_at_once": {
+          "function": "rtdb_value::timestamp::Timestamp::after_or_never",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if at > i64::MAX as i128 { None } else { Some(Self(at as i64)) }",
+          "replace": "if at > i64::MAX as i128 { None } else { Some(self) }",
+          "defect": "Lets a claim lapse at the instant at which it starts."
+        },
+        "the_next_look_does_not_wait": {
+          "function": "rtdb_value::timestamp::Timestamp::after_at_the_latest",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if at > i64::MAX as i128 { Self(i64::MAX) } else { Self(at as i64) }",
+          "replace": "if at > i64::MAX as i128 { Self(i64::MAX) } else { self }",
+          "defect": "Looks again at once where a wait was asked."
+        },
+        "a_reserve_starts_at_its_end": {
+          "function": "rtdb_value::timestamp::Timestamp::before_or_never",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if at < i64::MIN as i128 { None } else { Some(Self(at as i64)) }",
+          "replace": "if at < i64::MIN as i128 { None } else { Some(self) }",
+          "defect": "Leaves the asked microseconds out of an instant before this one."
+        },
+        "a_window_looks_back_at_nothing": {
+          "function": "rtdb_value::timestamp::Timestamp::before_at_the_earliest",
+          "file": "rust/crates/value/src/timestamp.rs",
+          "find": "if at < i64::MIN as i128 { Self(i64::MIN) } else { Self(at as i64) }",
+          "replace": "if at < i64::MIN as i128 { Self(i64::MIN) } else { self }",
+          "defect": "Starts a window that looks back at its own end."
+        },
+        "an_operator_is_kept_from_a_private_cause": {
+          "function": "rtdb_value::outcome::Audience::withholds",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::Operator => false,",
+          "replace": "Self::Operator => private,",
+          "defect": "Withholds a private cause from the operator too."
+        },
+        "a_passing_error_needs_its_key": {
+          "function": "rtdb_value::outcome::Fate::turn",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::Transient => Turn::Again,",
+          "replace": "Self::Transient => Turn::SameKey,",
+          "defect": "Binds a retry to the key of an attempt that did nothing."
+        },
+        "a_bound_refusal_becomes_transient": {
+          "function": "rtdb_value::outcome::Outcome::bind",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::Refused(cause) => Outcome::Refused(cause),",
+          "replace": "Self::Refused(cause) => Outcome::Transient(cause),",
+          "defect": "Tells the caller to repeat what was refused before the next step."
+        },
+        "a_mapped_transient_error_is_a_refusal": {
+          "function": "rtdb_value::outcome::Outcome::map_refusal",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::Transient(cause) => Outcome::Transient(map(cause)),",
+          "replace": "Self::Transient(cause) => Outcome::Refused(map(cause)),",
+          "defect": "Ends the retries of a passing error by changing its cause."
+        },
+        "a_redacted_cause_is_always_a_refusal": {
+          "function": "rtdb_value::outcome::Outcome::redact_for_audience",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Self::undecided(fate, told)",
+          "replace": "Self::undecided(Fate::Refused, told)",
+          "defect": "Tells an unknown fate as a refusal once its cause was judged."
+        },
+        "a_transient_fate_is_told_as_a_refusal": {
+          "function": "rtdb_value::outcome::Outcome::undecided",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Fate::Transient => Self::Transient(cause),",
+          "replace": "Fate::Transient => Self::Refused(cause),",
+          "defect": "Builds a refusal from a fate that may pass."
+        },
+        "every_answer_leaves_a_doubt": {
+          "function": "rtdb_value::outcome::Standing::after",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "Outcome::Decided(_) | Outcome::Refused(_) | Outcome::Transient(_) => self,",
+          "replace": "Outcome::Decided(_) | Outcome::Refused(_) | Outcome::Transient(_) => Self::InDoubt,",
+          "defect": "Doubts a key whose every send was answered for certain."
+        },
+        "the_standing_before_a_send_is_forgotten": {
+          "function": "rtdb_value::outcome::Standing::mark_uncertain",
+          "file": "rust/crates/value/src/outcome.rs",
+          "find": "        *self = Self::InDoubt;\n        prior\n",
+          "replace": "        *self = Self::InDoubt;\n        Self::InDoubt\n",
+          "defect": "Gives the doubt of this send as the standing before it."
+        },
+        "a_committed_write_did_nothing": {
+          "function": "rtdb_value::ending::WriteState::effect",
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "Self::MaybeHeld | Self::Committed => OutcomeEffect::MayHaveApplied,",
+          "replace": "Self::MaybeHeld => OutcomeEffect::MayHaveApplied,\n            Self::Committed => OutcomeEffect::NotApplied,",
+          "defect": "Tells a call that its committed write did not apply."
+        },
+        "a_call_deadline_is_told_as_the_time_of_the_statement": {
+          "function": "rtdb_value::ending::ended",
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "Stop::CallDeadline => StopReason::DeadlineExceeded,",
+          "replace": "Stop::CallDeadline => StopReason::StatementTimeout,",
+          "defect": "Blames the statement limit for the deadline of the caller."
+        },
+        "equal_limits_name_the_statement": {
+          "function": "rtdb_value::ending::first_limit",
+          "file": "rust/crates/value/src/ending.rs",
+          "find": "if statement < call {",
+          "replace": "if statement <= call {",
+          "defect": "Names the statement limit where the deadline of the caller is equal."
+        },
+        "a_shared_range_ends_with_the_later": {
+          "function": "rtdb_value::interval_step::intersect",
+          "file": "rust/crates/value/src/interval_step.rs",
+          "find": "let upper = if left.1 < right.1 { left.1 } else { right.1 };",
+          "replace": "let upper = if left.1 > right.1 { left.1 } else { right.1 };",
+          "defect": "Ends the shared range where only one of them holds."
+        },
+        "only_an_unclipped_fragment_is_clipped": {
+          "function": "rtdb_value::interval_step::admit_fragment",
+          "file": "rust/crates/value/src/interval_step.rs",
+          "find": "    Some(if clamp_valid { overlap } else { valid })\n}",
+          "replace": "    Some(if clamp_valid { valid } else { overlap })\n}",
+          "defect": "Clips a fragment exactly where the whole was asked."
         }
       }
     },
