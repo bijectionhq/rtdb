@@ -110355,7 +110355,8 @@
         "rtdb_trust::principal::principal_w41_step::charge_table": "rust/crates/trust/src/principal/principal_w41_step.rs",
         "rtdb_trust::principal::principal_step::AccountProof::identifies_member": "rust/crates/trust/src/principal/principal_step.rs",
         "rtdb_trust::principal::principal_step::AccountProof::proves_account": "rust/crates/trust/src/principal/principal_step.rs",
-        "rtdb_trust::principal::policy_step::configured_rights": "rust/crates/trust/src/principal/policy_step.rs"
+        "rtdb_trust::principal::policy_step::configured_rights": "rust/crates/trust/src/principal/policy_step.rs",
+        "rtdb_trust::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs"
       },
       "controls": {
         "access_bits_unknown_bit_accepted": {
@@ -110675,6 +110676,13 @@
           "find": "        None => RightSet::empty(),",
           "replace": "        None => RightSet::only(crate::rights::Right::Read),",
           "defect": "Grants configured Read to a role."
+        },
+        "trust_operator_step_operator_admitted": {
+          "function": "rtdb_trust::operator_step::operator_admitted",
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "    same_cell && granted\n",
+          "replace": "    granted\n",
+          "defect": "An operation grant admits the operator in another cell."
         }
       },
       "areas_only": [

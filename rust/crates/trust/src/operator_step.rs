@@ -35,6 +35,12 @@ pub(crate) enum Use {
     Stands,
 }
 
+/// An operation grant is local to the operator's certified cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_cell && granted)))]
+pub(crate) fn operator_admitted(same_cell: bool, granted: bool) -> bool {
+    same_cell && granted
+}
+
 /// Whether a certificate that counts as ended from `cutoff` on is live.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (now < cutoff)))]
 pub(crate) fn is_live(now: i64, cutoff: i64) -> bool { now < cutoff }

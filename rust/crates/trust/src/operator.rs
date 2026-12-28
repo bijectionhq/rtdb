@@ -120,7 +120,7 @@ pub struct Permit {
 pub fn authorize(
     cell: &CellName, actor: OperatorActor, operation: OperatorOperation, accepted: &PrincipalRevocations, now: WallTime,
 ) -> Result<Permit> {
-    if actor.cell != *cell || !operator_grant(&operation) {
+    if !operator_step::operator_admitted(actor.cell == *cell, operator_grant(&operation)) {
         return Err(denied("The operator holds no authority for this operation"));
     }
     let permit = Permit { actor, operation };
@@ -209,6 +209,11 @@ mod tests {
 
     fn operation(effect: OperatorEffect) -> OperatorOperation {
         OperatorOperation { target: OperatorTarget::Database { name: "orders".into() }, effect, request: [7; 32] }
+    }
+
+    #[test]
+    fn even_a_local_operator_needs_an_operation_grant() {
+        assert!(!operator_step::operator_admitted(true, false));
     }
 
     #[test]

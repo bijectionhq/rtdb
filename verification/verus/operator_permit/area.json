@@ -13,7 +13,8 @@
     "proof::operator_step::permit_use": "rust/crates/trust/src/operator_step.rs",
     "proof::laws::an_ended_certificate_permits_nothing": "verification/verus/operator_permit/laws.rs",
     "proof::laws::what_stands_is_live": "verification/verus/operator_permit/laws.rs",
-    "proof::operator_step::OperatorEffect::is_write": "rust/crates/trust/src/operator_step.rs"
+    "proof::operator_step::OperatorEffect::is_write": "rust/crates/trust/src/operator_step.rs",
+    "proof::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs"
   },
   "controls": {
     "a_certificate_is_live_at_its_end": {
@@ -97,6 +98,23 @@
         {
           "file": "rust/crates/trust/src/operator_step.rs",
           "function": "is_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_operator_step_operator_admitted": {
+      "defect": "An operation grant admits the operator in another cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "    same_cell && granted\n",
+          "replace": "    granted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "function": "operator_admitted",
           "category": "postcondition not satisfied"
         }
       ]

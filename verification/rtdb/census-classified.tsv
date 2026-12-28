@@ -33142,7 +33142,7 @@ rust/crates/trust/src/authorization.rs	fresh_until	shell	Projects the deadline o
 rust/crates/trust/src/authorization.rs	into_reader_scope	shell	Clones the scope from the authorized target's visibility.
 rust/crates/trust/src/authorization.rs	reader_scope	shell	Borrows the read scope of the admitted database target.
 rust/crates/trust/src/operator.rs	advance	shell	computes certificate_cutoff and delegates to verified operator_step::permit_use
-rust/crates/trust/src/operator.rs	authorize	shell	checks cell match and exhaustive operator_grant then delegates to Permit::advance
+rust/crates/trust/src/operator.rs	authorize	shell	Passes cell identity and the exhaustive grant to operator_step::operator_admitted, then advances the permit.
 rust/crates/trust/src/operator.rs	certificate_expired	shell	constructs expired operator Anomaly via denied
 rust/crates/trust/src/operator.rs	denied	shell	constructs OPERATOR_DENIED Anomaly
 rust/crates/trust/src/operator.rs	from_handshake	shell	extracts OperatorActor fields from CertifiedOperator mTLS handshake
