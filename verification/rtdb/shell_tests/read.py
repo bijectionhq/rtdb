@@ -1363,7 +1363,7 @@ class ReadShellTests(ShellCase):
             ("one root cache cannot rebind its object store", "self.objects.set(store)", "self.objects.replace(store)"),
             ("a second store binding refuses the opener", "parent_roots.read_objects(Arc::clone(&store))?;", "let _ = parent_roots.read_objects(Arc::clone(&store));"),
             ("replacement detaches the old poll and selects the seated verifier", "seat: Some(seat), tail: Arc::default(),", "seat: Some(seat),"),
-            ("a cold follower opens under its own log verifier", "replication: own_log.verifier.now().replication(),", "replication: logkeeper_contract::Replication::Standard,"),
+            ("a cold follower opens under its own log verifier", "replication: own_log.verifier.now().replication(),", "replication: rtdb_log::physical::Replication::Standard,"),
             ("the installed writer takes its new log seat", "database.db_log = database.db_log.seated(seat);", "database.db_log = database.db_log.clone();"),
         ):
             self.check_rejected_replacements("view-cache", law, original, (mutant,))
@@ -1380,7 +1380,7 @@ class ReadShellTests(ShellCase):
         ):
             original = before + "DatabaseOpener::new(OpenerParts {\n        replication: seat.replication,"
             self.check_rejected_replacements(
-                "view-cache", law, original, (original.replace("seat.replication", "logkeeper_contract::Replication::Standard"),),
+                "view-cache", law, original, (original.replace("seat.replication", "rtdb_log::physical::Replication::Standard"),),
             )
 
     def test_residence_rejects_sealing_outside_the_discovered_lineage(self):

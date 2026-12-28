@@ -82,7 +82,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "no birth record is written under an id that already has a head slot": "async fn arm_birth\\([\\s\\S]*?match self\\.head\\([^;{]*\\{\\s+Err\\(logkeeper_contract::Cause::NotFound\\) => \\{\\}\\s+Err\\(refusal\\)\\s*if\\s*rtdb_log::refusal::is_retired_unborn\\(&refusal\\) => return Err\\([\\s\\S]*?Ok\\(_\\) => return Err\\([\\s\\S]*?Err\\(error\\) => return Err\\([\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm_named\\("
+        "no birth record is written under an id that already has a head slot": "async fn arm_birth\\([\\s\\S]*?match self\\.head\\([^;{]*\\{\\s+Err\\(rtdb_log::physical::Cause::NotFound\\) => \\{\\}\\s+Err\\(refusal\\)\\s*if\\s*rtdb_log::refusal::is_retired_unborn\\(&refusal\\) => return Err\\([\\s\\S]*?Ok\\(_\\) => return Err\\([\\s\\S]*?Err\\(error\\) => return Err\\([\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm_named\\("
       }
     },
     {

@@ -1,5 +1,5 @@
 import RTDB.Reclaim.Log
-import Logkeeper.Licence
+import RTDB.Log.Contract
 
 /-!
 Readers leave, the floor rises, and only then is a segment's key destroyed.

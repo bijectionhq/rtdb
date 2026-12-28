@@ -1,4 +1,4 @@
-import Logkeeper.ReplacedWriterNative
+import RTDB.Log.Contract
 import RTDB.Log.RecordedEpochs
 import RTDB.System.Compose.ReplacedWriter
 import RTDB.System.Multi.SeatOwnership

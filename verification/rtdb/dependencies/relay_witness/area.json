@@ -7,9 +7,13 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_sources": [
-    "law/src/witnessed_time.rs"
-  ],
+  "contract_dependencies": {
+    "contracts/foreign_contracts.json": [
+      "logkeeper-witness-before",
+      "logkeeper-judge-witness",
+      "logkeeper-arm-deadline"
+    ]
+  },
   "caller_sources": [
     "rust/crates/domain/src/relay.rs"
   ],

@@ -7,13 +7,16 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_sources": [
-    "law/src/acceptance.rs",
-    "law/src/big_endian.rs",
-    "contract/src/append_claim.rs",
-    "contract/src/batch_wire.rs",
-    "contract/src/positions.rs"
-  ],
+  "contract_dependencies": {
+    "rtdb-log": [
+      "physical::Lsn",
+      "physical::BatchSeal"
+    ],
+    "contracts/foreign_contracts.json": [
+      "logkeeper-seal-holds",
+      "logkeeper-seal-link"
+    ]
+  },
   "caller_sources": [
     "rust/crates/log/src/segment_log/consumed.rs"
   ],

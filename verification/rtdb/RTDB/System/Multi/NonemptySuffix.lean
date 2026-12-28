@@ -1,3 +1,4 @@
+import RTDB.Log.Contract
 import RTDB.System.Multi.DurableOutcome
 import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.ReceiptReplay
@@ -73,7 +74,7 @@ No calls to the historical producer, and no reconstruction of erased bodies. -/
 def install (src : Source B V A) (base : Material × Directory A)
     (after through : Nat) (items : Chunk V A) : Option (Material × Directory A) :=
   if spans after through items then
-    ((events [items]).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+    ((events [items]).foldlM (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step)
       base.2).bind fun _ => replay src base [items]
   else none
 
@@ -83,7 +84,7 @@ variable {src : Source B V A} {base out : Material × Directory A}
 theorem install_iff :
     install src base after through items = some out ↔
       spans after through items = true ∧
-      Logkeeper.Fold.guarded Directory.permits Directory.step base.2 (events [items]) ∧
+      RTDB.Log.Contract.Replay.guarded Directory.permits Directory.step base.2 (events [items]) ∧
       replay src base [items] = some out := by
   unfold install
   constructor
@@ -91,14 +92,14 @@ theorem install_iff :
     split at ran
     · rename_i interval
       cases h : (events [items]).foldlM
-          (Logkeeper.Fold.guardStep Directory.permits Directory.step) base.2 with
+          (RTDB.Log.Contract.Replay.guardStep Directory.permits Directory.step) base.2 with
       | none => rw [h] at ran; contradiction
       | some d =>
         rw [h] at ran
-        exact ⟨interval, ((Logkeeper.Catalog.Factors.run_iff _ _ _ _ _).mp h).1, ran⟩
+        exact ⟨interval, ((RTDB.Log.Contract.Replay.replay_iff _ _ _ _ _).mp h).1, ran⟩
     · contradiction
   · rintro ⟨interval, legal, ran⟩
-    simp only [interval, ite_true, (Logkeeper.Fold.guarded_iff_machineM _ _ _ _).mp legal]
+    simp only [interval, ite_true, (RTDB.Log.Contract.Replay.guarded_iff_replay _ _ _ _).mp legal]
     exact ran
 
 private theorem directory_result (ran : replay src base [items] = some out) :
@@ -123,7 +124,7 @@ theorem install_append (xs ys : Chunk V A) :
       List.nil_append] using
       (replay_flat src base ([xs] ++ [ys])).trans (replay_append src base [xs] [ys])
   simp only [install_iff, spans_append, Bool.and_eq_true, split,
-    Logkeeper.Fold.guarded_append, join]
+    RTDB.Log.Contract.Replay.guarded_append, join]
   constructor
   · rintro ⟨⟨a, b⟩, ⟨c, d⟩, ran⟩
     cases h : replay src base [xs] with
@@ -147,7 +148,7 @@ theorem installed_row
   have split : events [left ++ .tx tx ops :: right] =
       events [left] ++ .tx tx :: events [right] := by
     simp [events, Multi.Record.Item.events]
-  rw [split, Logkeeper.Fold.guarded_append] at legal
+  rw [split, RTDB.Log.Contract.Replay.guarded_append] at legal
   exact ReceiptReplay.installed_row replayed split legal.2.1
 
 theorem no_second_append
@@ -191,7 +192,7 @@ theorem install_of_valid {prior : Retained.State A} {m next : Material}
     simpa only [events, List.flatten_cons, List.flatten_nil, List.append_nil] using
       serialized_ordered valid.serialized
   have ran := (directory_realization prior coh _ legal).1
-  refine install_iff.mpr ⟨interval, ((Logkeeper.Catalog.Factors.run_iff _ _ _ _ _).mp ran).1, ?_⟩
+  refine install_iff.mpr ⟨interval, ((RTDB.Log.Contract.Replay.replay_iff _ _ _ _ _).mp ran).1, ?_⟩
   change (advance src (some m) items).map
     (fun material => (material, (events [items]).foldl Directory.step (directory prior))) = _
   rw [applied, directory_suffix prior coh] <;> rfl

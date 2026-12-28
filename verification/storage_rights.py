@@ -8,8 +8,8 @@
   the process needs. `KNOWN` holds the differences that stay, each with its reason. A known difference that is gone is an error.
 - The Terraform text is read by `terraform_text.py` for one cell, its partner cell and one member account. Terraform does not run.
 - Each act becomes one request, judged as AWS judges it: a denial wins, and across accounts both sides must allow.
-- The rows of `logkeeper-server` repeat Logkeeper's own table. They are compared with it where Cargo has checked out the pinned
-  revision, and the last line says so where it has not.
+- Keeper requests come exclusively from the fleet revision's exported contracts/iam.json.
+  Without that export only the RTDB roles can be checked.
 - The condition keys of a request are those that AWS documents. This script does not ask AWS.
 """
 
@@ -20,6 +20,7 @@ from functools import cache
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from terraform_text import Module, Unknown  # noqa: E402
 ACTS = "rust/crates/iam/src/acts.rs"
 SENDERS = ("rust/crates/s3/src/acts.rs", "rust/crates/aws-dr/src/acts.rs")
 TABLE = "rust/crates/iam/src/storage_rights.rs"
+KEEPER_IAM = "contracts/iam.json"
 UPSTREAM = "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"
 HOME, PARTNER, MEMBER = "111111111111", "222222222222", "333333333333"
 SERVING, RECOVERY = "eu-west-1", "eu-central-1"
@@ -72,7 +74,7 @@ WRAPPED = {
 # Media of tests and simulations, which reach no AWS.
 SIMULATED = {
     "rust/crates/keys/src/memory.rs",
-    "rust/crates/cell-custody/src/logkeeper_logs.rs", "rust/crates/host/src/memory.rs", "rust/crates/keys/src/compartment.rs",
+    "rust/crates/host/src/memory.rs", "rust/crates/keys/src/compartment.rs",
 }
 
 # An act that no role sends, with its reason.
@@ -106,8 +108,11 @@ def rust_sets(root):
     functions = re.findall(r"^pub fn (\w+)\(", senders(root), re.M)
     table = (root / TABLE).read_text()
     sets = {name: re.findall(r"Act::(\w+)", acts) for name, acts in re.findall(r"^const (\w+): &\[Act\] = &\[([^\]]*)\];$", table, re.M)}
-    body = table[table.index("pub const TABLE"):]
+    start = table.index("pub const TABLE")
+    body = table[start:table.index("\n];", start)]
     rows = [(role, place, act) for role, place, name in re.findall(r"^    \(Role::(\w+), Place::(\w+), (\w+)\),$", body, re.M) for act in sets[name]]
+    if any(role == "Keeper" for role, _, _ in rows):
+        raise SystemExit(f"{TABLE}: keeper requests belong in {KEEPER_IAM}")
     if body.count("Role::") != len(re.findall(r"^    \(Role::(\w+), Place::(\w+), (\w+)\),$", body, re.M)):
         raise SystemExit(f"{TABLE}: a row is not on one line")
     return rights, variants, functions, rows
@@ -171,29 +176,47 @@ def code_faults(root, rights, variants, functions, rows):
     return faults
 
 
-# Logkeeper's names for the acts and the places of a keeper, in those of our table.
-KEEPER_ACTS = {"Read": "GetObject", "Label": "HeadObject", "Create": "CreateObject", "Replace": "ReplaceObject"}
-KEEPER_PLACES = {"Hints": "KeeperHints", "SegmentKeys": "SegmentKeys"}
-
-
-def keeper_table(root):
-    """Logkeeper's own table at the revision that the fleet pins, or None where Cargo has not checked it out."""
+def keeper_rows(root, rights):
+    """Use the exported operation for each place, without interpreting provider-specific act names."""
     revision = (root / UPSTREAM).read_text().strip().rpartition("?ref=")[2]
-    checkouts = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo") / "git/checkouts"
-    found = next(iter(sorted(checkouts.glob(f"logkeeper-*/{revision[:7]}/server/src/storage_rights.rs"))), None)
-    return found and found.read_text()
-
-
-def keeper_faults(root, theirs):
-    """Every difference between `LOGKEEPER_KEEPER` and Logkeeper's own table."""
-    table = (root / TABLE).read_text()
-    sets = {name: re.findall(r"Act::(\w+)", acts) for name, acts in re.findall(r"^const (\w+): &\[Act\] = &\[([^\]]*)\];$", table, re.M)}
-    ours = {(place, act) for place, name in re.findall(r"^    \(Role::Keeper, Place::(\w+), (\w+)\),$", table[table.index("pub const LOGKEEPER_KEEPER"):], re.M)
-            for act in sets[name]}
-    rows = re.findall(r"^    \(Place::(\w+), &\[([^\]]*)\]\),$", theirs[theirs.index("pub const TABLE"):], re.M)
-    sent = {(KEEPER_PLACES.get(place, place), KEEPER_ACTS.get(act, act)) for place, acts in rows for act in re.findall(r"Act::(\w+)", acts)}
-    return [f"{TABLE}: LOGKEEPER_KEEPER lacks {act} {place}, which logkeeper-server sends" for place, act in sorted(sent - ours)] + [
-        f"{TABLE}: LOGKEEPER_KEEPER has {act} {place}, which logkeeper-server does not send" for place, act in sorted(ours - sent)]
+    if not re.fullmatch(r"[a-f0-9]{40}", revision):
+        raise SystemExit(f"{UPSTREAM}: expected a pinned Logkeeper revision")
+    cargo = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    path = f"{revision}:{KEEPER_IAM}"
+    for repo in sorted((cargo / "git/db").glob("logkeeper-*")):
+        if subprocess.run(["git", "cat-file", "-e", revision + "^{commit}"],
+                          cwd=repo, env=env, capture_output=True).returncode:
+            continue
+        if not subprocess.check_output(["git", "ls-tree", revision, "--", KEEPER_IAM], cwd=repo, env=env):
+            return None
+        manifest = json.loads(subprocess.check_output(["git", "show", path], cwd=repo, env=env))
+        break
+    else:
+        return None
+    if (not isinstance(manifest, dict) or manifest.get("schema") != "logkeeper/iam/v1"
+            or manifest.get("owner") != "logkeeper-server" or not isinstance(manifest.get("places"), dict)
+            or not manifest["places"] or not isinstance(manifest.get("acts"), dict)):
+        raise SystemExit(f"{path}: expected logkeeper-server IAM v1")
+    rows = []
+    for place, entry in manifest["places"].items():
+        names = entry.get("acts") if isinstance(entry, dict) else None
+        if not isinstance(names, list) or not names or not all(isinstance(name, str) for name in names):
+            raise SystemExit(f"{path}: invalid acts for {place}")
+        for name in names:
+            act = manifest["acts"].get(name)
+            if not isinstance(act, dict):
+                raise SystemExit(f"{path}: missing act {name} for {place}")
+            operation, headers = act.get("operation"), act.get("headers", {})
+            # RTDB distinguishes a conditional create from a replacement in the request model.
+            if operation == "PutObject" and headers == {"If-None-Match": "*"}:
+                operation = "CreateObject"
+            elif operation == "PutObject" and headers == {"If-Match": "<etag>"}:
+                operation = "ReplaceObject"
+            elif headers != {} or not isinstance(operation, str) or operation not in rights:
+                raise SystemExit(f"{path}: unsupported request for {place} {name}: {act}")
+            rows.append(("Keeper", place, operation))
+    return rows
 
 
 def bucket_arn(bucket):
@@ -339,7 +362,7 @@ def judge(request, principal, held, resource_policy, owner):
     return (direct or identity and delegated) if request["action"].startswith("kms:") else (direct or identity), None
 
 
-def world(root):
+def world(root, include_keeper):
     """The source cell with a member account, its partner cell, their pools, and the principal behind each role."""
     names = {"name": "src", "cell": "cell-a"}
     shared = {
@@ -370,15 +393,8 @@ def world(root):
         module.memo["units"] = {role: {"role_name": f"rtdb.{cell.contract['identity']['cell']}.{name}.{role}"} for role in ("node", "worker", "follower")}
         return role_policies(module)
 
-    storage = lambda name: of("resource", "aws_s3_bucket", name).get("bucket")
-    fleet = Module(root / "aws/terraform/rtdb-cell/keeper-fleet", {
-        "name": names["name"], "cluster": names["cell"], "registers_bucket_name": storage("log_registers"), "image_repository_name": "keeper", "metrics": None,
-        "issuer": {"function_arn": f"arn:aws:lambda:{SERVING}:{HOME}:function:issuer"},
-        "key_buckets": {"main": {"primary": storage("primary_log_keys"), "secondary": storage("replica_log_keys"), "secondary_region": RECOVERY}},
-    }, computed(HOME, SERVING, RECOVERY))
-    cell, keepers = role_policies(source.module), role_policies(fleet)
+    cell = role_policies(source.module)
     held = {
-        "keepers": keepers,
         "home": {**cell, **pool(source, HOME, "app")},
         "member": pool(source, MEMBER, f"m-{MEMBER}-app"),
         "partner": {**role_policies(partner.module), **pool(partner, PARTNER, "recovery")},
@@ -400,11 +416,19 @@ def world(root):
         principals.append((role, f"m-{MEMBER}-app", principal(MEMBER, f"rtdb.cell-a.m-{MEMBER}-app.{role.lower()}", f"m-{MEMBER}-app", "member")))
     principals += [
         ("Control", "app", principal(HOME, "rtdb.cell-a.control", None, "home")),
-        ("Keeper", "app", principal(HOME, "src-keeper", None, "keepers")),
         ("LossReader", "", principal(HOME, "rtdb-loss/cell-a", None, "home")),
         ("RecoveryNode", "", principal(PARTNER, "rtdb.cell-b.recovery.node", "recovery", "partner")),
         ("RecoveryControl", "", principal(PARTNER, "rtdb.cell-b.control", None, "partner")),
     ]
+    if include_keeper:
+        storage = lambda name: of("resource", "aws_s3_bucket", name).get("bucket")
+        fleet = Module(root / "aws/terraform/rtdb-cell/keeper-fleet", {
+            "name": names["name"], "cluster": names["cell"], "registers_bucket_name": storage("log_registers"), "image_repository_name": "keeper", "metrics": None,
+            "issuer": {"function_arn": f"arn:aws:lambda:{SERVING}:{HOME}:function:issuer"},
+            "key_buckets": {"main": {"primary": storage("primary_log_keys"), "secondary": storage("replica_log_keys"), "secondary_region": RECOVERY}},
+        }, computed(HOME, SERVING, RECOVERY))
+        held["keepers"] = role_policies(fleet)
+        principals.append(("Keeper", "app", principal(HOME, "src-keeper", None, "keepers")))
     return source, principals
 
 
@@ -441,7 +465,9 @@ def places(source, pool):
         "SourceKeyHomeKey": [(domain_keys[1], "scope")],
         "SourceHistory": [(history, "family/main/one")], "SourceWitnessCell": [(tables[1], cell_key)],
         "SourceWitnessExposures": [(tables[1], exposure)],
-        "KeeperHints": [(log_registers, f"hint/cell-a/{name}") for name in ("_admission", "_clocks/one", "_keepers/one", "zone/b/_members")],
+        "Admission": [(log_registers, "cluster/cell-a/admission")],
+        "ClockWords": [(log_registers, "cluster/cell-a/clock-words/one")],
+        "Clocks": [(log_registers, "cluster/cell-a/clocks/one")],
     }
 
 
@@ -485,7 +511,7 @@ def requests(role, act, right, target, principal, regions):
 
 def right_faults(root, rights, rows):
     """Every difference between the table and the grants, as (role, what, where, text)."""
-    source, principals = world(root)
+    source, principals = world(root, any(role == "Keeper" for role, _, _ in rows))
     of = lambda kind, name: source.module.instances("resource", kind, name)
     policies, regions = {}, {}
     domain_keys, log_keys = source.module.local("domain_keys"), source.module.local("log_keys")
@@ -516,6 +542,8 @@ def right_faults(root, rights, rows):
         for row_role, place, act in rows:
             if row_role != role:
                 continue
+            if place not in where:
+                raise SystemExit(f"unknown storage place for {role}: {place}")
             for target in where[place]:
                 for request in requests(role, act, rights[act], target, principal, regions):
                     sent.append(request)
@@ -585,8 +613,11 @@ def excess(role, principal, policies, sent, registers, object_rights, faults):
 def check(root):
     rights, variants, functions, rows = rust_sets(root)
     faults = code_faults(root, rights, variants, functions, rows)
-    if theirs := keeper_table(root):
-        faults += keeper_faults(root, theirs)
+    keeper = keeper_rows(root, rights)
+    if keeper is None:
+        print(f"Unchecked Keeper grants: {KEEPER_IAM} unavailable at the {UPSTREAM} pin.", file=sys.stderr)
+    else:
+        rows.extend(keeper)
     found = right_faults(root, rights, rows)
     for (role, what, where), texts in sorted(found.items()):
         if (role, what, where) not in KNOWN:
@@ -604,9 +635,7 @@ def main():
         print(fault)
     if faults:
         raise SystemExit(f"{len(faults)} differences between the storage acts and the grants")
-    print(f"The storage acts and the grants agree, with {len(KNOWN)} known differences.")
-    if keeper_table(root) is None:
-        print(f"Not compared: LOGKEEPER_KEEPER with Logkeeper's own table, because Cargo has not checked out the revision in {UPSTREAM}.")
+    print(f"The checked storage acts and grants agree, with {len(KNOWN)} known differences.")
 
 
 if __name__ == "__main__":

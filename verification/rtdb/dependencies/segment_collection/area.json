@@ -9,32 +9,22 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_sources": [
-    "law/src/equality.rs",
-    "law/src/segment.rs",
-    "law/src/settlement.rs",
-    "law/src/mutation.rs",
-    "law/src/acceptance.rs",
-    "law/src/head.rs",
-    "law/src/lease.rs",
-    "law/src/witnessed_time.rs",
-    "contract/src/head_record.rs",
-    "law/src/big_endian.rs",
-    "contract/src/positions.rs",
-    "contract/src/log_ref.rs",
-    "contract/src/batch_wire.rs",
-    "law/src/clock_bounds.rs",
-    "contract/src/identity_fields.rs",
-    "contract/src/segment_header.rs",
-    "contract/src/sign_kind.rs",
-    "contract/src/signed_positions.rs",
-    "contract/src/signed_payload.rs",
-    "contract/src/member_votes.rs",
-    "contract/src/fence_check.rs",
-    "contract/src/checkpoint_record.rs",
-    "contract/src/append_claim.rs",
-    "contract/src/batch_seal.rs"
-  ],
+  "contract_dependencies": {
+    "rtdb-log": [
+      "physical::Lsn",
+      "physical::HeadVersion",
+      "physical::Checkpoint",
+      "physical::SegmentId"
+    ],
+    "contracts/foreign_contracts.json": [
+      "logkeeper-settle-tagged-mutation",
+      "logkeeper-witness-passed",
+      "logkeeper-witness-before",
+      "logkeeper-judge-witness",
+      "logkeeper-drop-covers",
+      "logkeeper-claim-survives-loss"
+    ]
+  },
   "required_functions": {
     "proof::register::same_root": "rust/crates/reclaim-ledger/src/collection/register.rs",
     "proof::register::RegisteredEntry::is_birth": "rust/crates/reclaim-ledger/src/collection/register.rs",
@@ -46,9 +36,6 @@
     "proof::deadline::WitnessedDeadline::as_timestamp": "rust/crates/log/src/time/deadline.rs",
     "proof::deadline::WitnessedDeadline::as_micros": "rust/crates/log/src/time/deadline.rs",
     "proof::deadline::WitnessedDeadline::judge_interval": "rust/crates/log/src/time/deadline.rs",
-    "proof::witnessed_time::judge_witness": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
-    "proof::witnessed_time::witness_before": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
-    "proof::witnessed_time::witness_passed": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
     "proof::production::certified_history_version": "rust/crates/reclaim/src/history.rs",
     "proof::read_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::terminal_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -56,9 +43,6 @@
     "proof::lapse_deadline::with_rate_margin": "rust/crates/domain/src/lapse/deadline.rs",
     "proof::record": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::key_deadline": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::lease::Lease::grant": "verification/rtdb/dependencies/segment_collection/lease.rs",
-    "proof::lease::checked_key_lease_wait_us": "verification/rtdb/dependencies/segment_collection/lease.rs",
-    "proof::lease::rate_max_elapsed_us": "verification/rtdb/dependencies/segment_collection/lease.rs",
     "proof::witnessed_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::collection::append": "rust/crates/log/src/head_annex/collection.rs",
     "proof::collection::read": "rust/crates/log/src/head_annex/collection.rs",
@@ -73,9 +57,6 @@
     "proof::reopen": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::claim_probe": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::annex_step::accepts": "rust/crates/log/src/scoped_head/annex_step.rs",
-    "proof::head::transition": "verification/rtdb/dependencies/segment_collection/head.rs",
-    "proof::head::settle_unknown_seal": "verification/rtdb/dependencies/segment_collection/head.rs",
-    "proof::head::settled_write": "verification/rtdb/dependencies/segment_collection/head.rs",
     "proof::annex_delivery": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::annex_reply": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::deliveries::same_version": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
@@ -175,12 +156,6 @@
     "proof::rollback::crashed_attempt": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::a_look_does_not_decide": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::claim_round": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::head::prepare_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
-    "proof::head::settle_annex": "verification/rtdb/dependencies/segment_collection/head.rs",
-    "proof::acceptance::bytes_eq": "verification/rtdb/dependencies/segment_collection/acceptance.rs",
-    "proof::head_record::HeadRecord::prepare_nonce": "verification/rtdb/dependencies/segment_collection/head_record.rs",
-    "proof::head_record::HeadRecord::stage": "verification/rtdb/dependencies/segment_collection/head_record.rs",
-    "proof::head_record::HeadRecord::judge": "verification/rtdb/dependencies/segment_collection/head_record.rs",
     "proof::annex_len": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::annex_view": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::open_shape": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -194,13 +169,6 @@
     "proof::rollback::binding": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::reservation": "verification/rtdb/dependencies/segment_collection/rollback.rs",
     "proof::rollback::no_rebinding": "verification/rtdb/dependencies/segment_collection/rollback.rs",
-    "proof::big_endian::bytes": "verification/rtdb/dependencies/segment_collection/big_endian.rs",
-    "proof::big_endian::read_word": "verification/rtdb/dependencies/segment_collection/big_endian.rs",
-    "proof::batch_wire::BatchSeal::batch_fields": "verification/rtdb/dependencies/segment_collection/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::parse": "verification/rtdb/dependencies/segment_collection/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::bytes": "verification/rtdb/dependencies/segment_collection/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::decode": "verification/rtdb/dependencies/segment_collection/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::same_encoding": "verification/rtdb/dependencies/segment_collection/batch_wire.rs",
     "proof::restore::next_writer": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::serving_epoch": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::parked_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -271,9 +239,6 @@
     "proof::selection::recheck": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
     "proof::selection::Selection::registered": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
     "proof::selection::Selection::meet": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
-    "proof::log_ref::LogRef::same_location": "verification/rtdb/dependencies/segment_collection/log_ref.rs",
-    "proof::log_ref::LogRef::eq": "verification/rtdb/dependencies/segment_collection/log_ref.rs",
-    "proof::log_ref::LogRef::clone": "verification/rtdb/dependencies/segment_collection/log_ref.rs",
     "proof::publication::remains_ordered": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
     "proof::publication::shifted": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
     "proof::publication::least": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
@@ -286,7 +251,6 @@
     "proof::publication::trim": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
     "proof::publication::refers_to": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
     "proof::publication_restart": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::acceptance::digest_eq": "verification/rtdb/dependencies/segment_collection/acceptance.rs",
     "proof::register::CoveredRoot::valid": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::register::CoveredRoot::coverage_visible_at": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::extend": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -338,9 +302,6 @@
     "proof::register::CoveredRoot::from_checkpoint": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::installed_checkpoint": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::register::RootRegister::park": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-    "proof::checkpoint_record::Checkpoint::names_root": "verification/rtdb/dependencies/segment_collection/checkpoint_record.rs",
-    "proof::checkpoint_record::Checkpoint::has_root": "verification/rtdb/dependencies/segment_collection/checkpoint_record.rs",
-    "proof::checkpoint_record::Checkpoint::valid_cut": "verification/rtdb/dependencies/segment_collection/checkpoint_record.rs",
     "proof::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::RootHistory::imported_birth": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::stage_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -1711,45 +1672,6 @@
         }
       ]
     },
-    "strict": {
-      "defect": "Exclude exact equality from the keeper expiry rule.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
-          "find": "Some(lo) => deadline <= lo,\n        None => false,",
-          "replace": "Some(lo) => deadline < lo,\n        None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
-          "function": "witness_passed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "unconstrained_past": {
-      "defect": "Remove evidence that the keeper floor actually reached the deadline.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
-          "find": "DeadlineVerdict::Past => match floor { Some(lo) => deadline <= lo, None => false },",
-          "replace": "DeadlineVerdict::Past => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/time/deadline.rs",
-          "function": "judge_interval",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/rtdb/dependencies/segment_collection/witnessed_time.rs",
-          "function": "verdict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "ceiling": {
       "defect": "Take the upper bound as the expiry floor.",
       "mutate": [
@@ -2881,8 +2803,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "    version == 1 && cold && length <= logkeeper_law::MAX_HEAD_ANNEX\n",
-          "replace": "    version == 1 && length <= logkeeper_law::MAX_HEAD_ANNEX\n"
+          "find": "    version == 1 && cold && length <=",
+          "replace": "    version == 1 && length <="
         }
       ],
       "expect": [
@@ -2898,13 +2820,13 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "    version == 1 && cold && length <= logkeeper_law::MAX_HEAD_ANNEX\n",
-          "replace": "    version == 1 && cold\n"
+          "find": "    version == 1 && cold && length <=",
+          "replace": "    version == 1 && cold && 0 <="
         },
         {
           "file": "rust/crates/log/src/scoped_head/annex_step.rs",
-          "find": "(version == 1 && cold && length <= logkeeper_law::MAX_HEAD_ANNEX)",
-          "replace": "(version == 1 && cold)"
+          "find": "(version == 1 && cold && length <=",
+          "replace": "(version == 1 && cold && 0 <="
         }
       ],
       "expect": [
@@ -7119,8 +7041,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object),",
-          "replace": "ImageConstraint::Catalog => self.root.0 < u64::MAX,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object),"
+          "find": "ImageConstraint::Catalog => self.root.0 < u64::MAX - 1,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && rtdb_log::physical::Checkpoint::names_root(&object),",
+          "replace": "ImageConstraint::Catalog => self.root.0 < u64::MAX,\n            ImageConstraint::Seal { object } => self.root.0 < u64::MAX && rtdb_log::physical::Checkpoint::names_root(&object),"
         }
       ],
       "expect": [
@@ -7136,8 +7058,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object)",
-          "replace": "self.root.0 < u64::MAX - 1 && logkeeper_contract::Checkpoint::names_root(&object)"
+          "find": "self.root.0 < u64::MAX && rtdb_log::physical::Checkpoint::names_root(&object)",
+          "replace": "self.root.0 < u64::MAX - 1 && rtdb_log::physical::Checkpoint::names_root(&object)"
         }
       ],
       "expect": [
@@ -7153,7 +7075,7 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
-          "find": "self.root.0 < u64::MAX && logkeeper_contract::Checkpoint::names_root(&object)",
+          "find": "self.root.0 < u64::MAX && rtdb_log::physical::Checkpoint::names_root(&object)",
           "replace": "self.root.0 < u64::MAX"
         }
       ],

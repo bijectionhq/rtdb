@@ -1,5 +1,5 @@
 import RTDB.System.Multi.ReplacementCustody
-import Logkeeper.Licence
+import RTDB.Log.Contract
 
 /-!
 See spec/reclamation.allium and dev/architecture/reclamation.md.

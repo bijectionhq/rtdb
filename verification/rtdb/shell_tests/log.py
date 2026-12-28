@@ -148,11 +148,9 @@ class LogShellTests(ShellCase):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
         for original, replacement in (
             ("self.origin.sent_stand.mark_unknown_claim(verified.packet().expectation());", ""),
-            ("records, packets, logkeeper_contract::EMPTY_CHAIN, payload_size,",
-             "records, packets, logkeeper_contract::EMPTY_CHAIN, None, payload_size,"),
+            ("prepared::bind(\n            records, packets,", "prepared::bind(\n            &[], packets,"),
             ("packet.receipt.expectation(), packet.sent_digest", "packet.receipt.expectation(), [0; 32]"),
-            ("prepared::digest(group, logkeeper_contract::EMPTY_CHAIN, &logkeeper_contract::chain_step)",
-             "logkeeper_contract::EMPTY_CHAIN"),
+            ("prepared::digest(group,", "prepared::digest(&[],"),
             ("AppendExpectation::for_positioned_records,", "|_, _, _| None,"),
             ("self.origin.sent_stand.observed_reply(receipt.expectation());", ""),
             ("self.prefix.push(previous);", "drop(previous);"),
@@ -255,8 +253,8 @@ class LogShellTests(ShellCase):
             "state.totals.add(round.claim.overlapping, elapsed, submits);", ("",),
         )
         self.check_rejected_replacements(
-            "seat-roll", "keeper client metrics publish coherent acknowledgement totals in process scope",
-            "sample.groups, sample.overlapping_groups", ("sample.overlapping_groups, sample.groups",),
+            "seat-roll", "the log exposes one nonblocking snapshot of acknowledgement totals",
+            "overlapping_groups: totals.overlapping_groups,", ("overlapping_groups: totals.groups,",),
         )
         self.check_rejected_replacements(
             "seat-roll", "the hosted node registers metrics on its own log capacity",
@@ -615,7 +613,7 @@ class LogShellTests(ShellCase):
             ("the end of a loss is where its successor starts, and a loss that does not say it is refused",
              "lost.durable().ok_or_else(malformed_retirement) }", "Ok(lost.end()) }"),
             ("a cut names the version of the end on the line of the lost log",
-             "let end_version = line.version(logkeeper_contract::Lsn(end_at))?;", "let end_version = Version(end_at);"),
+             "let end_version = line.version(rtdb_log::physical::Lsn(end_at))?;", "let end_version = Version(end_at);"),
             ("a cut compares durable positions, and corroborates the version of the end",
              "self.successor.as_u128(), self.end_at),", "self.successor.as_u128(), self.end_version.0),"),
             ("a cut compares durable positions, and corroborates the version of the end",
@@ -867,7 +865,7 @@ class LogShellTests(ShellCase):
             self.assertIn("forbidden a direct prefix sweep in the release function", failures[0])
 
     def test_log_evidence_checks_take_the_replication_policy_of_their_verifier(self):
-        local = "logkeeper_contract::Replication::LocalSingleKeeper"
+        local = "rtdb_log::physical::Replication::LocalSingleKeeper"
         for shell, law, original, mutants in (
             ("inherited-restore", "the scoped birth decoder accepts the verified singleton for the same database across pools",
              "let birth = SealedBirth::decode_with_replication(bytes, replication)",
@@ -892,7 +890,7 @@ class LogShellTests(ShellCase):
              ("if commitment::StoredFrame::decode(&record.bytes).unwrap().opening.header.requires_extension() {\n"
               "            return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame });\n"
               "        }\n        let frame = match commitment::verify_stored_frame(segment, at, record, batch, self.replication()) {",
-              "let frame = match commitment::verify_stored_frame(segment, at, record, batch, logkeeper_contract::Replication::LocalSingleKeeper) {")),
+              "let frame = match commitment::verify_stored_frame(segment, at, record, batch, rtdb_log::physical::Replication::LocalSingleKeeper) {")),
             ("only the installed interpreter can quarantine malformed opaque contents",
              "ExtensionPlace::Uninstalled => Place::Uninstalled,",
              ("ExtensionPlace::Uninstalled => Place::Malformed,",)),
@@ -2091,7 +2089,7 @@ class LogShellTests(ShellCase):
              ("    pub fn raw(&self) -> &Arc<dyn Heads> { &self.0 }",)),
             ("only the seat, the seal that installs it and the two recoveries hold a segment's writer",
              "        let (next, stored) = parked.root.store(",
-             ("        let kept: Box<dyn logkeeper_contract::Writer> = seat.writer.take();\n        let (next, stored) = parked.root.store(",)),
+             ("        let kept: Box<dyn rtdb_log::physical::Writer> = seat.writer.take();\n        let (next, stored) = parked.root.store(",)),
             ("RTDB creates no segment key and follows no retirement on the log's own handle",
              "        match self.commit_head(Replaced::unsealed(&register.object), bytes).await {",
              ("        self.segment_keys.create(db, segment, version, &key).await?;\n        match self.commit_head(Replaced::unsealed(&register.object), bytes).await {",

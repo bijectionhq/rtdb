@@ -1,3 +1,4 @@
+import RTDB.Log.Contract
 import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Compose.Deployment
 import RTDB.Reclaim.Log
@@ -452,7 +453,7 @@ theorem Publication.retained_catalog {Value W B D X V A : Type} [DecidableEq D]
     rw [receipts]
     unfold full replay
     unfold materialize at folded
-    simp only [Logkeeper.Fold.machine_checkpoint, folded]
+    simp only [List.foldl_append, folded]
     rw [directory_suffix _ (coherent (events xs)), directory_suffix _ (coherent [])]
     simp [events, List.flatten_append, Retained.project]
 

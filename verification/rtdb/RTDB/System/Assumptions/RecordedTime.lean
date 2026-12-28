@@ -1,6 +1,6 @@
 import RTDB.Core.History.Time
 import RTDB.System.Assumptions
-import Logkeeper.WitnessedTime.Rounds
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 

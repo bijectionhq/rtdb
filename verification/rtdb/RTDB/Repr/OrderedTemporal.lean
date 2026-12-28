@@ -1,5 +1,5 @@
 import Init
-import Logkeeper.Fold
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 
@@ -152,7 +152,7 @@ theorem replay_refines_table (events : List (Event K)) (systemAt : Nat) (validAt
 theorem replay_checkpoint (front tail : List (Event K)) (systemAt : Nat) (validAt : Int) :
     seekSpan validAt (tail.foldl (edits systemAt) (front.foldl (edits systemAt) [])) =
       tableAt (front ++ tail) systemAt validAt := by
-  rw [← Logkeeper.Fold.machine_checkpoint]
+  rw [← List.foldl_append]
   exact replay_refines_table (front ++ tail) systemAt validAt
 
 /-- An erasure in the captured tail removes every older fact, including at an earlier system time. -/

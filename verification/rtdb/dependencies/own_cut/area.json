@@ -9,13 +9,16 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_sources": [
-    "law/src/big_endian.rs",
-    "law/src/acceptance.rs",
-    "contract/src/positions.rs",
-    "contract/src/append_claim.rs",
-    "contract/src/batch_wire.rs"
-  ],
+  "contract_dependencies": {
+    "rtdb-log": [
+      "physical::Lsn",
+      "physical::BatchSeal"
+    ],
+    "contracts/foreign_contracts.json": [
+      "logkeeper-bytes",
+      "logkeeper-read-word"
+    ]
+  },
   "caller_sources": [
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
@@ -37,16 +40,6 @@
     "proof::exact_bytes": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::pending": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::crossed_segment": "verification/rtdb/dependencies/own_cut/proof.rs",
-    "proof::batch_wire::sizes": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::same_encoding": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::batch_fields": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::bytes": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::put": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::parse": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::from_bytes": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::decode": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-    "proof::big_endian::bytes": "verification/rtdb/dependencies/own_cut/big_endian.rs",
-    "proof::big_endian::read_word": "verification/rtdb/dependencies/own_cut/big_endian.rs",
     "proof::cut::segment_start": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::SegmentStart::own_tip": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::SegmentStart::opening": "rust/crates/tx/src/replay/cut.rs",
@@ -550,40 +543,6 @@
           "file": "rust/crates/tx/src/replay/evidence.rs",
           "function": "restore_own",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lost_signature": {
-      "defect": "Drop the signature while emitting the fixed-width seal.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-          "find": "out[BATCH_FIELDS_BYTES..].copy_from_slice(&self.signature.0);",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-          "function": "bytes",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "substitute_root": {
-      "defect": "Decode the plaintext commitment from the physical chain field.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-          "find": "plain_root.copy_from_slice(&bytes[80..112]);",
-          "replace": "plain_root.copy_from_slice(&bytes[48..80]);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/own_cut/batch_wire.rs",
-          "function": "parse",
-          "category": "assertion failed"
         }
       ]
     },

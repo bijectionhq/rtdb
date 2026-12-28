@@ -1,4 +1,4 @@
-import Logkeeper.Fold
+import RTDB.Log.Contract
 import RTDB.System.Multi.SeatRecovery
 
 /-!
@@ -27,7 +27,7 @@ model keeps their numbers. That the fresh head is the end of the log (`whole`) s
 The second half is the evidence `ReceiptsNow` (`writer/src/pipeline/receipt_evidence.rs`), which every stored
 receipt needs to answer. `Evidence` has its three grounds, and `evidence_answer` says what each gives. A `Seat` is one
 log, the epoch its register names, and how far one writer sent and applied. A retry reads the writer's applied prefix,
-which is a `Logkeeper.Fold` read at a cut, and the check reads the register afterwards.
+which reads the applied prefix, and the check reads the register afterwards.
 
 - `checked_answer`: after the check passes, the answer is the one the whole log gives. A writer that no successor
   replaced, and a successor that recovers from this log (`retry_equal`), give the same one.
@@ -56,8 +56,6 @@ which is a `Logkeeper.Fold` read at a cut, and the check reads the register afte
 set_option autoImplicit false
 
 namespace RTDB.System.Multi.SuccessionTokens
-
-open Logkeeper.Fold (Fold)
 
 /-! ## The claim and the replay -/
 
@@ -191,7 +189,7 @@ theorem Replay.state {S R : Type} {log : List R} {step : S → R → S} {init : 
         rw [← same]
         exact found
       rw [ite_eq_right low, held, Nat.max_eq_right over, Nat.max_eq_right above, place, List.take_add_one, current,
-        Option.toList_some, Logkeeper.Fold.machine_checkpoint]
+        Option.toList_some, List.foldl_append]
       rfl
 
 /-! ## The tokens -/
@@ -497,18 +495,19 @@ theorem Run.keeps (run : Run me a b) : a.applied ≤ b.applied ∧ ∃ rest, b.l
 /-! ## The receipt check -/
 
 /-- What a retry reads: `look` in the fold of the writer's applied prefix. -/
-def answer (F : Fold E M) (look : M → A) (s : Seat E) : Option A := (F.readLog s.log s.applied).map look
+def answer (F : List E → M) (look : M → A) (s : Seat E) : Option A :=
+  if s.applied ≤ s.log.length then some (look (F (s.log.take s.applied))) else none
 
 /-- What the whole log gives. -/
-def current (F : Fold E M) (look : M → A) (s : Seat E) : Option A := (F.readLog s.log s.log.length).map look
+def current (F : List E → M) (look : M → A) (s : Seat E) : Option A :=
+  some (look (F s.log))
 
 /-- `SeatedLog::head_epoch`: the head lease, or a register that still names the writer. -/
 def passes (lease : Bool) (register me : Nat) : Bool := lease || decide (register = me)
 
-theorem answer_whole (F : Fold E M) (look : M → A) (all : s.applied = s.log.length) :
+theorem answer_whole (F : List E → M) (look : M → A) (all : s.applied = s.log.length) :
     answer F look s = current F look s := by
-  unfold answer current
-  rw [all]
+  simp [answer, current, all]
 
 theorem passes_owns {lease : Bool} {register : Nat} (leased : lease = true → register = me)
     (checked : passes lease register me = true) : register = me := by
@@ -530,7 +529,7 @@ theorem checked_rows (whole : log.length = token.head) (run : Run me (seated me 
 /-- **A checked receipt is current.** A writer that began from its token, passes the check, and has applied its own
 rows answers what the whole log gives. The lookup may come before the check: the writer applies nothing between
 them. -/
-theorem checked_answer (F : Fold E M) (look : M → A) (whole : log.length = token.head)
+theorem checked_answer (F : List E → M) (look : M → A) (whole : log.length = token.head)
     (run : Run me (seated me token log) s) (leased : lease = true → s.register = me)
     (checked : passes lease s.register me = true) (settled : s.applied = s.sent) :
     answer F look s = current F look s :=
@@ -554,29 +553,30 @@ theorem burst_answer (step : M → E → M) (init : M) (look : M → A) (whole :
     (run : Run me (seated me token log) s) (leased : lease = true → s.register = me)
     (checked : passes lease s.register me = true)
     (quiet : ∀ e ∈ (s.log.take s.sent).drop s.applied, ∀ state, look (step state e) = look state) :
-    answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
-      current (Logkeeper.Fold.machine step) (fun f => look (f init)) s := by
+    answer (fun es => es.foldl step) (fun f => look (f init)) s =
+      current (fun es => es.foldl step) (fun f => look (f init)) s := by
   have sound : Sound me s := run.sound (seated_sound whole)
   have owned : s.sent = s.log.length := (checked_rows whole run leased checked).1
   have within : s.applied ≤ s.log.length := Nat.le_trans sound.applied sound.sent
   rw [List.take_of_length_le (Nat.le_of_eq owned.symm)] at quiet
   have same : look (s.log.foldl step init) = look ((s.log.take s.applied).foldl step init) := by
-    have parts := Logkeeper.Fold.machine_checkpoint step init (s.log.take s.applied) (s.log.drop s.applied)
+    have parts : (s.log.take s.applied ++ s.log.drop s.applied).foldl step init =
+        (s.log.drop s.applied).foldl step ((s.log.take s.applied).foldl step init) := by rw [List.foldl_append]
     rw [List.take_append_drop] at parts
     rw [parts]
     exact foldl_keeps step look _ quiet _
-  unfold answer current Logkeeper.Fold.Fold.readLog
-  rw [ite_eq_left within, ite_eq_left (Nat.le_refl _), List.take_of_length_le (Nat.le_refl _)]
+  unfold answer current
+  rw [if_pos within]
   exact congrArg some same.symm
 
 /-- A successor that recovers from the log reads all of it. -/
-theorem successor_answer (F : Fold E M) (look : M → A) (n : Nat) (whole : log.length = token.head) :
+theorem successor_answer (F : List E → M) (look : M → A) (n : Nat) (whole : log.length = token.head) :
     answer F look (seated n token log) = current F look (seated n token log) :=
   answer_whole F look whole.symm
 
 /-- **The answer does not depend on who gives it.** The checked writer and a successor that recovers from the same
 log answer alike. -/
-theorem retry_equal (F : Fold E M) (look : M → A) {next : Serving} (n : Nat)
+theorem retry_equal (F : List E → M) (look : M → A) {next : Serving} (n : Nat)
     (whole : log.length = token.head) (run : Run me (seated me token log) s)
     (leased : lease = true → s.register = me) (checked : passes lease s.register me = true)
     (settled : s.applied = s.sent) (after : s.log.length = next.head) :
@@ -587,7 +587,7 @@ theorem retry_equal (F : Fold E M) (look : M → A) {next : Serving} (n : Nat)
 
 /-- `WriterCore::opened_root_receipts`: a reader with no seat answers from a settled root while the register
 settles the database at the reader's position. `ends` is the premise that a settled log ends there. -/
-theorem settled_answer (F : Fold E M) (look : M → A) {through : Nat} (ends : through = s.log.length)
+theorem settled_answer (F : List E → M) (look : M → A) {through : Nat} (ends : through = s.log.length)
     (checked : through = s.applied) : answer F look s = current F look s :=
   answer_whole F look (checked.symm.trans ends)
 
@@ -646,23 +646,22 @@ theorem serving_answer (step : M → E → M) (init : M) (look : M → A) (unkno
     (leased : lease = true → s.register = me) (checked : passes lease s.register me = true)
     (tolerant : ∀ e ∈ (s.log.take s.sent).drop s.applied, ∀ state,
       look (step state e) = look state ∨ unknown (look (step state e))) :
-    current (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
-        answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s ∨
-      ∃ told, current (Logkeeper.Fold.machine step) (fun f => look (f init)) s = some told ∧ unknown told := by
+    current (fun es => es.foldl step) (fun f => look (f init)) s =
+        answer (fun es => es.foldl step) (fun f => look (f init)) s ∨
+      ∃ told, current (fun es => es.foldl step) (fun f => look (f init)) s = some told ∧ unknown told := by
   have sound : Sound me s := run.sound (seated_sound whole)
   have owned : s.sent = s.log.length := (checked_rows whole run leased checked).1
   have within : s.applied ≤ s.log.length := Nat.le_trans sound.applied sound.sent
   rw [List.take_of_length_le (Nat.le_of_eq owned.symm)] at tolerant
-  have parts := Logkeeper.Fold.machine_checkpoint step init (s.log.take s.applied) (s.log.drop s.applied)
+  have parts : (s.log.take s.applied ++ s.log.drop s.applied).foldl step init =
+        (s.log.drop s.applied).foldl step ((s.log.take s.applied).foldl step init) := by rw [List.foldl_append]
   rw [List.take_append_drop] at parts
-  have mine : answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
+  have mine : answer (fun es => es.foldl step) (fun f => look (f init)) s =
       some (look ((s.log.take s.applied).foldl step init)) := by
-    unfold answer Logkeeper.Fold.Fold.readLog
-    rw [ite_eq_left within] <;> rfl
-  have all : current (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
+    simp [answer, within]
+  have all : current (fun es => es.foldl step) (fun f => look (f init)) s =
       some (look (s.log.foldl step init)) := by
-    unfold current Logkeeper.Fold.Fold.readLog
-    rw [ite_eq_left (Nat.le_refl _), List.take_of_length_le (Nat.le_refl _)] <;> rfl
+    rfl
   have told := foldl_lapses step look unknown (s.log.drop s.applied) tolerant ((s.log.take s.applied).foldl step init)
   rw [← parts] at told
   rcases told with same | lapsed
@@ -689,9 +688,9 @@ tells nobody. It is never another answer. -/
 theorem evidence_answer (step : M → E → M) (init : M) (look : M → A) (unknown : A → Prop) {burst : E → Prop}
     (tolerant : ∀ e, burst e → ∀ state, look (step state e) = look state ∨ unknown (look (step state e)))
     (evidence : Evidence me s burst) :
-    current (Logkeeper.Fold.machine step) (fun f => look (f init)) s =
-        answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s ∨
-      ∃ told, current (Logkeeper.Fold.machine step) (fun f => look (f init)) s = some told ∧ unknown told := by
+    current (fun es => es.foldl step) (fun f => look (f init)) s =
+        answer (fun es => es.foldl step) (fun f => look (f init)) s ∨
+      ∃ told, current (fun es => es.foldl step) (fun f => look (f init)) s = some told ∧ unknown told := by
   cases evidence with
   | read ending ends within reads =>
     have reached : ending ≤ s.applied := of_decide_eq_true reads
@@ -713,9 +712,9 @@ theorem evidence_answer (step : M → E → M) (init : M) (look : M → A) (unkn
 theorem never_absent (step : M → E → M) (init : M) (look : M → A) (unknown : A → Prop) {burst : E → Prop}
     (tolerant : ∀ e, burst e → ∀ state, look (step state e) = look state ∨ unknown (look (step state e)))
     (evidence : Evidence me s burst) {absent held : A}
-    (holds : current (Logkeeper.Fold.machine step) (fun f => look (f init)) s = some held)
+    (holds : current (fun es => es.foldl step) (fun f => look (f init)) s = some held)
     (told : held ≠ absent) (known : ¬ unknown held) :
-    answer (Logkeeper.Fold.machine step) (fun f => look (f init)) s ≠ some absent := by
+    answer (fun es => es.foldl step) (fun f => look (f init)) s ≠ some absent := by
   intro missed
   rcases evidence_answer step init look unknown tolerant evidence with same | ⟨lapsed, all, gone⟩
   · exact told (Option.some.inj (holds.symm.trans (same.trans missed)))
@@ -734,7 +733,7 @@ def note : Option Nat → Entry → Option Nat
   | _, .record receipt => some receipt
   | _, .undo => none
 
-abbrev receipts : Fold Entry (Option Nat → Option Nat) := Logkeeper.Fold.machine note
+def receipts (es : List Entry) : Option Nat → Option Nat := es.foldl note
 
 /-- The receipt after the log, from an empty database. -/
 def held (state : Option Nat → Option Nat) : Option Nat := state none
@@ -799,18 +798,18 @@ def shown : Option Nat × Bool → Except Unit (Option Nat)
 /-- **Why the claim is not equality.** A serving writer has not applied its last row, a plain witness. It returns receipt
 7, and the whole log refuses the key as lapsed. The answer was true when the request arrived. -/
 theorem lapses :
-    answer (Logkeeper.Fold.machine stamp) (fun f => shown (f (none, false)))
+    answer (fun es => es.foldl stamp) (fun f => shown (f (none, false)))
         (⟨1, [.record 7, .witness], 2, 1⟩ : Seat Timed) = some (.ok (some 7)) ∧
-      current (Logkeeper.Fold.machine stamp) (fun f => shown (f (none, false)))
+      current (fun es => es.foldl stamp) (fun f => shown (f (none, false)))
         (⟨1, [.record 7, .witness], 2, 1⟩ : Seat Timed) = some (.error ()) :=
   ⟨rfl, rfl⟩
 
 /-- **Why a miss needs the evidence too.** Epoch 2 owns the head and recorded receipt 7. The writer of epoch 1 applied
 nothing of it, so its lookup says absent. -/
 theorem unseen :
-    answer (Logkeeper.Fold.machine stamp) (fun f => shown (f (none, false)))
+    answer (fun es => es.foldl stamp) (fun f => shown (f (none, false)))
         (⟨2, [.record 7], 0, 0⟩ : Seat Timed) = some (.ok none) ∧
-      current (Logkeeper.Fold.machine stamp) (fun f => shown (f (none, false)))
+      current (fun es => es.foldl stamp) (fun f => shown (f (none, false)))
         (⟨2, [.record 7], 0, 0⟩ : Seat Timed) = some (.ok (some 7)) :=
   ⟨rfl, rfl⟩
 

@@ -1,4 +1,4 @@
-import Logkeeper.Ideal.Readable
+import RTDB.Log.Contract
 import RTDB.Log.Logkeeper
 import RTDB.System.Compose.Deployment
 

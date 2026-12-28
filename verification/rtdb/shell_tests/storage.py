@@ -941,7 +941,7 @@ class StorageShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "keyring-lease", "every wait for a retired key counts the watch of its caches",
-            "logkeeper_primitives::L_KEY.saturating_add(logkeeper_primitives::KEY_WATCH);", ("logkeeper_primitives::L_KEY;",))
+            "now.upper(), KEY_COPY_HOLD, MAX_CLOCK_RATE_PPM,", ("now.upper(), Duration::ZERO, MAX_CLOCK_RATE_PPM,",))
         self.check_rejected_replacements(
             "keyring-lease", "cleanup wakes on the scheduler and evicts only by the safety clock",
             "(*until - now).min(KEY_WATCH)", ("*until - now",))

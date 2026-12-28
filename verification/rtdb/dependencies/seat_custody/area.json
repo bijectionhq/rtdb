@@ -7,10 +7,12 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_sources": [
-    "contract/src/positions.rs",
-    "contract/src/segment_order.rs"
-  ],
+  "contract_dependencies": {
+    "rtdb-log": [
+      "physical::Lsn",
+      "physical::SegmentId"
+    ]
+  },
   "caller_sources": [
     "rust/crates/log/src/seat.rs",
     "rust/crates/log/src/held_votes.rs",

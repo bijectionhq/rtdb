@@ -1,4 +1,4 @@
-import Logkeeper.Composition
+import RTDB.Log.Contract
 import RTDB.System.Multi.PacketReceipt
 import RTDB.System.Multi.RecoveredRetry
 import RTDB.Core.EmbeddedSnapshot

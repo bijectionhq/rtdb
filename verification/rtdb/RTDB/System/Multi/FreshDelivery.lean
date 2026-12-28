@@ -1,4 +1,4 @@
-import Logkeeper.Keeper.DoubleBuffer
+import RTDB.Log.Contract
 import RTDB.System.Multi.FreshJournal
 import RTDB.System.Multi.FreshRegister
 

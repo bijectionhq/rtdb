@@ -1,4 +1,4 @@
-import Logkeeper.SignedCommit
+import RTDB.Log.Contract
 import RTDB.Log.CommitEvidence
 
 set_option autoImplicit false

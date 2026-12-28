@@ -1,4 +1,4 @@
-import Logkeeper.PublicReads
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 

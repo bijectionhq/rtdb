@@ -1,4 +1,4 @@
-import Logkeeper.Settlement
+import RTDB.Log.Contract
 import RTDB.Log.Served
 import RTDB.Log.Logkeeper
 import RTDB.Serve.Lease

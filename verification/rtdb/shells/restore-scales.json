@@ -84,7 +84,7 @@
       ],
       "require": {
         "the lifecycle restore crosses its storage port as a version": "Restore \\{\\s+expected_version: u64,\\s+target_position: Version,",
-        "the recorded restore frontier is typed separately from the head CAS generation": "async fn restore_frontier\\(&self, db: Db, expected: logkeeper_contract::HeadVersion\\) -> Result<RestoreFrontier>;"
+        "the recorded restore frontier is typed separately from the head CAS generation": "async fn restore_frontier\\(&self, db: Db, expected: rtdb_log::physical::HeadVersion\\) -> Result<RestoreFrontier>;"
       }
     },
     {
@@ -101,7 +101,7 @@
         "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "the point of a fork at the head is the frontier of a reader there": "Ok\\(Some\\(self\\.heads\\.restore_frontier\\(db, logkeeper_contract::HeadVersion\\(head\\.version\\)\\)\\.await\\?\\.version\\)\\)"
+        "the point of a fork at the head is the frontier of a reader there": "Ok\\(Some\\(self\\.heads\\.restore_frontier\\(db, rtdb_log::physical::HeadVersion\\(head\\.version\\)\\)\\.await\\?\\.version\\)\\)"
       }
     },
     {
@@ -249,7 +249,7 @@
         "rust/crates/cell/src/lifecycle/acts/restoration.rs"
       ],
       "require": {
-        "an unchanged restore and its optional kept fork use the recorded frontier version": "(?s)Ask::Keep\\s+=>\\s+self\\.keep_copy\\(\\)\\.await\\?,\\s+Ask::Again\\s+=>\\s+Told::Same\\(self\\.same_frontier\\(\\)\\.await\\?\\),.*?let Judged\\s+\\{\\s+recorded:\\s+RestoreFrontier\\s+\\{\\s+version:\\s+frontier,\\s+\\.\\.\\s+\\},\\s+admitted,\\s+\\.\\.\\s+\\}\\s+=\\s+\\*self\\.judged\\(\\)\\?;\\s+let\\s+\\(name,\\s+kept\\)\\s+=\\s+self\\.order\\.keep_as\\.as_ref\\(\\)\\.ok_or_else\\(astray\\)\\?;\\s+acts\\.fork_kept_by\\(db,\\s+\\*kept,\\s+name,\\s+frontier\\.0,\\s+None,\\s+self\\.order\\.window,\\s+None,\\s+Some\\(admitted\\)\\)\\.await\\s+\\.map_err\\(\\|error\\|\\s+other_copy\\(db,\\s+\\*kept,\\s+frontier,\\s+error\\)\\)\\?;\\s+Ok\\(Told::Done\\).*?let judged\\s+=\\s+self\\.judged\\(\\)\\?;\\s+let\\s+\\(now_version,\\s+now_lsn,\\s+now_standing\\)\\s+=\\s+acts\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s+if\\s+!step::reread_frontier\\(now_version,\\s+judged\\.version,\\s+now_lsn,\\s+judged\\.position\\.0,\\s+now_standing\\s+==\\s+judged\\.standing\\)\\s+\\{\\s+return Ok\\(false\\);\\s+\\}\\s+Ok\\(acts\\.heads\\.restore_frontier\\(db,\\s+logkeeper_contract::HeadVersion\\(now_version\\)\\)\\.await\\?\\s+==\\s+judged\\.recorded\\).*?Ok\\(Told::Admitted\\s+\\{\\s+frontier:\\s+frontier\\.0,\\s+ends_suspension:\\s+admitted\\.ends_suspension\\(\\)\\s+\\}\\)"
+        "an unchanged restore and its optional kept fork use the recorded frontier version": "(?s)Ask::Keep\\s+=>\\s+self\\.keep_copy\\(\\)\\.await\\?,\\s+Ask::Again\\s+=>\\s+Told::Same\\(self\\.same_frontier\\(\\)\\.await\\?\\),.*?let Judged\\s+\\{\\s+recorded:\\s+RestoreFrontier\\s+\\{\\s+version:\\s+frontier,\\s+\\.\\.\\s+\\},\\s+admitted,\\s+\\.\\.\\s+\\}\\s+=\\s+\\*self\\.judged\\(\\)\\?;\\s+let\\s+\\(name,\\s+kept\\)\\s+=\\s+self\\.order\\.keep_as\\.as_ref\\(\\)\\.ok_or_else\\(astray\\)\\?;\\s+acts\\.fork_kept_by\\(db,\\s+\\*kept,\\s+name,\\s+frontier\\.0,\\s+None,\\s+self\\.order\\.window,\\s+None,\\s+Some\\(admitted\\)\\)\\.await\\s+\\.map_err\\(\\|error\\|\\s+other_copy\\(db,\\s+\\*kept,\\s+frontier,\\s+error\\)\\)\\?;\\s+Ok\\(Told::Done\\).*?let judged\\s+=\\s+self\\.judged\\(\\)\\?;\\s+let\\s+\\(now_version,\\s+now_lsn,\\s+now_standing\\)\\s+=\\s+acts\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s+if\\s+!step::reread_frontier\\(now_version,\\s+judged\\.version,\\s+now_lsn,\\s+judged\\.position\\.0,\\s+now_standing\\s+==\\s+judged\\.standing\\)\\s+\\{\\s+return Ok\\(false\\);\\s+\\}\\s+Ok\\(acts\\.heads\\.restore_frontier\\(db,\\s+rtdb_log::physical::HeadVersion\\(now_version\\)\\)\\.await\\?\\s+==\\s+judged\\.recorded\\).*?Ok\\(Told::Admitted\\s+\\{\\s+frontier:\\s+frontier\\.0,\\s+ends_suspension:\\s+admitted\\.ends_suspension\\(\\)\\s+\\}\\)"
       }
     },
     {

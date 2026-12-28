@@ -1,4 +1,4 @@
-import Logkeeper.ReplacedWriter
+import RTDB.Log.Contract
 import RTDB.System.Compose.RecordedJournal
 
 set_option autoImplicit false

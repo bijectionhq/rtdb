@@ -7,9 +7,11 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_sources": [
-    "contract/src/positions.rs"
-  ],
+  "contract_dependencies": {
+    "rtdb-log": [
+      "physical::Lsn"
+    ]
+  },
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs"
   ],

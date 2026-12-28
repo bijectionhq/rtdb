@@ -1,8 +1,7 @@
 import Std
 import RTDB.Writer.RootLife
 import RTDB.Writer.Window
-import Logkeeper.Fold
-import Logkeeper.Settlement
+import RTDB.Log.Contract
 
 /-!
 # The writer model
@@ -491,11 +490,9 @@ Replay is the same entry fold the writer applies to itself (`absorb`), gated by 
 verifier. Completeness (`replay_total`) is therefore one obligation per appended
 entry, discharged once for every event of the alphabet.
 
-Both folds are instances of `Logkeeper.Fold`, and neither restates its checkpoint
-law: the writer's execution is `Logkeeper.Fold.machine (step fx)` (law
-`machine_checkpoint`), and replay is the refusing machine
-`Logkeeper.Fold.machineM (admit v)` (law `machineM_checkpoint`; a refused prefix
-refuses the log). The verdict a recovery retry reads is
+Execution folds the events in order.
+Replay stops at the first rejection, so a refused prefix refuses every extension.
+The verdict a recovery retry reads is
 `Logkeeper.Settlement.Verdict Kept`: no settlement yet, the claim settled with the
 seat kept (`Seat::recover_append` `Recovered`), or the tenure revoked by fence
 evidence; once revoked, nothing but a new claim moves the writer (`fence_final`).
@@ -510,7 +507,7 @@ The writer also records each entry it appends as a native frame (`Recorder`): it
 segment, position, version, kind, prior row and time, decision time and the end of
 its Logkeeper packet. File publications, the dropped-sketch control and the idle
 park beacon are entries of the schedule. The record is a view of the writer
-(`recorderView`, `Logkeeper.Fold.Morphism.machineView`), and `NativeHistory`'s
+(`recorderView`, `RTDB.Log.Contract.Replay.project`), and `NativeHistory`'s
 chosen histories are recorded `Schedule` runs, not a second writer step.
 
 Abstractions: a root is its position, its readable floor, the fold metadata
@@ -822,11 +819,9 @@ theorem coveredSuffix_positions (rs : RS) (r : Root) (digest : Nat) (first secon
     ⟨r.through, digest⟩ (rs.lsn + 1) = true at guardOk
   simp [coveredSuffix, admit, verify, verifyWith, ready, accepted, absorb, Nat.add_assoc, guardOk]
 
-/-- Replay is the refusing state machine of `admit` (`Logkeeper.Fold.machineM`): it refuses permanently at the
-    first entry its verifier rejects, and a refused prefix refuses every extension. Its checkpoint law is
-    `Logkeeper.Fold.machineM_checkpoint (admit v)`; no private induction restates it. -/
+/-- Replay stops at the first entry its verifier rejects. -/
 def replay (v : RS → Entry → Bool) (rs : RS) (log : List Entry) : Option RS :=
-  (_root_.Logkeeper.Fold.machineM (admit v)).run log rs
+  log.foldlM (admit v) rs
 
 theorem replay_cons (v : RS → Entry → Bool) (rs : RS) (e : Entry) (es : List Entry) :
     replay v rs (e :: es) = if v rs e then replay v (absorb rs e) es else none := by
@@ -838,7 +833,7 @@ theorem replay_snoc {v : RS → Entry → Bool} {base rs : RS} {log : List Entry
     (h : replay v base log = some rs) (ok : v rs e = true) :
     replay v base (log ++ [e]) = some (absorb rs e) := by
   have split : replay v base (log ++ [e]) = (replay v base log).bind (fun t => replay v t [e]) :=
-    _root_.Logkeeper.Fold.machineM_checkpoint (admit v) base log [e]
+    by unfold replay; rw [List.foldlM_append]
   rw [split, h]
   show replay v rs [e] = some (absorb rs e)
   rw [replay_cons, ite_eq_left ok]
@@ -1017,7 +1012,7 @@ def fixed : Fixes := ⟨true, true, true, true, true, true⟩
 The native writer records each entry it appends as a frame (`Frame`). The record is not a second writer step: it is
 the frame header of the entry at the fold state before it (`RS.frame`), and the recorder's fold (`Recorder.record`)
 is the writer's own entry fold `absorb` with that header appended. The writer's emission is defined through it
-(`W.emit`), so its record is a view of the writer (`recorderView`, `Logkeeper.Fold.Morphism.machineView`), and a
+(`W.emit`), so its record is a view of the writer (`recorderView`, `RTDB.Log.Contract.Replay.project`), and a
 recorded history is a run of the writer (`NativeHistory.frames`). Frames are recorded at positions: a stream imported
 at an offset places them by `Frame.shift`. The record is a view of `W.emit`: under `fixed` every log entry is appended
 by `W.emit` and records one frame (genesis excepted); only the `blind` pre-fix control appends a lost publication to
@@ -1096,20 +1091,15 @@ def W.emit (w : W) (e : Entry) : W :=
   let r := w.recorder.record e
   { w with rs := r.rs, log := w.log ++ [e], segment := r.segment, packet := r.packet, frames := r.frames }
 
-/-- The record is a view of the writer: each append moves the writer's record exactly as the recorder's fold moves
-    it. The obligation of `Logkeeper.Fold.Morphism.machineView` holds by definition, because the writer has no other
-    way to record. -/
-def recorderView :
-    _root_.Logkeeper.Fold.Morphism (_root_.Logkeeper.Fold.machine W.emit)
-      (_root_.Logkeeper.Fold.machine Recorder.record) :=
-  _root_.Logkeeper.Fold.Morphism.machineView W.emit Recorder.record (fun e => [e]) W.recorder (fun _ _ => rfl)
+/-- Each emission updates the recorder with exactly the emitted entry. -/
+theorem recorderView (w : W) (e : Entry) : (w.emit e).recorder = w.recorder.record e := rfl
 
-/-- `Logkeeper.Fold.Morphism.machine_view` for the recorder: recording the writer's appends one by one and folding
+/-- `RTDB.Log.Contract.Replay.project` for the recorder: recording the writer's appends one by one and folding
     the recorder over the appended entries record the same frames, from every writer state. -/
 theorem recorded (w : W) (log : List Entry) :
     (log.foldl W.emit w).recorder = log.foldl Recorder.record w.recorder := by
-  have h := _root_.Logkeeper.Fold.Morphism.machine_view W.emit Recorder.record (fun e => [e]) W.recorder
-    (fun _ _ => rfl) w log
+  have h := RTDB.Log.Contract.Replay.project W.emit Recorder.record (fun e => [e]) W.recorder
+    recorderView w log
   rwa [List.flatMap_singleton'] at h
 
 /-- The append guard (`Authority`, `writer/pipeline/writer/append.rs`): a seated
@@ -1325,9 +1315,8 @@ def step (fx : Fixes) (w : W) : Event → W
   | .dropSketches => w.onControl fx .sketches
   | .packet size => w.onPacket size
 
-/-- Executing a schedule is the run of the writer's state machine, `Logkeeper.Fold.machine (step fx)`; its
-    checkpoint law is `Logkeeper.Fold.machine_checkpoint (step fx)`. -/
-def exec (fx : Fixes) (w : W) (es : List Event) : W := (_root_.Logkeeper.Fold.machine (step fx)).run es w
+/-- Execute events in log order from the supplied checkpoint. -/
+def exec (fx : Fixes) (w : W) (es : List Event) : W := es.foldl (step fx) w
 
 def Reachable (fx : Fixes) (w : W) : Prop := ∃ es, exec fx init es = w
 
@@ -2101,7 +2090,7 @@ that from every such reachable state the cut serves with nothing owed and a fail
 theorem reachable_step {fx : Fixes} {w : W} (h : Reachable fx w) (e : Event) : Reachable fx (step fx w e) := by
   obtain ⟨es, rfl⟩ := h
   show ∃ xs, exec fx init xs = step fx (exec fx init es) e
-  exact ⟨es ++ [e], _root_.Logkeeper.Fold.machine_checkpoint (step fx) init es [e]⟩
+  exact ⟨es ++ [e], by simp [exec, List.foldl_append]⟩
 
 /-- The seat phase of the writer at its incarnation's epoch (`SeatPhase`): serving and recovering writers occupy
     the seat; a fence, a failed roll or recovery and a withdrawal vacate it; a park parks it. -/
@@ -2172,7 +2161,7 @@ theorem no_stranded_seat {w : W} (h : Reachable fixed w) (epoch held : Nat) :
 /-! ## Replay recomputes the record; the writer refines every guarded log (history 5)
 
 The writer's record is a Fold of its log: replaying `w.log` from the incarnation's opening `w.base` through
-`Recorder.record` (`Logkeeper.Fold.machine Recorder.record`) recomputes the writer's recorder, frames, segment and
+`Recorder.record` recomputes the writer's recorder, frames, segment and
 packet end included (`replayed`, `frames_fold`), on every schedule of every fix set that settles a lost reply from the
 log. The packet framing is an entry (`Entry.packet`), so nothing a frame records is writer-side data the log lacks.
 Countermodel `Control.blind_unrecorded`: a writer that takes a landed publication as absent logs it unrecorded.
@@ -2194,11 +2183,11 @@ theorem recorded_of {w v : W} (h : Recorded w) (log : v.log = w.log) (base : v.b
   rw [log, base, rec]
   exact h
 
-/-- An append moves the record by the recorder's fold (`Logkeeper.Fold.machine_checkpoint`). -/
+/-- An append moves the record by the recorder's fold (`List.foldl_append`). -/
 theorem recorded_emit {w : W} (h : Recorded w) (e : Entry) : Recorded (w.emit e) := by
   show (w.log ++ [e]).foldl Recorder.record w.base = w.recorder.record e
-  exact (_root_.Logkeeper.Fold.machine_checkpoint Recorder.record w.base w.log [e]).trans
-    (congrArg (fun r => [e].foldl Recorder.record r) h)
+  rw [List.foldl_append, h]
+  rfl
 
 theorem recorded_lands {w : W} (h : Recorded w) (fx : Fixes) (r : Root) : Recorded (w.lands fx r) :=
   recorded_of (recorded_emit h (.publish r)) rfl rfl rfl
@@ -2336,22 +2325,17 @@ theorem recorded_step {fx : Fixes} (k : fx.knowsOutcome = true) {w : W} (h : Rec
 
 /-- **Replay recomputes the record** (history 5): on every schedule of a writer that settles a lost reply from the
     log, replaying its log from its opening through the recorder's fold recomputes its recorder: frames, segment and
-    packet end. An instance of `Logkeeper.Fold.machine_invariant`. -/
+    packet end. An instance of `RTDB.Log.Contract.Replay.invariant`. -/
 theorem replayed {fx : Fixes} (k : fx.knowsOutcome = true) {w : W} (h : Reachable fx w) :
     w.log.foldl Recorder.record w.base = w.recorder := by
   obtain ⟨es, rfl⟩ := h
-  have r : Recorded ((_root_.Logkeeper.Fold.machine (step fx)).run es init) := by
-    rw [_root_.Logkeeper.Fold.machine_run]
-    exact _root_.Logkeeper.Fold.machine_invariant (step fx) Recorded (fun s e hs => recorded_step k hs e) es init
-      recorded_init
-  exact r
+  exact RTDB.Log.Contract.Replay.invariant (step fx) Recorded (fun s e hs => recorded_step k hs e) es init
+    recorded_init
 
-/-- **Frames are a Fold of the log**: the writer's frames are the frames of the recorder machine's run
-    (`Logkeeper.Fold.machine Recorder.record`) over its log from its opening. -/
+/-- Replaying from the opening reproduces the writer's frames. -/
 theorem frames_fold {fx : Fixes} (k : fx.knowsOutcome = true) {w : W} (h : Reachable fx w) :
-    w.frames = ((_root_.Logkeeper.Fold.machine Recorder.record).run w.log w.base).frames :=
-  (congrArg Recorder.frames ((_root_.Logkeeper.Fold.machine_run Recorder.record w.log w.base).trans
-    (replayed k h))).symm
+    w.frames = (w.log.foldl Recorder.record w.base).frames :=
+  (congrArg Recorder.frames (replayed k h)).symm
 
 /-- The event by which the fixed writer appends an entry: a publication names the pending cut's root (or, with no
     cut, the head's catalog root), a beacon is the idle park's, and a packet framing declares its size from the head. -/
@@ -2479,19 +2463,19 @@ theorem retry_prefix {K B : Type} {w : W} (reach : Reachable fixed w) (recoverin
 /-- Fail at the first missing or substituted emission, even if replay alone
 would have admitted the requested entry. -/
 def submitLog (w : W) (entries : List Entry) : Option W :=
-  entries.foldlM (_root_.Logkeeper.Fold.guardStep Appends advance) w
+  entries.foldlM (RTDB.Log.Contract.Replay.guardStep Appends advance) w
 
 theorem submitted {w : W} {entries : List Entry}
     (ok : submitLog w entries = some (entries.foldl advance w)) :
-    _root_.Logkeeper.Fold.guarded Appends advance w entries :=
-  (_root_.Logkeeper.Fold.guarded_iff_machineM Appends advance w entries).2 ok
+    RTDB.Log.Contract.Replay.guarded Appends advance w entries :=
+  (RTDB.Log.Contract.Replay.guarded_iff_replay Appends advance w entries).2 ok
 
 /-- A guarded log is appended by the driven run, from the same opening. -/
-theorem drive_run : ∀ (L : List Entry) (w : W), _root_.Logkeeper.Fold.guarded Appends advance w L →
+theorem drive_run : ∀ (L : List Entry) (w : W), RTDB.Log.Contract.Replay.guarded Appends advance w L →
     (L.foldl advance w).log = w.log ++ L ∧ (L.foldl advance w).base = w.base
   | [], w, _ => ⟨(List.append_nil w.log).symm, rfl⟩
   | e :: es, w, g => by
-    have g' := (_root_.Logkeeper.Fold.guarded_cons Appends advance w e es).1 g
+    have g' := (RTDB.Log.Contract.Replay.guarded_cons Appends advance w e es).1 g
     have one : (advance w e).log = w.log ++ [e] ∧ (advance w e).base = w.base := g'.1
     have rest := drive_run es (advance w e) g'.2
     refine ⟨?_, rest.2.trans one.2⟩
@@ -2503,12 +2487,12 @@ theorem drive_run : ∀ (L : List Entry) (w : W), _root_.Logkeeper.Fold.guarded 
     of a `Schedule` run (`advance`, a run of `step fixed`) from the same opening, and that run's record is the
     recorder Fold of the log (`replayed`). -/
 theorem refines {w : W} (h : Reachable fixed w) (L : List Entry)
-    (g : _root_.Logkeeper.Fold.guarded Appends advance w L) :
+    (g : RTDB.Log.Contract.Replay.guarded Appends advance w L) :
     Reachable fixed (L.foldl advance w) ∧ (L.foldl advance w).log = w.log ++ L ∧
       (L.foldl advance w).base = w.base ∧
       (L.foldl advance w).recorder = (w.log ++ L).foldl Recorder.record w.base := by
   have reach : Reachable fixed (L.foldl advance w) :=
-    _root_.Logkeeper.Fold.machine_invariant advance (Reachable fixed) (fun s e hs => reachable_step hs (drive s e))
+    RTDB.Log.Contract.Replay.invariant advance (Reachable fixed) (fun s e hs => reachable_step hs (drive s e))
       L w h
   have run := drive_run L w g
   refine ⟨reach, run.1, run.2, ?_⟩
@@ -2523,12 +2507,12 @@ theorem submission_result {start result : W} {entries : List Entry}
   induction entries generalizing start with
   | nil => exact Option.some.inj sent
   | cons e es ih =>
-    change (_root_.Logkeeper.Fold.guardStep Appends advance start e).bind
+    change (RTDB.Log.Contract.Replay.guardStep Appends advance start e).bind
       (fun w => submitLog w es) = some result at sent
     by_cases ok : Appends start e
-    · simp only [_root_.Logkeeper.Fold.guardStep, ite_eq_left ok, Option.bind_some] at sent
+    · simp only [RTDB.Log.Contract.Replay.guardStep, ite_eq_left ok, Option.bind_some] at sent
       exact ih sent
-    · simp [_root_.Logkeeper.Fold.guardStep, ok] at sent
+    · simp [RTDB.Log.Contract.Replay.guardStep, ok] at sent
 
 /-- Packet headers and rolls have no physical slot. Require the candidate
 to finish on a physical record or be empty, so an invisible final header
@@ -2813,7 +2797,7 @@ def twoCuts : List Entry := [.tx (.at .sibling 0), .cut, .cut]
     with no cut pending, so no guarded run appends that log. -/
 theorem replay_not_writer :
     (replay verify init.base.rs twoCuts).isSome = true ∧
-      ¬ _root_.Logkeeper.Fold.guarded Appends advance init twoCuts := by
+      ¬ RTDB.Log.Contract.Replay.guarded Appends advance init twoCuts := by
   decide
 
 theorem regressed_recovery :

@@ -1,5 +1,4 @@
-import Logkeeper.DurableTime
-import Logkeeper.FreshRounds
+import RTDB.Log.Contract
 import RTDB.Writer.Window
 
 namespace RTDB.Writer.AppendWitness

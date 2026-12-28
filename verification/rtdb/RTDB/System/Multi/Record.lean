@@ -1,3 +1,4 @@
+import RTDB.Log.Contract
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.Logkeeper
 import RTDB.Writer.AdapterWindow
@@ -266,11 +267,11 @@ theorem Input.agrees_of_append {i : Input V A}
   exact ⟨previous, next.trans position, judged, rfl⟩
 
 /-- The guarded run of `Agrees` over items, each item stepping the retained
-    state by its events (`Logkeeper.Fold.guarded`). -/
+    state by its events (`RTDB.Log.Contract.Replay.guarded`). -/
 def Valid (producer : Producer V A) (prior : Retained.State A) (items : List (Item V A C)) : Prop :=
-  Logkeeper.Fold.guarded (Agrees producer) (fun prior r => r.events.foldl Retained.step prior) prior items
+  RTDB.Log.Contract.Replay.guarded (Agrees producer) (fun prior r => r.events.foldl Retained.step prior) prior items
 
-/-- `Logkeeper.Fold.guarded_append`, with the item fold read as the fold of
+/-- `RTDB.Log.Contract.Replay.guarded_append`, with the item fold read as the fold of
     the flattened events; the name is stable. -/
 theorem valid_append (producer : Producer V A) (prior : Retained.State A)
     (xs ys : List (Item V A C)) :
@@ -279,7 +280,7 @@ theorem valid_append (producer : Producer V A) (prior : Retained.State A)
   rw [show (xs.map Item.events).flatten.foldl Retained.step prior =
       xs.foldl (fun prior r => r.events.foldl Retained.step prior) prior by
     rw [List.foldl_flatten, List.foldl_map]]
-  exact Logkeeper.Fold.guarded_append _ _ prior xs ys
+  exact RTDB.Log.Contract.Replay.guarded_append _ _ prior xs ys
 
 /-- An erase asks nothing of the state that it meets. -/
 private theorem erases_serialized (orders : Retained.Orders A) (s : Retained.State A)
@@ -300,14 +301,14 @@ theorem Valid.serialized (valid : Valid p s rs) :
     | control _ c =>
       cases c with
       | erase units _ => exact erases_serialized p.orders s units
-      | _ => simp [Item.events, Retained.Serialized, Logkeeper.Fold.guarded, Retained.serializedOk]
+      | _ => simp [Item.events, Retained.Serialized, RTDB.Log.Contract.Replay.guarded, Retained.serializedOk]
     | tx t effects =>
       have agree := valid.1
       cases h : p.input t.pos with
       | none => simp [Agrees, h] at agree
       | some i =>
         simp only [Agrees, h] at agree
-        simp [Item.events, Retained.Serialized, Logkeeper.Fold.guarded, Retained.serializedOk, Producer.orders, h,
+        simp [Item.events, Retained.Serialized, RTDB.Log.Contract.Replay.guarded, Retained.serializedOk, Producer.orders, h,
           agree.2.2.1]
 
 /-- A second original cannot hide behind receipt deduplication. -/

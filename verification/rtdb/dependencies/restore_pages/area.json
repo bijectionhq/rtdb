@@ -7,9 +7,11 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_sources": [
-    "contract/src/positions.rs"
-  ],
+  "contract_dependencies": {
+    "rtdb-log": [
+      "physical::Lsn"
+    ]
+  },
   "caller_sources": [
     "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
     "rust/crates/cell/src/seal_history.rs",

@@ -69,37 +69,10 @@ def load_portable_runner():
 
 
 def dependency_sources(specs, package, lake, emit):
-    """Read immutable Rust blobs at the exact revision used by the Lean package."""
-    paths = {path for files in specs.values() for path in files if path.startswith("logkeeper/")}
-    if not paths:
-        return {}
-    sys.path.insert(0, str(ROOT / "rust/release"))
-    from build import locked_logkeeper_revision
-
-    revision = locked_logkeeper_revision(ROOT / "Cargo.lock")
-    manifest = json.loads((PACKAGE / "lake-manifest.json").read_text())
-    selected = [dep["rev"] for dep in manifest["packages"] if dep["name"] == "logkeeper"]
-    if selected != [revision]:
-        raise ValueError("Logkeeper revisions differ between Cargo and Lake")
-    # A full check already needs the selected package. Emit alone stays
-    # offline and can use the local Lake checkout or Cargo's bare git cache.
-    if not emit:
-        build(lake, package, "Logkeeper.Catalog")
-    cargo = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
-    candidates = [package / ".lake/packages/logkeeper", PACKAGE / ".lake/packages/logkeeper",
-                  *sorted((cargo / "git/db").glob("logkeeper-*"))]
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    for repo in candidates:
-        if not repo.is_dir():
-            continue
-        result = subprocess.run(["git", "cat-file", "-e", revision + "^{commit}"],
-                                cwd=repo, env=env, capture_output=True)
-        if result.returncode == 0:
-            return {path: subprocess.check_output(
-                ["git", "show", revision + ":" + path.removeprefix("logkeeper/")],
-                cwd=repo, env=env, text=True,
-            ) for path in paths}
-    raise ValueError(f"missing Logkeeper source at locked revision {revision}")
+    """Snapshot the local Rust inputs shared by translation, mutations and debt accounting."""
+    paths = {path for files in specs.values() for path in files if path != "types"}
+    paths.update(path for files in specs.values() for path in files.get("types", {}))
+    return {path: (ROOT / path).read_text() for path in sorted(paths)}
 
 
 def generate(specs, replacements=None, *, selftest=False):
@@ -280,8 +253,9 @@ def main():
         if unknown := set(args.area) - specs.keys():
             parser.error(f"unknown areas: {', '.join(sorted(unknown))}")
         specs = {area: specs[area] for area in args.area}
+    dependencies = dependency_sources(specs, PACKAGE, args.lake, args.emit)
     if args.emit:
-        print(generate(specs, dependency_sources(specs, PACKAGE, args.lake, True)), end="")
+        print(generate(specs, dependencies), end="")
         return
     if not specs:
         print("No production areas registered")
@@ -289,12 +263,6 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rtdb-link-") as tmp:
         package = Path(tmp)
         module = None
-        try:
-            dependencies = dependency_sources(specs, PACKAGE, args.lake, True)
-        except ValueError:
-            # No local copy holds the pinned commit, so let Lake fetch it.
-            module = prepare_package(package, args.selftest)
-            dependencies = dependency_sources(specs, package, args.lake, False)
         failures = []
         for area, files in specs.items():
             try:

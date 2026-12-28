@@ -1,4 +1,4 @@
-import Logkeeper.WriterPipeline
+import RTDB.Log.Contract
 import RTDB.Writer.Session
 
 namespace RTDB.Writer.Outcome

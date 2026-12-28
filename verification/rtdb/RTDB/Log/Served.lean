@@ -1,5 +1,4 @@
-import Logkeeper.Fold
-import Logkeeper.Settlement
+import RTDB.Log.Contract
 
 /-!
 # The served log: a reader's claims and their revocations, as a Fold of its log
@@ -9,8 +8,7 @@ segment, the written record of its highest claim (`Settlement.Frontier.served`,
 Rust `rtdb_log::served::ledger::ServedTail`). Since Phase 21 the claims live in a
 log of the reader's own (`rtdb_served::served::journal::ServedLog`), whose records
 are `Claim p`, `Kept e` and `Revoked f` (Rust `ServedRecord`). The reader's
-state is the Fold of those records: `servedRun` is `Fold.machine step`, and
-the incident feed is that Fold's incidents.
+state and incident feed come from replaying those records with `List.foldl step`.
 
 Each record carries what it decided, so the Fold alone judges every claim
 (RTDB Phase 21 lane 09 H11a, lane 06 R9b). A settlement is decided against
@@ -24,8 +22,8 @@ verdict.
 
 Laws, each over every schedule of records, from the shape laws only
 (`Frontier.served_line`, `served_record`, `served_incidents`, `loss_line`,
-`loss_incidents`, `Writer.record_stable`; `Fold.machine_invariant`,
-`machine_checkpoint`, `machine_fixed`):
+`loss_incidents`, `Writer.record_stable`; `Contract.Replay.invariant`,
+`List.foldl_append`, `revoked_stays`):
 
 - `served_run_once` (the ServedTail run theorem): on every schedule of
   serves and settlements, the tail has raised exactly one incident if its
@@ -41,7 +39,7 @@ Laws, each over every schedule of records, from the shape laws only
 - `served_restart`: a process that dies after any prefix of its log and
   replays it, then continues, is in the state of the process that never
   died, so the replayed feed is the feed it raised and the continuation
-  raises only new incidents (`Fold.machine_checkpoint`). With
+  raises only new incidents (`List.foldl_append`). With
   `served_run_once` this is R-04a's process-death case as a theorem.
 - `residual_run`, `residual_future`: the five-case residual of the
   one-line writer commutes with replay and every later observation.
@@ -125,7 +123,7 @@ def step (t : Tail) (e : Event) : Tail :=
   | .revoked f => if t.revoked || t.lost.isSome then t else t.lose f
 
 /-- The served log's Fold. -/
-def servedRun : Logkeeper.Fold.Fold Event (Tail → Tail) := Logkeeper.Fold.machine step
+def servedRun (events : List Event) (start : Tail) : Tail := events.foldl step start
 
 /-! ## The line a claim stands on -/
 
@@ -266,7 +264,7 @@ that served nothing, the tail has raised exactly one incident if a loss
 revoked its claim, and none otherwise. -/
 theorem served_run_once (es : List Event) :
     (es.foldl step Tail.init).w.incidents = (if (es.foldl step Tail.init).revoked then [0] else []) :=
-  (Logkeeper.Fold.machine_invariant step Inv inv_step es Tail.init inv_init).1
+  (RTDB.Log.Contract.Replay.invariant step Inv inv_step es Tail.init inv_init).1
 
 /-- A revoked tail is final: every record leaves it as it is. -/
 theorem revoked_absorbs (t : Tail) (h : t.revoked = true) (e : Event) : step t e = t := by
@@ -277,16 +275,19 @@ theorem revoked_absorbs (t : Tail) (h : t.revoked = true) (e : Event) : step t e
   | revoked f => simp [step, h]
 
 /-- A revoked tail stays as it is on every later schedule: a later claim, a
-second `Revoked` or a `Kept` raises nothing (`Fold.machine_fixed`). -/
+second `Revoked` or a `Kept` raises nothing. -/
 theorem revoked_stays (t : Tail) (h : t.revoked = true) (es : List Event) : es.foldl step t = t :=
-  Logkeeper.Fold.machine_fixed step t (revoked_absorbs t h) es
+  by
+    induction es with
+    | nil => rfl
+    | cons e es ih => rw [List.foldl_cons, revoked_absorbs t h e, ih]
 
 /-- **No claim stands above a recorded loss.** On every schedule, whatever
 order claims and settlements were appended in, a standing claim is at or
 below the frontier of a loss recorded for its segment. -/
 theorem loss_bounds_claim (es : List Event) {f p : Nat}
     (hl : (es.foldl step Tail.init).lost = some f) (hc : (es.foldl step Tail.init).claim = some p) : p ≤ f :=
-  (Logkeeper.Fold.machine_invariant step Inv inv_step es Tail.init inv_init).2.2 f p hl hc
+  (RTDB.Log.Contract.Replay.invariant step Inv inv_step es Tail.init inv_init).2.2 f p hl hc
 
 /-- A loss recorded on a standing claim above its frontier revokes it
 (09's history `claim 6, claim 8, Revoked 7`: the claim at 8 stands when the
@@ -326,7 +327,7 @@ frontier, after any schedule, raises its one incident. -/
 theorem claim_above_loss_once (es : List Event) {f p : Nat}
     (hl : (es.foldl step Tail.init).lost = some f) (hp : f < p) :
     ((es ++ [Event.claim p]).foldl step Tail.init).w.incidents = [0] := by
-  have inv := Logkeeper.Fold.machine_invariant step Inv inv_step es Tail.init inv_init
+  have inv := RTDB.Log.Contract.Replay.invariant step Inv inv_step es Tail.init inv_init
   have hrev : ((es ++ [Event.claim p]).foldl step Tail.init).revoked = true := by
     rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
     exact claim_above_loss _ inv hl hp
@@ -334,10 +335,10 @@ theorem claim_above_loss_once (es : List Event) {f p : Nat}
 
 /-- **Restart.** A process that replays the prefix `p` of its log and then
 continues with `q` is in the state of the process that never died
-(`Fold.machine_checkpoint`), so its feed is the uninterrupted feed. -/
+(`List.foldl_append`), so its feed is the uninterrupted feed. -/
 theorem served_restart (p q : List Event) :
     q.foldl step (p.foldl step Tail.init) = (p ++ q).foldl step Tail.init :=
-  (Logkeeper.Fold.machine_checkpoint step Tail.init p q).symm
+  by rw [List.foldl_append]
 
 /-- The extra revoked guard in settlement discovery is redundant on
 replay. A fresh line is decided, and only loss can revoke it. -/
@@ -372,7 +373,7 @@ theorem no_loss_live (es : List Event) :
       split
       · exact ih
       · exact fun h => False.elim (loss f h)
-  exact Logkeeper.Fold.machine_invariant step (fun t => t.lost = none → t.revoked = false)
+  exact RTDB.Log.Contract.Replay.invariant step (fun t => t.lost = none → t.revoked = false)
     preserve es Tail.init (by simp [Tail.init, Tail.revoked, Writer.start_lines])
 
 /-- RTDB reads both the pending settlement and the refusal frontier.
@@ -502,7 +503,7 @@ theorem no_claim_no_keep (es : List Event) :
       · exact ih
       · unfold ok Tail.lose
         split <;> simp
-  exact Logkeeper.Fold.machine_invariant step ok preserve es Tail.init (fun _ _ => rfl)
+  exact RTDB.Log.Contract.Replay.invariant step ok preserve es Tail.init (fun _ _ => rfl)
 
 private theorem loss_residual (t : Tail) (f : Nat) (hr : t.revoked = false) :
     (t.lose f).residual = match t.claim with

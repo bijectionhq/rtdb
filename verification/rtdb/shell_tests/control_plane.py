@@ -2255,13 +2255,13 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "a denied issuer point read is the typed storage denial, never absence",
-                "if logkeeper_net::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
-                "if logkeeper_net::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Ok(None);",
+                "if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
+                "if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Ok(None);",
             ),
             (
                 "a denied issuer point read is the typed storage denial, never absence",
-                "if logkeeper_net::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
-                "if logkeeper_net::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Err(unavailable(error));",
+                "if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Err(Anomaly::from(rtdb_blob::Error::PermissionDenied { key: key.to_owned(), message: error.to_string() }));",
+                "if bijection_object_store::s3_denied(status, error.as_service_error().and_then(ProvideErrorMetadata::code)) {\n        return Err(unavailable(error));",
             ),
             (
                 "only a 404 with NoSuchKey proves an issuer record is absent",
@@ -2270,7 +2270,7 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "the issuer requests a complete S3 record",
-                ".customize().interceptor(logkeeper_net::CompleteS3Read)",
+                ".customize().interceptor(bijection_object_store::s3::CompleteS3Read)",
                 "",
             ),
             (
@@ -2465,7 +2465,7 @@ class ControlPlaneShellTests(ShellCase):
             ('resource "aws_vpc_security_group_ingress_rule" "keeper_trusted" {}\n\nmodule "keepers" {',),
         )
         self.check_rejected_replacements(
-            shell, "the RTDB keeper transport uses Logkeeper's directory",
+            shell, "the RTDB keeper transport uses the same directory as the log boundary",
             "transport_identity, directory.discovery().clone(), Arc::clone(effects.monotonic()),",
             ("transport_identity, direct_addresses, Arc::clone(effects.monotonic()),",),
         )
@@ -4837,7 +4837,7 @@ class ControlPlaneShellTests(ShellCase):
              "if version == expected_version => Ok(self.seats.park(db).await?.head.version.0),",
              ("if version == expected_version => Ok(version),",)),
             ("a quarantined Drop preserves its observed revision and ordinary local writers park",
-             "self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await\n"
+             "self.seats.park_selected(db, rtdb_log::physical::HeadVersion(expected_version), &standing).await\n"
              "                .map(|parked| parked.head.version.0)",
              ("Ok(expected_version)",)),
             ("a Drop ends a Hot head directly only where no writer can park it and never over a writer that can still park",
@@ -4991,7 +4991,7 @@ class ControlPlaneShellTests(ShellCase):
              "Told::Receipt(acts.restored_by(db, retry_digest, None).await?)"),
             ("initial restore and its retry report the authenticated marker LSN",
              "let marker_position = receipt.restored.as_ref().map(rtdb_cell_registers::records::RestoredCut::marker_lsn)",
-             "let marker_position = receipt.restored.as_ref().map(|cut| Ok(logkeeper_contract::Lsn(cut.mark.at)))"),
+             "let marker_position = receipt.restored.as_ref().map(|cut| Ok(rtdb_log::physical::Lsn(cut.mark.at)))"),
             ("the restored cut carries the checkpoint LSN to the adapter",
              "pub source_through: Lsn,", "pub source_through: u64,"),
             ("the restored cut writes the physical checkpoint and the logical marker into their wire fields",
@@ -5891,9 +5891,10 @@ class ControlPlaneShellTests(ShellCase):
              "let Ok(version) = AlignedFacts.home_version(&opened) else { return Ok(None); };"),
             ("owner-archive-passive", "S3-R9 routed logs inherit the verifier of the bound log client",
              "log.shared_evidence_verifier(), limits, scope, claims,", "unbound_verifier(), limits, scope, claims,"),
-            ("owner-archive-passive", "S3-R9 both the configured and requested pool logs clone the same domain keeper verifier",
-             "PoolLog::for_node(\n            &self.tier, self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone()",
-             "PoolLog::for_node(\n            &other_tier, self.limits, Scope { cell: self.cell_id.clone(), pool }, self.claims.clone()"),
+            ("owner-archive-passive", "S3-R9 pool routing refuses a foreign domain and drops append authority on a move",
+             "rerouted(self.scope.pool.domain == pool.domain, self.scope.pool == pool)", "rerouted(true, self.scope.pool == pool)"),
+            ("owner-archive-passive", "S3-R9 pool routing refuses a foreign domain and drops append authority on a move",
+             "self.own_pool = None;\n                self.append_capacity = None;", "self.own_pool = None;"),
             ("owner-page-time-three-valued", "R79 the Home evidence floor comes from the logical collection receipt",
              "Ok((Version(retained.collected_before), end))", "Ok((Version(end.0), end))"),
             ("owner-page-time-three-valued", "R79 the aligned Exact search starts at the logical collection floor",

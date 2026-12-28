@@ -1,4 +1,4 @@
-import Logkeeper.Catalog
+import RTDB.Log.Contract
 import RTDB.Erase.Scope
 import RTDB.Reclaim.Provider
 
@@ -336,13 +336,13 @@ def floorProbe (floor g : Nat) : Option (Option Nat) :=
 
 def floorFuture (past : List Nat) :=
   Logkeeper.Catalog.Factors.future
-    (Logkeeper.Fold.guardStep (fun (_ : List Nat) (g : Nat) => g < 2 ^ 64)
+    (RTDB.Log.Contract.Replay.guardStep (fun (_ : List Nat) (g : Nat) => g < 2 ^ 64)
       (fun history g => g :: history))
     (fun history => floorProbe (generationFloor history)) (some past)
 
 theorem floor_factor (past : List Nat) :
     floorFuture past = Logkeeper.Catalog.Factors.future
-      (Logkeeper.Fold.guardStep (fun (_ : Nat) (g : Nat) => g < 2 ^ 64)
+      (RTDB.Log.Contract.Replay.guardStep (fun (_ : Nat) (g : Nat) => g < 2 ^ 64)
         (fun floor g => max floor (g + 1))) floorProbe (some (generationFloor past)) := by
   symm
   exact Logkeeper.Catalog.Factors.future_guarded

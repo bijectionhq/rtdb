@@ -7,22 +7,18 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_sources": [
-    "law/src/acceptance.rs",
-    "law/src/big_endian.rs",
-    "law/src/equality.rs",
-    "law/src/head.rs",
-    "law/src/segment.rs",
-    "law/src/settlement.rs",
-    "contract/src/batch_seal.rs",
-    "contract/src/batch_wire.rs",
-    "contract/src/plain_path.rs",
-    "contract/src/plain_records.rs",
-    "contract/src/plain_tree.rs",
-    "contract/src/positions.rs",
-    "contract/src/record.rs",
-    "contract/src/append_claim.rs"
-  ],
+  "contract_dependencies": {
+    "rtdb-log": [
+      "physical::Lsn",
+      "physical::AppendExpectation",
+      "physical::PlainBatch"
+    ],
+    "contracts/foreign_contracts.json": [
+      "logkeeper-seal-span-valid",
+      "logkeeper-within-cutoff",
+      "logkeeper-digest-eq"
+    ]
+  },
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/log/src/segment_log/sealed.rs",
@@ -42,29 +38,15 @@
     "proof::positioned::received": "verification/rtdb/dependencies/append_groups/positioned.rs",
     "proof::positioned::packet": "verification/rtdb/dependencies/append_groups/positioned.rs",
     "proof::positioned::submission": "verification/rtdb/dependencies/append_groups/positioned.rs",
-    "proof::append_claim::AppendExpectation::records_request": "verification/rtdb/dependencies/append_groups/plain_records.rs",
-    "proof::append_claim::AppendExpectation::positioned_request": "verification/rtdb/dependencies/append_groups/plain_records.rs",
-    "proof::append_claim::AppendExpectation::indexed_request": "verification/rtdb/dependencies/append_groups/plain_records.rs",
-    "proof::plain_records::input": "verification/rtdb/dependencies/append_groups/plain_records.rs",
-    "proof::plain_records::positioned_input": "verification/rtdb/dependencies/append_groups/plain_records.rs",
-    "proof::plain_tree::same_output": "verification/rtdb/dependencies/append_groups/plain_tree.rs",
-    "proof::plain_tree::read_exact": "verification/rtdb/dependencies/append_groups/plain_tree.rs",
-    "proof::append_claim::AppendExpectation::fields": "verification/rtdb/dependencies/append_groups/append_claim.rs",
-    "proof::append_claim::plain_batch_fits": "verification/rtdb/dependencies/append_groups/append_claim.rs",
-    "proof::append_claim::valid_nonempty_span": "verification/rtdb/dependencies/append_groups/append_claim.rs",
-    "proof::append_claim::AppendExpectation::for_counted_root": "verification/rtdb/dependencies/append_groups/append_claim.rs",
-    "proof::append_claim::AppendExpectation::for_plain_root": "verification/rtdb/dependencies/append_groups/append_claim.rs",
     "proof::groups::admit": "rust/crates/log/src/segment_log/groups.rs",
     "proof::groups::reject": "rust/crates/log/src/segment_log/groups.rs",
     "proof::groups::more": "rust/crates/log/src/segment_log/groups.rs",
     "proof::groups::claim_rows": "rust/crates/log/src/segment_log/groups.rs",
     "proof::prepared::digest": "rust/crates/log/src/segment_log/prepared.rs",
     "proof::prepared::bind": "rust/crates/log/src/segment_log/prepared.rs",
-    "proof::append_claim::AppendExpectation::refine": "verification/rtdb/dependencies/append_groups/append_claim.rs",
     "proof::groups::split": "rust/crates/log/src/segment_log/groups.rs",
     "proof::groups::close": "rust/crates/log/src/segment_log/groups.rs",
-    "proof::positioned::endpoints": "verification/rtdb/dependencies/append_groups/positioned.rs",
-    "proof::append_claim::AppendExpectation::last": "verification/rtdb/dependencies/append_groups/append_claim.rs"
+    "proof::positioned::endpoints": "verification/rtdb/dependencies/append_groups/positioned.rs"
   },
   "controls": {
     "a_singleton_is_claimed_at_zero": {

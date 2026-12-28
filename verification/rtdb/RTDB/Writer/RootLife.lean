@@ -1,6 +1,4 @@
-import Logkeeper.Fold
-import Logkeeper.Settlement
-import Logkeeper.Catalog
+import RTDB.Log.Contract
 
 /-!
 # One root lifecycle (RTDB Phase 21 lane 11, DST seam 1)
@@ -85,7 +83,7 @@ def replay (id : RootId) (start : Positioned) (log : List Observation) : Positio
 
 theorem positioned_checkpoint (id : RootId) (start : Positioned) (p q : List Observation) :
     replay id start (p ++ q) = replay id (replay id start p) q :=
-  Logkeeper.Fold.machine_checkpoint (observe id) start p q
+  by unfold replay; rw [List.foldl_append]
 
 /-- The register and the reader both project the resumed fold. Staging
 holds enter the physical union but cannot supply coverage. -/
@@ -473,14 +471,14 @@ def floor (start : Nat) (es : List FloorEvent) : Nat := es.foldl floorStep start
 
 /-- **Monotone** (`Fold.machine_invariant`): the live floor never falls below where it opened. -/
 theorem floor_monotone (start : Nat) (es : List FloorEvent) : start ≤ floor start es :=
-  Logkeeper.Fold.machine_invariant floorStep (fun f => start ≤ f)
+  RTDB.Log.Contract.Replay.invariant floorStep (fun f => start ≤ f)
     (fun f e hf => Nat.le_trans hf (floorStep_mono f e)) es start (Nat.le_refl start)
 
 /-- **A replica agrees** (`Fold.machine_checkpoint`): the floor after a log is the floor after its
 prefix, folded on with the rest. A replica opened at the prefix's root computes the writer's floor. -/
 theorem floor_checkpoint (start : Nat) (p q : List FloorEvent) :
     floor start (p ++ q) = floor (floor start p) q :=
-  Logkeeper.Fold.machine_checkpoint floorStep start p q
+  by unfold floor; rw [List.foldl_append]
 
 /-- A root the live floor has retired stays retired as the log goes on. -/
 theorem retired_stays (start : Nat) (p q : List FloorEvent) (id : RootId)

@@ -6,7 +6,7 @@ import RTDB.Reclaim.Kernel
 import RTDB.System.Assumptions
 import RTDB.Writer.Session
 import RTDB.Writer.Suspension
-import Logkeeper.HotPublication
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 
@@ -294,17 +294,17 @@ instance (s : Retained.State A) : ∀ e, Decidable (orderedOk s e)
   | .tx tx => inferInstanceAs (Decidable (Retained.admissible s tx.request.slot))
   | .erase _ | .restore .. | .floor _ => instDecidableTrue
 
-/-- The guarded run of `orderedOk` (`Logkeeper.Fold.guarded`). -/
+/-- The guarded run of `orderedOk` (`RTDB.Log.Contract.Replay.guarded`). -/
 def orderedEvents (s : Retained.State A) (es : List (Retained.Event A)) : Prop :=
-  Logkeeper.Fold.guarded orderedOk Retained.step s es
+  RTDB.Log.Contract.Replay.guarded orderedOk Retained.step s es
 
 private theorem ordered_cons (s : Retained.State A) (e : Retained.Event A) (es : List (Retained.Event A)) :
     orderedEvents s (e :: es) ↔ orderedOk s e ∧ orderedEvents (Retained.step s e) es := Iff.rfl
 
-/-- `Logkeeper.Fold.guarded_append`. -/
+/-- `RTDB.Log.Contract.Replay.guarded_append`. -/
 theorem ordered_append (s : Retained.State A) (xs ys : List (Retained.Event A)) :
     orderedEvents s (xs ++ ys) ↔ orderedEvents s xs ∧ orderedEvents (xs.foldl Retained.step s) ys :=
-  Logkeeper.Fold.guarded_append orderedOk Retained.step s xs ys
+  RTDB.Log.Contract.Replay.guarded_append orderedOk Retained.step s xs ys
 
 theorem ordered_distinct (s : Retained.State A) (x y : Retained.Tx A)
     (middle tail : List (Retained.Event A))

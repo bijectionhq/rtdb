@@ -1613,8 +1613,8 @@ class TrustShellTests(ShellCase):
              "super::read_keys::for_reader(segment_keys)", "segment_keys"),
             ("reader tiers restrict heads and keys and give up maintenance",
              ".map(Log::without_maintenance)", ""),
-            ("without a member's certificate the log tier gets only the read-only ports",
-             "rtdb_log::keeper::read_only(keepers)", "keepers"),
+            ("the read-only constructor preserves an existing reader and always returns a reader",
+             "KeeperBoundary::Reader(reader) => reader,", "KeeperBoundary::Reader(_) => unreachable!(),"),
         ):
             self.check_rejected_replacements("certificate-role", law, original, (mutant,))
 

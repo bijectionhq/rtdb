@@ -1,5 +1,5 @@
 import Std
-import Logkeeper.Ideal.Export
+import RTDB.Log.Contract
 
 namespace RTDB.Writer.Tenure
 

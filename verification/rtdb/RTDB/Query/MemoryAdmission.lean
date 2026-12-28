@@ -1,5 +1,5 @@
 import Std
-import Logkeeper.Spending
+import RTDB.Log.Contract
 
 namespace RTDB.Query.MemoryAdmission
 
@@ -160,13 +160,13 @@ theorem ordinary_charge (p c parent child bytes : Nat) :
   unfold reserveOrdinary
   by_cases fits : parent + bytes ≤ p <;> simp [fits]
 
-/-- **The two levels are two budgets of the catalog.** A reservation is admitted exactly
-    when the parent and the child each admit it as `Logkeeper.Budget.slots` of their limit. -/
+/-- **The parent and child have separate budgets.** A reservation is admitted exactly
+    when the parent and the child each admit it within their own limit. -/
 theorem ordinary_is_two_budgets (p c parent child bytes : Nat) :
     (reserveOrdinary p c parent child bytes).1 = true ↔
-      (Logkeeper.Budget.slots p).admit parent bytes = true ∧
-      (Logkeeper.Budget.slots c).admit child bytes = true := by
-  rw [ordinary_charge, Logkeeper.Budget.slots_admit_iff, Logkeeper.Budget.slots_admit_iff]
+      RTDB.Log.Contract.admits p parent bytes = true ∧
+      RTDB.Log.Contract.admits c child bytes = true := by
+  rw [ordinary_charge, RTDB.Log.Contract.admits_iff, RTDB.Log.Contract.admits_iff]
   by_cases fits : parent + bytes ≤ p ∧ child + bytes ≤ c
   · rw [ite_eq_left fits]
     exact ⟨fun _ => fits, fun _ => rfl⟩
@@ -176,10 +176,9 @@ theorem ordinary_is_two_budgets (p c parent child bytes : Nat) :
 /-- **A prepaid region cannot overspend its payer** (`MemoryBudget::prepay`). The payer
     admitted `bytes` beside `rest`, and the region spends `used` of them. -/
 theorem prepaid_spends_within_payer (limit rest bytes used : Nat)
-    (paid : (Logkeeper.Budget.slots limit).admit rest bytes = true) (part : used ≤ bytes) :
-    (Logkeeper.Budget.slots limit).admit rest used = true :=
-  Logkeeper.Spending.carved_fits (Logkeeper.Budget.slots_laws limit) paid
-    ((Logkeeper.Budget.slots_le_iff limit used bytes).mpr part)
+    (paid : RTDB.Log.Contract.admits limit rest bytes = true) (part : used ≤ bytes) :
+    RTDB.Log.Contract.admits limit rest used = true :=
+  RTDB.Log.Contract.smaller_charge paid part
 
 /-- One measured nonempty scan opening, after the first CPU check and before any response.
     The deadline sample precedes the gate lock. An absent gate skips only capacity. -/

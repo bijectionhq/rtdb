@@ -1,5 +1,5 @@
 import Std
-import Logkeeper.Catalog
+import RTDB.Log.Contract
 
 /-!
 # An unborn fence and a birth never both succeed
@@ -110,10 +110,10 @@ def Admissible (k : Key) : Write → Prop
   | .replace t _ => t ∈ k.headTags
 
 /-- The register's history from `a` to `b`: a guarded run of `cas` over writes, each
-admissible at the state it meets (`_root_.Logkeeper.Fold.guarded`). Its invariants are
+admissible at the state it meets (`RTDB.Log.Contract.Replay.guarded`). Its invariants are
 instances of the guarded run's invariant law, not inductions of their own. -/
 def Star (a b : Key) : Prop :=
-  ∃ ws : List Write, _root_.Logkeeper.Fold.guarded Admissible cas a ws ∧ ws.foldl cas a = b
+  ∃ ws : List Write, RTDB.Log.Contract.Replay.guarded Admissible cas a ws ∧ ws.foldl cas a = b
 
 structure Inv (k : Key) : Prop where
   tags_issued : ∀ t ∈ k.headTags, t ≤ k.counter
@@ -241,7 +241,7 @@ theorem inv_cas {k : Key} {w : Write} (inv : Inv k) (ok : Admissible k w) : Inv 
 theorem star_inv {a b : Key} (path : Star a b) : Inv a → Inv b := by
   intro inv
   obtain ⟨ws, guard, rfl⟩ := path
-  exact _root_.Logkeeper.Fold.guarded_invariant Admissible cas Inv (fun _ _ h ok => inv_cas h ok)
+  exact RTDB.Log.Contract.Replay.guarded_invariant Admissible cas Inv (fun _ _ h ok => inv_cas h ok)
     ws a inv guard
 
 /-- `retire_unborn` and `birth` both create with `Condition::Absent`: at most
@@ -292,12 +292,12 @@ theorem retired_step {k : Key} {w : Write} {x : Receipt} {t : Nat} (inv : Inv k)
     rw [ite_eq_right refused]
 
 /-- A retired slot is a fixed point of every admitted write, so every history leaves it
-(`Fold.guarded_invariant` with the invariant "the key is `a`"). -/
+(`Contract.Replay.guarded_invariant` with the invariant "the key is `a`"). -/
 theorem retired_forever {a b : Key} {x : Receipt} {t : Nat} (path : Star a b) :
     Inv a → a.slot = some (.retired x, t) → b = a := by
   intro inv slot
   obtain ⟨ws, guard, rfl⟩ := path
-  exact _root_.Logkeeper.Fold.guarded_invariant Admissible cas (· = a)
+  exact RTDB.Log.Contract.Replay.guarded_invariant Admissible cas (· = a)
     (fun s _ hs ok => by
       have e : s = a := hs
       subst e
@@ -786,7 +786,7 @@ def retryProbe (k : Key) (order : Receipt) : Option RetireOut :=
 /-- All four fields suffice for every admitted continuation and each
 difference is visible to an exact retry, even before the next write. -/
 theorem terminal_future_iff (x y : Receipt) :
-    let view := _root_.Logkeeper.Catalog.Factors.future (_root_.Logkeeper.Fold.guardStep Admissible cas) retryProbe
+    let view := _root_.Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep Admissible cas) retryProbe
     view (some (cas init (.retire x))) = view (some (cas init (.retire y))) ↔ x = y := by
   constructor
   · intro same
@@ -801,9 +801,9 @@ theorem terminal_future_iff (x y : Receipt) :
 theorem decoded_order_future (o : Order) (k : Key) (inv : Inv k)
     (wins : holds (Write.retire o.receipt).condition k.slot = true) :
     ∃ x, decodeSlot (encodeReceipt o.receipt) = some (.retired x) ∧
-      _root_.Logkeeper.Catalog.Factors.future (_root_.Logkeeper.Fold.guardStep Admissible cas) retryProbe
+      _root_.Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep Admissible cas) retryProbe
         (some (cas k (.retire o.receipt))) =
-      _root_.Logkeeper.Catalog.Factors.future (_root_.Logkeeper.Fold.guardStep Admissible cas) retryProbe
+      _root_.Logkeeper.Catalog.Factors.future (RTDB.Log.Contract.Replay.guardStep Admissible cas) retryProbe
         (some (cas init (.retire x))) := by
   refine ⟨o.receipt, order_receipt_decodes o, ?_⟩
   rw [retire_first inv o.receipt wins]

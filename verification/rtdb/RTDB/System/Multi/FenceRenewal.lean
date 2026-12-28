@@ -1,4 +1,4 @@
-import Logkeeper.FiniteRenewal
+import RTDB.Log.Contract
 import RTDB.System.Multi.RegisteredTrim
 
 set_option autoImplicit false

@@ -75,7 +75,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-custody/src/logkeeper_logs.rs",
+        "rust/crates/pool-feed/src/commits.rs",
         "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs",
         "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs"
       ],

@@ -1,5 +1,5 @@
 import Std
-import Logkeeper.WitnessedTime
+import RTDB.Log.Contract
 
 namespace RTDB.Erase.Inflight
 

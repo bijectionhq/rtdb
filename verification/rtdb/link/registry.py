@@ -9,8 +9,7 @@ The marker names the area and the Lean reference. Without a reference it
 registers a helper. Above a struct or an enum it names a Rust carrier that the
 emitter declares from source. The file and the name come from the source, so
 moving a definition carries its registration along and deleting one leaves a
-marker that is refused. `specs.json` registers only the definitions of the
-pinned Logkeeper revision, whose source is not in this repository.
+marker that is refused. Only definitions in this repository can be linked.
 """
 
 import json
@@ -22,7 +21,6 @@ import sys
 LINK = Path(__file__).resolve().parent
 ROOT = LINK.parents[2]
 SELFTEST = "verification/rtdb/link/selftest"
-FOREIGN = "logkeeper/"
 RUST_ROOTS = ("rust", "verification")
 WORD = "lean-link"
 NAME = r"[A-Za-z_][A-Za-z_0-9]*"
@@ -106,11 +104,8 @@ def load_specs(root=ROOT, *, selftest=False):
     for area in areas:
         if not (link / "areas" / area / "Equivalences.lean").is_file():
             raise RegistryError(f"a marker names {area}, which has no Link area")
-    for area, files in json.loads((link / "specs.json").read_text(encoding="utf-8")).items():
-        for path, names in files.items():
-            if not path.startswith(FOREIGN):
-                raise RegistryError(f"specs.json: register {area} in {path} with a marker in that file")
-            areas.setdefault(area, {})[path] = names
+    if json.loads((link / "specs.json").read_text(encoding="utf-8")) != {}:
+        raise RegistryError("specs.json must be empty; register local definitions with lean-link markers")
     return dict(sorted(areas.items()))
 
 

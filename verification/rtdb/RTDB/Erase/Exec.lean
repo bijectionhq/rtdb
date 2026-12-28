@@ -1,7 +1,7 @@
 import RTDB.Erase.Forks
 import RTDB.Erase.Ledger
 import RTDB.Erase.Physical
-import Logkeeper.WitnessedTime
+import RTDB.Log.Contract
 import RTDB.Erase.Views
 
 namespace RTDB.Erase.Exec

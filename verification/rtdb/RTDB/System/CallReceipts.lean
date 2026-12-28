@@ -1,5 +1,4 @@
-import Logkeeper.AppendCalls
-import Logkeeper.SealCalls
+import RTDB.Log.Contract
 import RTDB.System.CommitStep
 
 set_option autoImplicit false

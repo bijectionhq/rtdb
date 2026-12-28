@@ -215,7 +215,6 @@
         "rust/crates/cell/src/lifecycle/seats/parking.rs",
         "rust/crates/erasure/src/passes/collection.rs",
         "rust/crates/gc/src/disposed_log.rs",
-        "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs",
         "rust/crates/log/src/database_scope/retirement.rs",
         "rust/crates/reclaim-ledger/src/collection.rs",
         "rust/crates/reclaim-ledger/src/collection/log_retirement.rs",

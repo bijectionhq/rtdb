@@ -1,6 +1,5 @@
 import RTDB.Core.Fold
-import Logkeeper.Settlement
-import Logkeeper.WitnessedTime
+import RTDB.Log.Contract
 
 namespace RTDB.Core.Resolve
 
@@ -1439,12 +1438,10 @@ def observe (s : State A) (q : Query) (duration : Nat) (available caughtUp : Boo
     | none => .unverifiable row.pos
     | some tx => compareBody q tx
 
-/-- `project` is the run of `Logkeeper.Fold.machine step`: its checkpoint
-    law is `machine_checkpoint`, stated here at `project`'s root so callers
-    can rewrite `project`. -/
+/-- A checkpoint splits the replay at any event boundary. -/
 theorem checkpoint (xs ys : List (Event A)) :
     project (xs ++ ys) = ys.foldl step (project xs) :=
-  Logkeeper.Fold.machine_checkpoint step _ xs ys
+  by unfold project; rw [List.foldl_append]
 
 theorem recovered (xs ys : List (Event A)) (q : Query) (duration : Nat) (available caughtUp : Bool) :
     observe (ys.foldl step (project xs)) q duration available caughtUp =
@@ -1528,9 +1525,7 @@ def installFrame {V : Type} (decode : Framed V → Option (List (Event A))) (roo
 
 /-- A fixed owner decoder lowers each authenticated frame once. Unopened
     evidence fails the entire recovery. A decoded non-owner contributes [].
-    This is the run of `Logkeeper.Fold.machineM (installFrame decode)`: its
-    checkpoint law, a refused prefix refusing every extension, is
-    `Logkeeper.Fold.machineM_checkpoint`. -/
+    By `List.foldlM_append`, refusal of a prefix refuses every extension. -/
 def installed {V : Type} (root : State A) (decode : Framed V → Option (List (Event A)))
     (frames : List (Framed V)) : Option (State A) :=
   frames.foldlM (installFrame decode) root
@@ -1576,12 +1571,12 @@ theorem installed_checkpoint {V : Type} (xs : List (Event A))
 
 /-- Scenario 1 at the frame replay: one unopened frame refuses the whole
     recovery, wherever it sits, because `installed` is a `machineM` run and a
-    refused prefix refuses every extension (`Logkeeper.Fold.machineM_checkpoint`). -/
+    refused prefix refuses every extension (`List.foldlM_append`). -/
 theorem an_unopened_frame_refuses_the_recovery {V : Type} (root : State A)
     (decode : Framed V → Option (List (Event A))) (xs : List (Framed V)) (f : Framed V)
     (rest : List (Framed V)) (unopened : decode f = none) :
     installed root decode (xs ++ f :: rest) = none := by
-  rw [installed, Logkeeper.Fold.machineM_checkpoint]
+  rw [installed, List.foldlM_append]
   cases xs.foldlM (installFrame decode) root with
   | none => rfl
   | some s =>
@@ -2196,16 +2191,16 @@ instance [DecidableEq A] (orders : Orders A) (s : State A) : ∀ e, Decidable (s
   | .tx tx => inferInstanceAs (Decidable ((orders tx.pos).map (judge s) = some (.append tx)))
   | .erase _ | .restore .. | .floor _ => instDecidableTrue
 
-/-- The guarded run of `serializedOk` (`Logkeeper.Fold.guarded`): every
+/-- The guarded run of `serializedOk` (`RTDB.Log.Contract.Replay.guarded`): every
     transaction is the append its own turn judged, at the state it meets. -/
 def Serialized (orders : Orders A) (s : State A) (es : List (Event A)) : Prop :=
-  Logkeeper.Fold.guarded (serializedOk orders) step s es
+  RTDB.Log.Contract.Replay.guarded (serializedOk orders) step s es
 
-/-- `Logkeeper.Fold.guarded_append`. -/
+/-- `RTDB.Log.Contract.Replay.guarded_append`. -/
 theorem serialized_append (orders : Orders A) (s : State A) (xs ys : List (Event A)) :
     Serialized orders s (xs ++ ys) ↔
       Serialized orders s xs ∧ Serialized orders (xs.foldl step s) ys :=
-  Logkeeper.Fold.guarded_append (serializedOk orders) step s xs ys
+  RTDB.Log.Contract.Replay.guarded_append (serializedOk orders) step s xs ys
 
 /-- Hold a successful decision fixed and replace its prefetch. The
 remaining admission checks do not read this field. Coverage is a set
@@ -2234,7 +2229,7 @@ prefix. No prior request or transaction needs to be evaluated again. -/
 theorem serialized_extension {A : Type} {old new : Orders A}
     (extendsOrders : ∀ p, old p ≠ none → new p = old p) {s events}
     (valid : Serialized old s events) : Serialized new s events := by
-  refine _root_.Logkeeper.Fold.guarded_mono step ?_ s events valid
+  refine RTDB.Log.Contract.Replay.guarded_mono step ?_ s events valid
   intro prior event ok
   cases event with
   | tx t =>
@@ -2265,7 +2260,7 @@ floor, erasure or restoration events in this transaction-only segment. -/
 def offers (orders : Orders A) (s : State A) (xs : List (Tx A)) : Prop :=
   (∀ x ∈ xs, admissible s x.request.slot) ∧
   xs.Pairwise (fun a b => a.request.slot ≠ b.request.slot) ∧
-  Logkeeper.Fold.guarded (orderTerms orders s.floor)
+  RTDB.Log.Contract.Replay.guarded (orderTerms orders s.floor)
     (fun _ x => some (x.pos, x.time)) s.lastTx xs
 
 theorem serialized_tx_iff (orders : Orders A) (s : State A) (x : Tx A) :
@@ -2365,7 +2360,7 @@ theorem serialized_schedule_iff (orders : Orders A) (s : State A) (es : List (Ev
     Serialized orders s es ↔
       (∀ k ∈ transactionSlots es, s.rows k = none) ∧
       (transactionSlots es).Nodup ∧
-      Logkeeper.Fold.guarded (scheduleTerms orders) advanceClock (s.floor, s.lastTx) es := by
+      RTDB.Log.Contract.Replay.guarded (scheduleTerms orders) advanceClock (s.floor, s.lastTx) es := by
   induction es generalizing s with
   | nil => exact iff_of_true trivial ⟨by simp [transactionSlots], by simp [transactionSlots], trivial⟩
   | cons e es ih =>
@@ -2376,7 +2371,7 @@ theorem serialized_schedule_iff (orders : Orders A) (s : State A) (es : List (Ev
       rw [serialized_tx_iff]
       change _ ↔ (∀ k ∈ x.request.slot :: transactionSlots es, s.rows k = none) ∧
         (x.request.slot :: transactionSlots es).Nodup ∧ orderTerms orders s.floor s.lastTx x ∧
-        Logkeeper.Fold.guarded (scheduleTerms orders) advanceClock
+        RTDB.Log.Contract.Replay.guarded (scheduleTerms orders) advanceClock
           (s.floor, some (x.pos, x.time)) es
       rw [List.nodup_cons]
       constructor
@@ -2402,13 +2397,13 @@ theorem serialized_schedule_iff (orders : Orders A) (s : State A) (es : List (Ev
         · rw [step, ite_eq_left free]
           exact later
     | floor t =>
-      simp [serializedOk, transactionSlots, step, Logkeeper.Fold.guarded,
+      simp [serializedOk, transactionSlots, step, RTDB.Log.Contract.Replay.guarded,
         scheduleTerms, advanceClock]
     | erase u =>
-      simp [serializedOk, transactionSlots, step, redact, Logkeeper.Fold.guarded,
+      simp [serializedOk, transactionSlots, step, redact, RTDB.Log.Contract.Replay.guarded,
         scheduleTerms, advanceClock]
     | restore a b =>
-      simp [serializedOk, transactionSlots, step, redact, Logkeeper.Fold.guarded,
+      simp [serializedOk, transactionSlots, step, redact, RTDB.Log.Contract.Replay.guarded,
         scheduleTerms, advanceClock]
 
 theorem original_turn {orders : Orders A} {s : State A} {tx : Tx A} {es : List (Event A)}
@@ -2572,7 +2567,7 @@ theorem application_controls :
       .original 5 (.applied 42) ∧
     replayMutations writes [.tx fifth, .tx rival] =
       [(fifth, 42), (fifth, 43), (rival, 43), (rival, 44)] := by
-  simp only [Serialized, Logkeeper.Fold.guarded, serializedOk]
+  simp only [Serialized, RTDB.Log.Contract.Replay.guarded, serializedOk]
   decide
 
 end WriterControls
@@ -2592,7 +2587,7 @@ def applyArm (m : Machine S (Tx A × E)) (writes : A → List E) (state : S) : E
 theorem arms_in_order (m : Machine S (Tx A × E)) (writes : A → List E)
     (state : S) (es : List (Event A)) :
     es.foldl (applyArm m writes) state = (replayMutations writes es).foldl m.apply state :=
-  (Logkeeper.Fold.Morphism.machine_view (applyArm m writes) m.apply (fun e => replayMutations writes [e]) id
+  (RTDB.Log.Contract.Replay.project (applyArm m writes) m.apply (fun e => replayMutations writes [e]) id
     (fun s e => by cases e <;> simp [applyArm, replayMutations]) state es).trans
     (by simp [replayMutations])
 
@@ -3085,7 +3080,7 @@ theorem last_unit_orders :
     raceObservations 3 4 ∧ raceObservations 4 3 := by
   refine ⟨race_legal _ _ ?_, race_legal _ _ ?_, ?_, ?_⟩
   all_goals
-    simp only [raceObservations, Serialized, raceEvents, Logkeeper.Fold.guarded, serializedOk]
+    simp only [raceObservations, Serialized, raceEvents, RTDB.Log.Contract.Replay.guarded, serializedOk]
     decide
 
 /-- Both distinct keys can pass receipt serialization with a stale primary.
@@ -3095,7 +3090,7 @@ theorem stale_second_primary :
     ((stockMachine (project []) 2).run (raceEvents 3 4 (some 1))).2 = 1 ∧
     ¬ ReserveHistory (raceOrders 3 4 (some 1)) (project []) 2 (raceEvents 3 4 (some 1)) := by
   refine ⟨?_, by decide, ?_⟩
-  · simp only [Serialized, raceEvents, Logkeeper.Fold.guarded, serializedOk]
+  · simp only [Serialized, raceEvents, RTDB.Log.Contract.Replay.guarded, serializedOk]
     decide
   · intro legal
     have bad := last_unit_unique legal (xs := []) (mid := []) (ys := [])

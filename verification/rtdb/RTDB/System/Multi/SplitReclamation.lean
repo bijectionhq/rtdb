@@ -1,4 +1,4 @@
-import Logkeeper.RecurringPublication
+import RTDB.Log.Contract
 import RTDB.System.Multi.HistoryReclamation
 
 set_option autoImplicit false

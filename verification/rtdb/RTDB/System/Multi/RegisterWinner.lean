@@ -1,5 +1,5 @@
 import RTDB.System.Multi.RegisterObservation
-import Logkeeper.Seat
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 

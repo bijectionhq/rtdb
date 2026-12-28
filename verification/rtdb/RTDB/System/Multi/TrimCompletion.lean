@@ -1,4 +1,4 @@
-import Logkeeper.Keeper.Publication
+import RTDB.Log.Contract
 import RTDB.System.Multi.PhysicalRetirement
 import RTDB.System.Multi.PublicationReentry
 

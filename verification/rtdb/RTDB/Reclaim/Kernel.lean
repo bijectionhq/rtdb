@@ -1,5 +1,5 @@
 import Std
-import Logkeeper.WitnessedTime
+import RTDB.Log.Contract
 import RTDB.Core.ClosedAdmission
 
 set_option linter.unusedSimpArgs false

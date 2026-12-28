@@ -2,7 +2,7 @@ import RTDB.Erase.Inflight
 import RTDB.System.Assumptions.Erasure
 import RTDB.System.Assumptions.RecordedTime
 import RTDB.System.Execution.ErasureRead
-import Logkeeper.WitnessedTime
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 

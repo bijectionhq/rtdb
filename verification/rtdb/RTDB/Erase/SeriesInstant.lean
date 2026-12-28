@@ -1,3 +1,4 @@
+import RTDB.Log.Contract
 import RTDB.Core.SeriesInstant
 import RTDB.Read.SeriesInstant
 import RTDB.Query.WitnessCustody
@@ -617,7 +618,7 @@ The history floor and restore links are fixed during this suffix. -/
 def continuations (t : Int) (floor : Nat) (holes : List (Nat × Nat))
     (head : Nat) (ss : List (Slot (Nat × α))) :=
   Logkeeper.Catalog.Factors.future
-    (Logkeeper.Fold.guardStep
+    (RTDB.Log.Contract.Replay.guardStep
       (fun (s : Nat × List (Slot (Nat × α))) (e : Commit α) => s.1 < e.version)
       (fun s e => (e.version, correction t s.2 e)))
     (fun s cut => some (if admitted s.1 floor cut holes then some (scan cut s.2) else none))
@@ -636,7 +637,7 @@ private theorem same_future (t : Int) (head floor : Nat) (holes : List (Nat × N
     some (if admitted s.1 floor cut holes then some (s.2 cut) else none)
   have project (rows : List (Slot (Nat × α))) :
       Logkeeper.Catalog.Factors.future
-        (Logkeeper.Fold.guardStep (fun (s : Nat × (Nat → List (Nat × α))) (e : Commit α) => s.1 < e.version) logical)
+        (RTDB.Log.Contract.Replay.guardStep (fun (s : Nat × (Nat → List (Nat × α))) (e : Commit α) => s.1 < e.version) logical)
         observe (some (save (head, rows))) = continuations t floor holes head rows := by
     refine Logkeeper.Catalog.Factors.future_guarded
       (fun (s : Nat × List (Slot (Nat × α))) (e : Commit α) => s.1 < e.version)
@@ -961,8 +962,8 @@ theorem Replacement.residual {t : Int} {floor : Nat} {p r : List (Slot (Nat × �
     let ok := fun (s : Nat × List (Slot (Nat × α))) (e : Commit α) => s.1 < e.version
     let applyEdit := fun (s : Nat × List (Slot (Nat × α))) (e : Commit α) =>
       (e.version, correction t s.2 e)
-    Logkeeper.Fold.guarded ok applyEdit (head, r) path →
-      Logkeeper.Fold.guarded ok applyEdit (head, p) path ∧
+    RTDB.Log.Contract.Replay.guarded ok applyEdit (head, r) path →
+      RTDB.Log.Contract.Replay.guarded ok applyEdit (head, p) path ∧
         let a := path.foldl applyEdit (head, r)
         let b := path.foldl applyEdit (head, p)
         continuations t floor holes a.1 a.2 = continuations t floor holes b.1 b.2 := by

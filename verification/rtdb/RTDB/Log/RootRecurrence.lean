@@ -1,4 +1,4 @@
-import Logkeeper.RecurringPublication
+import RTDB.Log.Contract
 import RTDB.Log.RootStore
 
 set_option autoImplicit false

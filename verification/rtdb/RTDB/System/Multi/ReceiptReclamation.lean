@@ -1,3 +1,4 @@
+import RTDB.Log.Contract
 import RTDB.System.Multi.RecoveredImage
 
 set_option autoImplicit false
@@ -252,7 +253,7 @@ def logicalRun (s : State A) (xs : List (Visit V A C)) : State A :=
 fails the guard if the recovered lower bound fell behind it. The
 endpoint result also holds for arbitrary decoded event lists. -/
 theorem interleaving (p : Multi.Record.Producer V A) (xs : List (Visit V A C)) (h : Aligned s t) :
-    (Logkeeper.Fold.guarded (Visit.requirement p) Visit.perform t xs ↔
+    (RTDB.Log.Contract.Replay.guarded (Visit.requirement p) Visit.perform t xs ↔
       timely s xs ∧ Multi.Record.Valid p s (xs.filterMap Visit.logical)) ∧
     (timely s xs → Aligned (logicalRun s xs) (xs.foldl Visit.perform t)) := by
   induction xs generalizing s t with
@@ -262,7 +263,7 @@ theorem interleaving (p : Multi.Record.Producer V A) (xs : List (Visit V A C)) (
     | record item =>
       obtain ⟨valid, aligned⟩ := ih (h.suffix item.events)
       constructor
-      · simp only [Logkeeper.Fold.guarded, Visit.requirement, Visit.perform, timely,
+      · simp only [RTDB.Log.Contract.Replay.guarded, Visit.requirement, Visit.perform, timely,
           List.filterMap_cons, Visit.logical, Multi.Record.Valid, h.agrees]
         unfold Multi.Record.Valid at valid
         rw [valid]
@@ -274,9 +275,9 @@ theorem interleaving (p : Multi.Record.Producer V A) (xs : List (Visit V A C)) (
       by_cases permit : covered plan s.floor
       · have allow : covered plan t.floor := floor ▸ permit
         have next := h.trans (reopen h.right (licensed (directory t) allow selected))
-        simpa only [Logkeeper.Fold.guarded, Visit.requirement, Visit.perform, timely, ← floor,
+        simpa only [RTDB.Log.Contract.Replay.guarded, Visit.requirement, Visit.perform, timely, ← floor,
           permit, true_and, List.filterMap_cons, Visit.logical, logicalRun, List.foldl_cons] using ih next
-      · simp [Logkeeper.Fold.guarded, Visit.requirement, timely, ← floor, permit]
+      · simp [RTDB.Log.Contract.Replay.guarded, Visit.requirement, timely, ← floor, permit]
 
 section Separation
 
@@ -367,7 +368,7 @@ theorem Surviving.compacted (w : Surviving row source xs ys)
     (schedule : List (Visit V A Command)) :
     let original := Retained.project (events [xs, ys])
     let actual := schedule.foldl Visit.perform w.rows.resumeState
-    (Logkeeper.Fold.guarded (Visit.requirement source.producer) Visit.perform w.rows.resumeState schedule ↔
+    (RTDB.Log.Contract.Replay.guarded (Visit.requirement source.producer) Visit.perform w.rows.resumeState schedule ↔
       timely original schedule ∧ Multi.Record.Valid source.producer original (schedule.filterMap Visit.logical)) ∧
     (timely original schedule →
       Aligned (Retained.project (events [xs, ys] ++ events [schedule.filterMap Visit.logical])) actual) := by
@@ -395,7 +396,7 @@ and empty applications. No simplification of repeated entries by the
 receipt fold can hide a second decision. -/
 theorem Surviving.compacted_decisions (w : Surviving row source xs ys)
     (schedule : List (Visit V A Command))
-    (ran : Logkeeper.Fold.guarded (Visit.requirement source.producer) Visit.perform w.rows.resumeState schedule) :
+    (ran : RTDB.Log.Contract.Replay.guarded (Visit.requirement source.producer) Visit.perform w.rows.resumeState schedule) :
     let records := [xs, ys].flatten ++ schedule.filterMap Visit.logical
     (∀ k, (Retained.decisionsAt k (records.map Multi.Record.Item.events).flatten).length ≤ 1) ∧
     ∀ tx ops, Multi.Record.Item.tx tx ops ∈ records → Multi.Record.writesAt tx.request.slot records = ops := by
@@ -411,7 +412,7 @@ installation. Its entire verdict, including an unrecorded refusal,
 agrees with uninterrupted execution. -/
 theorem Surviving.next_turn (w : Surviving row source xs ys)
     (schedule : List (Visit V A Command))
-    (ran : Logkeeper.Fold.guarded (Visit.requirement source.producer) Visit.perform w.rows.resumeState schedule)
+    (ran : RTDB.Log.Contract.Replay.guarded (Visit.requirement source.producer) Visit.perform w.rows.resumeState schedule)
     (build : Option (Core.Pos × Core.Time) → Retained.Turn A) :
     let prior := Retained.project (events [xs, ys] ++ events [schedule.filterMap Visit.logical])
     let restored := schedule.foldl Visit.perform w.rows.resumeState

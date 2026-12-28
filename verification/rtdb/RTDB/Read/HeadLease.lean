@@ -1,5 +1,4 @@
-import Logkeeper.ProtocolBasis
-import Logkeeper.Ideal.Quorum
+import RTDB.Log.Contract
 import RTDB.Read.Fresh
 
 set_option autoImplicit false

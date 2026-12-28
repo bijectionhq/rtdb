@@ -1555,7 +1555,7 @@ class WriterShellTests(ShellCase):
             ("a fork that names a valid time is refused",
              "if valid_time_micros.is_some() {", "if false {"),
             ("the point of a fork at the head is the frontier of a reader there",
-             "Ok(Some(self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(head.version)).await?.version))", "Ok(Some(Version(head.position.0)))"),
+             "Ok(Some(self.heads.restore_frontier(db, rtdb_log::physical::HeadVersion(head.version)).await?.version))", "Ok(Some(Version(head.position.0)))"),
             ("a fork is cut at a version, which the log position of a head is not",
              "    pub position: Lsn,", "    pub position: u64,"),
         ):

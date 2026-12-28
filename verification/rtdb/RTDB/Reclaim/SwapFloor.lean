@@ -1,4 +1,4 @@
-import Logkeeper.KeyHome
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 

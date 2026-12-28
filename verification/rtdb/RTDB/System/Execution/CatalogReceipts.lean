@@ -1,6 +1,6 @@
 import RTDB.Repr.Catalog
 import RTDB.System.Compose.Database
-import Logkeeper.Fold
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 

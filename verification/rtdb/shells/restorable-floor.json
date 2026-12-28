@@ -61,7 +61,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "the writer passes the same log and head into reclamation": "async\\s+fn\\s+collect\\(\\s+&self,\\s+log:\\s+&rtdb_log::DatabaseLog,\\s+head:\\s+&logkeeper_contract::Versioned<logkeeper_contract::Head>,\\s+\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.reclaim\\.collect\\(&self\\.domain_floor\\(\\),\\s+log,\\s+head\\)\\.await\\s+\\}"
+        "the writer passes the same log and head into reclamation": "async\\s+fn\\s+collect\\(\\s+&self,\\s+log:\\s+&rtdb_log::DatabaseLog,\\s+head:\\s+&rtdb_log::physical::Versioned<rtdb_log::physical::Head>,\\s+\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.reclaim\\.collect\\(&self\\.domain_floor\\(\\),\\s+log,\\s+head\\)\\.await\\s+\\}"
       }
     },
     {

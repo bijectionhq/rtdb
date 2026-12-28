@@ -12701,3 +12701,24 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `cargo test --locked -p rtdb-adapter-services data::service` and focused native session streaming and relay cases.
     Exercise lane and memory release on last page, error and cancellation, Arrow trailer delivery, refusal details and page overflow.
     Run deferred build, type, lint, code generation, answer-guard shell mutation and proof checks.
+
+- [ ] refactor(verification): consume the Logkeeper contract at the RTDB boundary (Wave 38 Lane 3, unverified)
+  - [ ] Align the Lake, Cargo and fleet pins with a release exporting `Logkeeper.Contract`, `contracts/foreign_contracts.json` and `contracts/iam.json`.
+    The current f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401 pin lacks the public Lean module, so the new import cannot elaborate there.
+    Port the remaining proof bodies and open namespaces, including Ideal, Composition, Catalog, Fold, Settlement, Lease, Keeper and WitnessedTime, to public observations or RTDB-owned laws.
+    The import drain alone does not establish those proofs.
+    Check Core's dependency on the contract in `python3 verification/rtdb/lean_layers.py`, build `RTDB.Log.Contract` and its consumers in Lake, and rerun the axiom audit and proof controls.
+  - [ ] Teach `verification/run.py`, `rtdb/run_area.py`, preflight and control healing to resolve the declared contract dependencies and check exported IDs against the pin.
+    The ten Verus harnesses still expect source mounts and cannot run against these manifests until ported.
+    Replace the coverage of 113 foreign function requirements and eight provider mutations with provider contract checks and consumer refusal controls for ownership paths, signature/root binding, receipt lifetime and segment collection.
+    Recheck all ten dependency areas with Verus, including local mutation anchors.
+  - [ ] Reconcile the remaining link markers in Rust and the erase_acknowledgement, peer_expiry, pin_charge, reclaim_kernel_step and witness_selection equivalences with the public boundary.
+    Review replacement coverage for loss verdict, writer raises, credential expiry and admission after retiring the four private links.
+    Refresh the link documentation and run link code generation, reachability, selftests, equivalences, audit and controls via `verification/rtdb/link/run.py`.
+  - [ ] Exercise `python3 verification/storage_rights.py` with the exact fleet export, an absent export and malformed manifests.
+    Keeper grants remain unchecked while the manifest is unavailable.
+    Reconcile the fleet resources, remove the redundant Rust keeper table and retarget `verification/storage_rights_selftest.py` to exported inputs.
+  - [ ] Reconcile shell and mutation patterns with the Band-2 Rust cutovers and run the shell gate, audit and associated tests.
+    Recheck member read-only wiring, pool routing, metric publication, chain binding, key retirement, clock rates and object-store refusals across the boundary.
+    Run `python3 verification/rtdb/check_inventory.py`, verification queue checks, targeted locked crate builds and tests, typechecks, lint, static checks, code generation and affected Lean, Verus and TLA+ checks.
+    All execution checks were deferred under the implementation-only policy.

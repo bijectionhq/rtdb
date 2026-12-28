@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Consume the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, optional erasure time and adapter choice to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer. Exact byte counts and typed answer writes cover both durable owners. A log omits the retained row's adapter field. Generated encoders still supply the nested payload images. Under exact code and tag equality, a definite refusal has one canonical label. Named labels recover a unique code. Default labels require interpretation of the recovered details. Native anomaly projections remain inputs. Native and wire outcomes share one declaration. Conversion preserves the selected branch and passes through the active codec's error. Reopened adapter evidence agrees with the recorded outcome before a replay. Refusals charge their signed code and framed details once through the common length function. The writer emits exactly those nested fields before erasure. Both owners reject request-only replies. A replay marker is invalid after every canonical outcome and would cost two bytes in each nested answer. At every finite sequence of recovered cuts the fetched winning body replays exactly while it is admitted, identified, live, visible, aligned with its event and matches the intent. The original stamp and the complete canonical answer characterize equality of any two successful replay observations. Expiry survives every later admitted read covering a bounded key's witnessed horizon. Bind authenticated restore fields to the logical link, predecessor name, physical log slot and strict clock used by reverse admission. Use the actual Lsn from the pinned contract. Read and write the closed marker, physical slot, previous version and commit. Prove 40 and 48 byte lower bounds for every representation of the corresponding admitted control fields.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the public grant and settlement contracts. Consume the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, nested payload interpretation, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. Authentication of the complete row is an input. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint. Both durable forms restore a single key, issuer, position and signed time before the ordered answer. The encoded sizes are exact, a strict prefix cannot replace the origin and separate lengths bound the two transaction writers. The reader derives its key, issuer and coordinates only from those bytes. Canonical answer decoding binds each outcome, typed refusal code and details, optional erasure time and adapter choice to exactly one wire image. A replay returns precisely the selected receipt bytes. Physical redactions retain event coordinates. Undo and retention use the recorded coordinates, which must match the event for attached answers and frameless firing refusals. Recognizing the typed firing error and interpreting nested payloads are caller obligations. Otherwise carries one packed, nonempty, strictly increasing list of failed guard indices. The declaration and canonical decoder preserve exactly those list elements. A retained publication intent requires an adapter answer. Every publication replay carries the winning event's position and time. The two owners derive the exact joint size bound and all-or-nothing receipt output. Each nested writer is required only on the prefix it receives, and only if the previous checks pass. The time decoder preserves its supplied key, issuer, position and exact remaining answer. Exact byte counts and typed answer writes cover both durable owners. A log omits the retained row's adapter field. Generated encoders still supply the nested payload images. Under exact code and tag equality, a definite refusal has one canonical label. Named labels recover a unique code. Default labels require interpretation of the recovered details. Native anomaly projections remain inputs. Native and wire outcomes share one declaration. Conversion preserves the selected branch and passes through the active codec's error. Reopened adapter evidence agrees with the recorded outcome before a replay. Refusals charge their signed code and framed details once through the common length function. The writer emits exactly those nested fields before erasure. Both owners reject request-only replies. A replay marker is invalid after every canonical outcome and would cost two bytes in each nested answer. At every finite sequence of recovered cuts the fetched winning body replays exactly while it is admitted, identified, live, visible, aligned with its event and matches the intent. The original stamp and the complete canonical answer characterize equality of any two successful replay observations. Expiry survives every later admitted read covering a bounded key's witnessed horizon. Bind authenticated restore fields to the logical link, predecessor name, physical log slot and strict clock used by reverse admission. Use the log position from rtdb-log. Read and write the closed marker, physical slot, previous version and commit. Prove 40 and 48 byte lower bounds for every representation of the corresponding admitted control fields.",
   "flags": [
     "--cfg",
     "tx_area",
@@ -9,16 +9,18 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_sources": [
-    "law/src/equality.rs",
-    "law/src/segment.rs",
-    "law/src/settlement.rs",
-    "law/src/acceptance.rs",
-    "law/src/head.rs",
-    "law/src/lease.rs",
-    "law/src/witnessed_time.rs",
-    "contract/src/positions.rs"
-  ],
+  "contract_dependencies": {
+    "rtdb-log": [
+      "physical::Lsn"
+    ],
+    "contracts/foreign_contracts.json": [
+      "logkeeper-witness-passed",
+      "logkeeper-witness-before",
+      "logkeeper-arm-deadline",
+      "logkeeper-checked-key-lease-wait-us",
+      "logkeeper-rate-max-elapsed-us"
+    ]
+  },
   "caller_sources": [
     "rust/crates/domain/src/lapse.rs",
     "rust/crates/tx/src/transact/adapter_resolve.rs",
@@ -70,18 +72,6 @@
     "proof::replaced_head_refuses": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::reclaimed_floor": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::one_decision": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
-    "proof::lease::Lease::pending_at": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-    "proof::lease::Lease::grant": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-    "proof::lease::Lease::usable": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-    "proof::lease::Lease::observe": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-    "proof::lease::Lease::expire": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-    "proof::lease::checked_key_lease_wait_us": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-    "proof::lease::rate_max_elapsed_us": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-    "proof::settlement::verdict_join": "verification/rtdb/dependencies/receipt_lifetime/settlement.rs",
-    "proof::segment::timer_precision": "verification/rtdb/dependencies/receipt_lifetime/segment.rs",
-    "proof::witnessed_time::arm_deadline": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
-    "proof::witnessed_time::witness_passed": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
-    "proof::witnessed_time::witness_before": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
     "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/history/witness.rs",
@@ -952,8 +942,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
-          "find": "logkeeper_law::checked_key_lease_wait_us(length, rate)?",
-          "replace": "logkeeper_law::checked_key_lease_wait_us(length, 0)?"
+          "find": "checked_key_lease_wait_us(length, rate)?",
+          "replace": "checked_key_lease_wait_us(length, 0)?"
         }
       ],
       "expect": [
@@ -1011,57 +1001,6 @@
         {
           "file": "rust/crates/domain/src/lapse/deadline.rs",
           "function": "expired_deadline",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "strict": {
-      "defect": "The pinned keeper excludes equality from the end of a lease.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
-          "find": "Some(lo) => deadline <= lo,\n        None => false,",
-          "replace": "Some(lo) => deadline < lo,\n        None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/receipt_lifetime/witnessed_time.rs",
-          "function": "witness_passed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "mute": {
-      "defect": "A keeper drops the folded floor before observing its verdict.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-          "find": "if crate::witness_passed(now.floor, self.fence)",
-          "replace": "if crate::witness_passed(None, self.fence)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-          "function": "expire",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "pending": {
-      "defect": "Requiring a decision equality contract even on a pending slot breaks RTDB's first lease expiry.",
-      "mutate": [
-        {
-          "file": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-          "find": "logkeeper_primitives::verdict_comparison_valid(self.end, logkeeper_primitives::Verdict::Decided(lapse))",
-          "replace": "logkeeper_primitives::decides_by_equality::<D>()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/lapse/deadline.rs",
-          "function": "lapsed",
           "category": "postcondition not satisfied"
         }
       ]

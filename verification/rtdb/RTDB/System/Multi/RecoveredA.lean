@@ -1,5 +1,4 @@
-import Logkeeper.Ideal.Successor
-import Logkeeper.RecoveredPrefix
+import RTDB.Log.Contract
 import RTDB.System.Multi.AuthenticatedHistory
 import RTDB.System.Multi.PriorWriter
 

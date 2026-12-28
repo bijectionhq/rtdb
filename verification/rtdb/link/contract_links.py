@@ -25,7 +25,7 @@ four strictly checked mechanical chains holds:
 Every derived link is gated on:
 - a `sorry`-free `theorem link_<spec>` in `verification/rtdb/link/areas/<area>/Equivalences.lean`,
 - transitive non-link theorem reachability of `<LeanRef>` in `verification/rtdb/RTDB/**/*.lean`
-  (or a pinned `Logkeeper.*` / Lean core reference),
+  (or a public `Logkeeper.Contract.*` or Lean core reference),
 - a real non-test shipped exec `fn` with a Verus `ensures` contract, and
 - unambiguous bare-name resolution within the target Rust file (if a file
   declares multiple non-test exec functions with the same bare name, all must
@@ -698,8 +698,8 @@ def match_imported_file(
         return None
     imp_crate = crate_key_of(importer)
     hits: list[tuple[str, str, str]] = []
-    if segs[0].startswith(("rtdb_", "logkeeper_")):
-        want_crate = segs[0].removeprefix("rtdb_").removeprefix("logkeeper_")
+    if segs[0].startswith("rtdb_"):
+        want_crate = segs[0].removeprefix("rtdb_")
         mod_segs = segs[1:]
         for sp, area, lean in candidates:
             if sp == importer:
@@ -727,8 +727,8 @@ def match_imported_file(
                     hits.append((sp, area, lean))
             elif sp_mods[: len(mod_segs)] == mod_segs or (sp_mods and sp_mods[-1] == mod_segs[-1]):
                 hits.append((sp, area, lean))
-    else:
-        mod = segs[-1]
+    elif len(segs) == 1:
+        mod = segs[0]
         for sp, area, lean in candidates:
             if sp != importer and Path(sp).stem == mod:
                 hits.append((sp, area, lean))

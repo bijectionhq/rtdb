@@ -1,5 +1,5 @@
 import RTDB.Core.PinSettlement
-import Logkeeper.Budget
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 
@@ -145,12 +145,12 @@ Cancellation, including fence expiry, returns exactly the previous refusal resul
 No global fitting-register hypothesis is used. -/
 theorem admit_placement (scope : Scope) (lo : Time) (r : Req) (ms : List Member)
     (p : Pin) (hp : p.settling = some (r, .refusal)) (limit : Nat)
-    (admit : (Logkeeper.Budget.slots limit).admit (scan scope lo r true ms) 1 = true) :
+    (admit : RTDB.Log.Contract.admits limit (scan scope lo r true ms) 1 = true) :
     let ps := members scope lo ms
     (settleAll r true (p :: ps)).length ≤ limit ∧
     settleAll r false (p :: ps) = settleAll r false ps ∧
     (p :: ps).length ≤ limit + armed r .commit ps := by
-  rw [Logkeeper.Budget.slots_admit_one, placement_charge] at admit
+  rw [RTDB.Log.Contract.admits_one, placement_charge] at admit
   have partition := receipt_partition r (members scope lo ms) true
   change (settleAll r true (members scope lo ms)).length + armed r .commit (members scope lo ms) = (members scope lo ms).length at partition
   constructor
@@ -204,9 +204,9 @@ inductive Installed (limit : Nat) : List Pin → Prop where
 theorem install_placement (scope : Scope) (lo : Time) (r : Req) (ms : List Member)
     (p : Pin) (hp : p.settling = some (r, .refusal)) (limit : Nat)
     (prior : Installed limit (members scope lo ms))
-    (admit : (Logkeeper.Budget.slots limit).admit (scan scope lo r true ms) 1 = true) :
+    (admit : RTDB.Log.Contract.admits limit (scan scope lo r true ms) 1 = true) :
     Installed limit (p :: members scope lo ms) := by
-  rw [Logkeeper.Budget.slots_admit_one, scan_counts] at admit
+  rw [RTDB.Log.Contract.admits_one, scan_counts] at admit
   exact .place prior hp admit
 
 theorem resolved_settle (answer : Req → Bool) (r : Req) (commit : Bool) (ps : List Pin) :
@@ -440,8 +440,8 @@ theorem installed_admits_within_quota (c : Class) (accounts : List Nat) (quota :
     (installed : (accounts.map quota).sum ≤ limit)
     (within : ∀ b ∈ accounts, (members (.account b) lo ms).length ≤ quota b)
     {a : Nat} (mem : a ∈ accounts) (ask : (members (.account a) lo ms).length < quota a) :
-    (Logkeeper.Budget.slots limit).admit (members (.cls c) lo ms).length 1 = true := by
-  rw [Logkeeper.Budget.slots_admit_one]
+    RTDB.Log.Contract.admits limit (members (.cls c) lo ms).length 1 = true := by
+  rw [RTDB.Log.Contract.admits_one]
   exact Nat.lt_of_lt_of_le
     (Nat.lt_of_le_of_lt (class_le_accounts c accounts lo ms owned) (sum_lt accounts within mem ask)) installed
 
@@ -449,44 +449,37 @@ theorem installed_admits_within_quota (c : Class) (accounts : List Nat) (quota :
 theorem overbooked_quotas_refuse :
     let held : Member := ⟨⟨1, none, 100, 0⟩, .read, some 1⟩
     (members (.account 2) 0 [held]).length < 1 ∧
-      (Logkeeper.Budget.slots 1).admit (members (.cls .read) 0 [held]).length 1 = false := by decide
+      RTDB.Log.Contract.admits 1 (members (.cls .read) 0 [held]).length 1 = false := by decide
 
 def allClasses : List Class := [.read, .durable, .system]
 
-open _root_.Logkeeper.Budget (classes slots slotOf slots_admit_one classes_fits_iff classes_admit_one
-  classes_add_apply) in
-/-- Use the request's scan only in its own class. Other classes retain their
-installed settlement bounds, even while their raw live counts overlap.
-An already excessive scan refuses without assuming that it fits. -/
-theorem classes_scan_one {C : Type} [DecidableEq C] {all : List C} {limit reserved : C → Nat}
-    (fits : (classes all limit).fits reserved = true) {c : C} (hc : c ∈ all) (scan : Nat) :
-    (classes all limit).admit (fun x => if x = c then scan else reserved x) (slotOf c) = true ↔
-      (slots (limit c)).admit scan 1 = true := by
-  rw [slots_admit_one]
-  by_cases within : scan ≤ limit c
-  · have fit : (classes all limit).fits (fun x => if x = c then scan else reserved x) = true := by
-      apply (classes_fits_iff ..).mpr
-      intro x hx
-      by_cases eq : x = c
-      · simpa [eq] using within
-      · simpa [eq] using (classes_fits_iff ..).mp fits x hx
-    simpa using classes_admit_one fit hc
-  · constructor
-    · intro ok
-      have bound := (classes_fits_iff ..).mp ok c hc
-      simp [classes_add_apply, slotOf] at bound
-      omega
-    · omega
+/-- Use the request's scan only in its own class.
+Other classes retain their installed settlement bounds. -/
+def admitScan {C : Type} [DecidableEq C] (all : List C) (limit reserved : C → Nat)
+    (c : C) (scan : Nat) : Bool :=
+  all.all fun x => if x = c then RTDB.Log.Contract.admits (limit x) scan 1
+                   else RTDB.Log.Contract.admits (limit x) (reserved x) 0
 
-/-- At replacement the backstop is checked for all classes. A subsequent
-request pays the actual scan, including unrelated overlap in its class. -/
+theorem classes_scan_one {C : Type} [DecidableEq C] {all : List C} {limit reserved : C → Nat}
+    (fits : ∀ x ∈ all, reserved x ≤ limit x) {c : C} (hc : c ∈ all) (scan : Nat) :
+    admitScan all limit reserved c scan = true ↔ RTDB.Log.Contract.admits (limit c) scan 1 = true := by
+  rw [admitScan, List.all_eq_true]
+  constructor
+  · intro ok
+    simpa using ok c hc
+  · intro ok x hx
+    by_cases eq : x = c
+    · simpa [eq] using ok
+    · simp [eq, RTDB.Log.Contract.admits_iff, fits x hx]
+
+/-- At replacement the backstop is checked for all classes.
+A subsequent request pays the actual scan, including unrelated overlap in its class. -/
 theorem installed_scan (limit : Class → Nat) (ps : Class → List Pin) (keys : Class → List Req)
     (checked : ∀ c, reserve (ps c) (keys c) ≤ limit c) (c : Class) (count : Nat) :
-    (Logkeeper.Budget.classes allClasses limit).admit
-      (fun x => if x = c then count else reserve (ps x) (keys x)) (Logkeeper.Budget.slotOf c) = true ↔
-      (Logkeeper.Budget.slots (limit c)).admit count 1 = true := by
-  apply classes_scan_one (reserved := fun x => reserve (ps x) (keys x))
-  · exact (Logkeeper.Budget.classes_fits_iff ..).mpr (fun x _ => checked x)
+    admitScan allClasses limit (fun x => reserve (ps x) (keys x)) c count = true ↔
+      RTDB.Log.Contract.admits (limit c) count 1 = true := by
+  apply classes_scan_one
+  · exact fun x _ => checked x
   · cases c <;> simp [allClasses]
 
 theorem omitted_bucket_undercharges :

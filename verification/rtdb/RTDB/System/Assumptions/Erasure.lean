@@ -3,7 +3,7 @@ import RTDB.Erase.Inflight
 import RTDB.Erase.Physical
 import RTDB.Erase.Views
 import RTDB.System.Assumptions
-import Logkeeper.WitnessedTime
+import RTDB.Log.Contract
 
 set_option autoImplicit false
 

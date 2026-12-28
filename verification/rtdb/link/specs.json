@@ -1,16 +1,1 @@
-{
-  "logkeeper_law": {
-    "logkeeper/law/src/head.rs": {
-      "claim_survives_loss": "Logkeeper.Settlement.Frontier.lossVerdict"
-    },
-    "logkeeper/law/src/settlement.rs": {
-      "raises_spec": "Logkeeper.Settlement.Writer.raises"
-    },
-    "logkeeper/law/src/witnessed_time.rs": {
-      "witness_before": "Logkeeper.Catalog.Credential.live"
-    },
-    "logkeeper/primitives/src/budget.rs": {
-      "budget_admits_spec": "Logkeeper.Budget.slots"
-    }
-  }
-}
+{}

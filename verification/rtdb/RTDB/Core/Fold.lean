@@ -1,5 +1,5 @@
 import RTDB.Core.History
-import Logkeeper.Fold
+import RTDB.Log.Contract
 
 namespace RTDB.Core
 
@@ -16,8 +16,8 @@ def applyEntry (m : Machine S (Batch V)) (s : S) : Entry V → S
   | .batch b => m.apply s b
   | _ => s
 
-/-- The replay of a database log: `Logkeeper.Fold.machine (applyEntry m)` run from `m.init`.
-    Its checkpoint law is `Logkeeper.Fold.machine_checkpoint`. -/
+/-- Replay the database entries from the initial state.
+    Its checkpoint law is `List.foldl_append`. -/
 def fold (m : Machine S (Batch V)) (h : List (Entry V)) : S := h.foldl (applyEntry m) m.init
 
 theorem fold_congr (m n : Machine S (Batch V)) (h : List (Entry V))
@@ -39,15 +39,15 @@ theorem control_invariance (m : Machine S (Batch V)) (h : List (Entry V)) :
       ite_true, ite_false, List.foldl_cons, applyEntry, ih]
 
 /-- Each component of the product machine is a view maintained by that
-    component's machine (`Logkeeper.Fold.Morphism.machine_view`, one entry
+    component's machine (`RTDB.Log.Contract.Replay.project`, one entry
     for one entry). -/
 theorem product_fold (left : Machine S E) (right : Machine T E) (h : List E) :
     (left.product right).run h = (left.run h, right.run h) :=
   Prod.ext
-    ((Logkeeper.Fold.Morphism.machine_view (left.product right).apply left.apply (fun e => [e]) Prod.fst
+    ((RTDB.Log.Contract.Replay.project (left.product right).apply left.apply (fun e => [e]) Prod.fst
       (fun s e => by cases s; rfl) (left.product right).init h).trans
       (by rw [List.flatMap_singleton']; rfl))
-    ((Logkeeper.Fold.Morphism.machine_view (left.product right).apply right.apply (fun e => [e]) Prod.snd
+    ((RTDB.Log.Contract.Replay.project (left.product right).apply right.apply (fun e => [e]) Prod.snd
       (fun s e => by cases s; rfl) (left.product right).init h).trans
       (by rw [List.flatMap_singleton']; rfl))
 
@@ -177,7 +177,7 @@ theorem foldl_extends (logical : Machine S (Batch V)) (state : S × Watermarks) 
 
 theorem intake_monotone (logical : Machine S (Batch V)) (p q : List (Entry V)) :
     Extends (watermarks logical p) (watermarks logical (p ++ q)) := by
-  rw [watermarks, watermarks, fold, fold, Logkeeper.Fold.machine_checkpoint]
+  rw [watermarks, watermarks, fold, fold, List.foldl_append]
   exact foldl_extends logical _ q
 
 theorem accepts_above (hw : Watermarks) (entries : List (Intake × Pos)) (i : Intake) (p : Pos)

@@ -51,10 +51,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell-custody/src/logkeeper_logs.rs"
+        "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "S3-R9 both the configured and requested pool logs clone the same domain keeper verifier": "impl PoolLogs for LogkeeperLogs \\{[\\s\\S]*?if pool\\.domain != self\\.own\\.domain \\{\\s*return Err\\(rtdb_log::log_error\\(Cause::NotInScope\\)\\);\\s*\\}[\\s\\S]*?let\\s*log\\s*=\\s*PoolLog::for_node\\(\\s*&self\\.tier, self\\.limits, Scope \\{ cell: self\\.cell_id\\.clone\\(\\), pool \\},\\s*self\\.claims\\.clone\\(\\)"
+        "S3-R9 pool routing refuses a foreign domain and drops append authority on a move": "match database_scope_w31_step::rerouted\\(self\\.scope\\.pool\\.domain == pool\\.domain, self\\.scope\\.pool == pool\\) \\{\\s*Reroute::Refused => return Err\\(Cause::NotInScope\\),\\s*Reroute::Kept => \\{\\}\\s*Reroute::Moved => \\{\\s*self\\.own_pool = None;\\s*self\\.append_capacity = None;\\s*self\\.binding\\.scope\\.pool = pool;"
       }
     },
     {
