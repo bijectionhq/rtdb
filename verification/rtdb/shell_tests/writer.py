@@ -23,6 +23,7 @@ class WriterShellTests(ShellCase):
         law = "the writer drives one exclusive resolution and checks settlement against its opening"
         for original, mutant in (
             ("seat.resolution(from, epoch).await?", "seat.resolution(seat.stand().cursor(), epoch).await?"),
+            ("Resolution::Reseal(round) => round.reseal().await?", "Resolution::Reseal(round) => round.reseal(checkpoint).await?"),
             ("Resolution::Finished(answer) => return Ok(answer)", "Resolution::Finished(_) => return Ok(None)"),
             ("resolve_claims(seat, opening.cursor(), run.epoch.epoch)", "resolve_claims(seat, opening.cursor(), seat.epoch)"),
             ("rolled_end(opening.segment.id)", "rolled_end(seat.segment().id)"),
