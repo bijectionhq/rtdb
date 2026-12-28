@@ -6032,22 +6032,25 @@ class TransactionShellTests(ShellCase):
 
     def test_a_transaction_owner_section_never_replays_without_its_batch(self):
         for law, original, mutants in (
-            ("replay refuses a transaction owner section, a write admission among them, without its batch",
+            ("replay refuses a transaction owner section without its batch",
              ("if !carries(SectionFamily::TxBatch) {\n"
               '                    return Err(invalid("A transaction owner section requires its batch"));'),
              (("if !carries(SectionFamily::TxBatch) && false {\n"
                '                    return Err(invalid("A transaction owner section requires its batch"));'), ("if !carries(SectionFamily::TxBatch) {\n"
                "                        "),)),
-            ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | SectionFamily::EventAdmission\n",
+            ("replay refuses a transaction owner section without its batch",
+             "            | SectionFamily::DecisionBinding\n",
              ("",)),
-            ("replay refuses a transaction owner section, a write admission among them, without its batch",
+            ("replay refuses a transaction owner section without its batch",
              "            | SectionFamily::SetGlobals\n",
              ("",)),
-            ("replay refuses a transaction owner section, a write admission among them, without its batch",
+            ("replay refuses a transaction owner section without its batch",
              "            | SectionFamily::OwnerCounterEdit\n",
              ("",)),
-            ("replay refuses a transaction owner section, a write admission among them, without its batch",
+            ("replay refuses a transaction owner section without its batch",
+             " | Family::InstantSeriesDelta",
+             ("",)),
+            ("replay refuses a transaction owner section without its batch",
              " | SectionFamily::FenceEdits",
              ("",)),
         ):
