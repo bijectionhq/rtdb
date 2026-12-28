@@ -62237,9 +62237,9 @@
         "rtdb_frame_evidence::chain_page::RestoreContinuation::marker": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::admits_envelope": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::budget": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-        "rtdb_frame_evidence::commit_proof::commit_proof_step::graded": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::matches_frame": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::packet_parts": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::CommitRequirement::for_reply": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -62436,9 +62436,11 @@
         "rtdb_frame_evidence::writer_evidence::check::CommitEvidence::is_committed": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::admit_segment": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::by_writer": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::certifies": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::check": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::open_at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+        "rtdb_frame_evidence::writer_evidence::check::opens_tag": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::check::sealed_at": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
         "rtdb_frame_evidence::writer_evidence::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
         "rtdb_frame_evidence::writer_evidence::commit::settle": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
@@ -63129,12 +63131,6 @@
           "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "find": "same_database && version == wanted_version && same_digest",
           "replace": "same_database && same_digest"
-        },
-        "w29_c11_graded": {
-          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::graded",
-          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-          "find": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => if votes { None } else { Some(signed) },\n    }\n}\n",
-          "replace": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => Some(signed),\n    }\n}\n"
         },
         "w29_c11_links_fit": {
           "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::links_fit",
@@ -63935,6 +63931,48 @@
           "find": "ContinuingTime::Idle(_) => Some(header.idle_floor()),",
           "replace": "ContinuingTime::Idle(_) => Some(ClockBounds::EXACT),",
           "defect": "Forgets the floor by which the writer widened the rounds."
+        },
+        "w29_c11_votes_before_seal": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::packet_parts",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "        Some(seal) => Some((genesis, seal, rest)),\n        None => None,\n",
+          "replace": "        Some(seal) => Some((genesis, rest, seal)),\n        None => None,\n",
+          "defect": "Reads the votes of an append proof where its seal stands."
+        },
+        "w29_c11_packet_without_seal": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::packet_parts",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "        Some(seal) => Some((genesis, seal, rest)),\n        None => None,\n",
+          "replace": "        Some(seal) => Some((genesis, seal, rest)),\n        None => Some((genesis, rest, rest)),\n",
+          "defect": "Reads an append proof that ends inside its seal."
+        },
+        "tag_of_another_index": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::opens_tag",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if !same { return false; }\n    folds(tags)\n}",
+          "replace": "    folds(tags)\n}",
+          "defect": "Every tag of the batch opens at every index."
+        },
+        "tags_of_another_batch": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::opens_tag",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if !same { return false; }\n    folds(tags)\n}",
+          "replace": "    if !same { return false; }\n    true\n}",
+          "defect": "Tags that the seal does not sign open a frame."
+        },
+        "writer_seal_always_commits": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::by_writer",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if seal.commit.0 >= at.0 { CommitEvidence::CertifiedWriter } else { CommitEvidence::SignedOnly }\n}",
+          "replace": "    CommitEvidence::CertifiedWriter\n}",
+          "defect": "A seal whose commit ends before the frame shows it committed."
+        },
+        "writer_seal_is_a_quorum": {
+          "function": "rtdb_frame_evidence::writer_evidence::check::by_writer",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if seal.commit.0 >= at.0 { CommitEvidence::CertifiedWriter } else { CommitEvidence::SignedOnly }\n}",
+          "replace": "    if seal.commit.0 >= at.0 { CommitEvidence::KeeperQuorum } else { CommitEvidence::SignedOnly }\n}",
+          "defect": "The seal of the writer alone is told as votes of a quorum."
         }
       }
     },

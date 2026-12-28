@@ -24,8 +24,7 @@ impl BatchOpening {
     /// Whether `commitment` is the tag at this index and the tags fold to the seal's batch digest. The caller
     /// authenticates the seal and binds the position separately.
     pub fn opens(&self, seal: &BatchSeal, commitment: &Digest32) -> bool {
-        usize::try_from(self.index).ok().and_then(|index| self.tags.get(index)) == Some(commitment)
-            && seal.matches_tag_slice(&self.tags)
+        check::opens_tag(self.index, &self.tags, commitment, |tags| seal.matches_tag_slice(tags))
     }
 }
 
@@ -42,6 +41,7 @@ pub(crate) fn authenticate_frame(
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod check;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -51,7 +51,7 @@ mod commit;
 mod path;
 pub use batch::{BatchRelation, VerifiedBatch};
 pub use check::{CommitEvidence, TimedVersion, admit_segment, at_cut, check, open_at_cut};
-pub(crate) use check::{certifies, sealed_at};
+pub(crate) use check::{by_writer, certifies, sealed_at};
 pub use commit::{Continuation, Standing, Unsettled, attests, settle, shown};
 pub use path::{BatchEnd, SealVerificationError, VerifiedSeal, admits_replay};
 

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -69,14 +70,15 @@ pub(crate) open spec fn fits(links: usize, budget: Option<usize>) -> bool {
     budget is Some && links <= budget->Some_0
 }
 
-/// Verified votes that do not reach the position refute the proof. Without votes the same reading is a weaker answer.
-pub(crate) open spec fn grade<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {
-    match shown {
+/// The parts of an append proof: the genesis behind its length in four big-endian bytes, a seal of `width` bytes, and the
+/// votes, which are all that is left.
+pub(crate) open spec fn packet(bytes: Seq<u8>, width: int) -> Option<(Seq<u8>, Seq<u8>, Seq<u8>)> {
+    match field::prefixed_field(bytes) {
+        Some((genesis, rest)) => match field::taken(rest, width) {
+            Some((seal, votes)) => Some((genesis, seal, votes)),
+            None => None,
+        },
         None => None,
-        Some(committed) =>
-            if committed { Some(if votes { keepers } else { writer }) }
-            else if votes { None }
-            else { Some(signed) },
     }
 }
 }
@@ -178,14 +180,32 @@ pub(super) fn writer_refusal<E>(other_replication: bool, writer: E, refused: E) 
     if other_replication { writer } else { refused }
 }
 
-/// The evidence of a proof whose signatures verified. `shown` is `None` where they contradict each other.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == grade(shown, votes, keepers, writer, signed),
+/// The genesis, the seal and the votes of an append proof, or nothing where the bytes end inside one of the first two.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(parts) ==> packet(bytes@, seal_bytes as int) == Some((parts.0@, parts.1@, parts.2@)),
+    out is None ==> packet(bytes@, seal_bytes as int) is None,
 ))]
-pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {
-    match shown {
+pub(super) fn packet_parts(bytes: &[u8], seal_bytes: usize) -> Option<(&[u8], &[u8], &[u8])> {
+    let mut rest = bytes;
+    let genesis = match field::prefixed(&mut rest) {
+        Some(genesis) => genesis,
+        None => return None,
+    };
+    match field::take(&mut rest, seal_bytes) {
+        Some(seal) => Some((genesis, seal, rest)),
         None => None,
-        Some(true) => Some(if votes { keepers } else { writer }),
-        Some(false) => if votes { None } else { Some(signed) },
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_packet_is_cut_behind_its_genesis_and_its_seal() {
+        let bytes = [0, 0, 0, 2, 7, 8, 1, 2, 3, 9];
+        assert_eq!(packet_parts(&bytes, 3), Some((&[7, 8][..], &[1, 2, 3][..], &[9][..])));
+        assert_eq!(packet_parts(&bytes[..9], 3), Some((&[7, 8][..], &[1, 2, 3][..], &[][..])));
+        for end in 0..9 { assert_eq!(packet_parts(&bytes[..end], 3), None); }
     }
 }

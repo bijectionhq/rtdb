@@ -1,7 +1,8 @@
 //! Commit proofs, move admission and parallel decision waves.
 
-use crate::commit_proof_step::{fits, grade, left};
+use crate::commit_proof_step::{fits, left, packet};
 use crate::decisions_w29_step::{least, room, takes};
+use crate::field::{a_take_splits, be_number, taken};
 use crate::movement_w29_step::{joins, stands};
 use vstd::prelude::*;
 
@@ -21,12 +22,21 @@ proof fn votes_over_the_limit_prove_nothing(most: usize, used: usize, links: usi
 {
 }
 
-/// A keeper quorum is claimed only from votes that reach the position, and votes never support a weaker answer.
-proof fn votes_answer_as_a_quorum_or_not_at_all(shown: Option<bool>, votes: bool)
-    ensures
-        grade(shown, votes, 2u8, 1u8, 0u8) == Some(2u8) <==> votes && shown == Some(true),
-        votes ==> grade(shown, votes, 2u8, 1u8, 0u8) is None || grade(shown, votes, 2u8, 1u8, 0u8) == Some(2u8),
+/// An append proof is its length, its genesis, its seal and its votes, one behind the other, and no byte is passed over.
+proof fn a_packet_is_read_to_its_last_byte(bytes: Seq<u8>, width: int)
+    ensures packet(bytes, width) matches Some((genesis, seal, votes)) ==>
+        bytes == bytes.take(4) + genesis + seal + votes && seal.len() == width,
 {
+    if let Some((length, behind)) = taken(bytes, 4) {
+        a_take_splits(bytes, 4);
+        if let Some((genesis, rest)) = taken(behind, be_number(length) as int) {
+            a_take_splits(behind, be_number(length) as int);
+            a_take_splits(rest, width);
+            if let Some((seal, votes)) = taken(rest, width) {
+                assert(bytes =~= length + genesis + seal + votes);
+            }
+        }
+    }
 }
 
 /// No Move joins a pool to itself, and none fences a writer whose head names no segment.

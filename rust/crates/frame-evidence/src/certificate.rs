@@ -147,7 +147,7 @@ impl ProofVerifier for FrameVerifier<'_> {
         let at = frame.position()?;
         let version = header.coordinates().and_then(|line| line.version(HomeLsn(at.0))).map_err(|_| Invalid::Malformed)?;
         let evidence = match proof {
-            None => crate::commit_proof::writer_only(&frame.genesis, &frame.seal, at)?,
+            None => crate::writer_evidence::by_writer(&frame.seal, at),
             Some(envelope) => {
                 let proof = crate::commit_proof::CommitProof::from_wire(envelope.kind, bytes::Bytes::copy_from_slice(envelope.bytes))
                     .ok_or(Invalid::Malformed)?;

@@ -21,7 +21,6 @@
     "proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-    "proof::commit_proof_step::graded": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::movement_w29_step::moves_between": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
     "proof::movement_w29_step::tenure_stands": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
     "proof::decisions_w29_step::wave_room": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
@@ -30,10 +29,11 @@
     "proof::decisions_w29_step::ticket_lapsed": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
     "proof::laws::both_paths_share_one_limit": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::votes_over_the_limit_prove_nothing": "verification/verus/w29_c11_steps/laws.rs",
-    "proof::laws::votes_answer_as_a_quorum_or_not_at_all": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::a_move_needs_two_pools_and_a_segment": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::a_wave_never_overfills_the_pipeline": "verification/verus/w29_c11_steps/laws.rs",
-    "proof::commit_proof_step::proof_kind": "rust/crates/frame-evidence/src/commit_proof_step.rs"
+    "proof::commit_proof_step::proof_kind": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::commit_proof_step::packet_parts": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::laws::a_packet_is_read_to_its_last_byte": "verification/verus/w29_c11_steps/laws.rs"
   },
   "controls": {
     "w29_c11_foreign_path": {
@@ -206,23 +206,6 @@
         }
       ]
     },
-    "w29_c11_graded": {
-      "defect": "Answers votes that do not reach the position as a weaker proof.",
-      "mutate": [
-        {
-          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-          "find": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => if votes { None } else { Some(signed) },\n    }\n}\n",
-          "replace": "pub(super) fn graded<T>(shown: Option<bool>, votes: bool, keepers: T, writer: T, signed: T) -> Option<T> {\n    match shown {\n        None => None,\n        Some(true) => Some(if votes { keepers } else { writer }),\n        Some(false) => Some(signed),\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-          "function": "graded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w29_c11_moves_between": {
       "defect": "Moves a database into the pool that it is in.",
       "mutate": [
@@ -355,6 +338,40 @@
         {
           "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "proof_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c11_votes_before_seal": {
+      "defect": "Reads the votes of an append proof where its seal stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "        Some(seal) => Some((genesis, seal, rest)),\n        None => None,\n",
+          "replace": "        Some(seal) => Some((genesis, rest, seal)),\n        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "packet_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c11_packet_without_seal": {
+      "defect": "Reads an append proof that ends inside its seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "        Some(seal) => Some((genesis, seal, rest)),\n        None => None,\n",
+          "replace": "        Some(seal) => Some((genesis, seal, rest)),\n        None => Some((genesis, rest, rest)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "packet_parts",
           "category": "postcondition not satisfied"
         }
       ]

@@ -10,7 +10,11 @@
 
 #![allow(unexpected_cfgs)]
 
+use logkeeper_contract::{BatchSeal, Lsn};
+
 use super::{Unsettled, settle};
+#[cfg(verus_keep_ghost)]
+use super::commit::claimed;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -94,6 +98,37 @@ pub(crate) fn sealed_at(
     let placed = match position { Some(position) => position == at, None => false };
     if named != segment || !placed || !shaped { return false; }
     verifies(commitment)
+}
+
+/// Whether `commitment` is the tag at `index` of a batch. `folds` says whether the tags are those that the batch's seal
+/// signs, and only the whole batch is ever given to it.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires folds.requires((tags,)),
+    ensures
+        out ==> index < tags@.len() && tags@[index as int] == *commitment && folds.ensures((tags,), true),
+        !out ==> index >= tags@.len() || tags@[index as int] != *commitment || folds.ensures((tags,), false),
+))]
+pub(super) fn opens_tag(
+    index: u64, tags: &[[u8; 32]], commitment: &[u8; 32], folds: impl FnOnce(&[[u8; 32]]) -> bool,
+) -> bool {
+    if index >= tags.len() as u64 { return false; }
+    let tag = &tags[index as usize];
+    let same = *tag == *commitment;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(*tag =~= *commitment); } }
+    if !same { return false; }
+    folds(tags)
+}
+
+/// What the writer's own seal says of the commit at `at`. Without keeper votes it never says that a quorum holds the batch.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if seal.commit.0 >= at.0 { CommitEvidence::CertifiedWriter } else { CommitEvidence::SignedOnly },
+    (out is CertifiedWriter) == claimed(*seal, Seq::empty(), 0, at),
+))]
+pub(crate) fn by_writer(seal: &BatchSeal, at: Lsn) -> CommitEvidence {
+    if seal.commit.0 >= at.0 { CommitEvidence::CertifiedWriter } else { CommitEvidence::SignedOnly }
 }
 
 /// Opens a frame and requires it to be the batch that a reply states.
@@ -265,5 +300,22 @@ pub fn check<F, E>(
         }
         Err(Unsettled::Other) => Err(other),
         Err(Unsettled::Unshown) => Err(unshown),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tag_opens_only_at_its_own_index_in_the_whole_batch() {
+        let tags = [[1; 32], [2; 32]];
+        let whole = |given: &[[u8; 32]]| given == tags;
+        assert!(opens_tag(0, &tags, &[1; 32], whole));
+        assert!(opens_tag(1, &tags, &[2; 32], whole));
+        assert!(!opens_tag(0, &tags, &[2; 32], whole));
+        assert!(!opens_tag(2, &tags, &[2; 32], whole));
+        assert!(!opens_tag(u64::MAX, &tags, &[2; 32], whole));
+        assert!(!opens_tag(0, &tags[..1], &[1; 32], whole));
     }
 }

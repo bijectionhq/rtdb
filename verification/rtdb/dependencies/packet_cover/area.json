@@ -76,6 +76,8 @@
     "proof::check::check": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::check::sealed_at": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::check::open_at_cut": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::check::opens_tag": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+    "proof::check::by_writer": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
     "proof::commit::advances": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
     "proof::commit::shown": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
     "proof::commit::settle": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
@@ -1150,6 +1152,74 @@
         {
           "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
           "function": "attests",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tag_of_another_index": {
+      "defect": "Every tag of the batch opens at every index.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if !same { return false; }\n    folds(tags)\n}",
+          "replace": "    folds(tags)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "function": "opens_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tags_of_another_batch": {
+      "defect": "Tags that the seal does not sign open a frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if !same { return false; }\n    folds(tags)\n}",
+          "replace": "    if !same { return false; }\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "function": "opens_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_seal_always_commits": {
+      "defect": "A seal whose commit ends before the frame shows it committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if seal.commit.0 >= at.0 { CommitEvidence::CertifiedWriter } else { CommitEvidence::SignedOnly }\n}",
+          "replace": "    CommitEvidence::CertifiedWriter\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "function": "by_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_seal_is_a_quorum": {
+      "defect": "The seal of the writer alone is told as votes of a quorum.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "find": "    if seal.commit.0 >= at.0 { CommitEvidence::CertifiedWriter } else { CommitEvidence::SignedOnly }\n}",
+          "replace": "    if seal.commit.0 >= at.0 { CommitEvidence::KeeperQuorum } else { CommitEvidence::SignedOnly }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/check.rs",
+          "function": "by_writer",
           "category": "postcondition not satisfied"
         }
       ]
