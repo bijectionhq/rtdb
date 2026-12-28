@@ -73,6 +73,7 @@ proof fn typed_storage_is_held_back_by_its_schema(engine: bool, application: boo
     ensures
         !tables::engine_only(engine, true, true, false),
         tables::typed(true, application),
+        !tables::untyped_allowed(tables::engine_only(engine, true, true, false), tables::typed(true, application)),
 {
 }
 

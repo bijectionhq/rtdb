@@ -4516,8 +4516,16 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "held-image-erasure", "an untyped write is refused every schema of the engine and of the typed tables",
-            "!engine_table(&table.schema, &table.table) && !is_typed_schema(&table.schema)",
+            "typed_tables_w40_step::admits_untyped(engine_table(&table.schema, &table.table), is_typed_schema(&table.schema))",
             ("!engine_table(&table.schema, &table.table)", "!is_typed_schema(&table.schema)"),
+        )
+        self.check_rejected_replacements(
+            "held-image-erasure", "the typed storage exception uses the stem before the first separator",
+            "name.split_once('$')", ("name.rsplit_once('$')",),
+        )
+        self.check_rejected_replacements(
+            "held-image-erasure", "only the suffix after the last separator can name the units index",
+            "table.table.rsplit_once('$')", ("table.table.split_once('$')",),
         )
         self.check_rejected_replacements(
             "held-image-erasure", "an untyped write is applied only from an arm that was cleared whole",

@@ -20,6 +20,9 @@ pub const MAX_NAME_BYTES: usize = 63;
 /// The schema of the tables that the database writes for itself.
 pub const OWN: &str = "rtdb";
 
+/// The suffix of the index table that holds the `units` entries of a typed table.
+pub const UNITS_SUFFIX: &str = "units";
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -57,6 +60,27 @@ pub fn is_application_schema(schema: &str) -> bool {
 pub fn is_own_table(name: &str) -> bool {
     name == "bounds" || name == "bound_blocks"
         || name == "bound_times" || name == "bound_ends" || name == "bound_seeds"
+}
+
+/// The stem before the first `$` names a registry or one of the engine's typed tables.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (encode_utf8(stem@).len() > 0 && encode_utf8(stem@)[0] == 95) || own_table(stem@),
+))]
+#[allow(clippy::indexing_slicing, reason = "The first byte is read only for a nonempty stem.")]
+pub(super) fn is_typed_storage(stem: &str) -> bool {
+    let bytes = stem.as_bytes();
+    (!bytes.is_empty() && bytes[0] == b'_') || is_own_table(stem)
+}
+
+/// A bare table called `units` has no suffix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (suffix matches Some(text) && text@ == "units"@),
+))]
+pub(super) fn is_units_suffix(suffix: Option<&str>) -> bool {
+    match suffix {
+        Some(text) => text == UNITS_SUFFIX,
+        None => false,
+    }
 }
 
 /// Whether `schema.name` names a typed table. No other table passes for one, so none is read or written as one.

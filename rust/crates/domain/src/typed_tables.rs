@@ -14,13 +14,10 @@ mod table_names;
 mod typed_tables_w40_step;
 
 pub use table_name::{BOUND_PARENTS, TableName, is_parent_table};
-pub use table_names::{MAX_NAME_BYTES, OWN, is_application_schema, is_own_table, typed_table};
+pub use table_names::{MAX_NAME_BYTES, OWN, UNITS_SUFFIX, is_application_schema, is_own_table, typed_table};
 
 /// The system cell of a typed row that holds its entity id.
 pub const ID: &str = "_id";
-
-/// The suffix of the index table that holds the `units` entries of a typed table.
-pub const UNITS_SUFFIX: &str = "units";
 
 /// A declared identifier: lowercase, at most [`MAX_NAME_BYTES`], and never starting with `_`.
 pub fn declared_identifier(name: &str) -> bool {
@@ -54,21 +51,21 @@ pub fn is_typed_schema(schema: &str) -> bool {
 /// Whether only the engine writes `schema.name`, and it is no typed table, no index table of one and not their registry.
 /// [`TableRef::engine_schema`] asks about the schema alone, and `rtdb` has tables of both kinds.
 pub fn engine_table(schema: &str, name: &str) -> bool {
-    let typed_storage = name.starts_with('_') || is_own_table(name.split('$').next().unwrap_or(name));
+    let stem = name.split_once('$').map_or(name, |(stem, _)| stem);
     typed_tables_w40_step::is_engine_only(
-        TableRef::engine_schema(schema), schema == OWN, typed_storage, TableRef::retired_owned_schema(schema),
+        TableRef::engine_schema(schema), schema == OWN, table_names::is_typed_storage(stem), TableRef::retired_owned_schema(schema),
     )
 }
 
 /// Whether an untyped write may name `table`. The answer rests on the name alone: guards, erasure by unit and feeds read
 /// the index entries of a typed table, and only the judge of a typed submission writes them beside each row.
 pub fn untyped_may_write(table: &TableRef) -> bool {
-    !engine_table(&table.schema, &table.table) && !is_typed_schema(&table.schema)
+    typed_tables_w40_step::admits_untyped(engine_table(&table.schema, &table.table), is_typed_schema(&table.schema))
 }
 
 /// Whether `table` holds the `units` entries of a typed table.
 pub fn is_units(table: &TableRef) -> bool {
-    table.table.rsplit_once('$').is_some_and(|(_, suffix)| suffix == UNITS_SUFFIX)
+    table_names::is_units_suffix(table.table.rsplit_once('$').map(|(_, suffix)| suffix))
 }
 
 /// The columns required to match a stored put against a closure.

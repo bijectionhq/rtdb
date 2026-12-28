@@ -133,7 +133,9 @@
         "rust/crates/domain/src/typed_tables.rs"
       ],
       "require": {
-        "an untyped write is refused every schema of the engine and of the typed tables": "pub fn untyped_may_write\\(table: &TableRef\\) -> bool \\{\\s*!engine_table\\(&table\\.schema, &table\\.table\\) && !is_typed_schema\\(&table\\.schema\\)\\s*\\}"
+        "an untyped write is refused every schema of the engine and of the typed tables": "pub fn untyped_may_write\\(table: &TableRef\\) -> bool \\{\\s*typed_tables_w40_step::admits_untyped\\(engine_table\\(&table\\.schema, &table\\.table\\), is_typed_schema\\(&table\\.schema\\)\\)\\s*\\}",
+        "the typed storage exception uses the stem before the first separator": "pub fn engine_table\\(schema: &str, name: &str\\) -> bool \\{\\s*let stem = name\\.split_once\\('\\$'\\)\\.map_or\\(name, \\|\\(stem, _\\)\\| stem\\);\\s*typed_tables_w40_step::is_engine_only\\(\\s*TableRef::engine_schema\\(schema\\), schema == OWN, table_names::is_typed_storage\\(stem\\), TableRef::retired_owned_schema\\(schema\\),\\s*\\)\\s*\\}",
+        "only the suffix after the last separator can name the units index": "pub fn is_units\\(table: &TableRef\\) -> bool \\{\\s*table_names::is_units_suffix\\(table\\.table\\.rsplit_once\\('\\$'\\)\\.map\\(\\|\\(_, suffix\\)\\| suffix\\)\\)\\s*\\}"
       }
     },
     {

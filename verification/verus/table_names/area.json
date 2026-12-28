@@ -15,7 +15,9 @@
     "proof::table_names::is_application_schema": "rust/crates/domain/src/typed_tables/table_names.rs",
     "proof::table_names::is_own_table": "rust/crates/domain/src/typed_tables/table_names.rs",
     "proof::table_names::typed_table": "rust/crates/domain/src/typed_tables/table_names.rs",
-    "proof::laws::a_typed_table_has_a_name": "verification/verus/table_names/laws.rs"
+    "proof::laws::a_typed_table_has_a_name": "verification/verus/table_names/laws.rs",
+    "proof::table_names::is_typed_storage": "rust/crates/domain/src/typed_tables/table_names.rs",
+    "proof::table_names::is_units_suffix": "rust/crates/domain/src/typed_tables/table_names.rs"
   },
   "controls": {
     "an_untyped_sql_table_is_typed": {
@@ -99,6 +101,40 @@
         {
           "file": "rust/crates/domain/src/typed_tables/table_names.rs",
           "function": "is_own_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_registry_stem": {
+      "defect": "Treats the registry prefix as an ordinary engine table.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "find": "(!bytes.is_empty() && bytes[0] == b'_') || is_own_table(stem)",
+          "replace": "is_own_table(stem)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "function": "is_typed_storage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bare_table_is_units_index": {
+      "defect": "A name without a separator identifies a units index.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "find": "Some(text) => text == UNITS_SUFFIX,\n        None => false,",
+          "replace": "Some(text) => text == UNITS_SUFFIX,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "function": "is_units_suffix",
           "category": "postcondition not satisfied"
         }
       ]

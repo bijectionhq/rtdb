@@ -10879,12 +10879,12 @@ rust/crates/domain/src/tenant.rs	serialize	shell	writes the hexadecimal text of 
 rust/crates/domain/src/tenant.rs	try_from	shell	audience_stands, take_right and ceiling_stands decide; compares neighbours of the sorted ceilings
 rust/crates/domain/src/tenant.rs	valid	shell	subject_stands and issuer_stands decide over the fields of the selector
 rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity the audience holds
-rust/crates/domain/src/typed_tables.rs	engine_table	shell	is_engine_only decides; reads what the schema and the first part of the name say
+rust/crates/domain/src/typed_tables.rs	engine_table	shell	Passes the stem before the first dollar sign to is_typed_storage and the schema facts to is_engine_only.
 rust/crates/domain/src/typed_tables.rs	is_typed_schema	shell	is_typed decides
-rust/crates/domain/src/typed_tables.rs	is_units	shell	compares the suffix of the name
+rust/crates/domain/src/typed_tables.rs	is_units	shell	Passes the optional suffix after the last dollar sign to is_units_suffix.
 rust/crates/domain/src/typed_tables.rs	try_from	shell	splits a qualified name at its dot; TableName::new decides
 rust/crates/domain/src/typed_tables.rs	unit_columns	shell	Returns the fixed UNITS column for every table.
-rust/crates/domain/src/typed_tables.rs	untyped_may_write	shell	joins engine_table and is_typed_schema, in a text that held-image-erasure locks
+rust/crates/domain/src/typed_tables.rs	untyped_may_write	shell	Passes the engine and typed-schema verdicts for the same table to admits_untyped.
 rust/crates/dr-export/src/image_export.rs	certified	shell	maps the exact cut, epoch mismatch or gap from cut_step::certify to the export result
 rust/crates/dr-export/src/image_export.rs	closure	shell	Streams catalog pages, descriptors and manifest references into a key set and reads each sealed unit under recovery-certificate, propagating every failure.
 rust/crates/dr-export/src/image_export.rs	collect_publications	shell	Decodes root and catalog sections by schema and copies each referenced object and installed manifest into the export under recovery-certificate.

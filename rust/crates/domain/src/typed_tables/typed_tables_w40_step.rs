@@ -18,6 +18,10 @@ pub(super) open spec fn engine_only(engine: bool, own: bool, typed_storage: bool
 
 pub(super) open spec fn typed(own: bool, application: bool) -> bool { own || application }
 
+pub(super) open spec fn untyped_allowed(engine_only: bool, typed_schema: bool) -> bool {
+    !(engine_only || typed_schema)
+}
+
 }
 
 /// Whether only the engine writes a table. `own` says that it lies in the schema of the typed engine, and `typed_storage` that
@@ -31,4 +35,9 @@ pub(super) fn is_engine_only(engine: bool, own: bool, typed_storage: bool, retir
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> typed(own, application)))]
 pub(super) fn is_typed(own: bool, application: bool) -> bool {
     own || application
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == untyped_allowed(engine_only, typed_schema)))]
+pub(super) fn admits_untyped(engine_only: bool, typed_schema: bool) -> bool {
+    !engine_only && !typed_schema
 }

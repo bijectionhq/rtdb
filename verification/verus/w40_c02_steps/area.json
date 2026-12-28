@@ -51,7 +51,8 @@
     "proof::laws::a_wider_window_keeps_what_is_shared": "verification/verus/w40_c02_steps/laws.rs",
     "proof::laws::typed_storage_is_held_back_by_its_schema": "verification/verus/w40_c02_steps/laws.rs",
     "proof::laws::a_speculative_basis_is_no_durable_one": "verification/verus/w40_c02_steps/laws.rs",
-    "proof::laws::a_cut_has_one_stamp": "verification/verus/w40_c02_steps/laws.rs"
+    "proof::laws::a_cut_has_one_stamp": "verification/verus/w40_c02_steps/laws.rs",
+    "proof::typed_tables_w40_step::admits_untyped": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs"
   },
   "controls": {
     "w40_c02_database_asks_twice": {
@@ -492,6 +493,23 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
           "function": "occurrences",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "untyped_writer_bypasses_schema": {
+      "defect": "Allows an untyped write to a typed table outside the engine-only set.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+          "find": "!engine_only && !typed_schema",
+          "replace": "!engine_only"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+          "function": "admits_untyped",
           "category": "postcondition not satisfied"
         }
       ]
