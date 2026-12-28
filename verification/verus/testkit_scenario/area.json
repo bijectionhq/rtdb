@@ -1,5 +1,5 @@
 {
-  "summary": "A keeper index selects exactly its member when in bounds. A scenario failure survives shutdown. A successful scenario returns its value only after a successful drain.",
+  "summary": "Client ports run from one through the requested node count. A keeper index selects exactly its member when in bounds. A scenario failure survives shutdown. A successful scenario returns its value only after a successful drain.",
   "caller_sources": [
     "rust/crates/testkit/src/lib.rs"
   ],
@@ -7,10 +7,37 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::scenario_step::next_client_port": "rust/crates/testkit/src/scenario_step.rs",
     "proof::scenario_step::member": "rust/crates/testkit/src/scenario_step.rs",
     "proof::scenario_step::finish": "rust/crates/testkit/src/scenario_step.rs"
   },
   "controls": {
+    "testkit_zero_based_port": {
+      "defect": "Assigns the first node port zero and shifts every subsequent listener down one.",
+      "mutate": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "find": "Some(started as u16 + 1)",
+        "replace": "Some(started as u16)"
+      }],
+      "expect": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "function": "next_client_port",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "testkit_extra_node": {
+      "defect": "Offers port one again after the requested number of nodes have started.",
+      "mutate": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "find": "Some(started as u16 + 1) } else { None }",
+        "replace": "Some(started as u16 + 1) } else { Some(1) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/testkit/src/scenario_step.rs",
+        "function": "next_client_port",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "testkit_wrong_keeper": {
       "defect": "Routes every in-range operation to the first keeper.",
       "mutate": [{

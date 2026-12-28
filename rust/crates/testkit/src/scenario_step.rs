@@ -1,9 +1,18 @@
-//! Keeper selection and the outcome of a hosted scenario after shutdown.
+//! Node ports, keeper selection and the outcome of a hosted scenario after shutdown.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The first node listens on port one and the last on the requested node count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Some <==> (started as int) < nodes as int,
+        out matches Some(port) ==> port as int == started as int + 1,
+))]
+pub(super) fn next_client_port(started: usize, nodes: u16) -> Option<u16> {
+    if started < nodes as usize { Some(started as u16 + 1) } else { None }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out is Some <==> index < members@.len(),
@@ -33,7 +42,18 @@ pub(super) fn finish<T, E>(scenario: Result<T, E>, drained: Result<(), E>) -> Re
 
 #[cfg(test)]
 mod tests {
-    use super::{finish, member};
+    use super::{finish, member, next_client_port};
+
+    #[test]
+    fn client_ports_start_at_one_and_stop_at_the_requested_count() {
+        assert_eq!(next_client_port(0, 0), None);
+        assert_eq!(next_client_port(0, 2), Some(1));
+        assert_eq!(next_client_port(1, 2), Some(2));
+        assert_eq!(next_client_port(2, 2), None);
+        assert_eq!(next_client_port(usize::from(u16::MAX) - 1, u16::MAX), Some(u16::MAX));
+        assert_eq!(next_client_port(usize::from(u16::MAX), u16::MAX), None);
+        assert_eq!(next_client_port(usize::MAX, u16::MAX), None);
+    }
 
     #[test]
     fn keeper_indices_are_zero_based_and_bounded() {

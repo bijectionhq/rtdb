@@ -32761,7 +32761,7 @@ rust/crates/testkit/src/lib.rs	keeper_at	shell	maps a missing scenario_step::mem
 rust/crates/testkit/src/lib.rs	keeper_count	shell	counts the members of the simulated keepers
 rust/crates/testkit/src/lib.rs	placeable	shell	awaits the serving node and then the capacity of its pool within the fixed limit
 rust/crates/testkit/src/lib.rs	restart_keeper	shell	starts the keeper at this index on its retained media
-rust/crates/testkit/src/lib.rs	run	shell	starts the cell, runs the scenario, heals faults and drains the hosts before passing both results to scenario_step::finish
+rust/crates/testkit/src/lib.rs	run	shell	starts each node on the port from scenario_step::next_client_port, runs the scenario, heals faults and drains the hosts before passing both results to scenario_step::finish
 rust/crates/testkit/src/lib.rs	serving	shell	awaits the serving state of the host within the fixed limit
 rust/crates/testkit/src/lib.rs	sleep	shell	sleeps on the virtual clock of the runtime
 rust/crates/testkit/src/lib.rs	start_control	shell	assembles the control process with the configured access and spawns its driver

@@ -8797,8 +8797,8 @@ rust/crates/text-epochs/src/epochs/sources_step.rs	w50_a09_steps	verus	keep	r-w1
 rust/crates/text-epochs/src/epochs_step.rs	protocol_parser_steps	verus	keep	r-w1-core	Pure decision, wire-format, epoch-bounds, ticket-validation, and AST/type-resolution steps carved from text-epochs, xtql, pg-codec, flight-sql, and sql (protocol_parser_steps)	design	active
 rust/crates/text-epochs/src/lib.rs	protocol_parser_steps	verus	keep	r-w1-core	Pure decision, wire-format, epoch-bounds, ticket-validation, and AST/type-resolution steps carved from text-epochs, xtql, pg-codec, flight-sql, and sql (protocol_parser_steps)	inferred	active
 rust/crates/text-epochs/src/lib.rs	w38_c08_steps	verus	keep	r-w1-core	W38-C08: Pure decisions for the route of a client session, the second copies of its reads, a lost page of the deadline index and the netted corpus of a commit. (w38_c08_steps)	inferred	active
-rust/crates/testkit/src/lib.rs	testkit_scenario	verus	keep	eg-w2-sim	Keeper operations and the scenario and drain results passed to the hosted testkit rules.	design	active
-rust/crates/testkit/src/scenario_step.rs	testkit_scenario	verus	keep	eg-w2-sim	Exact keeper selection and precedence of scenario errors over drain errors.	design	active
+rust/crates/testkit/src/lib.rs	testkit_scenario	verus	keep	eg-w2-sim	Node startup, keeper operations and scenario shutdown use the hosted testkit rules.	design	active
+rust/crates/testkit/src/scenario_step.rs	testkit_scenario	verus	keep	eg-w2-sim	One-based client ports, exact keeper selection and precedence of scenario errors over drain errors.	design	active
 rust/crates/text/src/letters.rs	w14_c06_steps	verus	keep	r-w1-core	Unicode interval membership for token boundaries and case context [spec/search.allium]	design	active
 rust/crates/text/src/letters.rs	w23_c01_steps	verus	keep	r-w1-core	W23-C01: Pure decisions for journaled controls, applied outcomes, purge receipts, standing Permits, logs of ended nodes and letters. (w23_c01_steps)	inferred	active
 rust/crates/text/src/letters/letters_step.rs	w23_c01_steps	verus	keep	r-w1-core	ASCII classes, Unicode lowercase table hits and misses, dotted I and contextual sigma [spec/search.allium]	design	active
@@ -19915,8 +19915,8 @@ verification/verus/test_stages/area.json	-	verus	keep	r-w4-query	A condition in 
 verification/verus/test_stages/area.json	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
 verification/verus/test_stages/proof.rs	-	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
 verification/verus/test_stages/proof.rs	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
-verification/verus/testkit_scenario/area.json	-	verus	keep	eg-w2-sim	Required keeper and scenario functions and their planted errors.	design	active
-verification/verus/testkit_scenario/area.json	testkit_scenario	verus	keep	eg-w2-sim	Required keeper and scenario functions and their planted errors.	design	active
+verification/verus/testkit_scenario/area.json	-	verus	keep	eg-w2-sim	Required port, keeper and shutdown rules and their planted errors.	design	active
+verification/verus/testkit_scenario/area.json	testkit_scenario	verus	keep	eg-w2-sim	Required port, keeper and shutdown rules and their planted errors.	design	active
 verification/verus/testkit_scenario/proof.rs	-	verus	keep	eg-w2-sim	Mount the hosted testkit scenario rules.	design	active
 verification/verus/testkit_scenario/proof.rs	testkit_scenario	verus	keep	eg-w2-sim	Mount the hosted testkit scenario rules.	design	active
 verification/verus/tests_beneath/area.json	-	verus	keep	r-w4-query	TESTS-BENEATH-1, TESTS-BENEATH-2: a list is the OR of its equalities, and a test of the stored cell leaves out no row whose shown cell passes (tests_beneath)	design	active

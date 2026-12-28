@@ -230,8 +230,8 @@ pub fn run<T>(
         let auth = AuthConfig::SingleRootUser { password: Secret::new(PASSWORD) };
         let mut control = start_control(&media, &auth).await?;
         let mut processes = Vec::new();
-        for index in 0..nodes.get() {
-            let address = SocketAddr::from((Ipv4Addr::LOCALHOST, index + 1));
+        while let Some(port) = scenario_step::next_client_port(processes.len(), nodes.get()) {
+            let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
             processes.push((address, start_node(&media, &auth, address).await?));
         }
         control.serving().await?;
