@@ -335,6 +335,312 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "nothing_is_written_as_a_byte": {
+      "defect": "A value without fields writes a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "fn commit(&self, _out: &mut Framing) {}",
+          "replace": "fn commit(&self, _out: &mut Framing) { _out.tag(0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_reads_every_byte": {
+      "defect": "A value without fields takes all bytes behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "{ Ok(((), bytes)) }",
+          "replace": "{ let _ = bytes; Ok(((), &[])) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_truth_value_is_written_with_a_tail": {
+      "defect": "A truth value writes a second byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "appended(old(out)@, seq![if *self { 1u8 } else { 0u8 }], out@); }\n",
+          "replace": "appended(old(out)@, seq![if *self { 1u8 } else { 0u8 }], out@); }\n        out.tag(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u16_is_written_with_a_tail": {
+      "defect": "A number of two bytes writes a third one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "appended(old(out)@, quarter(n), out@); }\n",
+          "replace": "appended(old(out)@, quarter(n), out@); }\n        out.tag(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u32_is_written_with_a_tail": {
+      "defect": "A number of four bytes writes a fifth one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "appended(old(out)@, half(*self), out@); }\n",
+          "replace": "appended(old(out)@, half(*self), out@); }\n        out.tag(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u64_is_written_with_a_tail": {
+      "defect": "A number of eight bytes writes a ninth one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "appended(old(out)@, word(*self), out@); }\n",
+          "replace": "appended(old(out)@, word(*self), out@); }\n        out.tag(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_array_is_written_with_a_tail": {
+      "defect": "An array writes one byte more than it has.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "appended(old(out)@, self@, out@); }\n",
+          "replace": "appended(old(out)@, self@, out@); }\n        out.tag(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u128_is_written_with_a_tail": {
+      "defect": "A number of sixteen bytes writes one more.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "assert(out@ + rest == high + (*self as u64).ahead(rest));\n            }\n        }\n",
+          "replace": "assert(out@ + rest == high + (*self as u64).ahead(rest));\n            }\n        }\n        out.tag(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_is_written_with_a_tail": {
+      "defect": "Two fields write a byte behind the second one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "assert(out@ + rest == middle + second.ahead(rest));\n            }\n        }\n",
+          "replace": "assert(out@ + rest == middle + second.ahead(rest));\n            }\n        }\n        out.tag(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_signed_number_is_written_as_zero": {
+      "defect": "Every signed number is written as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "{ codec_step::unsigned(*self).commit(out) }",
+          "replace": "{ 0u64.commit(out) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_borrowed_field_is_written_with_a_tail": {
+      "defect": "A borrowed field writes one byte more than the field.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "{ (**self).commit(out) }",
+          "replace": "{ (**self).commit(out); out.tag(0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u16_reads_as_zero": {
+      "defect": "Every number of two bytes reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "assert(bytes@ =~= quarter(n) + rest@);\n        }\n        Ok((n, rest))",
+          "replace": "assert(bytes@ =~= quarter(n) + rest@);\n        }\n        Ok((0, rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u32_reads_as_zero": {
+      "defect": "Every number of four bytes reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "assert(bytes@ =~= half(n) + rest@);\n        }\n        Ok((n, rest))",
+          "replace": "assert(bytes@ =~= half(n) + rest@);\n        }\n        Ok((0, rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u64_reads_as_zero": {
+      "defect": "Every number of eight bytes reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "Some(read) => Ok(read),",
+          "replace": "Some((_, rest)) => Ok((0, rest)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_signed_number_reads_as_zero": {
+      "defect": "Every signed number reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "Ok((codec_step::signed(n), rest))",
+          "replace": "Ok((0, rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_u128_reads_as_zero": {
+      "defect": "Every number of sixteen bytes reads as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "| low as u128;\n                }\n                Ok((n, rest))",
+          "replace": "| low as u128;\n                }\n                Ok((0, rest))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_array_is_not_consumed": {
+      "defect": "The bytes of an array are given back as what follows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "return Ok((held, rest));",
+          "replace": "return Ok((held, bytes));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_is_not_consumed": {
+      "defect": "The bytes of two fields are given back as what follows them.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "assert(value.ahead(rest@) == first.ahead(second.ahead(rest@)));\n        }\n        Ok((value, rest))",
+          "replace": "assert(value.ahead(rest@) == first.ahead(second.ahead(rest@)));\n        }\n        Ok((value, bytes))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/codec.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

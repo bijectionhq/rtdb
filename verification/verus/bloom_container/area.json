@@ -82,6 +82,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_container_denies_what_it_holds": {
+      "defect": "A container denies each value that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "find": "{ holds(self, low) }",
+          "replace": "{ !holds(self, low) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/bloom/container.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

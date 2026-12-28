@@ -22129,6 +22129,13 @@
           "find": "fn ask(act: Act, given_up: bool) -> Turn { Next::Ask(act, SettleNode { act, given_up }) }",
           "replace": "fn ask(act: Act, given_up: bool) -> Turn { Next::Ask(act, SettleNode { act, given_up: false }) }",
           "defect": "A request forgets that an operator gave the log up."
+        },
+        "settlement_looks_again": {
+          "function": "rtdb_cell_custody::pools::settle_node::SettleNode::step",
+          "file": "rust/crates/cell-custody/src/pools/settle_node.rs",
+          "find": "        self.on(answer)",
+          "replace": "        Next::Ask(Act::Look, self)",
+          "defect": "Asks for the log again without consuming the answer or decreasing the remaining work."
         }
       }
     },
@@ -31253,6 +31260,20 @@
           "find": "    } else if count == 1 {\n        SoleOwnerKind::Sole",
           "replace": "    } else if count == 1 {\n        SoleOwnerKind::Multiple",
           "defect": "Classifies sole owner as Multiple."
+        },
+        "one_type_hides_its_nulls": {
+          "function": "rtdb_columnar::one_type::OneType::told",
+          "file": "rust/crates/columnar/src/one_type.rs",
+          "find": "{ (self.ty, self.nullable) }",
+          "replace": "{ (self.ty, false) }",
+          "defect": "Says that a column with a null cell has none."
+        },
+        "unnest_read_repeats_the_first_ordinal": {
+          "function": "rtdb_columnar::unnest_runs::UnnestRuns::read",
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "ordinal_start: first.ordinal_start + place }",
+          "replace": "ordinal_start: first.ordinal_start }",
+          "defect": "Gives each row of a run the ordinal of its first row."
         }
       }
     },
@@ -57842,6 +57863,13 @@
           "find": "self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)",
           "replace": "self.seal.equivocates(&other.seal)",
           "defect": "Accuses a writer over seals of two segments."
+        },
+        "image_ends_at_another_position": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::BatchEnd::covers_image",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "        if r.last.0 != self.last.0 { return false; }\n",
+          "replace": "",
+          "defect": "Lets an image that ends at another position cover the fenced end."
         }
       }
     },
@@ -59164,6 +59192,13 @@
           "file": "rust/crates/gc/src/unrooted_step.rs",
           "find": "{ epoch != 0 && epoch >= registered }",
           "replace": "{ epoch != 0 && epoch > registered }"
+        },
+        "ending_the_erases_settles_again": {
+          "function": "rtdb_gc::end_run::EndRun::step",
+          "file": "rust/crates/gc/src/end_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        Next::Ask(Act::Settle, self)",
+          "defect": "Settles the swaps again without consuming the answer or decreasing the remaining work."
         }
       }
     },
@@ -98739,6 +98774,34 @@
           "find": "        shifted(old(entries)@, first, end as int, k);\n    }\n",
           "replace": "        shifted(old(entries)@, first, end as int, k);\n    }\n    entries.clear();\n",
           "defect": "Drops the publications that an open reader still sees."
+        },
+        "covered_root_clone_loses_its_name": {
+          "function": "rtdb_reclaim_ledger::collection::register::CoveredRoot::clone",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "fn clone(&self) -> Self { *self }",
+          "replace": "fn clone(&self) -> Self { Self { root: (0, [0; 32]), evidence: self.evidence } }",
+          "defect": "Copies the evidence of a root under the name of another one."
+        },
+        "carried_holds_end_at_a_settled_one": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::carry_pending",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "staging == Some(root) { next.hold(root); }",
+          "replace": "staging == Some(root) { next.hold(root); } else { return; }",
+          "defect": "Drops each requested hold after the first one that nobody requests."
+        },
+        "unpublished_root_is_not_held": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::hold",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "&mut inspected).is_some() { return; }",
+          "replace": "&mut inspected).is_none() { return; }",
+          "defect": "Leaves the files of an unpublished root without a hold."
+        },
+        "resumed_seals_end_at_a_catalog": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::resume_seals",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "{ history.resume_seal(installed); }",
+          "replace": "{ history.resume_seal(installed); } else { return; }",
+          "defect": "Drops each sealed root after the first one that has no seal."
         }
       },
       "areas_only": [
@@ -102975,6 +103038,13 @@
           "find": "        (n & 0xff) as u8,\n",
           "replace": "        ((n >> 8) & 0xff) as u8,\n",
           "defect": "Writes the second byte of a word twice."
+        },
+        "served_word_reads_zero": {
+          "function": "rtdb_served::served::ledger::codec::read_word",
+          "file": "rust/crates/served/src/served/ledger/codec.rs",
+          "find": "    u64::from_le_bytes(field)\n",
+          "replace": "    { let _ = field; 0 }\n",
+          "defect": "Reads each number of a served record as zero."
         }
       }
     },
@@ -137040,6 +137110,13 @@
           "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
           "find": "ordinary && !(publication || raw_start || raw_end || effective_start)",
           "replace": "ordinary && !(raw_start || raw_end || effective_start)"
+        },
+        "full_evidence_inverts_the_closed_segment": {
+          "function": "rtdb_writer::pipeline::cut_evidence::packs::FullEvidence::span",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/packs.rs",
+          "find": "pub(crate) fn span(&self) -> PackSpan { self.span }",
+          "replace": "pub(crate) fn span(&self) -> PackSpan { PackSpan { closed: !self.span.closed, ..self.span } }",
+          "defect": "Tells an open segment as closed, and a closed one as open."
         }
       }
     },

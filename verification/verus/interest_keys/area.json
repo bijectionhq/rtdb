@@ -278,6 +278,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_copied_key_is_empty": {
+      "defect": "The index holds an empty key in place of a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "rtdb_scalar::byte_order_keys::byte_strings_are_ordered();\n        }\n        out\n",
+          "replace": "rtdb_scalar::byte_order_keys::byte_strings_are_ordered();\n        }\n        let _ = out;\n        Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copied_row_id_is_zero": {
+      "defect": "The index holds the zero id in place of a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "impl Key for Iid {\n    fn copy(&self) -> Self { *self }",
+          "replace": "impl Key for Iid {\n    fn copy(&self) -> Self { Iid([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeated_columns_are_forgotten": {
+      "defect": "The index files the values of some columns under no column.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "impl Heading for Columns {\n    fn repeat(&self) -> Self { Arc::clone(self) }",
+          "replace": "impl Heading for Columns {\n    fn repeat(&self) -> Self { Arc::new(Vec::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "repeat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_two_column_lists_agree": {
+      "defect": "Values of other columns are taken for these.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "-> bool { same_columns(self, other) }",
+          "replace": "-> bool { let _ = other; true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeated_order_is_forgotten": {
+      "defect": "The index files positions under no order.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "impl Heading for By {\n    fn repeat(&self) -> Self { Arc::clone(self) }",
+          "replace": "impl Heading for By {\n    fn repeat(&self) -> Self { Arc::new(Vec::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "repeat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_two_orders_agree": {
+      "defect": "Positions under another order are taken for these.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "-> bool { same_order(self, other) }",
+          "replace": "-> bool { let _ = other; true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_order_swaps_its_positions": {
+      "defect": "The index lists the positions of an order from last to first.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "-> Ordering { compare_positions(self, a, b) }",
+          "replace": "-> Ordering { compare_positions(self, b, a) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_gives_no_values": {
+      "defect": "A row whose cells all have an order gives no values.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "-> Option<Values> { read_values(*self, columns) }",
+          "replace": "-> Option<Values> { let _ = columns; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_gives_no_position": {
+      "defect": "A row whose cells all have an order gives no position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "find": "-> Option<OrderedKey> { read_position(*self, order) }",
+          "replace": "-> Option<OrderedKey> { let _ = order; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

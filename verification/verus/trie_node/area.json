@@ -192,6 +192,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_tree_names_no_bucket": {
+      "defect": "A tree that is asked for its path names the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "-> &[u8] { path_held(self) }",
+          "replace": "-> &[u8] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "buckets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tree_opens_as_an_empty_leaf": {
+      "defect": "Every tree opens as a leaf without rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "-> Opened<'_, Self> { opened(self) }",
+          "replace": "-> Opened<'_, Self> { Opened::Leaf { data: &[], log: &[] } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tree_drops_the_new_log": {
+      "defect": "A tree loses the rows that were logged in its leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "-> Self { logged(self, log) }",
+          "replace": "-> Self { let _ = log; logged(self, Vec::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "logged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tree_keeps_its_old_children": {
+      "defect": "A tree keeps the children that an insertion replaced.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "-> Self { regrown(self, next) }",
+          "replace": "-> Self { let _ = next; regrown(self, [None, None, None, None]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "regrown",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
