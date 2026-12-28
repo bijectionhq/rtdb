@@ -1,0 +1,36 @@
+${jsonencode([for encoded in [join("", [for c in split("", cell) : {"-":"2d","0":"30","1":"31","2":"32","3":"33","4":"34","5":"35","6":"36","7":"37","8":"38","9":"39","a":"61","b":"62","c":"63","d":"64","e":"65","f":"66","g":"67","h":"68","i":"69","j":"6a","k":"6b","l":"6c","m":"6d","n":"6e","o":"6f","p":"70","q":"71","r":"72","s":"73","t":"74","u":"75","v":"76","w":"77","x":"78","y":"79","z":"7a"}[c]])] : {
+  "node": [
+    {"Sid":"RecoveryWitnessRegisters","Effect":"Allow","Action":["dynamodb:GetItem","dynamodb:PutItem"],"Resource":[serving,replica]}
+  ],
+  "serving": [
+    {"Sid":"WitnessRegistersForCellRoles","Effect":"Allow","Principal":"*","Action":["dynamodb:GetItem","dynamodb:PutItem"],"Resource":serving,"Condition":{"ArnLike":{"aws:PrincipalArn":[home_role]}}},
+    {"Sid":"DenyWitnessWritesOutsideCellRoles","Effect":"Deny","Principal":"*","Action":["dynamodb:PutItem"],"Resource":serving,"Condition":{"ArnNotLike":{"aws:PrincipalArn":local_roles}}},
+    {"Sid":"DenyWitnessReadsOutsideCellRolesAndPartners","Effect":"Deny","Principal":"*","Action":["dynamodb:GetItem"],"Resource":serving,"Condition":{"ArnNotLike":{"aws:PrincipalArn":local_roles}}},
+    {"Sid":"DenyWitnessOtherDataOperations","Effect":"Deny","Principal":"*","Action":["dynamodb:BatchGetItem","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:UpdateItem","dynamodb:Query","dynamodb:Scan","dynamodb:TransactGetItems","dynamodb:TransactWriteItems","dynamodb:PartiQLDelete","dynamodb:PartiQLInsert","dynamodb:PartiQLSelect","dynamodb:PartiQLUpdate","dynamodb:ImportTable","dynamodb:RestoreTableToPointInTime","dynamodb:UpdateTimeToLive"],"Resource":serving}
+  ],
+  "replica": [
+    {"Sid":"WitnessRegistersForCellRoles","Effect":"Allow","Principal":"*","Action":["dynamodb:GetItem","dynamodb:PutItem"],"Resource":replica,"Condition":{"ArnLike":{"aws:PrincipalArn":[home_role]}}},
+    {"Sid":"DenyWitnessWritesOutsideCellRoles","Effect":"Deny","Principal":"*","Action":["dynamodb:PutItem"],"Resource":replica,"Condition":{"ArnNotLike":{"aws:PrincipalArn":concat(local_roles, partner_controls, partner_nodes)}}},
+    {"Sid":"DenyWitnessReadsOutsideCellRolesAndPartners","Effect":"Deny","Principal":"*","Action":["dynamodb:GetItem"],"Resource":replica,"Condition":{"ArnNotLike":{"aws:PrincipalArn":concat(local_roles, partner_controls, partner_nodes)}}},
+    {"Sid":"DenyWitnessOtherDataOperations","Effect":"Deny","Principal":"*","Action":["dynamodb:BatchGetItem","dynamodb:BatchWriteItem","dynamodb:DeleteItem","dynamodb:UpdateItem","dynamodb:Query","dynamodb:Scan","dynamodb:TransactGetItems","dynamodb:TransactWriteItems","dynamodb:PartiQLDelete","dynamodb:PartiQLInsert","dynamodb:PartiQLSelect","dynamodb:PartiQLUpdate","dynamodb:ImportTable","dynamodb:RestoreTableToPointInTime","dynamodb:UpdateTimeToLive"],"Resource":replica}
+  ],
+  "members": [
+    {"Sid":"WitnessRegistersForMemberNodes","Effect":"Allow","Principal":"*","Action":["dynamodb:GetItem","dynamodb:PutItem"],"Resource":serving,"Condition":member_conditions},
+    {"Sid":"WitnessRegistersForMemberNodes","Effect":"Allow","Principal":"*","Action":["dynamodb:GetItem","dynamodb:PutItem"],"Resource":replica,"Condition":member_conditions}
+  ],
+  "partners": [
+    {"Sid":"WitnessReadsForRecoveryPartners","Effect":"Allow","Principal":"*","Action":["dynamodb:GetItem"],"Resource":replica,"Condition":{"ArnLike":{"aws:PrincipalArn":concat(partner_controls, partner_nodes)}}},
+    {"Sid":"WitnessLossFenceForRecoveryPartnerControls","Effect":"Allow","Principal":"*","Action":["dynamodb:PutItem"],"Resource":replica,"Condition":{"ArnLike":{"aws:PrincipalArn":partner_controls},"ForAllValues:StringEquals":{"dynamodb:LeadingKeys":["cell/${encoded}"]}}},
+    {"Sid":"DenyRecoveryPartnerControlsOtherWitnessItems","Effect":"Deny","Principal":"*","Action":["dynamodb:PutItem"],"Resource":replica,"Condition":{"ArnLike":{"aws:PrincipalArn":partner_controls},"ForAnyValue:StringNotEquals":{"dynamodb:LeadingKeys":["cell/${encoded}"]}}},
+    {"Sid":"WitnessExposuresForRecoveryPartnerNodes","Effect":"Allow","Principal":"*","Action":["dynamodb:PutItem"],"Resource":replica,"Condition":{"ArnLike":{"aws:PrincipalArn":partner_nodes},"ForAllValues:StringLike":{"dynamodb:LeadingKeys":["exposure/${encoded}/*"]}}},
+    {"Sid":"DenyRecoveryPartnerNodesOtherWitnessItems","Effect":"Deny","Principal":"*","Action":["dynamodb:PutItem"],"Resource":replica,"Condition":{"ArnLike":{"aws:PrincipalArn":partner_nodes},"ForAnyValue:StringNotLike":{"dynamodb:LeadingKeys":["exposure/${encoded}/*"]}}}
+  ],
+  "source_control": [
+    {"Sid":"ReadSourceWitnessReplica","Effect":"Allow","Action":["dynamodb:GetItem"],"Resource":replica},
+    {"Sid":"FenceSourceWitnessRecord","Effect":"Allow","Action":["dynamodb:PutItem"],"Resource":replica,"Condition":{"ForAllValues:StringEquals":{"dynamodb:LeadingKeys":["cell/${encoded}"]}}}
+  ],
+  "source_node": [
+    {"Sid":"ReadSourceWitnessReplica","Effect":"Allow","Action":["dynamodb:GetItem"],"Resource":replica},
+    {"Sid":"RegisterSourceRestoreExposures","Effect":"Allow","Action":["dynamodb:PutItem"],"Resource":replica,"Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":["exposure/${encoded}/*"]}}}
+  ]
+}][0])}

@@ -12541,3 +12541,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - [ ] fix(keys): preserve key-home outcomes across custody adapters (unverified)
   - [ ] Run `cargo test --locked -p rtdb-keys key_home`, `cargo test --locked -p rtdb-unit-store birth_records`, `cargo test --locked -p rtdb-dr-recovery witness` and `cargo check --locked -p rtdb-cell-custody -p rtdb-deploy -p rtdb-host --tests`.
   - [ ] Recheck auth_db_engine_steps, w28_c16_steps and w28_c19_steps after retiring the two adapter-specific decisions. Regenerate verification inventories and exercise session-state and signer refusals under provider faults.
+
+- [ ] refactor(iam): render recovery witness grants from witness keys (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-iam --lib`, `cargo test --locked -p rtdb-deploy iam_parity` and `cargo test --locked -p rtdb-dr-recovery witness`.
+  - [ ] Compare `rtdb iam-policy cell witness` byte for byte with the template prepared from the renderer using Python. Run `terraform -chdir=aws/terraform/rtdb-cell test -filter=tests/cell.tftest.hcl` and recheck the witness_record proof area and shell census.

@@ -378,6 +378,8 @@
 -- A fresh protocol read uses a quorum-confirmed witness ReadIndex and opens only the selected identity from a region that can verify its contents.
 -- The recovery witness is a DynamoDB global table in multi-Region strong consistency across the serving, recovery and a third region.
 -- Its compare-and-set, its fresh reads and its service after the loss of one region are rtdb.allium Premise ledger X-24 and X-25.
+-- Commissioned partners read only the recovery replica.
+-- Both the identity and table grants restrict Control puts to the exact source cell record and designated node puts to its slash-delimited exposure subtree.
 -- The witness issues no transaction, TTL, index or eventually consistent read, and keeps every fact one step observes atomically in one item.
 -- The live buckets lie in pages of their own, read after the cell record: a bucket only closes and its floor only rises, so a later page refuses more and admits nothing more.
 -- The number of databases of a cell bounds no witness record: barriers and manifests that exceed one item are stored in parts under their digest.

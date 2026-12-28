@@ -5489,6 +5489,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-cell-records",
  "rtdb-domain",
+ "rtdb-dr-recovery",
  "rtdb-identity",
  "rtdb-keys",
  "rtdb-register-schema",

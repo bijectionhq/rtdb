@@ -127,32 +127,15 @@ locals {
   ]])
 
   source_witness_replica = var.recovery_source == null ? null : "arn:${local.partition}:dynamodb:${local.region}:${local.recovery_source.account}:table/${local.recovery_source.witness_table}"
-  # The source Cell's witness record key (witness.tf `witness_cell_key`), where this Control admits the loss and fences.
-  source_witness_cell_hex = var.recovery_source == null ? null : join("", [for c in split("", local.recovery_source.cell) : local.witness_name_hex[c]])
-  source_witness_cell_key = var.recovery_source == null ? null : "cell/${local.source_witness_cell_hex}"
-  # The source Cell's restore exposures (witness.tf `witness_exposure_keys`), which the designated node registers.
-  source_witness_exposure_keys = var.recovery_source == null ? null : "exposure/${local.source_witness_cell_hex}/*"
+  source_witness_grants = var.recovery_source == null ? null : jsondecode(templatefile(local.witness_document, merge(local.witness_facts, {
+    cell    = local.recovery_source.cell
+    replica = local.source_witness_replica
+  })))
   source_key_bucket      = var.recovery_source == null ? null : "arn:${local.partition}:s3:::${local.recovery_source.replica_key_bucket}"
 
-  # The partner half of the source's grants, for Control and the designated node: the source witness replica here.
-  recovery_source_witness_read = var.recovery_source == null ? [] : [
-    {
-      Sid      = "ReadSourceWitnessReplica"
-      Effect   = "Allow"
-      Action   = ["dynamodb:GetItem"]
-      Resource = local.source_witness_replica
-    },
-  ]
   # The designated node alone: the source's restore exposures, its recovery-region key objects, their Decrypt, and the
   # declared-loss reader.
-  recovery_source_node_grants = flatten([for src in var.recovery_source == null ? [] : [local.recovery_source] : concat(local.recovery_source_witness_read, [
-    {
-      Sid       = "RegisterSourceRestoreExposures"
-      Effect    = "Allow"
-      Action    = ["dynamodb:PutItem"]
-      Resource  = local.source_witness_replica
-      Condition = { "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = [local.source_witness_exposure_keys] } }
-    },
+  recovery_source_node_grants = flatten([for src in var.recovery_source == null ? [] : [local.recovery_source] : concat(local.source_witness_grants.source_node, [
     {
       Sid      = "DecryptSourceKeyBucket"
       Effect   = "Allow"
@@ -350,13 +333,5 @@ resource "aws_iam_role_policy" "control_recovery_source" {
   count = var.recovery_source == null ? 0 : 1
   name  = "rtdb-recovery-source"
   role  = aws_iam_role.control.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = concat(local.recovery_source_witness_read, [
-    {
-      Sid       = "FenceSourceWitnessRecord"
-      Effect    = "Allow"
-      Action    = ["dynamodb:PutItem"]
-      Resource  = local.source_witness_replica
-      Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = [local.source_witness_cell_key] } }
-    },
-  ]) })
+  policy = jsonencode({ Version = "2012-10-17", Statement = local.source_witness_grants.source_control })
 }

@@ -17,7 +17,7 @@
 //! What RTDB writes beside a head, the [`KEEPER_SIDECARS`], lies in RTDB's own bucket.
 //!
 //! Each root has more than one [`Policy`]: `registers`, `key-home` ([`key_home`]: who reads, creates, replaces and unwraps
-//! which key of RTDB's own key home) and, for the cell alone, `log`.
+//! which key of RTDB's own key home) and, for the cell alone, `log` and `witness`.
 //!
 //! [`terraform_template`] is one policy of a root as a Terraform template over the deployment's facts: the fields of [`Facts`],
 //! and for `log` the names of the log's stores. `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` render theirs with
@@ -49,6 +49,8 @@ mod iam_w41_step;
 mod key_home;
 mod log_clients;
 mod register_access;
+mod witness;
+pub use witness::WitnessFacts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod right_step;
 pub use key_home::KeyHomeFacts;
@@ -481,11 +483,13 @@ pub enum Policy {
     /// What a node and a follower of any pool may do with the stores of the log, in Logkeeper's own words. The cell renders it
     /// once for all of its pools.
     Log,
+    /// Recovery witness identities and table policies, including both halves of a commissioned partnership.
+    Witness,
 }
 
 impl Policy {
-    pub const ALL: [Self; 5] = [
-        Self::Registers(Root::Cell), Self::KeyHome(Root::Cell), Self::Log, Self::Registers(Root::Pool), Self::KeyHome(Root::Pool),
+    pub const ALL: [Self; 6] = [
+        Self::Registers(Root::Cell), Self::KeyHome(Root::Cell), Self::Log, Self::Witness, Self::Registers(Root::Pool), Self::KeyHome(Root::Pool),
     ];
 
     /// The name `rtdb iam-policy` takes after the root's.
@@ -494,6 +498,7 @@ impl Policy {
             Self::Registers(_) => "registers",
             Self::KeyHome(_) => "key-home",
             Self::Log => "log",
+            Self::Witness => "witness",
         }
     }
 
@@ -505,7 +510,7 @@ impl Policy {
     pub const fn root(self) -> Root {
         match self {
             Self::Registers(root) | Self::KeyHome(root) => root,
-            Self::Log => Root::Cell,
+            Self::Log | Self::Witness => Root::Cell,
         }
     }
 
@@ -515,16 +520,8 @@ impl Policy {
             Self::Registers(_) => "registers-policy.generated.json.tftpl",
             Self::KeyHome(_) => "key-home-policy.generated.json.tftpl",
             Self::Log => "log-policy.generated.json.tftpl",
+            Self::Witness => "witness-policy.generated.json.tftpl",
         }
-    }
-}
-
-/// The sections of a policy that this module states. None for the log's, which are Logkeeper's ([`log_clients`]).
-fn sections(policy: Policy) -> Option<Vec<(&'static str, Vec<Statement>)>> {
-    match policy {
-        Policy::Registers(root) => Some(register_sections(root)),
-        Policy::KeyHome(root) => Some(key_home::sections(root)),
-        Policy::Log => None,
     }
 }
 
@@ -580,6 +577,7 @@ pub struct Facts {
     /// The one home role that may change cell account records.
     pub control_role: String,
     pub key_home: KeyHomeFacts,
+    pub witness: WitnessFacts,
 }
 
 /// The name that `scope` takes in a locator of this deployment.
@@ -823,7 +821,12 @@ fn list_expression(resources: &[Resource], arn: bool) -> String {
 /// `policy` as a Terraform template over the facts that its statements name. Renders a JSON object of statement lists keyed by
 /// section.
 pub fn terraform_template(policy: Policy) -> String {
-    let Some(sections) = sections(policy) else { return log_clients::terraform_template() };
+    let sections = match policy {
+        Policy::Registers(root) => register_sections(root),
+        Policy::KeyHome(root) => key_home::sections(root),
+        Policy::Log => return log_clients::terraform_template(),
+        Policy::Witness => return witness::terraform_template(),
+    };
     let sections = sections.into_iter()
         .map(|(name, statements)| {
             let statements = statements.iter().map(|statement| format!("    {}", statement.template())).collect::<Vec<_>>().join(",\n");
@@ -839,7 +842,12 @@ pub fn concrete(policy: Policy, facts: &Facts) -> Result<Value> {
     if step::lacks_pool(policy.root() == Root::Pool, facts.pool.is_some()) {
         return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "A pool policy requires a bound pool"));
     }
-    let Some(sections) = sections(policy) else { return Ok(log_clients::concrete(facts)) };
+    let sections = match policy {
+        Policy::Registers(root) => register_sections(root),
+        Policy::KeyHome(root) => key_home::sections(root),
+        Policy::Log => return Ok(log_clients::concrete(facts)),
+        Policy::Witness => return Ok(witness::concrete(facts)),
+    };
     Ok(Value::Object(sections.into_iter()
         .map(|(name, statements)| {
             let pool = match step::section_pool(name.starts_with("member_")) {

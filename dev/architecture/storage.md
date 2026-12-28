@@ -599,7 +599,7 @@ The import of a database takes the fence, certificate and exact source-to-replac
 The reader grants only exact object reads under the manifest prefix in the partner bucket.
 Reader admission is a keeper judgement, never a host-clock one (Phase 20 G20).
 The designated recovery node takes a fresh cell-clock round of its own pool's keepers (`rtdb_cell` `PoolKeeperClock` over `rtdb_log::KeeperTime::scope_round`).
-`ReaderGrant::admit_reader` (`rtdb-keys` `reader_live`) then judges the grant's expiry with Logkeeper's `judge_witness`, and only `NotYet` admits: the round's ceiling lies strictly before the expiry.
+`ReaderGrant::admit_reader` (`rtdb-dr-recovery` `reader_live`) then judges the grant's expiry with Logkeeper's `judge_witness`, and only `NotYet` admits: the round's ceiling lies strictly before the expiry.
 It judges at opening, at exposure (`RecoveryExposure.now`), at the lineage hand-off (`inherited_lineage`), and before and after every object read (`ScopedReader`).
 The judgement that admits each act is the one on a round begun after the act completed, and the act's result is discarded on refusal: the regional opening, the exposure's image, the lineage key and each object read (Logkeeper `Lease.use_precedes_end` covers only an act at or before the admitting round's start).
 The round before an act only refuses early; an exposure registration that a later round refuses stays recorded, which over-states custody and never under-states it.
@@ -739,6 +739,8 @@ A family head advances by creating the next revision's item after reading its co
 A database's newest certificate publication keeps its bucket class and never moves its fixed expiry or covered position back, so an expired newest publication rules out every older one.
 
 The lost writer's fence retires exactly the serving generation the admitted loss expects, records generation `expected + 1` with the admitted reader expiry, and requires that grant to be live at the compare; only one compare can apply from that serving state.
+The cell renders both sides of the witness grants with `rtdb iam-policy cell witness`.
+The generated template uses the alphabet of `CellName` and the partition keys of `rtdb_dr_recovery::family_head::recovery::witness::WitnessKey`.
 The partner Cell's Control commits the loss admission and the fence in the lost Cell's record through the recovery-region replica.
 It is the only principal outside the lost Cell that may put there: its identity policy (`rtdb-cell` `recovery_node.tf`) and the replica's resource policy (`recovery_partners.tf`) both condition `dynamodb:PutItem` on `dynamodb:LeadingKeys` being exactly that record's key, `cell/` and the Cell name's bytes in hex, so every other witness item stays unwritable to it, and the record's versioned compare-and-set admits only a put over the version it read.
 An exposure registration is keyed by the loss operation and source database, binds exactly one replacement, and counts only if the family head read before and after the registration is the observed revision.
@@ -761,7 +763,7 @@ The declared-loss source assumes the admitted loss's dedicated `rtdb-loss` reade
 
 **No shipped build commits a family head, because `RecoveryActivation` and `EraseActivation` are closed.**
 
-`rtdb-keys` supplies the passive family-head protocol over the recovery witness and two independent regional material ports.
+`rtdb-dr-recovery` supplies the passive family-head protocol over the recovery witness and two independent regional material ports.
 The material ports prepare the candidate and keep its referenced content in custody while its compare can still win.
 Fresh reads open only the digest selected by witness ReadIndex.
 The regional header bytes use the existing commitment preimage. The passive protocol decodes that exact stored content against the witness-selected founder, scope, revision and digest.

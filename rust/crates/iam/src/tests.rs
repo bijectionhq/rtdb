@@ -23,6 +23,10 @@ pub(super) fn facts(pool: Option<&str>) -> Facts {
         cell: "c1".to_owned().try_into().unwrap(), domain: "d1".to_owned().try_into().unwrap(),
         pool: pool.map(|pool| pool.to_owned().try_into().unwrap()),
         node_roles: NODE_ROLES.into(), control_role: CONTROL_ROLE.into(), key_home: KeyHomeFacts::example(),
+        witness: super::WitnessFacts {
+            tables: ["serving".into(), "replica".into()], home_role: NODE_ROLES.into(),
+            member_conditions: None, member_role: None, partner_controls: vec!["control".into()], partner_nodes: vec!["node".into()],
+        },
     }
 }
 
@@ -688,6 +692,7 @@ fn each_terraform_template_is_its_rendered_policy() {
         assert_eq!((Root::parse(root.as_str()), Policy::parse(root, policy.as_str())), (Some(root), Some(policy)));
     }
     assert_eq!(Policy::parse(Root::Pool, Policy::Log.as_str()), None);
+    assert_eq!(Policy::parse(Root::Pool, Policy::Witness.as_str()), None);
 }
 
 /// Terraform writes no path and no wrapping context of a register or a key of RTDB. The keepers' module is Logkeeper's.
@@ -699,7 +704,7 @@ fn the_terraform_text_names_no_register_and_no_key() {
         if file.extension().is_none_or(|extension| extension != "tf") { continue; }
         let text = std::fs::read_to_string(&file).unwrap();
         for (number, line) in text.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with('#')) {
-            for named in ["registers/rtdb", "/keys/", "due-signing/", "session-state/", "EncryptionContext:domain", "EncryptionContext:scope", "keyhome-context"] {
+            for named in ["registers/rtdb", "/keys/", "due-signing/", "session-state/", "EncryptionContext:domain", "EncryptionContext:scope", "keyhome-context", "dynamodb:LeadingKeys", "witness_name_hex"] {
                 assert!(!line.contains(named), "{}:{}: `{named}` belongs to its owner in Rust", file.display(), number + 1);
             }
         }

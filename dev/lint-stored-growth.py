@@ -94,6 +94,19 @@ def registers(root, problems):
     return out
 
 
+def witness_names(text, problems):
+    constants = dict(re.findall(r"""\bconst\s+(\w+)\s*:\s*&'static\s+str\s*=\s*"([^"]+)";""", text))
+    for arg in re.findall(r'(?:Self|WitnessKey)::new\(\s*([^,]+),', text):
+        literal = re.fullmatch(r'"([^"]+)"', arg.strip())
+        reference = re.fullmatch(r'(?:Self|WitnessKey)::(\w+)', arg.strip())
+        if literal:
+            yield literal[1]
+        elif reference and reference[1] in constants:
+            yield constants[reference[1]]
+        else:
+            problems.append(f"{WITNESS}: cannot read witness kind {arg.strip()}")
+
+
 def declared(root, problems):
     out = {}
     family = (root / FAMILY).read_text(encoding="utf-8")
@@ -103,7 +116,7 @@ def declared(root, problems):
     for name, disposal in re.findall(r'^    \w+ = "([^"]+)" => (Swept|Settled|Kept)', production(root / KINDS), re.M):
         out[f"collection/{name}"] = {"overwritten", "stays"} if disposal == "Kept" else {"deleted"}
     out["collection/object-admission"] = STATES
-    for name in re.findall(r'(?:Self|WitnessKey)::new\(\s*"([^"]+)"', production(root / WITNESS)):
+    for name in witness_names(production(root / WITNESS), problems):
         out[f"witness/{name}"] = STATES
     out.update(registers(root, problems))
     for prefix, least in (("KeyFamily::", 5), ("collection/", 5), ("register/", 20), ("witness/", 5)):
@@ -129,6 +142,10 @@ def compare(code, page, problems):
 
 
 def selftest():
+    problems = []
+    witness = """pub const CELL: &'static str = "cell"; Self::new(Self::CELL, parts); WitnessKey::new("part", parts)"""
+    assert list(witness_names(witness, problems)) == ["cell", "part"] and not problems
+    assert not list(witness_names("Self::new(Self::MISSING, parts)", problems)) and len(problems) == 1
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         src = root / "rust/crates/demo/src"

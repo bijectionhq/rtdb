@@ -96,18 +96,25 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
     let facts = rtdb_iam::Facts {
         registers: format!("arn:aws:s3:::{BUCKET}"),
         log_registers: format!("arn:aws:s3:::{LOG}"),
-        log: crate::iam::LogStores {
+        log: rtdb_iam::LogStores {
             partition: "aws".into(),
             registers: LOG.into(),
-            primary: crate::iam::LogKeyCopy { bucket: "log-keys".into(), key: "arn:aws:kms:eu-north-1:123456789012:key/log".into() },
-            replica: crate::iam::LogKeyCopy { bucket: "log-keys-replica".into(), key: "arn:aws:kms:eu-west-1:123456789012:key/log".into() },
+            primary: rtdb_iam::LogKeyCopy { bucket: "log-keys".into(), key: "arn:aws:kms:eu-north-1:123456789012:key/log".into() },
+            replica: rtdb_iam::LogKeyCopy { bucket: "log-keys-replica".into(), key: "arn:aws:kms:eu-west-1:123456789012:key/log".into() },
         },
         cell: "c1".to_owned().try_into().unwrap(),
         pool: None,
         domain: "d1".to_owned().try_into().unwrap(),
         node_roles: "arn:aws:iam::123456789012:role/rtdb.c1.*.node".into(),
         control_role: "arn:aws:iam::123456789012:role/rtdb.c1.control".into(),
-        key_home: rtdb_iam::KeyHomeFacts::example(),
+        key_home: rtdb_iam::KeyHomeFacts {
+            key_buckets: Vec::new(), log_key_buckets: Vec::new(), domain_keys: Vec::new(), key_workers: Vec::new(),
+            key_control: Vec::new(), partner_nodes: Vec::new(), partners: Vec::new(),
+        },
+        witness: rtdb_iam::WitnessFacts {
+            tables: ["serving".into(), "replica".into()], home_role: "arn:aws:iam::123456789012:role/rtdb.c1.*.node".into(),
+            member_conditions: None, member_role: None, partner_controls: Vec::new(), partner_nodes: Vec::new(),
+        },
     };
     let policy = rtdb_iam::concrete(rtdb_iam::Policy::Registers(rtdb_iam::Root::Cell), &facts).unwrap();
     let control = policy["control"].as_array().unwrap();
@@ -138,7 +145,7 @@ async fn s3_registers_and_logkeeper_use_buckets_of_their_own() {
     let other = head_key(&LogRef { log: LogId(2), ..log_ref.clone() });
     missing_bucket.assert_object("GET", LOG, &other);
     denied_head.assert_object("GET", LOG, &other);
-    let writer = crate::iam::concrete(crate::iam::Policy::Log, &facts).unwrap()["node"].clone();
+    let writer = rtdb_iam::concrete(rtdb_iam::Policy::Log, &facts).unwrap()["node"].clone();
     let allowed = |action: &str, key: &str| writer.as_array().unwrap().iter().any(|statement| {
         statement["Effect"] == "Allow" && statement["Action"] == serde_json::json!([action])
             && statement["Resource"].as_array().unwrap().iter().any(|resource| {

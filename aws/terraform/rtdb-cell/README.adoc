@@ -230,15 +230,16 @@ Head swaps use an explicit pool-to-storage-domain map:
 * Pool tasks join the node, worker or follower security group in their own VPC.
 * The edge uses the same wildcard name, `*.<hostname>`, in every client VPC.
 
-`rtdb-deploy` renders every statement that names a register, a key or the encryption context of a key, and Terraform attaches it.
+`rtdb-iam` renders the register, key-home and witness grants that Terraform attaches.
 Each module has a checked-in `registers-policy.generated.json.tftpl` and `key-home-policy.generated.json.tftpl`.
-The cell has a third template, `log-policy.generated.json.tftpl`: what a node and a follower may do with the log's registers and key home.
+The cell also renders `witness-policy.generated.json.tftpl` for the two witness tables and the roles on either side of a recovery partnership.
+The cell's `log-policy.generated.json.tftpl` grants a node and a follower access to the log's registers and key home.
 Logkeeper states those rights (`client_rights`), and `rtdb-iam` repeats none of them.
-After changing `rust/crates/iam/src/lib.rs`, a module below it or the Logkeeper revision, regenerate the five from the repository root:
+After changing `rust/crates/iam/src/lib.rs`, a module below it or the Logkeeper revision, regenerate all six templates from the repository root.
 
 [source,bash]
 ----
-for policy in registers key-home log; do
+for policy in registers key-home log witness; do
   rtdb iam-policy cell $policy > aws/terraform/rtdb-cell/$policy-policy.generated.json.tftpl
 done
 for policy in registers key-home; do

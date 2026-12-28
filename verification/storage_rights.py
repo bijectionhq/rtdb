@@ -421,7 +421,10 @@ def places(source, pool):
     home = lambda path: [(bucket, f"keys/main/{path}") for bucket in (keys, replica)]
     log_home = lambda path: [(bucket, f"keys/main/{path}") for bucket in (log_primary, log_replica)]
     lost = lambda path: [(replica, f"keys/main/{path}")]
-    exposure = source.module.local("witness_exposure_keys").replace("*", "op/db")
+    # Exercise actual witness addresses independently of the generated policy's key patterns.
+    encoded = source.contract["identity"]["cell"].encode().hex()
+    cell_key = f"cell/{encoded}"
+    exposure = f"exposure/{encoded}/{'a' * 32}/{'b' * 32}"
     return {
         "Data": [(data, "data/main/units/one")], "KeyBuckets": home("lineage/"), "LogKeyBuckets": log_home("log/one/seg/"),
         "LineageKeys": home("lineage/" + "a" * 32), "CustodyKeys": home("lineage/" + "a" * 32 + "/custody/one/two"),
@@ -432,11 +435,11 @@ def places(source, pool):
         "DomainKey": [(arn, "domain") for arn in domain_keys], "KeyHomeKey": [(arn, "scope") for arn in domain_keys],
         "LogKey": [(log_keys[0], "scope")], "LogKeyReplica": [(log_keys[1], "scope")],
         "History": [(history, "history/one")], "ServingRecovery": [(serving, "history/one")],
-        "Witness": [(table, key) for table in tables for key in (source.module.local("witness_cell_key"), exposure)],
+        "Witness": [(table, key) for table in tables for key in (cell_key, exposure)],
         "SourceKeyBucket": lost(""), "SourceLineageKeys": lost("lineage/" + "a" * 32),
         "SourceRecoveryKeys": lost("recovery/" + "c" * 64 + "/00000000000000000001"), "SourceDomainKey": [(domain_keys[1], "domain")],
         "SourceKeyHomeKey": [(domain_keys[1], "scope")],
-        "SourceHistory": [(history, "family/main/one")], "SourceWitnessCell": [(tables[1], source.module.local("witness_cell_key"))],
+        "SourceHistory": [(history, "family/main/one")], "SourceWitnessCell": [(tables[1], cell_key)],
         "SourceWitnessExposures": [(tables[1], exposure)],
         "KeeperHints": [(log_registers, f"hint/cell-a/{name}") for name in ("_admission", "_clocks/one", "_keepers/one", "zone/b/_members")],
     }

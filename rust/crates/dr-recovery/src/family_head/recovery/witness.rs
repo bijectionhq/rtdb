@@ -90,8 +90,12 @@ impl WitnessKey {
         &self.0
     }
 
-    fn cell(cell: &str) -> Self {
-        Self::new("cell", &[cell.as_bytes()])
+    /// Record kinds used to scope the partner grants to one cell.
+    pub const CELL: &'static str = "cell";
+    pub const EXPOSURE: &'static str = "exposure";
+
+    pub fn cell(cell: &str) -> Self {
+        Self::new(Self::CELL, &[cell.as_bytes()])
     }
 
     fn buckets(cell: &str, page: u8) -> Self {
@@ -135,8 +139,13 @@ impl WitnessKey {
         Self::new("tenure", &[domain.as_bytes(), database.as_bytes(), &epoch.get().to_be_bytes(), &through.to_be_bytes()])
     }
 
-    fn exposure(cell: &str, operation: Uuid, source: Uuid) -> Self {
-        Self::new("exposure", &[cell.as_bytes(), operation.as_bytes(), source.as_bytes()])
+    /// The complete first component and its separator, so a longer cell name cannot match.
+    pub fn exposure_prefix(cell: &str) -> String {
+        key::spell(Self::EXPOSURE, &[cell.as_bytes(), b""])
+    }
+
+    pub fn exposure(cell: &str, operation: Uuid, source: Uuid) -> Self {
+        Self::new(Self::EXPOSURE, &[cell.as_bytes(), operation.as_bytes(), source.as_bytes()])
     }
 }
 

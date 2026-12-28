@@ -38,85 +38,31 @@ locals {
     "eu-north-1", "eu-south-2", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-southeast-1",
   ])
   witness_table = "${var.name}-recovery-witness"
-  # A Cell record's partition key (rtdb-keys `WitnessKey::cell`): `cell/` and the Cell name's bytes in lower-case hex.
-  # Cell names are `[a-z0-9-]`, so this table encodes every one.
-  witness_name_hex = { "a" = "61", "b" = "62", "c" = "63", "d" = "64", "e" = "65", "f" = "66", "g" = "67", "h" = "68", "i" = "69", "j" = "6a", "k" = "6b", "l" = "6c", "m" = "6d", "n" = "6e", "o" = "6f", "p" = "70", "q" = "71", "r" = "72", "s" = "73", "t" = "74", "u" = "75", "v" = "76", "w" = "77", "x" = "78", "y" = "79", "z" = "7a", "0" = "30", "1" = "31", "2" = "32", "3" = "33", "4" = "34", "5" = "35", "6" = "36", "7" = "37", "8" = "38", "9" = "39", "-" = "2d" }
-  witness_cell_hex = join("", [for c in split("", var.cell) : local.witness_name_hex[c]])
-  witness_cell_key = "cell/${local.witness_cell_hex}"
-  # This Cell's restore exposures (rtdb-keys `WitnessKey::exposure`): `exposure/`, the Cell name's hex, then the loss
-  # operation and source database in hex. The trailing `/` keeps one Cell's prefix from matching a longer Cell name.
-  witness_exposure_keys = "exposure/${local.witness_cell_hex}/*"
   witness_tables = [
     aws_dynamodb_table.recovery_witness.arn,
     "arn:${local.partition}:dynamodb:${var.recovery_region}:${local.account}:table/${local.witness_table}",
   ]
-  witness_principals = compact([local.home_history_role, local.member_history_role])
-  # The witness's only data-plane operations: strongly consistent single-item reads and conditional single-item puts.
-  witness_access = {
-    Sid      = "RecoveryWitnessRegisters"
-    Effect   = "Allow"
-    Action   = ["dynamodb:GetItem", "dynamodb:PutItem"]
-    Resource = local.witness_tables
+  # rtdb iam-policy cell witness renders the grants and the witness key codec together.
+  witness_document = "${path.module}/witness-policy.generated.json.tftpl"
+  witness_facts = {
+    cell              = var.cell
+    serving           = local.witness_tables[0]
+    replica           = local.witness_tables[1]
+    home_role         = local.home_history_role
+    local_roles       = compact([local.home_history_role, local.member_history_role])
+    member_conditions = try(local.member_conditions.node, null)
+    partner_controls  = local.recovery_partner_controls
+    partner_nodes     = local.recovery_partner_designated_nodes
   }
-  # Recovery partners read only the replica in the recovery region, where they run; there their Controls alone also put
-  # this Cell's record and their designated nodes alone this Cell's restore exposures (recovery_partners.tf).
-  witness_readers = [local.witness_principals, concat(local.witness_principals, local.recovery_partner_controls, local.recovery_partner_designated_nodes)]
-  witness_writers = [local.witness_principals, concat(local.witness_principals, local.recovery_partner_controls, local.recovery_partner_designated_nodes)]
-  witness_policy = [for index, table in local.witness_tables : jsonencode({
+  witness_grants = jsondecode(templatefile(local.witness_document, local.witness_facts))
+  witness_access = one(local.witness_grants.node)
+  witness_policy = [for index, statements in [local.witness_grants.serving, local.witness_grants.replica] : jsonencode({
     Version = "2012-10-17"
-    Statement = concat([
-      {
-        Sid       = "WitnessRegistersForCellRoles"
-        Effect    = "Allow"
-        Principal = "*"
-        Action    = ["dynamodb:GetItem", "dynamodb:PutItem"]
-        Resource  = table
-        Condition = { ArnLike = { "aws:PrincipalArn" = [local.home_history_role] } }
-      },
-      ], [
-      # Member node roles must also meet the organization, OU, account and pool-tag predicates.
-      for conditions in [try(local.member_conditions.node, null)] : {
-        Sid       = "WitnessRegistersForMemberNodes"
-        Effect    = "Allow"
-        Principal = "*"
-        Action    = ["dynamodb:GetItem", "dynamodb:PutItem"]
-        Resource  = table
-        Condition = conditions
-      } if conditions != null
-      ],
-      [for statement in local.recovery_partner_witness_read : statement if index == 1],
-      [for statement in local.recovery_partner_fence_write : statement if index == 1],
-      [for statement in local.recovery_partner_exposure_write : statement if index == 1],
-      [
-      {
-        Sid       = "DenyWitnessWritesOutsideCellRoles"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = ["dynamodb:PutItem"]
-        Resource  = table
-        Condition = { ArnNotLike = { "aws:PrincipalArn" = local.witness_writers[index] } }
-      },
-      {
-        Sid       = "DenyWitnessReadsOutsideCellRolesAndPartners"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = ["dynamodb:GetItem"]
-        Resource  = table
-        Condition = { ArnNotLike = { "aws:PrincipalArn" = local.witness_readers[index] } }
-      },
-      {
-        Sid       = "DenyWitnessOtherDataOperations"
-        Effect    = "Deny"
-        Principal = "*"
-        Action = [
-          "dynamodb:BatchGetItem", "dynamodb:BatchWriteItem", "dynamodb:DeleteItem", "dynamodb:UpdateItem",
-          "dynamodb:Query", "dynamodb:Scan", "dynamodb:TransactGetItems", "dynamodb:TransactWriteItems",
-          "dynamodb:PartiQLDelete", "dynamodb:PartiQLInsert", "dynamodb:PartiQLSelect", "dynamodb:PartiQLUpdate",
-          "dynamodb:ImportTable", "dynamodb:RestoreTableToPointInTime", "dynamodb:UpdateTimeToLive",
-        ]
-        Resource = table
-      },
-    ])
+    Statement = concat(
+      statements,
+      [for member in [local.witness_grants.members[index]] : member if member.Condition != null],
+      [for statement in local.recovery_partner_witness : statement if index == 1],
+    )
   })]
 }
 
