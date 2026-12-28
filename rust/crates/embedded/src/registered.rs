@@ -79,7 +79,7 @@ fn uncertain(error: &io::Error) -> Option<Expectation> {
 }
 
 fn engine(id: Id, key: &Zeroizing<[u8; 32]>, effects: &Effects) -> io::Result<Engine> {
-    Engine::open(id, key.clone(), effects).map_err(io::Error::other)
+    Engine::open(id, key.clone(), effects, crate::local::DEFAULT_IMAGE_LIMIT).map_err(io::Error::other)
 }
 
 // Only the registered journal may serialize these keys. Keep zeroize's workspace-wide serde feature off.

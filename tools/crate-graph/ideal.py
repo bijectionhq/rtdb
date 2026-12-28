@@ -147,7 +147,7 @@ USES = {
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
     'adapter-server': 'grpc wire',
-    'adapter-services': 'plan query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-services': 'query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
@@ -194,6 +194,7 @@ FORBIDDEN = {
     ('rtdb-client-api', 'rtdb-plan'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-query-operators'): 'The database owns planning, execution and operator memory.',
     ('rtdb-client-api', 'rtdb-query'): 'The database owns planning, execution and operator memory.',
+    ('rtdb-plan', 'rtdb-submit'): 'The query planner owns relational plans, not write submissions.',
     ('rtdb-cell-custody', 'rtdb-cell'): 'Custody implements pool contracts without depending on the lifecycle executor.',
     ('rtdb-pool-feed', 'rtdb-cell'): 'A subscription follows keeper evidence without access to control or lifecycle state.',
     ('rtdb-flush-cut', 'rtdb-writer'): 'A frozen table cut writes files without reaching a live writer.',

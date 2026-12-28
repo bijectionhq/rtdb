@@ -97,6 +97,65 @@ pub async fn shown_ends(
 
 fn corrupt(message: &'static str) -> Anomaly { Anomaly::from_code(crate::errors::CORRUPT_PAGE, message) }
 
+/// The key and the end of each live row that a page of folded expiry keys names.
+pub fn named_rows(keys: &[(Vec<u8>, bool)]) -> Result<Vec<(Vec<u8>, i64)>> {
+    keys.iter().filter(|(_, live)| *live).map(|(key, _)| {
+        let (place, at_micros, id) = index::split_expires_key(key)
+            .ok_or_else(|| corrupt("Malformed folded automatic expiry key"))?;
+        Ok((rtdb_storage_encoding::row_key::row_key(&place, id), at_micros))
+    }).collect()
+}
+
+/// Merge one table's nominated expiry candidates into the earliest `page_size` deadlines across all tables.
+pub fn retain_earliest(
+    earliest: &mut BTreeSet<ExpiryDeadline>,
+    table: &TableRef,
+    entries: impl Iterator<Item = (Vec<u8>, i64)>,
+    page_size: usize,
+    in_window: impl Fn(&ExpiryDeadline) -> bool,
+) {
+    for (row_key, at) in entries {
+        let entry = ExpiryDeadline::row(RowAddress { table: table.clone(), row_key }, at);
+        if in_window(&entry) {
+            earliest.insert(entry);
+            if earliest.len() > page_size {
+                earliest.pop_last();
+            }
+        }
+    }
+}
+
+/// Collects the earliest `page_size` eligible expiry deadlines across all folded expiry tables at `cut`.
+#[allow(clippy::too_many_arguments)]
+pub async fn expiry_page_at(
+    head: &HeadState,
+    buffers: &Arc<BufferPool>,
+    memory: &Arc<MemoryBudget>,
+    cut: TimedCut,
+    page_size: usize,
+    next_from: impl Fn(Vec<u8>) -> Vec<u8>,
+    nominates: impl Fn(&[ShownEnd], i64) -> bool,
+    in_window: impl Fn(&ExpiryDeadline) -> bool,
+) -> Result<Vec<ExpiryDeadline>> {
+    let mut earliest = BTreeSet::new();
+    for (table, typed) in head.meta.tables(cut.basis).filter_map(|(table, _)| Some((table, index::expiry_table(table)?))) {
+        let rows = typed.table_ref();
+        let resident = head.make_resident(&[table.clone(), rows.clone()]).await?;
+        let mut from = Vec::new();
+        loop {
+            let keys = expiry_keys(&resident, buffers, memory, table, cut, &from, &[], page_size).await?;
+            let Some((last, _)) = keys.last() else { break };
+            from = next_from(last.clone());
+            let named = named_rows(&keys)?;
+            let nominated = named.iter().map(|(key, _)| key.clone()).collect();
+            let shown = shown_ends(&resident, buffers, memory, &rows, cut, nominated).await?;
+            let entries = named.into_iter().filter(|(key, at)| shown.get(key).is_some_and(|ends| nominates(ends, *at)));
+            retain_earliest(&mut earliest, &rows, entries, page_size, &in_window);
+        }
+    }
+    Ok(earliest.into_iter().collect())
+}
+
 /// The storage key of a typed row with a recorded expiry.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct RowAddress {
@@ -113,4 +172,25 @@ pub struct ExpiryDeadline {
 
 impl ExpiryDeadline {
     pub fn row(row: RowAddress, at_micros: i64) -> Self { Self { at_micros, row } }
+}
+
+#[cfg(test)]
+mod nomination_tests {
+    use super::*;
+
+    #[test]
+    fn retain_earliest_caps_at_page_size_and_applies_window() {
+        let table = TableRef { schema: "app".into(), table: "events".into() };
+        let deadline = |key, at| ExpiryDeadline::row(RowAddress { table: table.clone(), row_key: vec![key] }, at);
+        let mut earliest = BTreeSet::new();
+        let entries = [(vec![1], 10), (vec![2], 5), (vec![3], 7), (vec![4], 20)];
+        retain_earliest(&mut earliest, &table, entries.into_iter(), 2, |entry| entry.at_micros <= 10);
+        assert_eq!(earliest, BTreeSet::from([deadline(2, 5), deadline(3, 7)]));
+    }
+
+    #[test]
+    fn named_rows_skips_retired_keys_and_rejects_malformed_live_keys() {
+        assert_eq!(named_rows(&[(vec![1, 2, 3], false)]).unwrap(), Vec::<(Vec<u8>, i64)>::new());
+        assert_eq!(named_rows(&[(vec![1, 2, 3], true)]).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+    }
 }

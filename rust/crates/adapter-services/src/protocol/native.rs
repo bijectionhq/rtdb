@@ -11,7 +11,7 @@ use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError};
 use rtdb_adapter_api::typed::rows::SubmitBatch;
 use rtdb_auth::{Right, RightSet, WritePath, WriteUse};
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
-use rtdb_plan::write::WritePlan;
+use rtdb_submit::write::WritePlan;
 use rtdb_domain::retry_identity::RetryIdentity;
 use rtdb_storage_encoding::coord::{DatabaseId, SpeculativeGeneration};
 use rtdb_storage_encoding::reach::limit_of;

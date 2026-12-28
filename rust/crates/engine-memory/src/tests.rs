@@ -91,6 +91,8 @@ fn a_shutdown_before_the_birth_ends_the_driver() {
 fn a_budget_below_one_page_schema_for_the_sessions_is_refused() {
     let least = 2 * rtdb_format::batch::MAX_LAYOUT_BYTES;
     assert_eq!(execution_memory(least).unwrap().limit_bytes(), rtdb_format::batch::MAX_LAYOUT_BYTES);
+    assert_eq!(storage_memory(least), rtdb_format::batch::MAX_LAYOUT_BYTES);
+    assert_eq!(execution_memory(least + 1).unwrap().limit_bytes() + storage_memory(least + 1), least + 1);
     for bytes in [0, 1, least - 2] {
         assert_eq!(execution_memory(bytes).unwrap_err().code, rtdb_session::errors::INVALID_MEMORY_BUDGET, "{bytes}");
     }

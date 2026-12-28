@@ -56,6 +56,7 @@ pub(super) enum PageEnd {
 pub(super) enum Fault {
     Reserved,
     TooLarge,
+    Rejected,
     Refused,
     Unsettled,
 }
@@ -165,13 +166,15 @@ pub(super) fn page_end(cut_commit: Option<u64>, through: u64, after: u64) -> Pag
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Reserved <==> *error is Reserved,
     out is TooLarge <==> *error is TooLarge,
+    out is Rejected <==> *error is Rejected,
     out is Refused <==> *error is Refused,
     undecided(out) <==> crate::submission::undecided_attempt(*error),
 ))]
-pub(super) fn fault_of<R, C, L, T, E>(error: &SubmitError<R, C, L, T, E>) -> Fault {
+pub(super) fn fault_of<R, C, L, T, E, A>(error: &SubmitError<R, C, L, T, E, A>) -> Fault {
     match error {
         SubmitError::Reserved => Fault::Reserved,
         SubmitError::TooLarge => Fault::TooLarge,
+        SubmitError::Rejected(_) => Fault::Rejected,
         SubmitError::Refused(_) => Fault::Refused,
         SubmitError::Unknown(_) | SubmitError::DeclaredLoss(_) | SubmitError::Withheld { .. } | SubmitError::Storage(_) => Fault::Unsettled,
     }
@@ -182,6 +185,6 @@ pub(super) fn fault_of<R, C, L, T, E>(error: &SubmitError<R, C, L, T, E>) -> Fau
 pub(super) fn may_be_decided(fault: Fault) -> bool {
     match fault {
         Fault::Unsettled => true,
-        Fault::Reserved | Fault::TooLarge | Fault::Refused => false,
+        Fault::Reserved | Fault::TooLarge | Fault::Rejected | Fault::Refused => false,
     }
 }

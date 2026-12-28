@@ -53,12 +53,12 @@ pub(super) open spec fn replaces(failed: Failed, excluded: bool) -> bool {
     out is Settled <==> (*error is Withheld || *error is DeclaredLoss),
     out is Undecided <==> crate::submission::undecided_attempt(*error),
 ))]
-pub(super) fn failed<R, C, L, T, E>(error: &SubmitError<R, C, L, T, E>) -> Failed {
+pub(super) fn failed<R, C, L, T, E, A>(error: &SubmitError<R, C, L, T, E, A>) -> Failed {
     match error {
         SubmitError::Unknown(_) => Failed::Unknown,
         SubmitError::Storage(_) => Failed::Storage,
         SubmitError::Withheld { .. } | SubmitError::DeclaredLoss(_) => Failed::Settled,
-        SubmitError::Reserved | SubmitError::TooLarge | SubmitError::Refused(_) => Failed::Undecided,
+        SubmitError::Reserved | SubmitError::TooLarge | SubmitError::Rejected(_) | SubmitError::Refused(_) => Failed::Undecided,
     }
 }
 

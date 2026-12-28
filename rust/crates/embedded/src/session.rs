@@ -45,6 +45,7 @@ struct Shared {
     /// Before the database, so that the thread has let go of it when it closes.
     upkeep: Option<Upkeep>,
     id: DatabaseId,
+    image_limit: usize,
     core: Arc<Core>,
 }
 
@@ -85,6 +86,7 @@ impl EmbeddedDatabase {
 
     fn bind(database: Standalone, principal: Digest, scope: ScopeFilter) -> Result<Self, OpenError> {
         let id = database.cut()?.basis.database_id();
+        let image_limit = database.image_limit();
         let alone = database.keeps_itself_up();
         let core = Arc::new(Core { database: Mutex::new(database), turned: watch::Sender::new(()) });
         let upkeep = if alone {
@@ -96,7 +98,7 @@ impl EmbeddedDatabase {
         } else {
             None
         };
-        let shared = Shared { upkeep, id: DatabaseId(id), core };
+        let shared = Shared { upkeep, id: DatabaseId(id), image_limit, core };
         Ok(Self { shared: Arc::new(shared), principal, scope })
     }
 
@@ -207,7 +209,7 @@ impl EmbeddedDatabase {
         let request = ReadRequest {
             at: ReadAt::Exact(scan.at), asks: vec![scan.query(rows, after).into()], max_page_bytes: scan.max_page_bytes, ..Default::default()
         };
-        let read = match self.looked_up(&request, usize::MAX) {
+        let read = match self.looked_up(&request, self.shared.image_limit) {
             Ok((read, ..)) => read,
             Err(refused) => return Fetched::refused(refused),
         };
@@ -341,13 +343,16 @@ fn unsettled(error: io::Error) -> Anomaly { storage(error).with_prior_use_unknow
 
 pub(crate) fn undelivered(error: database::SubmitError) -> SubmitError {
     let fault = session_step::fault_of(&error);
-    let told = Anomaly::from_code(code_of(fault), error.to_string());
+    let told = match error {
+        database::SubmitError::Rejected(anomaly) => anomaly,
+        other => Anomaly::from_code(code_of(fault), other.to_string()),
+    };
     if session_step::may_be_decided(fault) { SubmitError::Unknown(told) } else { SubmitError::NotApplied(told) }
 }
 
 fn code_of(fault: Fault) -> rtdb_value::error::Code {
     match fault {
-        Fault::Reserved => Kind::Incorrect(IncorrectKind::Invalid).code(),
+        Fault::Reserved | Fault::Rejected => Kind::Incorrect(IncorrectKind::Invalid).code(),
         Fault::TooLarge => Kind::Busy(BusyKind::ResourceExhausted).code(),
         Fault::Refused => public::LOG_UNAVAILABLE.code(),
         Fault::Unsettled => public::OUTCOME_UNKNOWN.code(),
@@ -360,7 +365,7 @@ impl Database for EmbeddedDatabase {
 
     async fn submit(&self, request: &Submit) -> Result<Decision, SubmitError> { self.decide(request) }
 
-    async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> { self.read_bounded(request, usize::MAX) }
+    async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> { self.read_bounded(request, self.shared.image_limit) }
 
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {

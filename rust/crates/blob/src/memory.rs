@@ -48,6 +48,7 @@ struct State {
     forks: BTreeMap<Uuid, ForkUploadToken>,
     sequence: u64,
     now: i64,
+    retained_bytes: usize,
 }
 
 impl State {
@@ -72,32 +73,57 @@ pub struct MemoryBlobStore {
     namespace: NamespaceId,
     state: Mutex<State>,
     tags: Tags,
+    capacity_bytes: Option<usize>,
 }
 
 impl MemoryBlobStore {
-    fn mount(namespace: impl Into<String>, tags: Tags) -> Arc<Self> {
-        Arc::new(Self { namespace: NamespaceId::from_probe(namespace), state: Mutex::default(), tags })
+    fn mount(namespace: impl Into<String>, tags: Tags, capacity_bytes: Option<usize>) -> Arc<Self> {
+        Arc::new(Self { namespace: NamespaceId::from_probe(namespace), state: Mutex::default(), tags, capacity_bytes })
     }
 
-    pub fn new(namespace: impl Into<String>) -> Arc<Self> { Self::mount(namespace, Tags::Generation) }
-    pub fn without_native_sha256(namespace: impl Into<String>) -> Arc<Self> { Self::mount(namespace, Tags::ReadBack) }
-    pub fn content_tagged(namespace: impl Into<String>) -> Arc<Self> { Self::mount(namespace, Tags::Content) }
+    pub fn new(namespace: impl Into<String>) -> Arc<Self> { Self::mount(namespace, Tags::Generation, None) }
+    pub fn with_capacity(namespace: impl Into<String>, capacity_bytes: usize) -> Arc<Self> {
+        Self::mount(namespace, Tags::Generation, Some(capacity_bytes))
+    }
+    pub fn without_native_sha256(namespace: impl Into<String>) -> Arc<Self> { Self::mount(namespace, Tags::ReadBack, None) }
+    pub fn content_tagged(namespace: impl Into<String>) -> Arc<Self> { Self::mount(namespace, Tags::Content, None) }
+
+    pub fn retained_bytes(&self) -> usize { self.state.lock().retained_bytes }
 
     pub fn fork_snapshot(&self) -> Arc<Self> {
-        Arc::new(Self { namespace: self.namespace.clone(), state: Mutex::new(self.state.lock().clone()), tags: self.tags })
+        Arc::new(Self {
+            namespace: self.namespace.clone(),
+            state: Mutex::new(self.state.lock().clone()),
+            tags: self.tags,
+            capacity_bytes: self.capacity_bytes,
+        })
     }
 
     #[cfg(test)]
     pub fn set_clock_micros(&self, now: i64) { self.state.lock().now = now; }
 
+    fn admit_bytes(&self, state: &State, incoming: usize, released: usize) -> Result<()> {
+        if let Some(limit) = self.capacity_bytes {
+            let projected = state.retained_bytes.saturating_sub(released).checked_add(incoming);
+            if projected.is_none_or(|total| total > limit) {
+                return Err(Error::MemoryLimit { requested: incoming, limit, retained: state.retained_bytes });
+            }
+        }
+        Ok(())
+    }
+
     fn write(
         &self, state: &mut State, key: &ObjectKey, bytes: Bytes, condition: Condition, creator: Option<Creator>,
+        already_charged: usize,
     ) -> Result<Tag> {
         if !condition.holds(state.versions.get(key).map(|version| &version.meta.tag)) {
             return Err(Error::RegisterChanged { key: key.to_string() });
         }
+        let previous = state.versions.get(key).map_or(0, |version| version.bytes.len());
+        let incoming = bytes.len();
+        self.admit_bytes(state, incoming, previous.saturating_add(already_charged))?;
         let revision = state.next()?;
-        let size = bytes.len() as u64;
+        let size = incoming as u64;
         let digest = sha256(&bytes);
         let tag = match self.tags {
             Tags::Generation | Tags::ReadBack => Tag(format!("etag-{revision}")),
@@ -110,11 +136,14 @@ impl MemoryBlobStore {
         let meta = BlobMeta { key: key.clone(), size, tag: tag.clone(), version: Some(version),
             sha256: (!matches!(self.tags, Tags::ReadBack)).then_some(digest) };
         state.versions.insert(key.clone(), Version { bytes, meta, hold: None, creator });
+        state.retained_bytes = state.retained_bytes.saturating_sub(previous).saturating_add(incoming);
         Ok(tag)
     }
 
-    fn create_as(&self, state: &mut State, key: &ObjectKey, bytes: Bytes, creator: Option<Creator>) -> Result<CreateOutcome> {
-        match self.write(state, key, bytes, Condition::Absent, creator) {
+    fn create_as(
+        &self, state: &mut State, key: &ObjectKey, bytes: Bytes, creator: Option<Creator>, already_charged: usize,
+    ) -> Result<CreateOutcome> {
+        match self.write(state, key, bytes, Condition::Absent, creator, already_charged) {
             Ok(tag) => Ok(CreateOutcome::Created(tag)),
             Err(Error::RegisterChanged { .. }) => Ok(CreateOutcome::Occupied),
             Err(error) => Err(error),
@@ -185,11 +214,11 @@ impl BlobStore for MemoryBlobStore {
     fn certifies_tagged_absence(&self) -> bool { true }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        self.create_as(&mut self.state.lock(), key, bytes, None)
+        self.create_as(&mut self.state.lock(), key, bytes, None, 0)
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        match self.write(&mut self.state.lock(), key, bytes, Condition::Matches(tag.clone()), None) {
+        match self.write(&mut self.state.lock(), key, bytes, Condition::Matches(tag.clone()), None, 0) {
             Ok(tag) => Ok(ReplaceOutcome::Replaced(tag)),
             Err(Error::RegisterChanged { .. }) => Ok(ReplaceOutcome::Conflict),
             Err(error) => Err(error),
@@ -200,7 +229,9 @@ impl BlobStore for MemoryBlobStore {
         let mut state = self.state.lock();
         let Some(version) = state.versions.get(key) else { return Ok(DeleteOutcome::Missing) };
         if version.meta.tag != *tag { return Ok(DeleteOutcome::Conflict); }
-        state.versions.remove(key);
+        if let Some(removed) = state.versions.remove(key) {
+            state.retained_bytes = state.retained_bytes.saturating_sub(removed.bytes.len());
+        }
         Ok(DeleteOutcome::Deleted)
     }
 
@@ -237,9 +268,12 @@ impl BlobStore for MemoryBlobStore {
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
         let bytes = payload.0;
+        let incoming = bytes.len();
         let mut state = self.state.lock();
+        self.admit_bytes(&state, incoming, 0)?;
         let id = Uuid::from_u128(u128::from(state.next()?));
         state.stages.insert(id, (key.clone(), Stage::Ready(bytes)));
+        state.retained_bytes = state.retained_bytes.saturating_add(incoming);
         Ok(UploadToken::mint(self.namespace.clone(), key.clone(), STAGED_UPLOAD, id.as_bytes()))
     }
 
@@ -255,8 +289,12 @@ impl BlobStore for MemoryBlobStore {
                 .ok_or_else(|| Error::Closed("Completed upload no longer owns its key".into())),
             Completion::Inactive => return Err(Error::Closed("Inactive upload".into())),
         };
-        let outcome = self.create_as(&mut state, key, bytes, Some(creator))?;
-        if matches!(outcome, CreateOutcome::Created(_)) { state.stages.insert(id, (key.clone(), Stage::Published)); }
+        let staged_len = bytes.len();
+        let outcome = self.create_as(&mut state, key, bytes, Some(creator), staged_len)?;
+        if matches!(outcome, CreateOutcome::Created(_)) {
+            state.stages.insert(id, (key.clone(), Stage::Published));
+            state.retained_bytes = state.retained_bytes.saturating_sub(staged_len);
+        }
         Ok(outcome)
     }
 
@@ -265,7 +303,9 @@ impl BlobStore for MemoryBlobStore {
         let mut state = self.state.lock();
         let (key, stage) = state.stages.get_mut(&id).ok_or_else(|| Error::MissingObject(token.key().to_string()))?;
         if key != token.key() { return Err(Error::InvalidKey(token.key().to_string())); }
+        let staged_len = match stage { Stage::Ready(bytes) => bytes.len(), _ => 0 };
         if memory_step::revoke(stage) {
+            state.retained_bytes = state.retained_bytes.saturating_sub(staged_len);
             return Ok(AbortOutcome::Revoked);
         }
         Ok(AbortOutcome::AlreadyEnded { completed: state.owned(token.key(), Creator::Staged(id)) })
@@ -293,7 +333,7 @@ impl BlobStore for MemoryBlobStore {
             return Err(Error::Closed("Inactive fork upload".into()));
         }
         state.forks.remove(&id);
-        let answer = self.create_as(&mut state, token.key(), bytes, Some(Creator::Fork(token.clone())))?;
+        let answer = self.create_as(&mut state, token.key(), bytes, Some(Creator::Fork(token.clone())), 0)?;
         Ok(token.reply(expected, answer))
     }
 
@@ -330,7 +370,9 @@ impl BlobRetirement for MemoryBlobStore {
             if let Some(until) = memory_step::active_hold(version.hold.map(|t| t.0), state.now) {
                 return Ok(EraseOutcome::Held { until: Timestamp(until) });
             }
-            state.versions.remove(key);
+            if let Some(removed) = state.versions.remove(key) {
+                state.retained_bytes = state.retained_bytes.saturating_sub(removed.bytes.len());
+            }
         }
         Ok(EraseOutcome::Settled)
     }
@@ -479,5 +521,46 @@ mod tests {
         assert_eq!(second.child_prefixes, ["b"]);
         assert_eq!(second.keys, [ObjectKey::new("parent/c").unwrap()]);
         assert!(matches!(second.tail, ChildTail::End));
+    }
+
+    #[tokio::test]
+    async fn capacity_limit_enforces_stored_and_staged_bytes_and_reclaims_on_removal() {
+        let store = MemoryBlobStore::with_capacity("capped", 10);
+        let a = ObjectKey::new("a").unwrap();
+        let b = ObjectKey::new("b").unwrap();
+        let CreateOutcome::Created(tag_a) = store.create(&a, Bytes::from(vec![1; 6])).await.unwrap() else { panic!() };
+        assert_eq!(store.retained_bytes(), 6);
+
+        let err = store.create(&b, Bytes::from(vec![2; 5])).await.unwrap_err();
+        assert!(matches!(err, Error::MemoryLimit { requested: 5, limit: 10, retained: 6 }));
+        assert_eq!(rtdb_value::error::Anomaly::from(err).code, crate::error::MEMORY_LIMIT);
+        assert_eq!(store.retained_bytes(), 6);
+
+        let token = store.stage(&b, StagePayload(Bytes::from(vec![2; 4]))).await.unwrap();
+        assert_eq!(store.retained_bytes(), 10);
+        assert!(matches!(
+            store.stage(&ObjectKey::new("c").unwrap(), StagePayload(Bytes::from(vec![3; 1]))).await,
+            Err(Error::MemoryLimit { requested: 1, limit: 10, retained: 10 })
+        ));
+        assert!(matches!(store.complete(&token).await.unwrap(), CreateOutcome::Created(_)));
+        assert_eq!(store.retained_bytes(), 10);
+
+        let err = store.replace(&a, &tag_a, Bytes::from(vec![9; 7])).await.unwrap_err();
+        assert!(matches!(err, Error::MemoryLimit { requested: 7, limit: 10, retained: 10 }));
+        assert!(matches!(store.replace(&a, &tag_a, Bytes::from(vec![9; 5])).await.unwrap(), ReplaceOutcome::Replaced(tag_a2) if {
+            let _ = tag_a2;
+            true
+        }));
+        assert_eq!(store.retained_bytes(), 9);
+
+        let token_c = store.stage(&ObjectKey::new("c").unwrap(), StagePayload(Bytes::from(vec![3; 1]))).await.unwrap();
+        assert_eq!(store.retained_bytes(), 10);
+        assert_eq!(store.abort(&token_c).await.unwrap(), AbortOutcome::Revoked);
+        assert_eq!(store.retained_bytes(), 9);
+
+        assert_eq!(store.erase(&b).await.unwrap(), EraseOutcome::Settled);
+        assert_eq!(store.retained_bytes(), 5);
+        assert!(matches!(store.create(&b, Bytes::from(vec![2; 5])).await.unwrap(), CreateOutcome::Created(_)));
+        assert_eq!(store.retained_bytes(), 10);
     }
 }

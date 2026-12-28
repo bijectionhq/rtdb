@@ -197,7 +197,10 @@ impl JobWorkers for NoWorkers {
 }
 
 impl Storage {
-    pub(super) async fn open(effects: &Effects, memory: &Arc<MemoryBudget>, media: Keepers, dues: &Arc<Dues>, scratch: &std::path::Path) -> Result<Self> {
+    pub(super) async fn open(
+        effects: &Effects, memory: &Arc<MemoryBudget>, storage_bytes: usize, media: Keepers, dues: &Arc<Dues>,
+        scratch: &std::path::Path,
+    ) -> Result<Self> {
         let cell = CellName::try_from(CELL.to_owned()).map_err(|_| unfit("the cell has no valid name"))?;
         let keys = Keys::open(effects).await?;
         let (set, ports) = keepers(cell.clone(), media, effects, scratch)?;
@@ -206,7 +209,8 @@ impl Storage {
 
         let domain = StorageDomain::new(DOMAIN)?;
         let incidents: Arc<dyn IncidentSink> = Arc::new(LoggedIncidents);
-        let (opened, objects) = MemoryBlobStore::new(DOMAIN).open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::parse("data/memory")?)?;
+        let (opened, objects) = MemoryBlobStore::with_capacity(DOMAIN, storage_bytes)
+            .open_with_retirement(Arc::clone(effects.monotonic()), Arc::clone(effects.entropy()), &StorageRoot::parse("data/memory")?)?;
         let keyrings = keys.units(effects);
         let (units, spaces) = UnitStore::open_provider(scratch, opened, Arc::clone(&keyrings), PlaintextTier::Off)?;
         let units = units.with_damage_told_to(Arc::clone(&incidents));

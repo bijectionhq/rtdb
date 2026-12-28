@@ -36,7 +36,6 @@ verus = [
     "rtdb-log/verus",
     "rtdb-net/verus",
     "rtdb-observe/verus",
-    "rtdb-plan/verus",
     "rtdb-pool-feed/verus",
     "rtdb-query/verus",
     "rtdb-scalar/verus",
@@ -92,7 +91,6 @@ rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-observe.workspace = true
 rtdb-trust = { workspace = true, features = ["relay"] }
 rtdb-tx-contract.workspace = true
-rtdb-plan.workspace = true
 rtdb-query = { workspace = true, features = ["persisted"] }
 rtdb-typed-model.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }

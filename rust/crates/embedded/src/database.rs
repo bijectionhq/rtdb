@@ -110,13 +110,14 @@ impl fmt::Display for OpenError {
 
 impl std::error::Error for OpenError {}
 
-pub(crate) type SubmitError = crate::submission::SubmitError<LogRefusal, Box<Claim>, DeclaredLoss, Tip, io::Error>;
+pub(crate) type SubmitError = crate::submission::SubmitError<LogRefusal, Box<Claim>, DeclaredLoss, Tip, io::Error, Anomaly>;
 
 impl fmt::Display for SubmitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Reserved => formatter.write_str("the submission names a reserved table"),
             Self::TooLarge => formatter.write_str("the database has no room for the submission"),
+            Self::Rejected(error) => fmt::Display::fmt(error, formatter),
             Self::Refused(reason) => fmt::Display::fmt(reason, formatter),
             Self::Unknown(_) => formatter.write_str("the outcome of the submission is unknown"),
             Self::DeclaredLoss(loss) => fmt::Display::fmt(loss, formatter),
@@ -131,6 +132,7 @@ impl std::error::Error for SubmitError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Storage(error) | Self::Withheld { delivery: error, .. } => Some(error),
+            Self::Rejected(error) => Some(error),
             Self::Refused(reason) => Some(reason),
             Self::DeclaredLoss(loss) => Some(loss),
             Self::Reserved | Self::TooLarge | Self::Unknown(_) => None,
@@ -243,8 +245,8 @@ impl Recipe {
     fn open(&self) -> io::Result<Running> {
         let log = log::open(self.place.open()?, self.id, &self.key, self.installation.clone(), self.effects.clone())?;
         let client = log.client().clone();
-        let local = Local::from_log(log, self.id, *self.key, &self.effects)?;
-        self.limited(local, client)
+        let local = Local::from_log(log, self.id, *self.key, self.image_limit, &self.effects)?;
+        Ok(Running { local, client })
     }
 
     fn create(&self) -> io::Result<Running> {
@@ -252,13 +254,8 @@ impl Recipe {
         let creating = Creating {
             site: self.place.create()?, installation: self.installation.clone(), effects: self.effects.clone(), client: &mut client,
         };
-        let local = Local::create(creating, self.id, *self.key, &self.effects)?;
-        self.limited(local, client.ok_or_else(|| io::Error::other("the new log has no client"))?)
-    }
-
-    fn limited(&self, mut local: Local, client: Client) -> io::Result<Running> {
-        local.limit_image(self.image_limit);
-        Ok(Running { local, client })
+        let local = Local::create(creating, self.id, *self.key, self.image_limit, &self.effects)?;
+        Ok(Running { local, client: client.ok_or_else(|| io::Error::other("the new log has no client"))? })
     }
 }
 
@@ -323,6 +320,8 @@ impl Standalone {
             Place::Simulated(_) => false,
         }
     }
+
+    pub(crate) fn image_limit(&self) -> usize { self.recipe.image_limit }
 
     /// Opens the database again in place if it stopped, and runs a checkpoint that is due.
     pub(crate) fn keep_up(&mut self) -> io::Result<()> {

@@ -10,13 +10,16 @@ use vstd::prelude::*;
 /// Why a submission could not deliver a live reply.
 /// Keep the retry identity even when this particular attempt did not publish anything.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-pub(crate) enum SubmitError<R, C, L, T, E> {
+pub(crate) enum SubmitError<R, C, L, T, E, A> {
     /// The submission names the table that only [`crate::Standalone::install_page`] writes.
     Reserved,
     /// The checkpoint image would grow above its limit, or the decision is larger than one append.
     /// Nothing was decided, and the database goes on.
     /// A submission that only removes is still admitted.
     TooLarge,
+    /// Rejected during pre-append preparation before touching the decision log.
+    /// Nothing was appended or decided; the original structured anomaly is preserved.
+    Rejected(A),
     /// The decision log definitively refused the append.
     Refused(R),
     /// Nobody knows whether the decision is durable.
@@ -44,8 +47,8 @@ pub(crate) enum SubmitError<R, C, L, T, E> {
 verus! {
 
 /// Only these failures establish that the attempt decided nothing.
-pub(crate) open spec fn undecided_attempt<R, C, L, T, E>(error: SubmitError<R, C, L, T, E>) -> bool {
-    error is Reserved || error is TooLarge || error is Refused
+pub(crate) open spec fn undecided_attempt<R, C, L, T, E, A>(error: SubmitError<R, C, L, T, E, A>) -> bool {
+    error is Reserved || error is TooLarge || error is Rejected || error is Refused
 }
 
 }

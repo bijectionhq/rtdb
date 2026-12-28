@@ -73,6 +73,15 @@ fn a_withheld_reply_ends_retries_but_cannot_be_reported_as_not_applied() {
     assert!(!replaces_first(failed(&storage), false));
     assert!(matches!(undelivered(storage), ClientError::Unknown(_)));
     assert!(matches!(undelivered(SubmitError::TooLarge), ClientError::NotApplied(_)));
+
+    let rejected = SubmitError::Rejected(rtdb_value::error::Anomaly::from_code(
+        rtdb_budget::errors::READ_OVER_MEMORY, "read exceeded memory budget",
+    ));
+    assert!(!asks_again(failed(&rejected), true));
+    assert!(!replaces_first(failed(&rejected), false));
+    assert!(replaces_first(failed(&rejected), true));
+    let ClientError::NotApplied(anomaly) = undelivered(rejected) else { panic!("expected NotApplied") };
+    assert_eq!(anomaly.code, rtdb_budget::errors::READ_OVER_MEMORY);
 }
 
 #[test]
@@ -444,4 +453,70 @@ fn keeper_work_outlives_the_runtime_that_created_the_config() {
     drop(database);
     let reopened = Standalone::open_local(&path, config).unwrap();
     assert_eq!(reopened.cut().unwrap(), cut);
+}
+
+#[test]
+fn with_budget_binds_engine_memory_buffer_pool_and_checkpoint() {
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let configured = 128 << 20;
+    let mut database = Standalone::open_local(&path, config().with_budget(configured)).unwrap();
+    let snap = database.snapshot().unwrap();
+    assert_eq!(snap.memory_limit(), configured);
+    assert_eq!(snap.buffers().scan_byte_limit(), configured);
+    assert_eq!(snap.read_files_limit(configured), configured);
+    database.checkpoint().unwrap();
+    let after = database.snapshot().unwrap();
+    assert_eq!(after.memory_limit(), configured);
+    assert_eq!(after.buffers().scan_byte_limit(), configured);
+    drop(database);
+
+    let tight = 8 << 20;
+    let database = Standalone::open_local(&path, existing(config().with_budget(tight))).unwrap();
+    let snap = database.snapshot().unwrap();
+    assert_eq!(snap.memory_limit(), rtdb_format::batch::MAX_LAYOUT_BYTES);
+    assert_eq!(snap.buffers().scan_byte_limit(), rtdb_format::batch::MAX_LAYOUT_BYTES);
+    assert_eq!(snap.read_files_limit(tight), tight);
+}
+
+#[test]
+fn pre_append_prepare_anomaly_is_reported_as_not_applied_with_original_code() {
+    use crate::session::undelivered;
+    use rtdb_client_api::SubmitError as ClientError;
+    use rtdb_storage_encoding::coord::{DatabaseId, LogId};
+
+    let parent = tempfile::tempdir().unwrap();
+    let mut database = Standalone::open_local(parent.path().join("db"), config()).unwrap();
+    let mut foreign = request(1, vec![define()]);
+    foreign.database_id = LogId::of(DatabaseId([99; 16])).bytes();
+    let error = database.submit(&foreign, PRINCIPAL, &DecisionScope::unrestricted()).unwrap_err();
+    assert!(matches!(error, SubmitError::Rejected(_)), "{error:?}");
+    let ClientError::NotApplied(anomaly) = undelivered(error) else { panic!("expected NotApplied") };
+    assert_eq!(
+        anomaly.code,
+        rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+    );
+}
+
+#[test]
+fn sweep_expired_recomputes_next_expiry_past_full_page() {
+    let parent = tempfile::tempdir().unwrap();
+    let dial = Dial::at(START);
+    let mut database = Standalone::open_local(parent.path().join("db"), at(&dial)).unwrap();
+    let mut ops = vec![define()];
+    let total = rtdb_submit::submit::SWEEP_PAGE_SIZE + 6;
+    for i in 0..total {
+        ops.push(put_until(i as u8, "row", START + MINUTE + i as i64));
+    }
+    decide(&mut database, &request(1, ops));
+    dial.set(START + 2 * MINUTE);
+
+    let Lifetime::Done(Ok(first)) = database.sweep().unwrap() else { panic!("first sweep") };
+    assert!(first.cut.is_some());
+    assert_eq!(first.next, Some(Timestamp(START + MINUTE + rtdb_submit::submit::SWEEP_PAGE_SIZE as i64)));
+
+    let Lifetime::Done(Ok(second)) = database.sweep().unwrap() else { panic!("second sweep") };
+    assert!(second.cut.is_some());
+    assert_eq!(second.next, None);
+    assert_eq!(texts(&database), Vec::<String>::new());
 }

@@ -43,7 +43,7 @@ impl Page {
 impl Model {
     #[allow(clippy::expect_used)]
     pub fn create(id: [u8; 16], key: Digest) -> Self {
-        let db = Engine::open(id, key.into(), &rtdb_effects::system::effects()).expect("open test database");
+        let db = Engine::open(id, key.into(), &rtdb_effects::system::effects(), crate::local::DEFAULT_IMAGE_LIMIT).expect("open test database");
         let mut model = Self(db, Default::default());
         model.remember();
         model
@@ -192,7 +192,7 @@ pub struct PinTrace {
 impl PinTrace {
     pub fn create(path: PathBuf, id: [u8; 16], key: Digest) -> io::Result<Self> {
         let effects = rtdb_effects::system::effects();
-        let writer = Local::create(Directory::new(&path, effects.clone()), id, key, &effects)?;
+        let writer = Local::create(Directory::new(&path, effects.clone()), id, key, crate::local::DEFAULT_IMAGE_LIMIT, &effects)?;
         Ok(Self { writer, path, id, key })
     }
 
@@ -201,7 +201,7 @@ impl PinTrace {
         drop(writer);
         let effects = rtdb_effects::system::effects();
         let log = Directory::new(&path, effects.clone()).open(id, key)?;
-        let writer = Local::from_log(log, id, key, &effects)?;
+        let writer = Local::from_log(log, id, key, crate::local::DEFAULT_IMAGE_LIMIT, &effects)?;
         Ok(Self { writer, path, id, key })
     }
 

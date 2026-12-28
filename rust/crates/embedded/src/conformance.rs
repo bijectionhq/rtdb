@@ -45,7 +45,7 @@ impl Directory {
     fn open(&self) -> Result<Local> {
         let effects = rtdb_effects::system::effects();
         let log = EmbeddedDirectory::new(self.path.path().join("db"), effects.clone()).open([1; 16], [7; 32])?;
-        Ok(Local::from_log(log, [1; 16], [7; 32], &effects)?)
+        Ok(Local::from_log(log, [1; 16], [7; 32], crate::local::DEFAULT_IMAGE_LIMIT, &effects)?)
     }
 
     /// The detached parent is used only for observations. Replace it with
@@ -94,7 +94,7 @@ impl CoreRunner {
     pub fn reopening(schedule: Reopen) -> Result<Self> {
         let path = tempfile::tempdir()?;
         let effects = rtdb_effects::system::effects();
-        let writer = Local::create(EmbeddedDirectory::new(path.path().join("db"), effects.clone()), [1; 16], [7; 32], &effects)?;
+        let writer = Local::create(EmbeddedDirectory::new(path.path().join("db"), effects.clone()), [1; 16], [7; 32], crate::local::DEFAULT_IMAGE_LIMIT, &effects)?;
         let directory = Directory { path, schedule };
         let mut runner = Self::new(writer.snapshot()?);
         runner.directory = Some(directory);
@@ -152,7 +152,7 @@ impl CoreRunner {
     }
 
     pub fn isolated() -> Self {
-        Self::new(Engine::open([1; 16], [7; 32].into(), &rtdb_effects::system::effects()).unwrap())
+        Self::new(Engine::open([1; 16], [7; 32].into(), &rtdb_effects::system::effects(), crate::local::DEFAULT_IMAGE_LIMIT).unwrap())
     }
 }
 
@@ -395,7 +395,7 @@ impl Runner for CoreRunner {
         let parent = &self.parent;
         parent.stamp(Version(at)).await?;
         let source = self.heads.get(&at).ok_or("fork needs the retained parent head")?;
-        let child = Engine::open([2; 16], [8; 32].into(), &rtdb_effects::system::effects())?;
+        let child = Engine::open([2; 16], [8; 32].into(), &rtdb_effects::system::effects(), crate::local::DEFAULT_IMAGE_LIMIT)?;
         self.fork = Some(parent.fork_at(source, child, at)?);
         Ok(())
     }

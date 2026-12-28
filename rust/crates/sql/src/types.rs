@@ -133,7 +133,8 @@ fn builtin_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
         D::SmallInt => ScalarType::I16,
         D::Int => ScalarType::I32,
         D::BigInt => ScalarType::I64,
-        D::Real | D::Float(_) => ScalarType::F32,
+        D::Real => ScalarType::F32,
+        D::Float(precision) => float_type(*precision)?,
         D::Double => ScalarType::F64,
         D::Decimal { precision, scale } => decimal_type(*precision, *scale)?,
         other => return non_numeric_scalar(other),
@@ -163,6 +164,18 @@ fn temporal_scalar(data_type: &ast::DataType) -> Result<ScalarType> {
         D::Duration(precision) => temporal_type(TemporalSyntax::Duration, *precision)?,
         other => return Err(unsupported(format!("Cast type: {other:?}"))),
     })
+}
+
+fn float_type(precision: Option<u64>) -> Result<ScalarType> {
+    match precision {
+        None => Ok(ScalarType::F64),
+        Some(1..=24) => Ok(ScalarType::F32),
+        Some(25..=53) => Ok(ScalarType::F64),
+        Some(p) => Err(rtdb_value::error::Anomaly::from_code(
+            rtdb_lang::errors::UNSUPPORTED_PRECISION,
+            format!("Unsupported precision: {p}"),
+        )),
+    }
 }
 
 fn decimal_type(precision: Option<u64>, scale: Option<i64>) -> Result<ScalarType> {
@@ -215,13 +228,35 @@ pub(crate) fn numeric_shape(value: &str) -> NumericShape {
 }
 
 #[cfg(test)]
-#[test]
-fn numeric_markers_and_missing_digits_are_never_ordinals() {
-    for number in [".5", "1.", "1.e2", "1.E2"] {
-        assert_eq!(numeric_shape(number), NumericShape::MissingDigits);
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeric_markers_and_missing_digits_are_never_ordinals() {
+        for number in [".5", "1.", "1.e2", "1.E2"] {
+            assert_eq!(numeric_shape(number), NumericShape::MissingDigits);
+        }
+        for number in ["0.5", "1e2", "1E-2"] {
+            assert_eq!(numeric_shape(number), NumericShape::Float);
+        }
+        assert_eq!(numeric_shape("17"), NumericShape::Integer);
     }
-    for number in ["0.5", "1e2", "1E-2"] {
-        assert_eq!(numeric_shape(number), NumericShape::Float);
+
+    #[test]
+    fn float_precision_selects_ieee_width_and_rejects_out_of_range() {
+        assert_eq!(data_type(&ast::DataType::Float(None)).unwrap(), LogicalType::Scalar(ScalarType::F64));
+        for p in [1, 24] {
+            assert_eq!(data_type(&ast::DataType::Float(Some(p))).unwrap(), LogicalType::Scalar(ScalarType::F32), "FLOAT({p})");
+        }
+        for p in [25, 53] {
+            assert_eq!(data_type(&ast::DataType::Float(Some(p))).unwrap(), LogicalType::Scalar(ScalarType::F64), "FLOAT({p})");
+        }
+        for p in [0, 54, 999] {
+            assert_eq!(
+                data_type(&ast::DataType::Float(Some(p))).unwrap_err().code,
+                rtdb_lang::errors::UNSUPPORTED_PRECISION,
+                "FLOAT({p})",
+            );
+        }
     }
-    assert_eq!(numeric_shape("17"), NumericShape::Integer);
 }

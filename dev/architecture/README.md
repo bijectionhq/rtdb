@@ -823,6 +823,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-client-api` | `rtdb-plan` | The database owns planning, execution and operator memory. |
 | `rtdb-client-api` | `rtdb-query-operators` | The database owns planning, execution and operator memory. |
 | `rtdb-client-api` | `rtdb-query` | The database owns planning, execution and operator memory. |
+| `rtdb-plan` | `rtdb-submit` | The query planner owns relational plans, not write submissions. |
 | `rtdb-cell-ingress` | `rtdb-cell` | The ingress takes routed members and authenticated channels without control authority. |
 | `rtdb-cell-custody` | `rtdb-cell` | Custody implements pool contracts without depending on the lifecycle executor. |
 | `rtdb-cell-custody` | `rtdb-cell-ingress` | Custody implements pool ports and has no client listener. |

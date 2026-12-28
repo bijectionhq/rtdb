@@ -272,3 +272,14 @@ async fn the_least_and_the_greatest_judge_only_the_integer_that_they_return() {
     assert_eq!(first(&of("MIN"), vec![]).await.unwrap(), Value::I32(2));
     assert_eq!(first(&of("MAX"), vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR);
 }
+
+#[tokio::test]
+async fn float_precision_casts_select_f32_or_f64_and_refuse_invalid_precision() {
+    assert_eq!(answer("CAST('1.000000000000001' AS FLOAT(24))", vec![]).await.unwrap(), Value::F32(1.0));
+    assert_eq!(answer("CAST('1.000000000000001' AS FLOAT(25))", vec![]).await.unwrap(), Value::F64(1.000000000000001));
+    assert_eq!(answer("CAST('1.000000000000001' AS FLOAT(53))", vec![]).await.unwrap(), Value::F64(1.000000000000001));
+    assert_eq!(answer("CAST('1.000000000000001' AS FLOAT)", vec![]).await.unwrap(), Value::F64(1.000000000000001));
+    for invalid in ["CAST(1 AS FLOAT(0))", "CAST(1 AS FLOAT(54))", "CAST(1 AS FLOAT(999))"] {
+        assert_eq!(answer(invalid, vec![]).await.unwrap_err().code, rtdb_lang::errors::UNSUPPORTED_PRECISION, "{invalid}");
+    }
+}

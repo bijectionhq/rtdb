@@ -106,14 +106,15 @@ pub(crate) enum Decision {
 }
 
 impl Engine {
-    pub(crate) fn open(id: [u8; 16], key: Zeroizing<Digest>, ports: &rtdb_effects::Effects) -> Result<Self> {
+    pub(crate) fn open(id: [u8; 16], key: Zeroizing<Digest>, ports: &rtdb_effects::Effects, memory_limit: usize) -> Result<Self> {
         let rings = Arc::new(UnitKeyrings::live(ports));
         let (leaf, _) = MemoryBlobStore::new("embedded").open_with_retirement(
             ports.monotonic().clone(), ports.entropy().clone(), &StorageRoot::root(),
         )?;
         let (units, _) = UnitStore::open_provider(&std::env::temp_dir(), leaf, rings, PlaintextTier::Off)?;
         let units = Arc::new(units);
-        let memory = MemoryBudget::new(crate::local::MAX_IMAGE_LIMIT);
+        let budget = memory_limit.clamp(rtdb_format::batch::MAX_LAYOUT_BYTES, crate::local::MAX_IMAGE_LIMIT);
+        let memory = MemoryBudget::new(budget);
         let buffers = Arc::new(BufferPool::new(units.clone(), memory.limit_bytes(), ports.monotonic().clone()));
         let lineage = LineageKeys::derive(&key)?;
         let names = lineage.object_names().clone();
@@ -138,6 +139,10 @@ impl Engine {
     pub(crate) fn buffers(&self) -> &Arc<BufferPool> { &self.storage.buffers }
     pub(crate) fn retained_floor(&self) -> Version { self.head().meta.floor_version() }
     pub(crate) fn storage_witness(&self) -> Option<Timestamp> { self.head().meta.witnessed_lo() }
+    #[cfg(test)]
+    pub(crate) fn memory_limit(&self) -> usize { self.state.memory().limit_bytes() }
+    #[cfg(test)]
+    pub(crate) fn read_files_limit(&self, budget: usize) -> usize { self.read_files(budget).scan_byte_limit() }
 
     pub(crate) fn check_table_versions(
         &self, at: Option<Version>, expected: &VersionExpectation,

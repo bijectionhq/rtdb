@@ -93,15 +93,21 @@ pub async fn open_simulated(effects: Effects, memory_bytes: usize, scratch: &std
 
 async fn open_on(effects: Effects, memory_bytes: usize, scratch: &std::path::Path, keepers: Keepers) -> Result<(MemoryDatabase, MemoryDriver)> {
     let memory = execution_memory(memory_bytes)?;
+    let storage_bytes = storage_memory(memory_bytes);
     let options = NodeOptions { execution_memory_bytes: memory.limit_bytes(), ..NodeOptions::default() };
     let services = rtdb_engine::node_assembly::local_services(&effects, Arc::new(Unmetered));
     let (node, nodes) = rtdb_engine::node_assembly::open_with_memory(options, services, Arc::clone(&memory)).await?;
     let dues = Arc::new(Dues::new(Arc::clone(effects.wall())));
-    let storage = Arc::new(Storage::open(&effects, &memory, keepers, &dues, scratch).await?);
+    let storage = Arc::new(Storage::open(&effects, &memory, storage_bytes, keepers, &dues, scratch).await?);
     let catalog: Arc<str> = storage.database.simple().to_string().into();
     let (told, life) = watch::channel(Life::Opening);
     let database = MemoryDatabase { node: node.clone(), catalog: Arc::clone(&catalog), life };
     Ok((database, MemoryDriver { node, nodes, storage, dues, catalog, told }))
+}
+
+/// The half of `memory_bytes` that in-memory object storage reserves from.
+fn storage_memory(memory_bytes: usize) -> usize {
+    memory_bytes / 2
 }
 
 /// The half of `memory_bytes` that queries and writes reserve from. One page schema has to fit into it.

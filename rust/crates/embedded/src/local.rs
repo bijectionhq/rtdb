@@ -1,10 +1,13 @@
 //! An exclusive Logkeeper decision log over an in-process transaction fold.
 //! Recovery consumes the very same record bytes as a follower. No rows or indexes have a local encoding.
-use std::{collections::{BTreeMap, BTreeSet}, io, sync::Arc, time::Duration};
+use std::{io, sync::Arc, time::Duration};
 
 use bincode::Options;
 use rtdb_domain::scope::{DecisionScope, ScopeFilter};
-use rtdb_fold_persisted::sections::{HistoryFloorRaised, HistoryPin, HistoryPinReleased};
+use rtdb_fold_persisted::{
+    expiry_entries::ExpiryDeadline,
+    sections::{HistoryFloorRaised, HistoryPin, HistoryPinReleased},
+};
 use crate::decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip};
 use rtdb_frame_evidence::frame_header::DecisionKind;
 use rtdb_history::history_pin::{self, FeedPinRequest, FloorClamp, FloorHolder, PinRejection, PinTerms, RaisedFloor};
@@ -12,10 +15,7 @@ use rtdb_journal::AnswerGuard;
 use rtdb_query::sections::read::{ReadRefusal, WorkClock};
 use rtdb_storage_encoding::{coord::{LogId, TimedCut, Version}, hash::Digest, schema::{Framed, Schema}};
 use rtdb_domain::row_ends::ShownEnd;
-use rtdb_typed_model::{
-    query::Query,
-    seek,
-};
+use rtdb_typed_model::query::Query;
 use rtdb_submit::submit::{Evidence, ExpiryEntry, Head, Mutation, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, maintenance_key};
 use rtdb_schema::model::TableName;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
@@ -100,25 +100,26 @@ pub(crate) struct Local {
     log: Box<dyn DecisionLog>,
     ports: rtdb_effects::Effects,
     limit: usize,
+    stuck_expiry: Option<ExpiryDeadline>,
     answering: Arc<()>,
     stopped: bool,
 }
 
 impl Local {
-    pub fn create(store: impl CreateLog, id: [u8; 16], key: Digest, ports: &rtdb_effects::Effects) -> io::Result<Self> {
-        let db = Engine::open(id, key.into(), ports).map_err(io::Error::other)?;
+    pub fn create(store: impl CreateLog, id: [u8; 16], key: Digest, limit: usize, ports: &rtdb_effects::Effects) -> io::Result<Self> {
+        let db = Engine::open(id, key.into(), ports, limit).map_err(io::Error::other)?;
         let tip = Tip::birth(db.cut().basis.version());
         let image = Image::capture(&db, tip).map_err(io::Error::other)?;
         let log = store.create(id, key, tip, &encode(&image)?)?;
-        Ok(Self::new(db, ports.clone(), log))
+        Ok(Self::new(db, ports.clone(), log, limit))
     }
 
-    fn new(db: Engine, ports: rtdb_effects::Effects, log: Box<dyn DecisionLog>) -> Self {
-        Self { db, log, ports, limit: DEFAULT_IMAGE_LIMIT, answering: Arc::default(), stopped: false }
+    fn new(db: Engine, ports: rtdb_effects::Effects, log: Box<dyn DecisionLog>, limit: usize) -> Self {
+        Self { db, log, ports, limit, stuck_expiry: None, answering: Arc::default(), stopped: false }
     }
 
-    pub fn from_log(log: impl ReplayLog, id: [u8; 16], key: Digest, ports: &rtdb_effects::Effects) -> io::Result<Self> {
-        let mut db = Engine::open(id, key.into(), ports).map_err(io::Error::other)?;
+    pub fn from_log(log: impl ReplayLog, id: [u8; 16], key: Digest, limit: usize, ports: &rtdb_effects::Effects) -> io::Result<Self> {
+        let mut db = Engine::open(id, key.into(), ports, limit).map_err(io::Error::other)?;
         let (root, bytes) = log.root();
         let image: Image = decode(bytes)?;
         inline(image.install(&mut db, root)).map_err(io::Error::other)?;
@@ -132,10 +133,9 @@ impl Local {
             Ok(())
         })?;
         if replayed.tip() != tip { return Err(corrupt()); }
-        Ok(Self::new(db, ports.clone(), replayed.activate()?))
+        Ok(Self::new(db, ports.clone(), replayed.activate()?, limit))
     }
 
-    pub fn limit_image(&mut self, limit: usize) { self.limit = limit; }
     pub fn stopped(&self) -> bool { self.stopped }
     pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.log.settle(claim) }
     #[cfg(all(test, feature = "sim"))]
@@ -173,7 +173,7 @@ impl Local {
         let tip = self.log.tip();
         let snapshot = Image::capture(&self.db, tip).map_err(io::Error::other)?;
         let image = encode(&snapshot)?;
-        let mut next = Engine::open(self.db.id().0, self.db.key.clone(), &self.ports).map_err(io::Error::other)?;
+        let mut next = Engine::open(self.db.id().0, self.db.key.clone(), &self.ports, self.limit).map_err(io::Error::other)?;
         inline(snapshot.install(&mut next, tip)).map_err(io::Error::other)?;
         if let Err(error) = self.log.checkpoint(&image) {
             self.stopped = true;
@@ -269,7 +269,7 @@ impl Local {
     pub fn submit(
         &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<WitnessedSubmission, SubmitError> {
-        let prepared = inline(self.db.prepare(request, principal, scope, now)).map_err(|error| SubmitError::Storage(io::Error::other(error)))?;
+        let prepared = inline(self.db.prepare(request, principal, scope, now)).map_err(SubmitError::Rejected)?;
         let (outcome, held) = match prepared {
             Prepared::Answer(evidence) => (evidence, None),
             Prepared::Append { next, bytes, evidence } => {
@@ -360,73 +360,136 @@ impl Local {
 
     pub fn sweep_expired(&mut self, now: Timestamp, nonce: [u8; 24]) -> io::Result<Result<Swept, SweepFailure>> {
         self.witness_time(now)?;
-        let mut rows = match inline(self.db.expiries()) {
-            Ok(rows) => rows,
-            Err(error) => return Ok(Err(SweepFailure::Database(error))),
+        let (mut deadlines, mut next, page_full) = if let Some(stuck) = self.stuck_expiry.clone() {
+            let due_after = match inline(self.db.expiries(now.0, Some(&stuck))) {
+                Ok(rows) => rows,
+                Err(error) => return Ok(Err(SweepFailure::Database(error))),
+            };
+            if due_after.is_empty() {
+                self.stuck_expiry = None;
+                let next = match inline(self.db.expiries(i64::MAX, None)) {
+                    Ok(rows) => rows.first().map(|entry| Timestamp(entry.at_micros)),
+                    Err(error) => return Ok(Err(SweepFailure::Database(error))),
+                };
+                return Ok(Ok(Swept { cut: None, next }));
+            }
+            let full = due_after.len() == SWEEP_PAGE_SIZE;
+            (due_after, None, full)
+        } else {
+            let mut rows = match inline(self.db.expiries(i64::MAX, None)) {
+                Ok(rows) => rows,
+                Err(error) => return Ok(Err(SweepFailure::Database(error))),
+            };
+            let due = rows.partition_point(|entry| fold_step::due(entry.at_micros, now.0));
+            let next_in_page = rows.get(due).map(|entry| Timestamp(entry.at_micros));
+            if due == 0 {
+                return Ok(Ok(Swept { cut: None, next: next_in_page }));
+            }
+            let full = due == SWEEP_PAGE_SIZE;
+            rows.truncate(due);
+            (rows, next_in_page, full)
         };
-        let due = rows.partition_point(|entry| fold_step::due(entry.expires, now.0));
-        let next = rows.get(due).map(|entry| Timestamp(entry.expires));
-        if due == 0 { return Ok(Ok(Swept { cut: None, next })); }
-        rows.truncate(due);
+
         let key = maintenance_key(now, Duration::MAX, nonce).map_err(io::Error::other)?;
-        let request = Submit::sweep(LogId::of(self.db.id()).bytes(), key, rows);
-        let result = self.submit(&request, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), now).map_err(io::Error::other)?;
-        Ok(match result.outcome {
-            Ok(Evidence::Applied { head, .. }) => Ok(Swept { cut: Some(head), next }),
-            Ok(Evidence::Validated { .. }) => Ok(Swept { cut: None, next }),
-            Ok(Evidence::Unrecorded(reason) | Evidence::Refused(reason)) | Err(reason) => Err(SweepFailure::Refused(reason)),
-        })
-    }
-}
-
-fn expiry_candidates(keys: Vec<(Vec<u8>, bool)>) -> Result<Vec<(Vec<u8>, i64)>, Anomaly> {
-    let mut candidates = Vec::new();
-    for (bytes, live) in keys {
-        if !live { continue; }
-        let (place, expires, id) = seek::split_expires_key(&bytes).ok_or_else(invalid)?;
-        candidates.push((rtdb_storage_encoding::row_key::row_key(&place, id), expires));
-    }
-    Ok(candidates)
-}
-
-fn collect_expiries(
-    page: &mut BTreeSet<(i64, TableName, Vec<u8>)>, table: &TableName,
-    candidates: Vec<(Vec<u8>, i64)>, ends: &BTreeMap<Vec<u8>, Vec<ShownEnd>>,
-) {
-    for (key, expires) in candidates {
-        let Some(shown) = ends.get(&key) else { continue };
-        let unread = shown.contains(&ShownEnd::Unread);
-        let exact = shown.contains(&ShownEnd::At(expires));
-        let all_ended = shown.iter().all(|end| matches!(end, ShownEnd::At(at) if fold_step::due(*at, expires)));
-        if fold_step::expiry_candidate(unread, exact, all_ended) {
-            page.insert((expires, table.clone(), key));
-            if !limits_step::fits(page.len() as u64, SWEEP_PAGE_SIZE as u64) { page.pop_last(); }
+        let mut halved = false;
+        loop {
+            let entries = match nominated_entries(&deadlines) {
+                Ok(entries) => entries,
+                Err(error) => return Ok(Err(SweepFailure::Database(error))),
+            };
+            let request = Submit::sweep(LogId::of(self.db.id()).bytes(), key.clone(), entries);
+            let outcome = match self.submit(&request, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), now) {
+                Ok(result) => match result.outcome {
+                    Ok(Evidence::Unrecorded(Refusal::Unsupported { .. })) => None,
+                    other => Some(other),
+                },
+                Err(error) if sweep_batch_oversized(&error) => None,
+                Err(SubmitError::Rejected(anomaly)) => return Ok(Err(SweepFailure::Database(anomaly))),
+                Err(error) => return Err(io::Error::other(error)),
+            };
+            let Some(outcome) = outcome else {
+                if let Some(kept) = fewer_sweep_rows(deadlines.len()) {
+                    deadlines.truncate(kept);
+                    halved = true;
+                    continue;
+                }
+                self.stuck_expiry = deadlines.pop();
+                let after_stuck = match inline(self.db.expiries(i64::MAX, self.stuck_expiry.as_ref())) {
+                    Ok(rows) => rows.first().map(|entry| Timestamp(entry.at_micros)),
+                    Err(error) => return Ok(Err(SweepFailure::Database(error))),
+                };
+                return Ok(Ok(Swept { cut: None, next: after_stuck }));
+            };
+            let need_recompute = page_full || halved || self.stuck_expiry.is_some();
+            return Ok(match outcome {
+                Ok(Evidence::Applied { head, .. }) => {
+                    if need_recompute {
+                        next = match inline(self.db.expiries(i64::MAX, self.stuck_expiry.as_ref())) {
+                            Ok(rows) => rows.first().map(|entry| Timestamp(entry.at_micros)),
+                            Err(error) => return Ok(Err(SweepFailure::Database(error))),
+                        };
+                    }
+                    Ok(Swept { cut: Some(head), next })
+                }
+                Ok(Evidence::Validated { .. }) => {
+                    if need_recompute {
+                        next = match inline(self.db.expiries(i64::MAX, self.stuck_expiry.as_ref())) {
+                            Ok(rows) => rows.first().map(|entry| Timestamp(entry.at_micros)),
+                            Err(error) => return Ok(Err(SweepFailure::Database(error))),
+                        };
+                    }
+                    Ok(Swept { cut: None, next })
+                }
+                Ok(Evidence::Unrecorded(reason) | Evidence::Refused(reason)) | Err(reason) => Err(SweepFailure::Refused(reason)),
+            });
         }
     }
+}
+
+fn nominated_entries(deadlines: &[ExpiryDeadline]) -> Result<Vec<ExpiryEntry>, Anomaly> {
+    deadlines.iter().map(|deadline| {
+        let table = TableName::new(&deadline.row.table.schema, &deadline.row.table.table)
+            .ok_or_else(invalid)?;
+        Ok(ExpiryEntry { table, key: deadline.row.row_key.clone(), expires: deadline.at_micros })
+    }).collect()
+}
+
+fn sweep_batch_oversized(error: &SubmitError) -> bool {
+    match error {
+        SubmitError::TooLarge => true,
+        SubmitError::Rejected(anomaly) => {
+            anomaly.code == rtdb_budget::errors::READ_OVER_MEMORY
+                || anomaly.code == rtdb_log::errors::RECORD_TOO_LARGE
+        }
+        _ => false,
+    }
+}
+
+fn fewer_sweep_rows(rows: usize) -> Option<usize> {
+    (rows > 1).then_some(rows / 2)
 }
 
 impl Engine {
-    async fn expiries(&self) -> Result<Vec<ExpiryEntry>, Anomaly> {
-        use rtdb_fold_persisted::expiry_entries::{expiry_keys, shown_ends};
-        let cut = self.cut();
-        let mut page = BTreeSet::new();
-        for (index, _) in self.head().meta.tables(cut.basis) {
-            let Some(table) = seek::expiry_table(index) else { continue };
-            let rows = table.table_ref();
-            let head = self.head().make_resident(&[index.clone(), rows.clone()]).await?;
-            let mut from = vec![];
-            loop {
-                let keys = expiry_keys(&head, self.buffers(), self.state.memory(), index, cut, &from, &[], SWEEP_PAGE_SIZE).await?;
-                let Some((last, _)) = keys.last() else { break };
-                from = last.clone();
-                from.push(0);
-                let candidates = expiry_candidates(keys)?;
-                let named = candidates.iter().map(|(key, _)| key.clone()).collect();
-                let ends = shown_ends(&head, self.buffers(), self.state.memory(), &rows, cut, named).await?;
-                collect_expiries(&mut page, &table, candidates, &ends);
-            }
-        }
-        Ok(page.into_iter().map(|(expires, table, key)| ExpiryEntry { table, key, expires }).collect())
+    async fn expiries(&self, through: i64, after: Option<&ExpiryDeadline>) -> Result<Vec<ExpiryDeadline>, Anomaly> {
+        use rtdb_fold_persisted::expiry_entries::expiry_page_at;
+        expiry_page_at(
+            self.head(),
+            self.buffers(),
+            self.state.memory(),
+            self.cut(),
+            SWEEP_PAGE_SIZE,
+            |mut last| {
+                last.push(0);
+                last
+            },
+            |shown, expires| {
+                let unread = shown.contains(&ShownEnd::Unread);
+                let exact = shown.contains(&ShownEnd::At(expires));
+                let all_ended = shown.iter().all(|end| matches!(end, ShownEnd::At(at) if fold_step::due(*at, expires)));
+                fold_step::expiry_candidate(unread, exact, all_ended)
+            },
+            |entry| fold_step::due(entry.at_micros, through) && after.is_none_or(|last| entry > last),
+        ).await
     }
 }
 
@@ -535,5 +598,28 @@ mod tests {
         assert!(newer(None, i64::MIN));
         assert!(!newer(Some(4), 4));
         assert!(newer(Some(4), 5));
+    }
+
+    #[test]
+    fn sweep_batch_halving_and_oversized_classification() {
+        use super::{fewer_sweep_rows, sweep_batch_oversized};
+        use crate::SubmitError;
+        use rtdb_value::error::Anomaly;
+
+        assert_eq!(fewer_sweep_rows(0), None);
+        assert_eq!(fewer_sweep_rows(1), None);
+        assert_eq!(fewer_sweep_rows(2), Some(1));
+        assert_eq!(fewer_sweep_rows(64), Some(32));
+        assert!(sweep_batch_oversized(&SubmitError::TooLarge));
+        assert!(sweep_batch_oversized(&SubmitError::Rejected(Anomaly::from_code(
+            rtdb_budget::errors::READ_OVER_MEMORY, "over memory"
+        ))));
+        assert!(sweep_batch_oversized(&SubmitError::Rejected(Anomaly::from_code(
+            rtdb_log::errors::RECORD_TOO_LARGE, "too large"
+        ))));
+        assert!(!sweep_batch_oversized(&SubmitError::Rejected(Anomaly::from_code(
+            rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(), "invalid"
+        ))));
+        assert!(!sweep_batch_oversized(&SubmitError::Reserved));
     }
 }

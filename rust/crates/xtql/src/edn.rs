@@ -9,6 +9,10 @@ use num_traits::{ToPrimitive, Zero};
 use rtdb_plan::SourceSpan;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// Default maximum EDN parse work units, matching `rtdb_sql_syntax::budget::DEFAULT_MAX_WORK`.
+const DEFAULT_MAX_WORK: usize = 250_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Edn { pub span: SourceSpan, pub kind: EdnKind }
@@ -45,7 +49,7 @@ pub fn read_in(source: &str, credit: &rtdb_budget::credit::Credit) -> Result<Edn
 }
 
 fn read_with(source: &str, credit: Option<&rtdb_budget::credit::Credit>) -> Result<Edn> {
-    let mut reader = Reader { source, offset: 0, depth: 0, credit };
+    let mut reader = Reader { source, offset: 0, depth: 0, work: 0, credit };
     reader.whitespace()?;
     let value = reader.form()?;
     reader.whitespace()?;
@@ -57,6 +61,7 @@ struct Reader<'a> {
     source: &'a str,
     offset: usize,
     depth: usize,
+    work: usize,
     credit: Option<&'a rtdb_budget::credit::Credit>,
 }
 
@@ -65,6 +70,14 @@ impl<'a> Reader<'a> {
         if let Some(credit) = self.credit {
             credit.charge(bytes)?;
         }
+        Ok(())
+    }
+
+    fn charge_work(&mut self, units: usize) -> Result<()> {
+        let Some(next) = self.work.checked_add(units).filter(|&next| next <= DEFAULT_MAX_WORK) else {
+            return Err(self.failure("EDN form exceeds parse work budget"));
+        };
+        self.work = next;
         Ok(())
     }
     fn failure(&self, message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -87,8 +100,10 @@ impl<'a> Reader<'a> {
         loop {
             self.separators();
             if self.peek() == Some(';') {
+                self.charge_work(1)?;
                 while self.next().is_some_and(|ch| !edn_step::ends_comment(ch)) {}
             } else if self.rest().starts_with("#_") {
+                self.charge_work(1)?;
                 self.offset += 2;
                 self.form()?;
             } else { return Ok(()); }
@@ -97,6 +112,7 @@ impl<'a> Reader<'a> {
 
     fn form(&mut self) -> Result<Edn> {
         if !xtql_step::nesting_depth_allowed(self.depth) { return Err(self.failure("EDN nesting exceeds 256 forms")); }
+        self.charge_work(1)?;
         self.charge(std::mem::size_of::<Edn>())?;
         self.depth += 1;
         self.whitespace()?;
@@ -166,8 +182,12 @@ impl<'a> Reader<'a> {
     fn set(&mut self) -> Result<EdnKind> {
         self.next();
         let values = self.sequence('}')?;
-        for (index, value) in values.iter().enumerate() {
-            if values.iter().take(index).any(|existing| same_form(existing, value)) { return Err(self.failure("Duplicate EDN set element")); }
+        let mut seen = BTreeSet::new();
+        for value in &values {
+            let key = self.canonical_key(value)?;
+            if !seen.insert(key) {
+                return Err(self.failure("Duplicate EDN set element"));
+            }
         }
         Ok(EdnKind::Set(values))
     }
@@ -210,15 +230,67 @@ impl<'a> Reader<'a> {
     fn map(&mut self, namespace: Option<&str>) -> Result<EdnKind> {
         let mut values = self.sequence('}')?.into_iter();
         let mut pairs: Vec<(Edn, Edn)> = Vec::new();
+        let mut seen = BTreeSet::new();
         while let Some(mut key) = values.next() {
             let value = values.next().ok_or_else(|| self.failure("Map requires an even number of forms"))?;
             if let Some(namespace) = namespace {
                 qualify_map_key(&mut key.kind, namespace);
             }
-            if pairs.iter().any(|(existing, _)| same_form(existing, &key)) { return Err(self.failure("Duplicate EDN map key")); }
+            let canonical = self.canonical_key(&key)?;
+            if !seen.insert(canonical) {
+                return Err(self.failure("Duplicate EDN map key"));
+            }
             pairs.push((key, value));
         }
         Ok(EdnKind::Map(pairs))
+    }
+
+    fn canonical_key(&mut self, form: &Edn) -> Result<CanonicalKey> {
+        self.charge_work(1)?;
+        Ok(match &form.kind {
+            EdnKind::Nil => CanonicalKey::Nil,
+            EdnKind::Bool(value) => CanonicalKey::Bool(*value),
+            EdnKind::Integer(value) => CanonicalKey::Integer(value.to_string()),
+            EdnKind::BigInteger(value) => CanonicalKey::Integer(value.clone()),
+            EdnKind::Float(value) => CanonicalKey::Float(rtdb_scalar::float_order::f64_key(*value)),
+            EdnKind::Decimal(value) => {
+                let (negative, digits, exponent) = canonical_decimal(value);
+                CanonicalKey::Decimal(negative, digits, exponent)
+            }
+            EdnKind::String(value) => CanonicalKey::String(value.clone()),
+            EdnKind::Keyword(value) => CanonicalKey::Keyword(value.clone()),
+            EdnKind::Symbol(value) => CanonicalKey::Symbol(value.clone()),
+            EdnKind::Character(value) => CanonicalKey::Character(*value),
+            EdnKind::List(values) | EdnKind::Vector(values) => {
+                let mut items = Vec::with_capacity(values.len());
+                for item in values {
+                    items.push(self.canonical_key(item)?);
+                }
+                CanonicalKey::Sequence(items)
+            }
+            EdnKind::Set(values) => {
+                let mut items = Vec::with_capacity(values.len());
+                for item in values {
+                    items.push(self.canonical_key(item)?);
+                }
+                items.sort();
+                CanonicalKey::Set(items)
+            }
+            EdnKind::Map(entries) => {
+                let mut items = Vec::with_capacity(entries.len());
+                for (key, value) in entries {
+                    items.push((self.canonical_key(key)?, self.canonical_key(value)?));
+                }
+                items.sort();
+                CanonicalKey::Map(items)
+            }
+            EdnKind::Tagged { tag, value } => CanonicalKey::Tagged {
+                tag: tag.clone(),
+                value: Box::new(self.canonical_key(value)?),
+            },
+            EdnKind::AnonymousFunction(body) => CanonicalKey::AnonymousFunction(Box::new(self.canonical_key(body)?)),
+            EdnKind::Ratio(value) => CanonicalKey::Ratio(value.clone()),
+        })
     }
 
     fn sequence(&mut self, end: char) -> Result<Vec<Edn>> {
@@ -463,36 +535,51 @@ fn named_radix(radix: &str) -> Parsed<u32> {
     Ok(radix)
 }
 
-fn same_form(left: &Edn, right: &Edn) -> bool {
-    match (&left.kind, &right.kind) {
-        (EdnKind::Integer(a), EdnKind::BigInteger(b)) | (EdnKind::BigInteger(b), EdnKind::Integer(a)) => same_integer(*a, b),
-        (EdnKind::Decimal(a), EdnKind::Decimal(b)) => same_decimal(a, b),
-        (EdnKind::List(a) | EdnKind::Vector(a), EdnKind::List(b) | EdnKind::Vector(b)) => same_sequence(a, b),
-        (EdnKind::Set(a), EdnKind::Set(b)) => same_set(a, b),
-        (EdnKind::Map(a), EdnKind::Map(b)) => same_map(a, b),
-        (EdnKind::Tagged { tag: a, value: av }, EdnKind::Tagged { tag: b, value: bv }) => a == b && same_form(av, bv),
-        (a, b) => a == b,
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum CanonicalKey {
+    Nil,
+    Bool(bool),
+    Integer(String),
+    Float(u64),
+    Decimal(bool, String, i64),
+    String(String),
+    Keyword(String),
+    Symbol(String),
+    Character(char),
+    Sequence(Vec<CanonicalKey>),
+    Set(Vec<CanonicalKey>),
+    Map(Vec<(CanonicalKey, CanonicalKey)>),
+    Tagged { tag: String, value: Box<CanonicalKey> },
+    AnonymousFunction(Box<CanonicalKey>),
+    Ratio(String),
+}
+
+/// Canonicalizes a validated ASCII decimal literal into `(negative, significant_digits, exponent)` so
+/// mathematically equal decimals (e.g. `1.0M`, `1.00M`, `1e0M`, and `-0.0M`, `0.00M`) share one key
+/// without parsing `BigDecimal` or expanding exponents.
+fn canonical_decimal(text: &str) -> (bool, String, i64) {
+    let (negative, unsigned) = if let Some(rest) = text.strip_prefix('-') {
+        (true, rest)
+    } else {
+        (false, text.strip_prefix('+').unwrap_or(text))
+    };
+    let (mantissa, exp) = match unsigned.split_once(['e', 'E']) {
+        Some((mantissa, exp_text)) => (mantissa, exp_text.parse::<i64>().unwrap_or(0)),
+        None => (unsigned, 0),
+    };
+    let (whole, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let mut digits = String::with_capacity(whole.len().saturating_add(frac.len()));
+    digits.push_str(whole);
+    digits.push_str(frac);
+    let trimmed_leading = digits.trim_start_matches('0');
+    if trimmed_leading.is_empty() {
+        return (false, String::new(), 0);
     }
-}
-
-fn same_integer(small: i64, big: &str) -> bool { big.parse::<i64>() == Ok(small) }
-
-fn same_decimal(left: &str, right: &str) -> bool {
-    let (left, right) = (left.parse::<bigdecimal::BigDecimal>(), right.parse::<bigdecimal::BigDecimal>());
-    matches!((left, right), (Ok(left), Ok(right)) if left == right)
-}
-
-fn same_sequence(left: &[Edn], right: &[Edn]) -> bool {
-    left.len() == right.len() && left.iter().zip(right).all(|(a, b)| same_form(a, b))
-}
-
-fn same_set(left: &[Edn], right: &[Edn]) -> bool {
-    left.len() == right.len() && left.iter().all(|value| right.iter().any(|other| same_form(value, other)))
-}
-
-fn same_map(left: &[(Edn, Edn)], right: &[(Edn, Edn)]) -> bool {
-    let holds = |key: &Edn, value: &Edn| right.iter().any(|(other_key, other)| same_form(key, other_key) && same_form(value, other));
-    left.len() == right.len() && left.iter().all(|(key, value)| holds(key, value))
+    let trimmed = trimmed_leading.trim_end_matches('0');
+    let trailing_zeros = trimmed_leading.len().saturating_sub(trimmed.len()) as i64;
+    let scale = frac.len() as i64;
+    let normalized_exp = exp.saturating_sub(scale).saturating_add(trailing_zeros);
+    (negative, trimmed.to_owned(), normalized_exp)
 }
 
 #[cfg(test)]
@@ -520,5 +607,46 @@ mod credit_tests {
         assert_eq!(err.code.name, "rtdb/memory-budget-exceeded");
         drop(credit);
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn float_keys_follow_canonical_float_order_for_nan_and_signed_zero() {
+        assert_eq!(read("#{##NaN ##NaN}").unwrap_err().message.as_deref(), Some("Duplicate EDN set element"));
+        assert_eq!(read("{##NaN 1 ##NaN 2}").unwrap_err().message.as_deref(), Some("Duplicate EDN map key"));
+        assert!(matches!(read("#{-0.0 0.0}").unwrap().kind, EdnKind::Set(items) if items.len() == 2));
+        assert!(matches!(read("{-0.0 1 0.0 2}").unwrap().kind, EdnKind::Map(pairs) if pairs.len() == 2));
+    }
+
+    #[test]
+    fn canonical_decimal_and_nested_collections_detect_duplicates_in_n_log_n() {
+        for duplicate in [
+            "#{1.0M 1.00M}",
+            "#{0.0M -0.00M}",
+            "#{1e2M 100M}",
+            "#{1E+2147483648M 10E+2147483647M}",
+            "#{#{1 2} #{2 1}}",
+            "#{{:a 1 :b 2} {:b 2 :a 1}}",
+        ] {
+            assert_eq!(read(duplicate).unwrap_err().message.as_deref(), Some("Duplicate EDN set element"), "{duplicate}");
+        }
+        let mut large = String::from("#{");
+        for i in 0..10_000 {
+            large.push_str(&format!("{i}.0M "));
+        }
+        large.push('}');
+        let EdnKind::Set(items) = read(&large).unwrap().kind else { panic!("expected set") };
+        assert_eq!(items.len(), 10_000);
+    }
+
+    #[test]
+    fn parse_work_budget_refuses_oversized_edn_inputs() {
+        let mut huge = String::from("[");
+        for _ in 0..=DEFAULT_MAX_WORK {
+            huge.push_str("1 ");
+        }
+        huge.push(']');
+        let error = read(&huge).unwrap_err();
+        assert_eq!(error.code, crate::errors::EDN_READER);
+        assert_eq!(error.message.as_deref(), Some("EDN form exceeds parse work budget"));
     }
 }
