@@ -50,27 +50,29 @@ pub(super) enum Limit {
     Pins,
     Vector,
     Page,
-    Series,
+    Context(LimitKind),
     Ordinary(LimitKind),
 }
 
-/// A diagnostic can specialize only the matching resource class.
+/// Only row and series refusals read a numeric limit from context.
+/// A vector work diagnostic takes precedence over a row bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Pins <==> (pins && (class is PinCount)),
     out is Vector <==> (vector && class is RowCount),
     out is Page <==> (page && class is MemoryBudget),
-    out is Series <==> class is SeriesBytes,
+    out is Context <==> (class is SeriesBytes || (class is RowCount && !vector)),
+    out matches Limit::Context(original) ==> original == class,
     out matches Limit::Ordinary(original) ==> original == class,
 ))]
-pub(super) fn limit(class: LimitKind, pins: bool, vector: bool, page: bool) -> Limit {
+pub(super) fn limit_step(class: LimitKind, pins: bool, vector: bool, page: bool) -> Limit {
     match class {
         LimitKind::PinCount => {
             if pins { Limit::Pins } else { Limit::Ordinary(class) }
         }
         LimitKind::RowCount if vector => Limit::Vector,
         LimitKind::MemoryBudget if page => Limit::Page,
-        LimitKind::SeriesBytes => Limit::Series,
-        LimitKind::RowCount | LimitKind::MemoryBudget | LimitKind::Configuration | LimitKind::Program
+        LimitKind::RowCount | LimitKind::SeriesBytes => Limit::Context(class),
+        LimitKind::MemoryBudget | LimitKind::Configuration | LimitKind::Program
         | LimitKind::MessageSize | LimitKind::RequestSize | LimitKind::QuerySpill | LimitKind::BatchSize
         | LimitKind::KeySize | LimitKind::RecordSize => Limit::Ordinary(class),
     }

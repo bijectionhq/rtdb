@@ -357,7 +357,7 @@ rust/crates/adapter-api/src/status/anomaly.rs	gone	shell	names_cause decides; bu
 rust/crates/adapter-api/src/status/anomaly.rs	head_moved	shell	cut_told decides the cut; builds the refusal
 rust/crates/adapter-api/src/status/anomaly.rs	incorrect_refusal	shell	Renders incorrect_leaf and delegates only its Query case to query_refusal.
 rust/crates/adapter-api/src/status/anomaly.rs	invalid_request	shell	renders the remedy and unapplied class in the invalid request reply
-rust/crates/adapter-api/src/status/anomaly.rs	limit_reason	shell	Passes pin evidence and diagnostic matches to refusal_step::limit and renders its payload with the Data refusal table.
+rust/crates/adapter-api/src/status/anomaly.rs	limit_reason	shell	Renders limit_step and reads the numeric context only for the selected row or series class.
 rust/crates/adapter-api/src/status/anomaly.rs	missing_refusal	shell	Renders the missing_leaf decision and recovers the table payload only for Missing::Table.
 rust/crates/adapter-api/src/status/anomaly.rs	names_pins	shell	names_pins of anomaly_step decides
 rust/crates/adapter-api/src/status/anomaly.rs	non_busy_anomaly_refusal	shell	Renders the early route verdict before dispatching to the typed leaf renderer.

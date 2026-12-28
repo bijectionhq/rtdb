@@ -288,7 +288,7 @@ fn names_pins(error: &Anomaly) -> bool {
 }
 
 fn limit_reason(error: &Anomaly, class: AnomalyLimit) -> Reason {
-    let detail = refusal_step::limit(
+    let detail = refusal_step::limit_step(
         class, names_pins(error), has_code(error, rtdb_index::errors::VECTOR_WORK.name),
         has_code(error, rtdb_typed_model::errors::READ_PAGE_BYTES.name),
     );
@@ -298,8 +298,8 @@ fn limit_reason(error: &Anomaly, class: AnomalyLimit) -> Reason {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
         Limit::Page => (LimitKind::PageBytes.into(), rtdb_typed_model::errors::max_page_bytes(error)),
-        Limit::Series | Limit::Ordinary(AnomalyLimit::RowCount) =>
-            (table::refused_limit_number(class), error.context.get("limit").and_then(|value| value.as_u64())),
+        Limit::Context(original) =>
+            (table::refused_limit_number(original), error.context.get("limit").and_then(|value| value.as_u64())),
         Limit::Ordinary(original) => (table::refused_limit_number(original), None),
     };
     Reason::LimitExceeded(LimitExceeded { kind, limit, feed_item: None })
@@ -867,6 +867,19 @@ mod tests {
                 feed_item: None,
             }))
         );
+    }
+
+    #[test]
+    fn unrelated_limits_ignore_numeric_context_even_at_the_row_boundary() {
+        for class in [AnomalyLimit::BatchSize, AnomalyLimit::RecordSize, AnomalyLimit::MemoryBudget] {
+            let code = Kind::Incorrect(IncorrectKind::LimitExceeded(class)).code();
+            let error = Anomaly::from_code(code, "limit").with_context("limit", 0u64.into());
+            assert_eq!(anomaly_refusal(&error), Some(Reason::LimitExceeded(LimitExceeded {
+                kind: table::refused_limit_number(class), limit: None, feed_item: None,
+            })));
+        }
+        let vector = Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "work").with_context("limit", 42u64.into());
+        assert_eq!(anomaly_refusal(&vector), Some(Reason::VectorWork(VectorWork { expected_calibration_bound: None })));
     }
 
     #[test]

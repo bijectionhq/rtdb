@@ -246,7 +246,7 @@
         "rtdb_adapter_api::status::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::forbidden_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::incorrect_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
-        "rtdb_adapter_api::status::refusal_step::limit": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::limit_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::pressure": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::query_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -700,8 +700,22 @@
           "replace": "Some(public::NOT_A_FOUNDER) => IncorrectLeaf::Query,",
           "defect": "Let a founder refusal fall through to query handling."
         },
+        "adapter_context_bound": {
+          "function": "rtdb_adapter_api::status::refusal_step::limit_step",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "LimitKind::RowCount | LimitKind::SeriesBytes => Limit::Context(class),",
+          "replace": "LimitKind::RowCount | LimitKind::SeriesBytes => Limit::Ordinary(class),",
+          "defect": "Drop the numeric bound from a row or series refusal."
+        },
+        "adapter_unrelated_bound": {
+          "function": "rtdb_adapter_api::status::refusal_step::limit_step",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "| LimitKind::KeySize | LimitKind::RecordSize => Limit::Ordinary(class),",
+          "replace": "| LimitKind::KeySize | LimitKind::RecordSize => Limit::Context(class),",
+          "defect": "Expose a numeric context field as an unrelated resource limit."
+        },
         "adapter_page_limit": {
-          "function": "rtdb_adapter_api::status::refusal_step::limit",
+          "function": "rtdb_adapter_api::status::refusal_step::limit_step",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "find": "LimitKind::MemoryBudget if page => Limit::Page,",
           "replace": "LimitKind::MemoryBudget if !page => Limit::Page,",
@@ -748,7 +762,7 @@
           "replace": "(Some(count(pins)), Some(expiry), Some(expiry))"
         },
         "adapter_pin_evidence": {
-          "function": "rtdb_adapter_api::status::refusal_step::limit",
+          "function": "rtdb_adapter_api::status::refusal_step::limit_step",
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "find": "if pins { Limit::Pins }",
           "replace": "if !pins { Limit::Pins }",

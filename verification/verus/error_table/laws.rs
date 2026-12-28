@@ -25,8 +25,8 @@ fn adapter_overload_crosses(dimension: crate::error::Overload, code: &str) {
 
 /// M59. A limit without a special diagnostic keeps its own refusal tag.
 fn ordinary_limit_crosses(class: LimitKind, pins: bool, vector: bool, page: bool) {
-    let detail = crate::refusal_step::limit(class, pins, vector, page);
-    if let crate::refusal_step::Limit::Ordinary(value) = detail {
+    let detail = crate::refusal_step::limit_step(class, pins, vector, page);
+    if let crate::refusal_step::Limit::Ordinary(value) | crate::refusal_step::Limit::Context(value) = detail {
         let number = refused_limit_number(value);
         let decoded = refused_limit_of(number);
         assert(decoded == Some(class));
