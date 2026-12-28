@@ -12534,6 +12534,9 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `python3 -I verification/verify_queue.py --plan` and qualify the affected caller inventories, shell checks and proofs on the final revision.
     Review new codec and page-source functions and run `python3 -I tools/crate-graph/tools/test_persisted.py` for reference codec extraction.
 
+- [ ] dev(graph): refresh the persisted inventory after the trust cutover (unverified)
+  - [ ] Recheck the regenerated schema IDs and name retirements from `0a3eb5ae2d6` against the resolved dependency graph and compiled schema inventory.
+
 - [ ] dev(gates): enforce six static contracts and guard client runtime capture (unverified)
   - [ ] Run `dev/check-static.sh` with resolved Cargo metadata and `cargo test --locked -p rtdb-client release_from_another_thread_runs_on_the_captured_runtime`.
   - [ ] Reconcile the upstream `link/row_image` registration with `contracts/verification.json` before adding the verification contract lint.

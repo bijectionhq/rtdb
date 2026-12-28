@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:dc375fee469c1e198b87beb2ab4f1b0da801c082b972ad781c90bfeefd4a4967",
+   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
@@ -50,13 +50,13 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:dc375fee469c1e198b87beb2ab4f1b0da801c082b972ad781c90bfeefd4a4967",
+   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:dc375fee469c1e198b87beb2ab4f1b0da801c082b972ad781c90bfeefd4a4967",
+   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FlushCut": {
@@ -80,13 +80,13 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:dc375fee469c1e198b87beb2ab4f1b0da801c082b972ad781c90bfeefd4a4967",
+   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:dc375fee469c1e198b87beb2ab4f1b0da801c082b972ad781c90bfeefd4a4967",
+   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
   "rtdb.fold.HistoryFloorRaised": {
@@ -152,7 +152,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:dc375fee469c1e198b87beb2ab4f1b0da801c082b972ad781c90bfeefd4a4967",
+   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
   "rtdb.fold.LiveRowsSnapshot": {
@@ -194,7 +194,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:dc375fee469c1e198b87beb2ab4f1b0da801c082b972ad781c90bfeefd4a4967",
+   "schema_id": "proto:db67f22e7fd47b69eb35ee62b85f3d5ac0799452012ef85c21cefdbca60b2437",
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootCovered": {
@@ -224,7 +224,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:021e8b343ea76801dd8dce8e7420250c888abbb7b1cb3d6a717056397dc18b21",
+   "schema_id": "proto:d5937fd39caeb20e07ec7b307c635fa8f1604590fd1c632d0ba2c7bdda1be2d3",
    "proto_scope": "rtdb.fold.ScopedHoldEdit"
   },
   "rtdb.fold.SetGlobals": {
@@ -254,7 +254,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:021e8b343ea76801dd8dce8e7420250c888abbb7b1cb3d6a717056397dc18b21",
+   "schema_id": "proto:d5937fd39caeb20e07ec7b307c635fa8f1604590fd1c632d0ba2c7bdda1be2d3",
    "proto_scope": "rtdb.fold.TableDefinitions"
   },
   "rtdb.fold.TableVersionHistory": {
@@ -290,7 +290,7 @@
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
-   "schema_id": "proto:b04bd1d02bea0cc6b588e7a73d4884306830f1de9fcf6079ad6250b395cd9924",
+   "schema_id": "proto:1b8dd56b22ebeda064a8e35feda8c4f983f9c8d4236180b4a22d5e2f42f45c15",
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.format.DecisionBinding": {
@@ -306,7 +306,7 @@
   "rtdb.history.Birth": {
    "crate": "rtdb-history",
    "type": "Birth",
-   "schema_id": "proto:a316ce7299e0454e5cd679f62742c025b8afe7f4ee293c427585f23c6a6e71ad",
+   "schema_id": "proto:df93df935d3c82be21db0880264172894cb34737b29932efaad4c892fe334024",
    "proto_scope": "rtdb.history.Birth"
   },
   "rtdb.history.Entry": {
@@ -318,13 +318,13 @@
   "rtdb.history.ForkMaterialized": {
    "crate": "rtdb-history",
    "type": "ForkMaterialized",
-   "schema_id": "proto:d659d9cfddaf8593ffda3f8d30b3c71cb60c73e891acd56cda2d71188a6e5f1f",
+   "schema_id": "proto:858474c579d60b9d4d8c8cb76f908e5e1fffbf5688a0be6d3210a45245b84dab",
    "proto_scope": "rtdb.history.ForkMaterialized"
   },
   "rtdb.history.Restored": {
    "crate": "rtdb-history",
    "type": "Restored",
-   "schema_id": "proto:d659d9cfddaf8593ffda3f8d30b3c71cb60c73e891acd56cda2d71188a6e5f1f",
+   "schema_id": "proto:858474c579d60b9d4d8c8cb76f908e5e1fffbf5688a0be6d3210a45245b84dab",
    "proto_scope": "rtdb.history.Restored"
   },
   "rtdb.history.SchemaAdmitted": {
@@ -753,7 +753,6 @@
    "rtdb.flight-sql/configuration",
    "rtdb.flight-sql/duplicate-handle",
    "rtdb.flight-sql/invalid-cut-header",
-   "rtdb.flight-sql/invalid-read-filter-header",
    "rtdb.flight-sql/invalid-ticket",
    "rtdb.flight-sql/invalid-valid-at-header",
    "rtdb.flight-sql/invalid-valid-time-range-header",
@@ -1727,7 +1726,6 @@
    "rtdb.unit-store/empty-record",
    "rtdb.unit-store/invalid-partition",
    "rtdb.unit-store/invalid-total-partitions",
-   "rtdb.v1/main-merged-visibility",
    "rtdb.value/canonical-size-overflow",
    "rtdb.value/date-out-of-range",
    "rtdb.value/invalid-basis",
@@ -8190,7 +8188,6 @@
    "KeyCaller=snake_case",
    "Kind=kebab-case",
    "KmsKeyHome=camelCase",
-   "LabelCoverage=snake_case",
    "LeaseRow=snake_case",
    "LeaseScope=snake_case",
    "LimitKind=kebab-case",
@@ -8270,7 +8267,6 @@
    "GeometryOperation=kind",
    "GeometryRequest=operation",
    "HeadReport=answer",
-   "LabelCoverage=kind",
    "LeaseScope=kind",
    "Metric=model",
    "PoolCeiling=kind",
@@ -9028,8 +9024,6 @@
    "Kind::route",
    "Kind::unavailable",
    "Kind::unsupported",
-   "LabelCoverage::all",
-   "LabelCoverage::only",
    "LeaseRow::open",
    "LeaseRow::sealed",
    "LeaseScope::orphan_projected",
@@ -9648,7 +9642,6 @@
    "Right::handoff-writer",
    "Right::read",
    "Right::read-footprint",
-   "Right::read-protected",
    "Right::retire-pool",
    "Right::write",
    "RouteChange::claimed",
@@ -9965,9 +9958,8 @@
    "ScalarType::Uuid",
    "ScanAccess::Full",
    "ScanAccess::Points",
-   "ScopeFilter::PublicOnly",
-   "ScopeFilter::Scoped",
-   "ScopeFilter::Unrestricted",
+   "ScopeFilter::Database",
+   "ScopeFilter::Denied",
    "ScopeJobKind::HoldFenceClose",
    "ScopeJobLeft::Elsewhere",
    "ScopeJobLeft::Nothing",
@@ -24265,6 +24257,21 @@
     "error.code rtdb.server/key-home"
    ],
    "reason": "The host now preserves the key home's typed outcome through rtdb-keys instead of flattening it into one server error."
+  },
+  {
+   "names": [
+    "error.code rtdb.flight-sql/invalid-read-filter-header",
+    "error.code rtdb.v1/main-merged-visibility",
+    "serde.rename_all LabelCoverage=snake_case",
+    "serde.tag LabelCoverage=kind",
+    "serde.variant LabelCoverage::all",
+    "serde.variant LabelCoverage::only",
+    "serde.variant Right::read-protected",
+    "serde.variant ScopeFilter::PublicOnly",
+    "serde.variant ScopeFilter::Scoped",
+    "serde.variant ScopeFilter::Unrestricted"
+   ],
+   "reason": "The trust cutover in 0a3eb5ae2d6 retired label grants, the read-filter header and the merged-visibility digest domain. ScopeFilter now expresses database access or denial."
   }
  ]
 }
