@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::birth::FeedKey::as_bytes": "rust/crates/domain/src/birth.rs",
+    "proof::birth::FeedKey::into_bytes": "rust/crates/domain/src/birth.rs",
+    "proof::birth::FeedKey::new": "rust/crates/domain/src/birth.rs",
     "proof::birth::feed_key": "rust/crates/domain/src/birth.rs",
     "proof::selection::valid": "rust/crates/log/src/feed_key/selection.rs",
     "proof::selection::own": "rust/crates/log/src/feed_key/selection.rs",
@@ -156,6 +159,57 @@
         {
           "file": "rust/crates/adapter-feeds/src/feeds/range_change.rs",
           "function": "tells_series",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_maximal_birth_key": {
+      "defect": "Refuses a 64-byte key that the unbounded feed interval admits.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/birth.rs",
+          "find": "bytes.len() > MAX_FEED_KEY",
+          "replace": "bytes.len() >= MAX_FEED_KEY"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/birth.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "borrow_empty_birth_key": {
+      "defect": "The borrowed key loses all bytes of the admitted key.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/birth.rs",
+          "find": "self.0.as_slice()",
+          "replace": "&[]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/birth.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_owned_birth_key": {
+      "defect": "Consuming the key discards the stored routing bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/birth.rs",
+          "find": "-> Vec<u8> { self.0 }",
+          "replace": "-> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/birth.rs",
+          "function": "into_bytes",
           "category": "postcondition not satisfied"
         }
       ]

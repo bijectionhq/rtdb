@@ -1512,7 +1512,7 @@ The table says what is registered. A run record says what passed.
 | [`query_work_admission`](../verus/query_work_admission/area.json) | 17 | 19 | `rust/crates/adapter-api/src/typed/work/work_step.rs` |
 | [`quiet_values`](../verus/quiet_values/area.json) | 2 | 2 | `rust/crates/typed-model/src/summary_witness/quiet.rs` |
 | [`raised_time`](../verus/raised_time/area.json) | 2 | 2 | `rust/crates/cell-registers/src/records/raise_step.rs` |
-| [`range_change`](../verus/range_change/area.json) | 14 | 8 | `rust/crates/adapter-feeds/src/feeds/range_change.rs`, `rust/crates/domain/src/birth.rs`, `rust/crates/log/src/feed_key/selection.rs` |
+| [`range_change`](../verus/range_change/area.json) | 17 | 11 | `rust/crates/adapter-feeds/src/feeds/range_change.rs`, `rust/crates/domain/src/birth.rs`, `rust/crates/log/src/feed_key/selection.rs` |
 | [`range_cut`](../verus/range_cut/area.json) | 3 | 2 | `rust/crates/value/src/index_key/cut.rs` |
 | [`ranked_answer`](../verus/ranked_answer/area.json) | 38 | 16 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/scalar/src/float_bits.rs`, `rust/crates/typed-model/src/operators/maintained/ranked_answer/layout.rs`, `rust/crates/typed-model/src/operators/maintained/ranked_answer/layout_step.rs`, `rust/crates/value/src/framing.rs` |
 | [`ranked_plan`](../verus/ranked_plan/area.json) | 5 | 5 | `rust/crates/typed-model/src/operators/maintained/ranked_plan.rs`, `rust/crates/typed-model/src/request_limit.rs` |

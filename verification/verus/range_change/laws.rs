@@ -1,7 +1,7 @@
 // What a page tells of the requested ranges, whatever its caller reads. `collect_touches` calls the functions named here.
 use crate::key_bounds::KeyBounds;
 use crate::range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series};
-use crate::{birth::feed_key, selection::valid};
+use crate::{birth::{FeedKey, feed_key}, selection::valid};
 use vstd::prelude::*;
 
 verus! {
@@ -13,6 +13,15 @@ fn birth_is_stable(input: &[u8], parent: &[u8; 16], child: &[u8; 16]) {
     assert(inherited@ == key@);
     let unbounded = valid(KeyBounds { low: inherited, high: None });
     assert(unbounded == (input@.len() <= 64));
+    let (low, _) = crate::selection::own(KeyBounds { low: inherited, high: None });
+    let owned = FeedKey::new(low);
+    assert((owned is Some) == unbounded);
+    if let Some(admitted) = owned {
+        let borrowed = admitted.as_bytes();
+        assert(borrowed@ == key@);
+        let stored = admitted.into_bytes();
+        assert(stored@ == key@);
+    }
 }
 
 /// For admitted intervals the overlap test is exact, including an absent upper bound.

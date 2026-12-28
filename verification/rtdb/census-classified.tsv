@@ -10679,6 +10679,7 @@ rust/crates/deploy/src/secret.rs	get	shell	one lookup
 rust/crates/deploy/src/secret.rs	resolve	shell	hands each form of reference to its own reader
 rust/crates/deploy/src/secret.rs	variable	shell	refuses a blank name and looks up the original spelling in the supplied environment
 rust/crates/deploy/src/secret.rs	visit	shell	resolves one secret reference before replacing its YAML field
+rust/crates/domain/src/birth.rs	as_ref	shell	Forwards the AsRef borrow unchanged to FeedKey::as_bytes.
 rust/crates/domain/src/cell.rs	checked	shell	passes the original bounds to CellRange::is_nonempty and words the INVALID_CELL_RANGE refusal
 rust/crates/domain/src/cell.rs	checked_end	shell	maps valid_coordinate to canonical or the INVALID_CELL_RANGE refusal
 rust/crates/domain/src/cell.rs	end_bound	shell	adds the original coordinate to the typed refusal returned by checked_end

@@ -26361,6 +26361,9 @@
       },
       "required": {
         "rtdb_domain::audience_step::admits": "rust/crates/domain/src/audience_step.rs",
+        "rtdb_domain::birth::FeedKey::as_bytes": "rust/crates/domain/src/birth.rs",
+        "rtdb_domain::birth::FeedKey::into_bytes": "rust/crates/domain/src/birth.rs",
+        "rtdb_domain::birth::FeedKey::new": "rust/crates/domain/src/birth.rs",
         "rtdb_domain::birth::feed_key": "rust/crates/domain/src/birth.rs",
         "rtdb_domain::cell::cell_bound_step::canonical": "rust/crates/domain/src/cell_bound_step.rs",
         "rtdb_domain::cell::cell_bound_step::first": "rust/crates/domain/src/cell_bound_step.rs",
