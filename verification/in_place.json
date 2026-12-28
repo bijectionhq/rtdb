@@ -26001,6 +26001,230 @@
           "file": "rust/crates/cell-registers/src/records/roster_step.rs",
           "find": "\n        Some(view) => view < floor,",
           "replace": "\n        Some(view) => view <= floor,"
+        },
+        "a_probe_repeats_at_its_period": {
+          "function": "rtdb_cell_registers::probe::pace::reply",
+          "file": "rust/crates/cell-registers/src/probe/pace.rs",
+          "find": "if age < PROBE_EVERY_MILLIS =>",
+          "replace": "if age <= PROBE_EVERY_MILLIS =>",
+          "defect": "Repeats an answer that is a whole period old."
+        },
+        "an_unrecorded_policy_is_kept": {
+          "function": "rtdb_cell_registers::receipt_expiry_step::advancing",
+          "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
+          "find": "if policy_stands { Ruling::Keep } else { Ruling::Write(held) }",
+          "replace": "Ruling::Keep",
+          "defect": "Keeps a row that does not record the policy."
+        },
+        "a_sweep_goes_back": {
+          "function": "rtdb_cell_registers::receipt_expiry_step::swept_through",
+          "file": "rust/crates/cell-registers/src/receipt_expiry_step.rs",
+          "find": "Some(swept) if swept > bound => Some(swept),",
+          "replace": "Some(swept) if swept > bound => Some(bound),",
+          "defect": "Lowers the time through which receipts were swept."
+        },
+        "a_page_repeats_a_position": {
+          "function": "rtdb_cell_registers::records::bounds_step::follows_in_page",
+          "file": "rust/crates/cell-registers/src/records/bounds_step.rs",
+          "find": "position >= first && position - first == index",
+          "replace": "position >= first && position - first <= index",
+          "defect": "Accepts a position before its place in the page."
+        },
+        "a_split_has_one_child": {
+          "function": "rtdb_cell_registers::records::bounds_step::is_a_split",
+          "file": "rust/crates/cell-registers/src/records/bounds_step.rs",
+          "find": "let least: usize = if from_source { 1 } else { 2 };",
+          "replace": "let least: usize = 1;",
+          "defect": "Admits a split into one child without a named source."
+        },
+        "a_short_history_is_kept_from_zero": {
+          "function": "rtdb_cell_registers::records::bounds_step::kept_from",
+          "file": "rust/crates/cell-registers/src/records/bounds_step.rs",
+          "find": "if tip > beyond { tip - beyond } else { 1 }\n}",
+          "replace": "if tip > beyond { tip - beyond } else { 0 }\n}",
+          "defect": "Keeps a history from the position before its first."
+        },
+        "an_equal_cover_is_written_again": {
+          "function": "rtdb_cell_registers::records::bounds_step::seeing",
+          "file": "rust/crates/cell-registers/src/records/bounds_step.rs",
+          "find": "} else if same_size {",
+          "replace": "} else if !same_size {",
+          "defect": "Drops a longer list of revocations and writes an equal one."
+        },
+        "a_damaged_route_is_elsewhere": {
+          "function": "rtdb_cell_registers::records::damaged::step::indexed",
+          "file": "rust/crates/cell-registers/src/records/damaged/step.rs",
+          "find": "        Apart::Damaged(error) => Indexed::Unknown(error),\n        Apart::Found(None) | Apart::Absent => Indexed::Elsewhere,",
+          "replace": "        Apart::Damaged(_) | Apart::Found(None) | Apart::Absent => Indexed::Elsewhere,",
+          "defect": "Reads a damaged route as the absence of one."
+        },
+        "a_resumed_tally_forgets_that_it_is_incomplete": {
+          "function": "rtdb_cell_registers::records::drop_row_run::Tally::resumed",
+          "file": "rust/crates/cell-registers/src/records/drop_row_run.rs",
+          "find": "kept: 0, incomplete, live }\n",
+          "replace": "kept: 0, incomplete: false, live }\n",
+          "defect": "Resumes an incomplete pass as a complete one."
+        },
+        "a_raise_two_revisions_later_decides": {
+          "function": "rtdb_cell_registers::records::founder_step::decided",
+          "file": "rust/crates/cell-registers/src/records/founder_step.rs",
+          "find": "revision - decided_at <= 1,",
+          "replace": "revision - decided_at <= 2,",
+          "defect": "Takes a later raise for the one that was decided."
+        },
+        "a_repeated_rotation_conflicts": {
+          "function": "rtdb_cell_registers::records::founder_step::rotating",
+          "file": "rust/crates/cell-registers/src/records/founder_step.rs",
+          "find": "if same { Rotate::Answer } else { Rotate::Conflict }",
+          "replace": "if same { Rotate::Conflict } else { Rotate::Answer }",
+          "defect": "Swaps the repeat of a rotation and a conflict."
+        },
+        "another_pool_is_no_regress": {
+          "function": "rtdb_cell_registers::records::founder_step::went_back",
+          "file": "rust/crates/cell-registers/src/records/founder_step.rs",
+          "find": "    now < prior || (now == prior && !same) || !same_pool\n}",
+          "replace": "    now < prior || (now == prior && !same)\n}",
+          "defect": "Follows a declaration into another pool."
+        },
+        "the_earlier_suspension_stands": {
+          "function": "rtdb_cell_registers::records::life_step::suspension_began",
+          "file": "rust/crates/cell-registers/src/records/life_step.rs",
+          "find": "if fenced < keyed { keyed } else { fenced }",
+          "replace": "if fenced < keyed { fenced } else { keyed }",
+          "defect": "Dates a suspension by the earlier of its two times."
+        },
+        "a_published_move_carries_on": {
+          "function": "rtdb_cell_registers::records::move_claim::left_move",
+          "file": "rust/crates/cell-registers/src/records/move_claim.rs",
+          "find": "if published { LeftMove::Finish } else { LeftMove::CarryOn }",
+          "replace": "if published { LeftMove::CarryOn } else { LeftMove::Finish }",
+          "defect": "Swaps a move that was published and one that was not."
+        },
+        "an_order_is_repeated_twice": {
+          "function": "rtdb_cell_registers::records::receipt_write_step::repeating",
+          "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
+          "find": "Some(HeldReceipt { same_request: true, finished: false, ordered_again: false, .. })",
+          "replace": "Some(HeldReceipt { same_request: true, finished: false, .. })",
+          "defect": "Marks a receipt again that another attempt marked already."
+        },
+        "a_receipt_is_reserved_twice": {
+          "function": "rtdb_cell_registers::records::receipt_write_step::reserving",
+          "file": "rust/crates/cell-registers/src/records/receipt_write_step.rs",
+          "find": "Some(HeldReceipt { same_request: true, finished: false, reserved: false, .. })",
+          "replace": "Some(HeldReceipt { same_request: true, finished: false, .. })",
+          "defect": "Replaces the first deadline of a fork on its receipt."
+        },
+        "the_first_version_has_a_predecessor": {
+          "function": "rtdb_cell_registers::records::replace_step::before_end",
+          "file": "rust/crates/cell-registers/src/records/replace_step.rs",
+          "find": "if end_version > 1 { Some(end_version - 1) }",
+          "replace": "if end_version > 0 { Some(end_version - 1) }",
+          "defect": "Names version zero as a predecessor."
+        },
+        "a_restore_covers_a_later_commit": {
+          "function": "rtdb_cell_registers::records::restore_step::AdmittedRestore::covers",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "suspended == self.ends_suspension && !committed_since\n",
+          "replace": "suspended == self.ends_suspension\n",
+          "defect": "Restores over a commit that the admission did not see."
+        },
+        "a_passing_refusal_is_final": {
+          "function": "rtdb_cell_registers::records::restore_step::refused_for_good",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "RestoreRefusal::Passing => false,",
+          "replace": "RestoreRefusal::Passing => under_suspension,",
+          "defect": "Ends an order whose refusal can pass."
+        },
+        "a_resume_answers_for_another_time": {
+          "function": "rtdb_cell_registers::records::restore_step::resume_answers",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "asked.0 == resumed.0 && same_time(asked.1, resumed.1)",
+          "replace": "asked.0 == resumed.0",
+          "defect": "Answers a resume that asks for another time."
+        },
+        "a_suspension_of_another_order_is_the_same": {
+          "function": "rtdb_cell_registers::records::restore_step::same",
+          "file": "rust/crates/cell-registers/src/records/restore_step.rs",
+          "find": "        && same_bytes(a.retry_key, b.retry_key)\n}",
+          "replace": "}",
+          "defect": "Takes the suspension of another retry key for this one."
+        },
+        "a_finish_counts_no_generation": {
+          "function": "rtdb_cell_registers::records::routes::phase_step::counted",
+          "file": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+          "find": "Act::Finish { .. } | Act::Cancel | Act::AbortAdmitted => Count::Next,",
+          "replace": "Act::Finish { .. } | Act::Cancel | Act::AbortAdmitted => Count::Same,",
+          "defect": "Leaves the generation as it was when a move ends."
+        },
+        "a_sweep_repeats_at_its_bound": {
+          "function": "rtdb_cell_registers::records::sweep_step::sweeps_again",
+          "file": "rust/crates/cell-registers/src/records/sweep_step.rs",
+          "find": "    unjudged || through > bound\n}",
+          "replace": "    unjudged || through >= bound\n}",
+          "defect": "Sweeps again through the bound that was swept."
+        },
+        "a_late_witness_was_asked_first": {
+          "function": "rtdb_cell_registers::records::witness_step::asked_at",
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "find": "if asked > i64::MAX as i128 { i64::MAX }",
+          "replace": "if asked > i64::MAX as i128 { i64::MIN }",
+          "defect": "Moves a time past the last instant to the first."
+        },
+        "a_hold_counts_millis_as_micros": {
+          "function": "rtdb_cell_registers::records::witness_step::held_until",
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "find": "now as i128 * 1000 + kept as i128",
+          "replace": "now as i128 + kept as i128",
+          "defect": "Adds microseconds to milliseconds."
+        },
+        "an_unread_member_is_absent": {
+          "function": "rtdb_cell_registers::records::witness_step::proves_absence",
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "find": "exhaustive && unreadable_names == 0 && unread_members == 0\n}",
+          "replace": "exhaustive && unreadable_names == 0\n}",
+          "defect": "Proves an absence with members left unread."
+        },
+        "a_resume_covers_its_own_version": {
+          "function": "rtdb_cell_registers::records::witness_step::resume_covers",
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "find": "    own && cut.position == head.position && cut.version < head.version\n}",
+          "replace": "    own && cut.position == head.position && cut.version <= head.version\n}",
+          "defect": "Accepts a head that did not state the Resume after the cut."
+        },
+        "a_suspension_stands_past_the_verified_log": {
+          "function": "rtdb_cell_registers::records::witness_step::suspension_holds",
+          "file": "rust/crates/cell-registers/src/records/witness_step.rs",
+          "find": "fence.position <= at.position && at.position <= verified_through\n}",
+          "replace": "fence.position <= at.position\n}",
+          "defect": "Accepts a place beyond what was verified under the suspension."
+        },
+        "an_annex_crosses_suspensions": {
+          "function": "rtdb_cell_registers::standing::lawful_step::annex_keeps",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
+          "find": "Place::Suspended => one_suspension && same(to.place, Place::Suspended),",
+          "replace": "Place::Suspended => same(to.place, Place::Suspended),",
+          "defect": "Edits the annex of a head across two suspensions."
+        },
+        "a_quarantined_database_refuses_its_fenced_move": {
+          "function": "rtdb_cell_registers::standing::lawful_step::retires",
+          "file": "rust/crates/cell-registers/src/standing/lawful_step.rs",
+          "find": "Some(held) => held == named && !quarantined,\n",
+          "replace": "Some(held) => held == named,\n",
+          "defect": "Refuses the fenced move for good while the database is quarantined."
+        },
+        "the_earlier_epoch_is_the_latest": {
+          "function": "rtdb_cell_registers::standing::parked_step::latest",
+          "file": "rust/crates/cell-registers/src/standing/parked_step.rs",
+          "find": "    if a >= b { a } else { b }\n}",
+          "replace": "    if a >= b { b } else { a }\n}",
+          "defect": "Returns the earlier of two epochs."
+        },
+        "an_unselected_cut_resumes": {
+          "function": "rtdb_cell_registers::standing::parked_step::resume_step",
+          "file": "rust/crates/cell-registers/src/standing/parked_step.rs",
+          "find": "if expected.position > held.verified || !selects {",
+          "replace": "if expected.position > held.verified {",
+          "defect": "Resumes at a cut that the log does not select."
         }
       },
       "areas_only": [
@@ -32903,6 +33127,41 @@
           "file": "rust/crates/database/src/transaction_step.rs",
           "find": "(key, Some(visibility)) => Some((key, visibility)),",
           "replace": "(_, Some(visibility)) => Some((None, visibility)),"
+        },
+        "a_refused_writer_writes": {
+          "function": "rtdb_database::head_choice::health",
+          "file": "rust/crates/database/src/head_choice.rs",
+          "find": "        (None, Some(refused), _) => Health::WritesStopped(refused),\n        (None, None, Some(writer)) => Health::Writing(writer),",
+          "replace": "        (None, Some(refused), None) => Health::WritesStopped(refused),\n        (None, _, Some(writer)) => Health::Writing(writer),",
+          "defect": "Reports a writer whose recovery was refused as writing."
+        },
+        "an_unloaded_replica_answers": {
+          "function": "rtdb_database::replica::answer::answer",
+          "file": "rust/crates/database/src/replica/answer.rs",
+          "find": "} else if loaded && required <= applied {",
+          "replace": "} else if required <= applied {",
+          "defect": "Answers with a head that was not loaded."
+        },
+        "a_pause_does_not_grow": {
+          "function": "rtdb_database::replica::follow_step::next_pause",
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "find": "if before > most / 2 { most } else { 2 * before }",
+          "replace": "if before > most / 2 { most } else { before }",
+          "defect": "Repeats the pause instead of doubling it."
+        },
+        "an_applied_notice_is_fetched": {
+          "function": "rtdb_database::replica::follow_step::notice",
+          "file": "rust/crates/database/src/replica/follow_step.rs",
+          "find": "if lsn <= applied { Notice::Applied }",
+          "replace": "if lsn < applied { Notice::Applied }",
+          "defect": "Fetches the record that was applied last."
+        },
+        "a_placed_history_is_not_judged": {
+          "function": "rtdb_database::serving::feed_wait::FeedWait::must_judge",
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "Some(after) => found.applied < after || found.placed,",
+          "replace": "Some(after) => found.applied < after,",
+          "defect": "Trusts the witnesses of a feed whose history is on several logs."
         }
       }
     },
