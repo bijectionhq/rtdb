@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_retry_at_another_place_is_local",
+    "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "find": "|| (*cause) is RetryHistoryLost || (*cause) is RetryAnotherPlace",
+    "replace": "|| (*cause) is RetryHistoryLost",
+    "theorem": "link_key_relative"
+  },
+  {
+    "name": "a_pool_outage_proves_creation_was_denied",
+    "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "find": "|| (*cause) is Forbidden || (*cause) is PoolClosed",
+    "replace": "|| (*cause) is Forbidden || (*cause) is Unavailable",
+    "theorem": "link_creation_denied"
+  },
+  {
     "name": "unverifiable_metadata_closes_the_key",
     "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "find": "out == (key is Expired || key is OtherAnchor)",

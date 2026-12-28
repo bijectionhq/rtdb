@@ -39,9 +39,28 @@ inductive RetryKeyState where
 def keyClosed (key : RetryKeyState) : Prop :=
   key = .expired ∨ key = .otherAnchor
 
+/-- Which attempt a refusal can speak for, before checking the effect and receipt. -/
+inductive RefusalScope where
+  | retryKey
+  | creation
+  | other
+  deriving DecidableEq
+
+def keyRelative (scope : RefusalScope) : Prop := scope = .retryKey
+
+def creationDenied (scope : RefusalScope) : Prop := scope = .creation
+
 /-- An exchange can settle its own open effect only with evidence specific to this send. -/
 def projectExchange (covered relative recorded openEffect : Bool) : Prop :=
   covered = true ∧ relative = false ∧ recorded = false ∧ openEffect = true
+
+theorem creation_projection_iff (scope : RefusalScope) (covered relative recorded openEffect : Bool)
+    (coverage : covered = true ↔ creationDenied scope)
+    (key : relative = true ↔ keyRelative scope) :
+    projectExchange covered relative recorded openEffect ↔
+      creationDenied scope ∧ recorded = false ∧ openEffect = true := by
+  cases scope <;> cases covered <;> cases relative <;>
+    simp_all [creationDenied, keyRelative, projectExchange]
 
 theorem unverifiable_retry_stays_open (covered recorded openEffect : Bool) :
     ¬ keyClosed .unverifiable ∧ ¬ projectExchange covered true recorded openEffect := by
@@ -52,6 +71,7 @@ theorem projection_excludes_receipt {covered relative recorded openEffect : Bool
     recorded = false ∧ openEffect = true :=
   projected.2.2
 
+#print axioms creation_projection_iff
 #print axioms unverifiable_retry_stays_open
 #print axioms projection_excludes_receipt
 

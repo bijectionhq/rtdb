@@ -38,6 +38,21 @@ theorem link_key_closed (key : Key) :
     key_closed key ↔ WriteTold.keyClosed (keyOf key) := by
   cases key <;> simp [key_closed, keyOf, WriteTold.keyClosed]
 
+def scopeOf : Cause → WriteTold.RefusalScope
+  | .RetryUnverifiable | .KeyExpired | .RetryHistoryLost | .RetryAnotherPlace => .retryKey
+  | .Unauthorized | .Forbidden | .PoolClosed => .creation
+  | _ => .other
+
+set_option maxHeartbeats 2000000 in
+theorem link_key_relative (cause : Cause) :
+    key_relative cause ↔ WriteTold.keyRelative (scopeOf cause) := by
+  cases cause <;> simp [key_relative, scopeOf, WriteTold.keyRelative]
+
+set_option maxHeartbeats 2000000 in
+theorem link_creation_denied (cause : Cause) :
+    creation_denied cause ↔ WriteTold.creationDenied (scopeOf cause) := by
+  cases cause <;> simp [creation_denied, scopeOf, WriteTold.creationDenied]
+
 theorem link_project (covered relative recorded openEffect : Bool) :
     project covered relative recorded openEffect ↔ WriteTold.projectExchange covered relative recorded openEffect := by
   cases covered <;> cases relative <;> cases recorded <;> cases openEffect <;>
@@ -48,8 +63,20 @@ theorem unverifiable_cannot_settle (covered recorded openEffect : Bool) :
   rw [link_key_closed, link_project]
   exact WriteTold.unverifiable_retry_stays_open covered recorded openEffect
 
+theorem creation_projection (cause : Cause) (covered relative recorded openEffect : Bool)
+    (coverage : covered = true ↔ creation_denied cause)
+    (key : relative = true ↔ key_relative cause) :
+    project covered relative recorded openEffect ↔
+      creation_denied cause ∧ recorded = false ∧ openEffect = true := by
+  rw [link_project, link_creation_denied]
+  exact WriteTold.creation_projection_iff (scopeOf cause) covered relative recorded openEffect
+    (coverage.trans (link_creation_denied cause)) (key.trans (link_key_relative cause))
+
 #print axioms link_key_closed
+#print axioms link_key_relative
+#print axioms link_creation_denied
 #print axioms link_project
+#print axioms creation_projection
 #print axioms unverifiable_cannot_settle
 
 def stateOf : WriteState → WriteTold.WriteState

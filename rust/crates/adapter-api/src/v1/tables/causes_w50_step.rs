@@ -9,6 +9,7 @@
 use vstd::prelude::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: write_told
 pub(crate) enum Cause {
     AppendEnvelopeExceeded, AssertFailed, BackupErased, BasisAfterPredecessor, BasisRetired, BirthEndedUnborn,
     BirthPoolUncovered, Busy, Cancelled, CapacityExceeded, CertificateRequired, ClockExhausted,
@@ -317,6 +318,7 @@ pub(crate) fn key_closed(key: Key) -> bool {
     out == ((*cause) is RetryUnverifiable || (*cause) is KeyExpired
         || (*cause) is RetryHistoryLost || (*cause) is RetryAnotherPlace),
 ))]
+// lean-link: write_told = RTDB.Core.WriteTold.keyRelative
 pub(crate) fn key_relative(cause: &Cause) -> bool {
     matches!(cause, Cause::RetryUnverifiable | Cause::KeyExpired | Cause::RetryHistoryLost | Cause::RetryAnotherPlace)
 }
@@ -325,6 +327,7 @@ pub(crate) fn key_relative(cause: &Cause) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == ((*cause) is Unauthorized || (*cause) is Forbidden || (*cause) is PoolClosed),
 ))]
+// lean-link: write_told = RTDB.Core.WriteTold.creationDenied
 pub(crate) fn creation_denied(cause: &Cause) -> bool {
     matches!(cause, Cause::Unauthorized | Cause::Forbidden | Cause::PoolClosed)
 }
