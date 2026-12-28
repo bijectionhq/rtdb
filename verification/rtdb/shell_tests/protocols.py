@@ -2555,16 +2555,17 @@ class ProtocolsShellTests(ShellCase):
     def test_query_work_reports_the_distinct_admitted_place_set_roots(self):
         shell = "read-consistency"
         count = "query work counts distinct admitted place set roots before matching data"
+        roots = "batch reads report only admitted distinct member roots at the expiry floor"
         wire = "the per-query wire report carries the admitted member root count"
         for law, original, replacements in (
-            (count, "resolve_key_in(captured_ref, definitions, &query.predicate, evaluation, scope, admission, None)",
-             ("resolve_key_in(captured_ref, definitions, &query.predicate, cut, scope, admission, None)",)),
-            (count, "report.member_roots = members.len() as u64;", ("report.member_roots = report.rows_examined;",)),
+            (roots, "resolve_key_in(source, definitions, &query.predicate, evaluation, scope, budget, None)",
+             ("resolve_key_in(source, definitions, &query.predicate, cut, scope, budget, None)",)),
+            (roots, "report.member_roots = roots;", ("report.member_roots = report.rows_examined;",)),
             (count, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
             (count, "members.extend(places);", ("members.clear();",)),
-            (count, "let selection = if query.predicate.has_membership() {", ("let selection = if true {",)),
-            (count, "!= RowAccess::Hidden\n                {\n                    report.member_roots",
-             ("== RowAccess::Hidden\n                {\n                    report.member_roots",)),
+            (roots, "let selection = if query.predicate.has_membership() {", ("let selection = if true {",)),
+            (roots, "page_policy::disclosed(scope.access().is_allowed(), members.len() as u64)",
+             ("page_policy::disclosed(true, members.len() as u64)",)),
             (wire, "member_roots: work.member_roots,", ("member_roots: work.rows_returned,",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)

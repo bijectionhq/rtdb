@@ -228,7 +228,7 @@
         "captured ranking binds the read scope mask and incarnation even without hits (its part 2)": "(?s)Self::Captured\\(at\\) => query\\.vector_rank\\(def, at\\.cut, at\\.ranked_generation\\(generation\\)\\).*?RankBoundary::Captured\\(at\\) => query\\.text_window\\(at\\.cut, at\\.ranked_generation\\(generation\\.finalize\\(\\)\\.into\\(\\)\\)",
         "a continued vector page reads the routers of its first page": "if access\\.rows\\(\\) == RowAccess::All && !places\\.is_empty\\(\\) && !mode\\.requires_exact\\(\\) \\{\\s*for router in captured\\.routers\\(budget\\)\\.await\\? \\{",
         "only fusion inputs bypass the output ceiling": "(?s)expanded\\.extend\\(query\\.fuse_queries.*?component_slots\\.resize\\(expanded\\.len\\(\\), true\\);.*?component_slots\\.push\\(false\\);.*?if component_slots\\.get\\(slot\\) == Some\\(&true\\) \\{ None \\} else \\{ max_page_bytes \\}.*?let max_page_bytes = page_limit\\(number\\);.*?text_page\\(&source, boundary,.*?max_page_bytes\\)\\.await",
-        "live and recorded text pages share the signed scoring path and use the recorded logical boundary": "(?s)let source = ServingRanked\\(&\\*captured\\);\\s*let boundary = RankBoundary::Captured\\(&page_cut\\);.*?text_page\\(&source, boundary,.*?pub\\(crate\\) async fn replay_ranked.*?let boundary = RankBoundary::Recorded\\(cut\\);.*?Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary,.*?access == RowAccess::Hidden.*?text\\.score\\(source, &corpus, &query\\.staged, partition\\)\\?;.*?RankBoundary::Recorded\\(cut\\) => query\\.text_replay_window\\(cut\\.basis\\)\\?,"
+        "live and recorded text pages share the signed scoring path and use the recorded logical boundary": "(?s)pub\\(crate\\) async fn replay_ranked.*?let boundary = RankBoundary::Recorded\\(cut\\);.*?Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary,.*?access == RowAccess::Hidden.*?text\\.score\\(source, &corpus, &query\\.staged, partition\\)\\?;.*?RankBoundary::Recorded\\(cut\\) => query\\.text_replay_window\\(cut\\.basis\\)\\?,"
       }
     },
     {
@@ -686,6 +686,14 @@
       ],
       "require": {
         "An ordered candidate cursor excludes the completed row in its place": "(?s)pub fn after_candidate\\(&mut self, suffix: Vec<u8>, place: Vec<u8>\\) \\{\\s*self\\.cursor = Some\\(OrderedCursor \\{ suffix, place: Some\\(place\\), within_row: false \\}\\);\\s*\\}.*?let \\(lo, hi\\) = match &self\\.cursor \\{\\s*Some\\(after\\) => page::after\\(\\s*\\(lo, hi\\), &prefix\\[\\.\\.suffix_start\\], place, self\\.reverse, \\(after\\.suffix\\.as_slice\\(\\), after\\.place\\.as_deref\\(\\)\\), after\\.within_row,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/sections/read/answers.rs"
+      ],
+      "require": {
+        "live text pages use the captured boundary and the selected output ceiling": "(?s)async fn ranked<.*?let source = ServingRanked\\(source\\);\\s*let boundary = RankBoundary::Captured\\(self\\.page_cut\\);.*?Shape::Text \\{ \\.\\. \\} => text_page\\(\\&source, boundary, self\\.defined, query, \\&places, budget, access,\\s*self\\.additions, work, self\\.max_page_bytes\\)\\.await\\?"
       }
     }
   ]

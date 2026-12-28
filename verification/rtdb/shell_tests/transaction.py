@@ -1002,6 +1002,7 @@ class TransactionShellTests(ShellCase):
             (read, "footprint.derived = Some(memberships.into_iter().fold(data, DerivedFootprint::with_membership));",
              ("footprint.derived = Some(data);",
               "footprint.derived = Some(memberships.into_iter().take(1).fold(data, DerivedFootprint::with_membership));")),
+            (admission, "if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }", ("",)),
             (admission, "keys.insert(key);\n        }\n        Some(admitted_versions(captured, defined, keys, RowTime::Cut, budget).await?)", ("keys.insert(key);\n        }\n        Some(BTreeSet::new())",)),
             (admission, "admitted_versions(captured, defined, keys, RowTime::Cut, budget)",
              ("admitted_versions(captured, defined, keys, RowTime::Stored, budget)",)),
@@ -1053,10 +1054,12 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             ("row-backed membership answers retain admitted destinations alongside every registry interval",
              "DerivedFootprint::rows(places, expiry)", ("DerivedFootprint::place_selection()",)),
-            ("row-backed membership answers retain admitted destinations alongside every registry interval",
-             "places.extend(members.iter().cloned());", ("",)),
-            ("row-backed membership answers retain admitted destinations alongside every registry interval",
-             "membership.as_ref().is_none_or(|(places, _)| places.contains(&row.key.prefix))", ("true",)),
+            ("batch answers attach the resolved destination set and every membership dependency",
+             "answer.attach_memberships(predicate, places, dependencies, expiry)?;", ("",)),
+            ("row-backed membership answers retain admitted destinations alongside every registry interval (its part 2)",
+             "ranges.places.extend(places.iter().cloned());", ("",)),
+            ("row-backed membership answers retain admitted destinations alongside every registry interval (its part 2)",
+             "membership.is_none_or(|(places, _)| places.contains(&row.key.prefix))", ("true",)),
             ("positioned membership events read captured data destinations, never the registry place or an empty whole table",
              "Some(places) => selected.at(places),", ("Some(_) => Some(selected),",)),
             ("found places become a selection only when there is one, because a selection that names none takes every place",
@@ -4769,6 +4772,8 @@ class TransactionShellTests(ShellCase):
 
     def test_answer_guard_replays_text_from_the_signed_predecessor(self):
         for law, original, replacement in (
+            ("live text pages use the captured boundary and the selected output ceiling",
+             "let boundary = RankBoundary::Captured(self.page_cut);", "let boundary = RankBoundary::Recorded(self.page_cut.cut);"),
             ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
              "RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis)?,", "RankBoundary::Recorded(_) => window_without_cursor(),"),
             ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",

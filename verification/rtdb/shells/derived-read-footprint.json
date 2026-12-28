@@ -245,8 +245,8 @@
       ],
       "require": {
         "an indexed family reads its membership section under the same read scope and binds it to the data footprint": "(?s)footprint\\.derived = Some\\(memberships\\.into_iter\\(\\)\\.fold\\(data, DerivedFootprint::with_membership\\)\\);",
-        "an indexed family reads its membership section under the same read scope and binds it to the data footprint (its part 2)": "(?s)let access = scope\\.for_table\\(captured\\.visibility_column\\(&table\\)\\.is_some\\(\\)\\);.*?captured\\.sections\\(&dependency\\.section, &KeyRanges::from\\(&dependency\\.range\\), &\\[\\], budget\\)\\.await\\?;.*?for key in dependency\\.registry_keys_at\\(&read, cut\\.system_time\\).*?Some\\(admitted_versions\\(captured, defined, keys, RowTime::Cut, budget\\)\\.await\\?\\)\\s*\\};\\s*let mut places = BTreeSet::new\\(\\);\\s*let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);\\s*for place in dependency\\.members_at\\(&visible, cut\\.system_time\\)",
-        "a typed read deduplicates all selector results before judging its one answer": "(?s)pub\\(crate\\) async fn resolve_key_in.*?let mut members = BTreeSet::new\\(\\);\\s*for place in predicate\\.exact_destinations\\(\\) \\{.*?members\\.insert\\(place\\.clone\\(\\)\\);.*?for \\(family, membership\\) in predicate\\.memberships\\(\\) \\{.*?indexed_members\\(source, defined, membership, family, scope, cut, budget, observed\\.as_mut\\(\\)\\)\\.await\\?;.*?members\\.extend\\(places\\);\\s*dependencies\\.push\\(dependency\\);\\s*\\}.*?let expiry_at = captured\\.expiry_at\\(\\)\\.max\\(cut\\.system_time\\);.*?let evaluation = Cut \\{ system_time: expiry_at, \\.\\.cut \\};.*?let mut indexed = Vec::with_capacity\\(queries\\.len\\(\\)\\);.*?let \\(members, dependencies\\) = resolve_key_in\\(captured_ref, definitions, &query\\.predicate, evaluation, scope, admission, None\\)\\.await\\?;.*?Some\\(\\(members, dependencies\\)\\).*?if let Some\\(\\(places, dependencies\\)\\) = membership \\{.*?answer\\.attach_memberships\\(&query\\.predicate, places, dependencies, expiry\\)\\?;"
+        "an indexed family reads its membership section under the same read scope and binds it to the data footprint (its part 2)": "(?s)async fn indexed_members.*?let access = scope\\.access\\(\\);\\s*if access == RowAccess::Hidden \\{ return Ok\\(\\(BTreeSet::new\\(\\), dependency\\)\\); \\}\\s*let sections = captured\\.sections\\(&dependency\\.section, &KeyRanges::from\\(&dependency\\.range\\), &\\[\\], budget\\)\\.await\\?;.*?for key in dependency\\.registry_keys_at\\(&read, cut\\.system_time\\).*?Some\\(admitted_versions\\(captured, defined, keys, RowTime::Cut, budget\\)\\.await\\?\\)\\s*\\};\\s*let mut places = BTreeSet::new\\(\\);\\s*let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);\\s*for place in dependency\\.members_at\\(&visible, cut\\.system_time\\)",
+        "a typed read deduplicates all selector results before judging its one answer": "(?s)pub async fn resolve_key_in.*?let mut members = BTreeSet::new\\(\\);\\s*for place in predicate\\.exact_destinations\\(\\) \\{.*?members\\.insert\\(place\\.clone\\(\\)\\);.*?for \\(family, membership\\) in predicate\\.memberships\\(\\) \\{.*?indexed_members\\(source, defined, membership, family, scope, cut, budget, observed\\.as_mut\\(\\)\\)\\.await\\?;.*?members\\.extend\\(places\\);\\s*dependencies\\.push\\(dependency\\);\\s*\\}\\s*Ok\\(\\(members, dependencies\\)\\)"
       }
     },
     {
@@ -255,8 +255,7 @@
         "rust/crates/query/src/sections/read.rs"
       ],
       "require": {
-        "row-backed membership answers retain admitted destinations alongside every registry interval": "(?s)let data = footprint\\.derived\\.take\\(\\)\\.unwrap_or_else\\(\\|\\| DerivedFootprint::rows\\(places, expiry\\)\\);\\s*footprint\\.derived = Some\\(memberships\\.into_iter\\(\\)\\.fold\\(data, DerivedFootprint::with_membership\\)\\);",
-        "row-backed membership answers retain admitted destinations alongside every registry interval (its part 2)": "(?s)if let Some\\(\\(members, _\\)\\) = &indexed\\[number\\] \\{\\s*places\\.extend\\(members\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*continue;\\s*\\}.*?membership\\.as_ref\\(\\)\\.is_none_or\\(\\|\\(places, _\\)\\| places\\.contains\\(&row\\.place\\)\\)"
+        "row-backed membership answers retain admitted destinations alongside every registry interval": "(?s)let data = footprint\\.derived\\.take\\(\\)\\.unwrap_or_else\\(\\|\\| DerivedFootprint::rows\\(places, expiry\\)\\);\\s*footprint\\.derived = Some\\(memberships\\.into_iter\\(\\)\\.fold\\(data, DerivedFootprint::with_membership\\)\\);"
       }
     },
     {
@@ -345,6 +344,22 @@
       ],
       "require": {
         "a row leaves a live total at the earlier of its two ends, and never after the commit that ends it": "let\\s+enters\\s+=\\s+clock_at_valid_boundary\\(start,\\s+valid_at,\\s+slice\\.from\\);[\\s\\S]*?\\(enters,\\s+clock_at_valid_boundary\\(start,\\s+valid_at,\\s+slice\\.to\\)\\)[\\s\\S]*?\\(Some\\(leaves\\),\\s+Some\\(expiry\\)\\)\\s+=>\\s+Some\\(if\\s+expiry\\s+<\\s+leaves\\s+\\{\\s+expiry\\s+\\}\\s+else\\s+\\{\\s+leaves\\s+\\}\\),[\\s\\S]*?if\\s+until\\s+<=\\s+time\\s+\\|\\|\\s+never_enters\\s+\\{\\s+return\\s+None;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/sections/read/answers.rs"
+      ],
+      "require": {
+        "batch answers attach the resolved destination set and every membership dependency": "(?s)async fn resolve_memberships<.*?let mut indexed = Vec::with_capacity\\(queries\\.len\\(\\)\\);\\s*for \\(number, query\\) in queries\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*let selection = if query\\.predicate\\.has_membership\\(\\) \\{\\s*let \\(members, dependencies\\) = resolve_key_in\\(source, definitions, \\&query\\.predicate, evaluation, scope, budget, None\\)\\.await\\?;.*?Some\\(\\(members, dependencies\\)\\).*?indexed\\.push\\(selection\\);.*?Ok\\(indexed\\).*?async fn answer_at<.*?let expiry_at = Timestamp\\(page_policy::expiry_floor\\(cut\\.system_time\\.0, captured\\.expiry_at\\(\\)\\.0\\)\\);.*?let evaluation = Cut \\{ system_time: expiry_at, \\.\\.cut \\};.*?let indexed = resolve_memberships\\(captured, admission, queries, definitions, evaluation, scope, work\\)\\.await\\?;.*?let operators = lower_pages.*?slot\\.attach\\(\\&mut answer, membership, rows, \\&query\\.predicate, self\\.expiry_at\\)\\?;.*?fn attach\\(.*?if let Some\\(\\(places, dependencies\\)\\) = membership \\{.*?answer\\.attach_memberships\\(predicate, places, dependencies, expiry\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/sections/read/answers.rs"
+      ],
+      "require": {
+        "row-backed membership answers retain admitted destinations alongside every registry interval (its part 2)": "(?s)if let Some\\(\\(places, _\\)\\) = \\&indexed\\[number\\] \\{\\s*ranges\\.places\\.extend\\(places\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*continue;\\s*\\}.*?membership\\.is_none_or\\(\\|\\(places, _\\)\\| places\\.contains\\(\\&row\\.key\\.prefix\\)\\)"
       }
     }
   ]
