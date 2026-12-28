@@ -1487,17 +1487,18 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("owner-segments", law, original, mutants)
 
+    def test_terminal_drop_compares_the_recorded_cut_successor_and_capture(self):
+        for original, replacement in (
+            ("cut.through.0", "self.expected.position"),
+            ("memo.successor.as_u128()", "db.0.as_u128()"),
+            ("memo.capture_digest", "self.capture_digest"),
+        ):
+            self.check_rejected_replacements(
+                "terminal-disposal", "the register drop agrees on the memo identity and expected position",
+                original, (replacement,),
+            )
+
     def test_split_disposal_and_replay_bind_the_ordered_decision_and_its_evidence(self):
-        self.check_rejected_replacements(
-            "terminal-disposal", "the register drop agrees on the memo identity and expected position",
-            "ended.len() == children.len() && ended.iter().zip(children)",
-            ("ended.iter().zip(children)",
-             "ended.len() == children.len() && ended.iter().zip(children.iter().rev())"),
-        )
-        self.check_rejected_replacements(
-            "terminal-disposal", "the register drop agrees on the memo identity and expected position",
-            "child.filter == *asked_digest", ("true",),
-        )
         for law, original, replacement in (
             ("a split receipt preserves the asked cause and verifies its parent Exact seal",
              "sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)", "false"),
@@ -1532,7 +1533,7 @@ class LogShellTests(ShellCase):
 
     def test_a_terminal_record_projects_both_database_names(self):
         self.check_rejected_replacements(
-            "terminal-disposal", "a memo and a split are shown as a decision, and only an own head counts",
+            "terminal-disposal", "only a closing memo shows a decision and the head must name no other database",
             "last, head.checkpoint().map(|checkpoint| checkpoint.log_ref.log.0)",
             ("None, head.checkpoint().map(|checkpoint| checkpoint.log_ref.log.0)", "last, None"),
         )
@@ -1540,7 +1541,7 @@ class LogShellTests(ShellCase):
     def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):
         decided = "drop_read::terminal(memo.encode().bytes().len(), cut)"
         self.check_rejected_replacements(
-            "terminal-disposal", "a memo and a split are shown as a decision, and only an own head counts",
+            "terminal-disposal", "only a closing memo shows a decision and the head must name no other database",
             decided, ("drop_read::terminal(0, cut)",),
         )
 
