@@ -2,7 +2,6 @@
   "summary": "Pure decisions for the site of an embedded database, local log positions and images, ordered pages and replayed changes.",
   "caller_sources": [
     "rust/crates/local-log/src/site.rs",
-    "rust/crates/typed-memory/src/durable/local.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"

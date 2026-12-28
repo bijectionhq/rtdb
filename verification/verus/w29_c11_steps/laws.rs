@@ -1,6 +1,5 @@
-//! What commit proofs, rotations, moves and waves promise beyond their single steps.
+//! Commit proofs, move admission and parallel decision waves.
 
-use crate::checkpoint_w29_step::{due, moves};
 use crate::commit_proof_step::{fits, grade, left};
 use crate::decisions_w29_step::{least, room, takes};
 use crate::movement_w29_step::{joins, stands};
@@ -27,19 +26,6 @@ proof fn votes_answer_as_a_quorum_or_not_at_all(shown: Option<bool>, votes: bool
     ensures
         grade(shown, votes, 2u8, 1u8, 0u8) == Some(2u8) <==> votes && shown == Some(true),
         votes ==> grade(shown, votes, 2u8, 1u8, 0u8) is None || grade(shown, votes, 2u8, 1u8, 0u8) == Some(2u8),
-{
-}
-
-/// A rotation that is due stays due while the WAL grows.
-proof fn a_growing_log_stays_due(since: u64, later: u64, limit: u64, erase_owed: bool)
-    requires since <= later, due(since, limit, erase_owed),
-    ensures due(later, limit, erase_owed),
-{
-}
-
-/// A probe that raised no floor and freed no key leaves no entry in the WAL.
-proof fn an_idle_probe_moves_nothing(floor: u64)
-    ensures !moves(floor, floor, false),
 {
 }
 

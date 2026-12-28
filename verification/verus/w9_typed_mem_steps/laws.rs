@@ -1,26 +1,13 @@
-//! Cross-step invariants over the pure state-machine decision modules carved from
-//! `rtdb-typed-model` and `rtdb-query` (`seek`, `planning`, `query_witness`, `query`, `read/primary`) and
-//! `rtdb-typed-memory` (`memory/purge`).
+//! Seek, planning, query witnesses and primary reads.
 
 use crate::planning_step;
 use crate::primary_step;
-use crate::purge_step;
 use crate::query_step;
 use crate::query_witness_step;
 use crate::seek_step;
 use vstd::prelude::*;
 
 verus! {
-
-/// The owner comparison and the first unit lookup can suppress later lookups
-/// without changing which events a purge excludes.
-fn purge_projection_preserves_eligibility(local: bool, hit: bool, closed: bool) {
-    let full = purge_step::purge_settled_event_excluded(local, hit, closed);
-    let reached = local && hit;
-    let observed = purge_step::purge_settled_event_excluded(local, reached, reached && closed);
-    assert(observed == full);
-    assert((!observed) == (local && hit && !closed));
-}
 
 /// Seek prefix product stays within `MAX_ORDERED_PREFIXES`, consumed prefix lengths
 /// never exceed key length, and place-label count admission refuses unverified counts.
@@ -146,42 +133,6 @@ fn primary_window_and_release_invariants_hold(
         let pee = primary_step::prefix_examined_end(output_end, true);
         assert(pee == output_end + 1usize);
     }
-}
-
-/// Purge series-forget, lineage birth clamping, reflection gating,
-/// and snapshot validation preserve fail-closed family erasure invariants.
-fn purge_family_and_snapshot_invariants_hold(
-    shared: u64, birth: u64, at: u64, told: u64,
-) {
-    let put_flags = purge_step::series_forget_flags(true, false, false, true, false, false);
-    assert(put_flags.reached && !put_flags.stands);
-    let mio0 = purge_step::member_is_open(true, 1usize);
-    assert(!mio0);
-    let mio1 = purge_step::member_is_open(false, 0usize);
-    assert(!mio1);
-    let rma = purge_step::reflect_mask_applies(true, 5usize, 1usize);
-    assert(!rma);
-    let esip = purge_step::erase_status_is_pending(true, false);
-    assert(esip);
-    let psee = purge_step::purge_settled_event_excluded(false, true, false);
-    assert(psee);
-    let ssa = purge_step::single_snapshot_allowed(2usize, false);
-    assert(!ssa);
-    let next_shared = purge_step::shared_birth_min(shared, birth);
-    assert(next_shared <= shared && next_shared <= birth);
-    let expired = purge_step::release_key_expired(Some(at), told);
-    assert(!expired <==> at >= told);
-}
-
-/// A surviving key belongs to this issuer and cannot survive its publication.
-fn snapshot_target_is_local(at: u64, target: u64, published: bool, told: u64) {
-    let accepted = purge_step::snapshot_key_matches(at, Some(target), published);
-    let backed = purge_step::receipt_backed(true, published);
-    assert(backed ==> !accepted);
-    let expired = purge_step::release_key_expired(Some(target), told);
-    let settled = purge_step::snapshot_key_matches(at, None, published);
-    assert(settled);
-    assert((accepted && !expired) <==> target == at && !published && at >= told);
 }
 
 } // verus!

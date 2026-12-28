@@ -10,8 +10,6 @@ mod lower_step;
 mod pressure_w29_step;
 #[path = "../../../rust/crates/query/src/point_read/point_read_step.rs"]
 mod point_read_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/submissions_w29_step.rs"]
-mod submissions_w29_step;
 
 mod laws;
 

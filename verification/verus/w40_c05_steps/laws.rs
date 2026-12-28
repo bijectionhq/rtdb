@@ -1,4 +1,4 @@
-//! Laws over the decisions of orders, rights, service groups, refusals and custodian pages.
+//! Change interests, order answers, service groups and terminal submit replies.
 
 use crate::log_address_w40_step::{ServicePool, service_name};
 use crate::messages_w40_step::accounted;

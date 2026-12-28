@@ -1,31 +1,9 @@
-//! Composition laws for the decisions used by the four production callers.
+//! Refusal codes, birth census generations and the valid time of a fork.
 
-use crate::{coercion::Refusal, counted, errors_step, history_step, manifest_step};
+use crate::{coercion::Refusal, counted, errors_step, history_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// After an edit the manifest holds what the edit asked for, so the same edit once more changes nothing.
-proof fn an_edit_leaves_nothing_to_edit<T>(next: Option<T>)
-    ensures manifest_step::edited(next is Some, true, next) is Keep,
-{
-}
-
-/// A checkpoint keeps every record, and a change keeps every one that has a body.
-proof fn only_a_change_removes(edit: bool, encoded: usize)
-    requires !edit || encoded > 0,
-    ensures !manifest_step::removes(edit, encoded),
-{
-}
-
-/// The records of two kinds never hold the same, whatever positions they name.
-proof fn one_kind_holds_one_role(one: u8, at: u64, other: u8, then: u64)
-    requires
-        manifest_step::role(one, at) == manifest_step::role(other, then),
-        !(manifest_step::role(one, at) is Unknown),
-    ensures one == other,
-{
-}
 
 /// Where the three answers differ, no two refusals are told alike.
 proof fn two_refusals_have_two_answers<T>(one: Refusal, other: Refusal, overflow: T, above: T, outside: T)

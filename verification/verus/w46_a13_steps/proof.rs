@@ -10,9 +10,6 @@ mod text_w46_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/index_rows_w46_step.rs"]
 mod index_rows_w46_step;
 
-#[path = "../../../rust/crates/typed-memory/src/memory/predecessor_w46_step.rs"]
-mod predecessor_w46_step;
-
 mod laws;
 
 fn main() {}

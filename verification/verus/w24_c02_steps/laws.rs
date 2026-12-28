@@ -1,39 +1,9 @@
-//! Composition laws for the decisions used by production callers.
+//! Erase notices, maintenance passes, served log watches and reservation limits.
 
-use crate::{
-    asked_passes_step::{self as asked, Asked}, family_step::{self as family, Moment}, bounds_step as limits,
-    served_watch_step as served, taint_step as taint,
-};
+use crate::{asked_passes_step::{self as asked, Asked}, bounds_step as limits, served_watch_step as served, taint_step as taint};
 use vstd::prelude::*;
 
 verus! {
-
-/// A turn that got a sequence is one that a reader takes, whatever came before it.
-proof fn a_turn_is_always_readable(before: u64)
-    ensures family::following(before) matches Some(sequence) ==> family::published(sequence) && sequence > before,
-{
-}
-
-/// Two turns in a row never carry one sequence, also around the last number.
-proof fn no_sequence_is_used_twice(before: u64)
-    ensures
-        family::following(before) matches Some(next) ==> family::following(next) != Some(next)
-            && family::following(next) != Some(before),
-{
-}
-
-/// An owner that is certain again has either opened its directory or landed a turn.
-proof fn only_a_known_image_ends_a_doubt(moment: Moment)
-    ensures !family::uncertain(moment) <==> moment is Opened || moment is Landed,
-{
-}
-
-/// A whole turn without a database is written as the membership alone, and its reader then needs no key.
-proof fn a_family_without_a_member_reads_back(members: usize, keys: usize, known: usize)
-    requires family::whole(members, keys, known), family::form(keys) is Directory,
-    ensures family::whole(0, 0, known), members == 0,
-{
-}
 
 /// What an erase owes over several findings is one entry: the first that it owed.
 proof fn an_erase_owes_one_entry<T>(owed: Option<T>, one: T, other: T)

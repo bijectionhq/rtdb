@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for held copies, storage roots, late erases, persisted edits, family images and claim footprints.",
+  "summary": "Storage roots, late erases, persisted edits and claim footprints.",
   "caller_sources": [
     "rust/crates/unit-store/src/layout.rs",
     "rust/crates/erasure/src/passes/collection/late_erase.rs",
     "rust/crates/fold-persisted/src/history/edits.rs",
-    "rust/crates/typed-memory/src/memory/family/image.rs",
     "rust/crates/domain/src/claim/footprint.rs"
   ],
   "flags": [
@@ -39,22 +38,6 @@
     "proof::edits_step::edit_clock": "rust/crates/fold-persisted/src/history/edits_step.rs",
     "proof::edits_step::retain_clock": "rust/crates/fold-persisted/src/history/edits_step.rs",
     "proof::edits_step::read_times": "rust/crates/fold-persisted/src/history/edits_step.rs",
-    "proof::image_step::needs_lease": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::cut_retained": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::birth_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::full_roster": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::journal_roster": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::record_named": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::image_consumed": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::same_lineage": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::body_length": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::format_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::parent_shape": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::birth_position": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::head_matches": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::image_origin": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::member_history": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-    "proof::image_step::roster_complete": "rust/crates/typed-memory/src/memory/family/image_step.rs",
     "proof::limits::may_open_table": "rust/crates/domain/src/claim/footprint/limits.rs",
     "proof::claim_step::at_capacity": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::claim_step::table_allowed": "rust/crates/domain/src/claim/claim_step.rs",
@@ -69,64 +52,10 @@
     "proof::laws::publication_selection_never_goes_back": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::persisted_clock_round_trips": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::the_first_missing_time_wins": "verification/verus/w24_c18_steps/laws.rs",
-    "proof::laws::a_linked_child_was_born_in_retained_history": "verification/verus/w24_c18_steps/laws.rs",
-    "proof::laws::history_and_lease_agree": "verification/verus/w24_c18_steps/laws.rs",
-    "proof::laws::tags_and_body_exhaust_the_image": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::a_full_claim_can_only_extend_a_known_table": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::an_invalid_region_cannot_survive_as_detail": "verification/verus/w24_c18_steps/laws.rs"
   },
   "controls": {
-    "family_journal_duplicates": {
-      "defect": "The input repeats an otherwise valid member.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "same_ids && distinct == supplied",
-          "replace": "same_ids"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "journal_roster",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "family_record_substitution": {
-      "defect": "An adjacent member can take the expected record.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "expected == given",
-          "replace": "expected <= given"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "record_named",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "family_journal_spare_records": {
-      "defect": "The directory finishes while detached records remain.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "records == 0 && bytes == 0",
-          "replace": "bytes == 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "image_consumed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w24_c18_layout_single_partition": {
       "defect": "Starts the only partition at one.",
       "mutate": [
@@ -531,227 +460,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/edits_step.rs",
           "function": "read_times",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_needs_lease": {
-      "defect": "Links a retired child or an absent parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    active && live_parent\n",
-          "replace": "    active || live_parent\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "needs_lease",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_cut_retained": {
-      "defect": "Excludes a birth exactly at the retained floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    floor <= cut && cut <= head\n",
-          "replace": "    floor < cut && cut <= head\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "cut_retained",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_wrong_directory": {
-      "defect": "A retired ancestor reopens on the strength of the live directory alone.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "let registered = if active { live_root } else { retired_root };",
-          "replace": "let registered = live_root;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "image_origin",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_missing_ancestry": {
-      "defect": "A matching birth hides a missing ancestor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "attached && same_ancestors && birth_position(parent) == born",
-          "replace": "attached && birth_position(parent) == born"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "member_history",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_birth_matches": {
-      "defect": "Accepts a child with the wrong inherited restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    cut == born && inherited\n",
-          "replace": "    cut == born\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "birth_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_full_roster": {
-      "defect": "Allows an empty directory.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    count != 0 && same_ids\n",
-          "replace": "    same_ids\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "full_roster",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_same_lineage": {
-      "defect": "Allows a member with a foreign row identity key.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    shared_ledger && shared_key\n",
-          "replace": "    shared_ledger\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "same_lineage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_body_length": {
-      "defect": "Includes authentication tags in the authenticated body.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    if tags <= total { Some(total - tags) } else { None }\n",
-          "replace": "    if tags <= total { Some(total) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "body_length",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_format_matches": {
-      "defect": "Accepts older images.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    version == expected\n",
-          "replace": "    version <= expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "format_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_parent_shape": {
-      "defect": "Requires a parent for the lineage root.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    has_parent != root\n",
-          "replace": "    has_parent == root\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "parent_shape",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_birth_position": {
-      "defect": "Drops the parent cut on a child.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    match parent { None => 0, Some(cut) => cut }\n",
-          "replace": "    0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "birth_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_head_matches": {
-      "defect": "Rejects an oldest head at the retained floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    match (recorded, oldest) {\n        (Some(current), Some(first)) => current == head && first >= floor,\n        (None, _) | (Some(_), None) => false,\n    }\n",
-          "replace": "    match (recorded, oldest) {\n        (Some(current), Some(first)) => current == head && first > floor,\n        (None, _) | (Some(_), None) => false,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "head_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_image_roster_complete": {
-      "defect": "Omits retired databases from coverage checks.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "find": "    !missing_live && !missing_retired\n",
-          "replace": "    !missing_live\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
-          "function": "roster_complete",
           "category": "postcondition not satisfied"
         }
       ]

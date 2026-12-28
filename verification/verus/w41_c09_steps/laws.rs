@@ -1,5 +1,4 @@
-//! Composition laws for speculative charges, retention floors, the ends of logs, lineage claims, changed series
-//! and the bytes of rows.
+//! Speculative charges, restore chain claims, replay witnesses and fork retention.
 
 use crate::{admission_w41_step, fork_retention_w41_step, lineage_w41_step, model_w41_step, witness_w41_step};
 use vstd::prelude::*;

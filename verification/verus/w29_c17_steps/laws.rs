@@ -1,28 +1,9 @@
-//! Composition laws for the decisions of family publications, fork cuts and typed reads.
+//! Fork cuts, typed page bounds and seeks.
 
-use crate::{family_w29_step as family, fork_w29_step as fork, read_w29_step as read};
+use crate::{fork_w29_step as fork, read_w29_step as read};
 use vstd::prelude::*;
 
 verus! {
-
-/// Waiting erases only go forward: no publication goes back to an erase that a later one replaced.
-proof fn waiting_erases_only_go_forward(first: Option<u64>, second: Option<u64>, third: Option<u64>)
-    ensures
-        !family::newer(first, first),
-        family::newer(first, second) ==> !family::newer(second, first),
-        family::newer(first, second) && family::newer(second, third) ==> family::newer(first, third),
-{
-}
-
-/// A fresh member starts with no prior erase and no discarded payload.
-fn first_erase_replaces_at_admission(birth: u64, epoch: u64, debt: Option<u64>) {
-    let choice = family::admission(false, false, birth, epoch, debt.is_some());
-    let fresh = family::birth_is_new(birth, epoch);
-    let replace = family::replaces_payload(false, None, debt);
-    assert((choice is StaleBirth) <==> !fresh);
-    assert((choice is Replace) <==> (fresh && replace));
-    assert((choice is Keep) <==> (fresh && !replace));
-}
 
 /// The time of a cut does not depend on how its three sources are grouped, and the filter's time wins.
 proof fn a_cut_has_one_time(filtered: Option<i64>, exact: Option<i64>, recorded: Option<i64>)

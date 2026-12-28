@@ -1,7 +1,6 @@
-//! What the shares of a sweep, the arrays of a time of day and a publication promise beyond their single steps.
+//! Feed route probes, times of day in lists and PostgreSQL output cells.
 
 use crate::feed_coverage_step::slot;
-use crate::purge_w29_step::climbs;
 use crate::scalar_list_w29_step::{TimeArray, layout};
 use vstd::prelude::*;
 
@@ -28,18 +27,6 @@ proof fn no_two_time_arrays_share_a_layout(one: TimeArray, other: TimeArray)
     requires layout(one) == layout(other),
     ensures one == other,
 {
-}
-
-/// Positions that climb step by step are all different, so no erase gets two receipts from one publication.
-proof fn a_publication_names_no_position_twice(positions: Seq<u64>, one: int, other: int)
-    requires climbs(positions), 0 <= one < other < positions.len(),
-    ensures positions[one] < positions[other],
-    decreases other - one,
-{
-    assert(positions[other - 1] < positions[other]);
-    if one < other - 1 {
-        a_publication_names_no_position_twice(positions, one, other - 1);
-    }
 }
 
 }

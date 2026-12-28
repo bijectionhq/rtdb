@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{carriage_step, desk_step, due_step, router_rows_step, routers_step, snapshot_step, ticket_step, vector_step};
+use crate::{carriage_step, desk_step, due_step, router_rows_step, routers_step, ticket_step, vector_step};
 use vstd::prelude::*;
 
 verus! {
@@ -16,63 +16,6 @@ fn writing_a_firing_keeps_the_deadline_event_generation_and_certificate(firing: 
     let trailing = ticket_step::read_firing(times, ids, certificate, false);
     assert(trailing is None);
     ticket_step::read_firing(times, ids, certificate, true)
-}
-
-/// A named target must survive in history even if the terminal cut agrees.
-fn terminal_time_is_binding(head: u64, closing: snapshot_step::Closing, retained: i64, target: Option<bool>)
-    requires closing.kept == Some(Some(retained)),
-{
-    let agrees = snapshot_step::time_agrees(Some(Some(retained)), Some(closing.recorded));
-    let admitted = snapshot_step::admitted_keys(head, Some(closing), target);
-    assert(admitted <==> agrees && closing.position <= head && closing.same_database && target != Some(false));
-    let without_close = snapshot_step::admitted_keys(head, None, target);
-    assert(without_close <==> target != Some(false));
-}
-
-/// A restore before the child was born can only be inherited, never a local restore.
-fn inherited_marker_precedes_local_markers(
-    spans: &[(u64, u64)], birth: u64, root: u64, floor: u64, head: u64, inherited: u64, i: usize,
-) {
-    let valid = snapshot_step::opening_admitted(birth, root, floor, head, spans, Some(inherited), true, true);
-    if valid && i < spans.len() {
-        assert(inherited <= root < spans@[i as int].1);
-        assert(birth <= spans@[i as int].0 < spans@[i as int].1 <= head);
-    }
-}
-
-/// A marker names one restore, so a list that holds has no marker twice.
-proof fn a_marker_names_one_restore(restores: Seq<(u64, u64)>, birth: u64, head: u64, i: int, j: int)
-    requires
-        snapshot_step::restores_hold(restores, birth, head),
-        0 <= i < restores.len(),
-        0 <= j < restores.len(),
-        restores[i].1 == restores[j].1,
-    ensures
-        i == j,
-{
-    if i < j {
-        assert(restores[i].1 < restores[j].1);
-    } else if j < i {
-        assert(restores[j].1 < restores[i].1);
-    }
-}
-
-/// The order of cut times goes one way: no cut comes before itself, and an earlier one stays earlier.
-proof fn cut_times_are_ordered(one: Option<i64>, two: Option<i64>, three: Option<i64>)
-    ensures
-        !snapshot_step::earlier(one, one),
-        snapshot_step::earlier(one, two) && snapshot_step::earlier(two, three) ==> snapshot_step::earlier(one, three),
-{
-}
-
-/// An event that a cut holds is also held by each later cut.
-proof fn a_later_cut_keeps_an_event(at: u64, cut: u64, later: u64, last: Option<u64>)
-    requires
-        snapshot_step::placed(at, cut, last),
-        cut <= later,
-    ensures
-        snapshot_step::placed(at, later, last),
-{
 }
 
 /// The request retry tag identifies precisely the router changes admitted under suspension.

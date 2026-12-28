@@ -1,11 +1,10 @@
 {
-  "summary": "Courses and axes of geodesic caps, bounds and trials of a buffer, wrapped diagnostics, limbs of exact sums and the end of an expiry page.",
+  "summary": "Geodesic caps, buffer bounds, wrapped diagnostics and exact sums.",
   "caller_sources": [
     "rust/crates/geometry/src/construction.rs",
     "rust/crates/geometry/src/offset.rs",
     "rust/crates/storage-encoding/src/diagnostics.rs",
-    "rust/crates/storage-encoding/src/exact_sum.rs",
-    "rust/crates/typed-memory/src/durable/local.rs"
+    "rust/crates/storage-encoding/src/exact_sum.rs"
   ],
   "flags": [
     "--edition",
@@ -21,8 +20,6 @@
     "diagnostics_w29_step",
     "--verify-module",
     "exact_sum_w29_step",
-    "--verify-module",
-    "local_w29_step",
     "--verify-module",
     "laws"
   ],
@@ -60,15 +57,13 @@
     "proof::exact_sum_w29_step::signed_or_zero": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
     "proof::exact_sum_w29_step::zeros_after": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
     "proof::exact_sum_w29_step::shows_point": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
-    "proof::local_w29_step::swept_cut": "rust/crates/typed-memory/src/durable/local_w29_step.rs",
     "proof::laws::one_place_is_one_through_another": "verification/verus/w29_c20_steps/laws.rs",
     "proof::laws::a_larger_answer_reserves_no_less": "verification/verus/w29_c20_steps/laws.rs",
     "proof::laws::fewer_positions_reserve_no_more": "verification/verus/w29_c20_steps/laws.rs",
     "proof::laws::no_bound_is_exceeded_by_any_deviation": "verification/verus/w29_c20_steps/laws.rs",
     "proof::laws::a_name_keeps_its_text": "verification/verus/w29_c20_steps/laws.rs",
     "proof::laws::a_tagged_value_is_no_name": "verification/verus/w29_c20_steps/laws.rs",
-    "proof::laws::a_size_never_reads_as_negative": "verification/verus/w29_c20_steps/laws.rs",
-    "proof::laws::only_a_refusal_fails_a_sweep": "verification/verus/w29_c20_steps/laws.rs"
+    "proof::laws::a_size_never_reads_as_negative": "verification/verus/w29_c20_steps/laws.rs"
   },
   "controls": {
     "w29_c20_construction_is_same_place": {
@@ -628,23 +623,6 @@
         {
           "file": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
           "function": "shows_point",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c20_local_swept_cut": {
-      "defect": "Tells an applied page as one that changed nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_w29_step.rs",
-          "find": "pub(crate) fn swept_cut<H, R>(end: PageEnd<H, R>) -> Result<Option<H>, R> {\n    match end {\n        PageEnd::Applied(head) => Ok(Some(head)),\n",
-          "replace": "pub(crate) fn swept_cut<H, R>(end: PageEnd<H, R>) -> Result<Option<H>, R> {\n    match end {\n        PageEnd::Applied(_) => Ok(None),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_w29_step.rs",
-          "function": "swept_cut",
           "category": "postcondition not satisfied"
         }
       ]

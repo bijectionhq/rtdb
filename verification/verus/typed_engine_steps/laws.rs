@@ -1,50 +1,9 @@
-//! Cross-step algebraic laws for typed reads, submits and memory tables.
+//! Submit scope and refusal, read admission and paging.
 
-use crate::memory_step::{
-    FeedBoundsVerdict, GlobalGenGate, MaskedDeleteAction, MaskedPutAction, PutOriginDecision,
-    SliceFastPath,
-};
 use crate::read_step::{FailureSeverity, JoinProbeStep, MembershipTableCheck};
 use vstd::prelude::*;
 
 verus! {
-
-/// At a split only the newly opened slot moves, and it comes from the bucket being split.
-/// On a width change the old mask is the low half of this same slot range.
-pub fn point_split_moves_one_slot(slot: usize, count: usize, half: usize)
-    requires
-        half <= count < 2 * half,
-        count < usize::MAX,
-        slot < 2 * half,
-{
-    let before = crate::memory_step::point_bucket(slot, count, half);
-    let source = crate::memory_step::point_bucket(count, count, half);
-    let after = crate::memory_step::point_bucket(slot, count + 1, half);
-    assert(source < count);
-    if slot == count {
-        assert(before == source && after == count);
-    } else {
-        assert(before == after);
-    }
-}
-
-pub fn point_split_load_boundary(count: usize)
-    requires 8 * count < usize::MAX,
-{
-    let full = crate::memory_step::point_split_due(count * 8, count);
-    let over = crate::memory_step::point_split_due(count * 8 + 1, count);
-    assert(!full && over);
-}
-
-/// No drop permits changing either prior declaration or adding visibility after a put.
-pub fn drop_preserves_declarations(placed: bool, put: bool) {
-    let move_table = crate::memory_step::placement_admitted(false, Some(placed), !placed);
-    let relabel = crate::memory_step::visibility_admission(Some(false), put, true);
-    let first = crate::memory_step::visibility_admission(None, true, true);
-    assert(!move_table);
-    assert(relabel is Refuse);
-    assert(first is Refuse);
-}
 
 /// A final stage failure is never displaced by a waiting or absent failure.
 pub proof fn final_stage_failure_is_sticky(held: FailureSeverity, next: FailureSeverity)
@@ -75,75 +34,6 @@ pub proof fn valid_membership_table_has_no_expiry(
         !expires && !(!valid_time && non_all) && !empty_window ==> check is Valid,
     ensures
         check is Valid ==> !expires && !empty_window && (valid_time || !non_all),
-{
-}
-
-/// An admitted change-feed window between `after` and `head` witnesses `after <= head`.
-pub proof fn feed_window_is_bounded(
-    after: u64, head: u64, expired: bool, told_no_more: bool, w: u64, v: FeedBoundsVerdict,
-)
-    requires
-        v == FeedBoundsVerdict::Window(w),
-        !(expired || told_no_more),
-        after <= w && w <= head,
-    ensures
-        after <= head,
-{
-}
-
-/// Global-generation access always enforces unrestricted scope before checking database identity.
-pub proof fn global_gen_scope_precedes_database(
-    is_unrestricted: bool, same_database: bool, gate: GlobalGenGate,
-)
-    requires
-        !is_unrestricted ==> gate is Forbidden,
-        is_unrestricted && !same_database ==> gate is WrongDatabase,
-        is_unrestricted && same_database ==> gate is Allowed,
-    ensures
-        gate is Allowed ==> is_unrestricted && same_database,
-        gate is WrongDatabase ==> is_unrestricted,
-{
-}
-
-/// Masking a put clears before-images only for unrestricted readers, and masking a delete
-/// never emits `Erased` to a scoped reader when the delete itself was not masked.
-pub proof fn masked_projection_preserves_scope_disclosure(
-    unrestricted: bool, masks_delete: bool, masks_image: bool, ended: bool,
-    put_act: MaskedPutAction, del_act: MaskedDeleteAction,
-)
-    requires
-        unrestricted ==> put_act is ErasedClearBefore,
-        !unrestricted ==> put_act is DeleteKeepBefore,
-        (!masks_delete && !masks_image) ==> del_act is Unchanged,
-        (masks_delete || masks_image) && (unrestricted || (masks_delete && ended)) ==> del_act is ErasedClearBefore,
-        (masks_delete || masks_image) && !(unrestricted || (masks_delete && ended)) ==> del_act is PlainDelete,
-    ensures
-        !unrestricted ==> !(put_act is ErasedClearBefore),
-        !unrestricted && !masks_delete ==> !(del_act is ErasedClearBefore),
-{
-}
-
-/// A put in a commit without erases is always attributed as `Written`, never `Again`.
-pub proof fn erase_free_commit_put_is_written(
-    has_erased: bool, masks_image: bool, any_before: bool, origin: PutOriginDecision,
-)
-    requires
-        !has_erased,
-        origin == (PutOriginDecision::Written { masked: masks_image || any_before }),
-    ensures
-        !(origin is Again) && !(origin is Unstated),
-{
-}
-
-/// An empty event list always selects the empty slice fast path, and an always-valid tail never runs multi-slice merge.
-pub proof fn slice_fast_path_sound(len: usize, last_is_always: bool, path: SliceFastPath)
-    requires
-        len == 0 ==> path is Empty,
-        len > 0 && last_is_always ==> path is Always,
-        len == 1 && !last_is_always ==> (path is SingleNonEmpty || path is SingleEmpty),
-        len > 1 && !last_is_always ==> path is Multi,
-    ensures
-        path is Multi ==> len > 1 && !last_is_always,
 {
 }
 

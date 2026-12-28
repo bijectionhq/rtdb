@@ -1,9 +1,6 @@
-//! Composition laws for the evidence of a cell, stored series values and family journals.
+//! Client evidence, stored series values, failover certificates and takeover decisions.
 
-use crate::{
-    evidence_w40_step, journal_w40_step, memory_w40_step, numeric_w40_step,
-    takeover_w40_step, verifier_w40_step,
-};
+use crate::{evidence_w40_step, numeric_w40_step, takeover_w40_step, verifier_w40_step};
 use vstd::prelude::*;
 
 verus! {
@@ -46,36 +43,9 @@ proof fn a_column_costs_no_less_than_its_field(field: int, samples: int)
 {
 }
 
-/// No two entries of a journal are stored under one tag.
-proof fn a_journal_tag_names_one_entry(one: journal_w40_step::Record, other: journal_w40_step::Record)
-    ensures journal_w40_step::tag_of(one) == journal_w40_step::tag_of(other) ==> one == other,
-{
-}
-
-/// Where no turn follows and the root is not beside, nothing stands. A second root never does.
-proof fn an_entry_needs_its_place(record: journal_w40_step::Record, follows: bool, beside_root: bool)
-    ensures
-        !journal_w40_step::stands(record, false, false),
-        record is Root ==> !journal_w40_step::stands(record, follows, beside_root),
-{
-}
-
-/// A suffix that a writer leaves is one that it left before its last entry.
-proof fn a_shorter_suffix_stays_within(earlier: u64, later: u64, limit: u64)
-    requires journal_w40_step::within(false, true, later, limit), earlier <= later,
-    ensures journal_w40_step::within(false, true, earlier, limit),
-{
-}
-
 /// A list of one part of a certificate is never read as another part.
 proof fn a_width_names_one_part(one: takeover_w40_step::Layout, other: takeover_w40_step::Layout)
     ensures takeover_w40_step::width(one) == takeover_w40_step::width(other) ==> one == other,
-{
-}
-
-/// Which of two lists is asked about the other makes no difference.
-proof fn likeness_goes_both_ways(same_mask: bool, len: int, other: int, shared: bool)
-    ensures memory_w40_step::likeness_of(same_mask, len, other, shared) == memory_w40_step::likeness_of(same_mask, other, len, shared),
 {
 }
 

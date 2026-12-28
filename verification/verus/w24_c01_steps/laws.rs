@@ -1,19 +1,9 @@
-//! Composition laws for the decisions used by the four production callers.
+//! Peer frames, route journal feeds and OTLP metric publication.
 
-use crate::{feed_step, frame_step, otlp_step, purge_step, transition_step};
+use crate::{feed_step, frame_step, otlp_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// A marker is absent at its parent head and visible from its own position onward.
-fn rewind_visibility(cap: u64, head: u64, observed: u64) {
-    let target = crate::family_step::restore_target(true, cap, head, 0, false, true);
-    if let crate::family_step::RestoreTarget::Rewind(next) = target {
-        let prior = transition_step::marked_by(next, head);
-        let visible = transition_step::marked_by(next, observed);
-        assert(!prior && (visible == (head < observed)));
-    }
-}
 
 /// Two headers that state one length are one header, so a protocol name has one encoding.
 proof fn a_length_has_one_header(high: u8, low: u8, other_high: u8, other_low: u8)
@@ -50,57 +40,6 @@ proof fn a_last_bucket_adds_its_observations(buckets: Seq<u64>, last: u64)
 proof fn a_batch_fails_no_more_than_it_sent(count: u64, rejected: u64)
     ensures otlp_step::refused(count, rejected) <= count,
 {
-}
-
-fn a_mark_stays_in_the_history(marker: u64, cut: u64, later: u64) {
-    let seen = transition_step::marked_by(marker, cut);
-    let kept = transition_step::marked_by(marker, later);
-    assert(seen && cut <= later ==> kept);
-}
-
-fn a_quiet_control_kept_its_database_and_head(same: bool, before: u64, after: u64) {
-    let turn = transition_step::after_control(same, before, after);
-    let head = transition_step::holds_head(Some(before), after);
-    assert((turn is Trim) == (same && head));
-}
-
-fn a_sealed_database_never_closes_again(leases: usize) {
-    let available = purge_step::member_is_open(true, leases);
-    assert(!available);
-}
-
-fn a_direct_child_has_one_retained_birth(owners: usize, parent: bool, at: u64, other: u64) {
-    let active = purge_step::history_retained(owners);
-    let root = purge_step::registered_root(Some(true));
-    let absent = purge_step::registered_root(None);
-    let child = purge_step::direct_child(owners, parent, Some(at), other);
-    let missing = purge_step::direct_child(owners, parent, None, other);
-    assert(!root && !absent && !missing);
-    assert(child == (active && parent && at == other));
-}
-
-fn settlement_does_not_release_retained_keys(owners: usize, keys: bool) {
-    let peers = purge_step::scan_peers(2);
-    let pending = purge_step::awaiting_member(Some(owners));
-    let settled = purge_step::awaiting_member(None);
-    let before = purge_step::erase_status_is_pending(pending, keys);
-    let after = purge_step::erase_status_is_pending(settled, keys);
-    assert(peers && !settled);
-    assert(before == (owners > 0 || keys));
-    assert(after == keys);
-}
-
-fn the_last_key_target_covers_both_erasures(prior: u64, next: u64, told: u64) {
-    let latest = purge_step::latest_key_target(prior, next);
-    let first = purge_step::release_key_expired(Some(prior), told);
-    let second = purge_step::release_key_expired(Some(next), told);
-    let both = purge_step::release_key_expired(Some(latest), told);
-    assert(both == (first && second));
-}
-
-fn an_absent_reading_has_no_restore_target(selected: Option<i64>) {
-    let found = transition_step::same_reading(None, selected);
-    assert(!found);
 }
 
 /// A page that is archived below one tip stays archived when the journal goes on.

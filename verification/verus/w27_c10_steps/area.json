@@ -1,7 +1,6 @@
 {
   "summary": "Runs of a family delta, answers of an OTLP endpoint and labels that a batch takes away.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/local/family/delta.rs",
     "rust/crates/telemetry/src/otlp.rs",
     "rust/crates/tx/src/transact/ended_labels.rs"
   ],

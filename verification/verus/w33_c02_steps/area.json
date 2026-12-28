@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for the positions, appends and barriers of the embedded log, for bound seed walks and replay bases, and for the judge of a witness.",
+  "summary": "Embedded log positions, appends and barriers, bound seed walks and durable replay bases.",
   "caller_sources": [
     "rust/crates/local-log/src/log.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",
-    "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/writer/src/pipeline/bound_seed.rs"
   ],
   "flags": [
@@ -32,12 +31,6 @@
     "proof::bound_seed_w33_step::is_pending": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
     "proof::bound_seed_w33_step::stays_clean": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs",
     "proof::durable_roots_w33_step::is_replay_base": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs",
-    "proof::memory_w33_step::judges_all_valid": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-    "proof::memory_w33_step::keeps_write": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-    "proof::memory_w33_step::recorded_boundary": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-    "proof::memory_w33_step::asked_until": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-    "proof::memory_w33_step::clock_ended": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-    "proof::memory_w33_step::next_recheck": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
     "proof::laws::an_opening_alone_moves_no_tip": "verification/verus/w33_c02_steps/laws.rs",
     "proof::laws::one_more_record_is_one_more_decision": "verification/verus/w33_c02_steps/laws.rs",
     "proof::laws::a_segment_reaches_the_next_one": "verification/verus/w33_c02_steps/laws.rs",
@@ -46,9 +39,7 @@
     "proof::laws::a_stopped_sum_passes_no_limit": "verification/verus/w33_c02_steps/laws.rs",
     "proof::laws::more_bytes_fit_no_better": "verification/verus/w33_c02_steps/laws.rs",
     "proof::laws::a_handover_of_a_part_is_no_root": "verification/verus/w33_c02_steps/laws.rs",
-    "proof::laws::a_segment_behind_its_root_leaves_no_hole": "verification/verus/w33_c02_steps/laws.rs",
-    "proof::laws::two_instants_have_one_first": "verification/verus/w33_c02_steps/laws.rs",
-    "proof::laws::the_next_instant_misses_no_cause": "verification/verus/w33_c02_steps/laws.rs"
+    "proof::laws::a_segment_behind_its_root_leaves_no_hole": "verification/verus/w33_c02_steps/laws.rs"
   },
   "controls": {
     "w33_c02_log_covers_end": {
@@ -353,108 +344,6 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs",
           "function": "is_replay_base",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c02_witness_judges_all_valid": {
-      "defect": "Judges a moving total at the valid time of its read.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "find": "        Some(true) => true,",
-          "replace": "        Some(true) => aggregate_page,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "function": "judges_all_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c02_witness_keeps_write": {
-      "defect": "Counts a retraction again that a kept count took over.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "find": "        Some(folded) => !folded,",
-          "replace": "        Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "function": "keeps_write",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c02_witness_recorded_boundary": {
-      "defect": "Falls through to the row scope when the total explicitly records no end.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "find": "Some(boundary) => Some(boundary),",
-          "replace": "Some(boundary) => if boundary.is_none() { rows } else { Some(boundary) },"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "function": "recorded_boundary",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c02_witness_asked_until": {
-      "defect": "Lets a guard ask past its own time.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "find": "    if guard { Some(now) } else { None }\n",
-          "replace": "    if guard { None } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "function": "asked_until",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c02_witness_clock_ended": {
-      "defect": "Overlooks an admission at the very instant.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "find": "rechecked || at <= now",
-          "replace": "rechecked || at < now"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "function": "clock_ended",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c02_witness_next_recheck": {
-      "defect": "Wakes at the later of two instants.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "find": "if a <= b { Some(a) } else { Some(b) }",
-          "replace": "if a <= b { Some(b) } else { Some(a) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w33_step.rs",
-          "function": "next_recheck",
           "category": "postcondition not satisfied"
         }
       ]

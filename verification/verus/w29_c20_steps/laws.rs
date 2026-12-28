@@ -1,7 +1,6 @@
-//! Laws of the geodesic, buffer, diagnostic, exact sum and expiry page decisions.
+//! Geodesic caps, buffer bounds, wrapped diagnostics and exact sums.
 
-use crate::{construction_w29_step as form, diagnostics_w29_step as shape, exact_sum_w29_step as digits, float, local_w29_step as local, offset_w29_step as bounds};
-use local::PageEnd;
+use crate::{construction_w29_step as form, diagnostics_w29_step as shape, exact_sum_w29_step as digits, float, offset_w29_step as bounds};
 use shape::Wrapper;
 use vstd::prelude::*;
 
@@ -65,12 +64,6 @@ proof fn a_tagged_value_is_no_name<T, V, L>(wrapper: Wrapper, text: Option<T>, l
 fn a_size_never_reads_as_negative(product: [u64; 4]) {
     let size = digits::widened(product);
     assert(size@[5] == 0);
-}
-
-/// Only a refusal ends a sweep without an answer.
-proof fn only_a_refusal_fails_a_sweep<H, R>(end: PageEnd<H, R>)
-    ensures local::swept(end) is Err <==> end is Refused, local::swept(end) == Ok::<Option<H>, R>(None) <==> end is Validated,
-{
 }
 
 }

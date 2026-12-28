@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites.",
+  "summary": "Retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites.",
   "caller_sources": [
     "rust/crates/local-log/src/simulation.rs",
-    "rust/crates/typed-memory/src/replication/history.rs",
     "rust/crates/cell-registers/src/records/routes.rs",
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",
@@ -17,8 +16,6 @@
   ],
   "required_functions": {
     "proof::simulation_step::is_published": "rust/crates/local-log/src/simulation/simulation_step.rs",
-    "proof::ending_step::times_no_cut": "rust/crates/typed-memory/src/replication/ending_step.rs",
-    "proof::ending_step::ending": "rust/crates/typed-memory/src/replication/ending_step.rs",
     "proof::replication_w33_step::owns": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::is_span": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
     "proof::replication_w33_step::custody": "rust/crates/typed-model/src/replication/replication_w33_step.rs",
@@ -45,7 +42,6 @@
     "proof::laws::a_sound_request_goes_on": "verification/verus/w33_c09_steps/laws.rs",
     "proof::laws::a_held_predecessor_needs_its_ancestry": "verification/verus/w33_c09_steps/laws.rs",
     "proof::laws::custody_outlives_the_rows": "verification/verus/w33_c09_steps/laws.rs",
-    "proof::laws::an_end_and_a_frontier_collect_alike": "verification/verus/w33_c09_steps/laws.rs",
     "proof::laws::a_lease_that_is_kept_may_stand": "verification/verus/w33_c09_steps/laws.rs",
     "proof::laws::an_own_name_ignores_the_loss": "verification/verus/w33_c09_steps/laws.rs",
     "proof::laws::a_pruning_merge_notes_and_never_resolves": "verification/verus/w33_c09_steps/laws.rs",
@@ -66,40 +62,6 @@
         {
           "file": "rust/crates/local-log/src/simulation/simulation_step.rs",
           "function": "is_published",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c09_replication_times_no_cut": {
-      "defect": "Refuses the time of a cut that is there.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/ending_step.rs",
-          "find": "    cap == 0 && timed\n",
-          "replace": "    timed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/ending_step.rs",
-          "function": "times_no_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c09_replication_ending": {
-      "defect": "Tells a reader at the floor that his prefix was collected.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/ending_step.rs",
-          "find": "pub fn ending(same: bool, retired: Option<u64>, after: u64) -> Ending {\n    if !same {\n        return Ending::Replaced;\n    }\n    match retired {\n        Some(floor) => if floor <= after {",
-          "replace": "pub fn ending(same: bool, retired: Option<u64>, after: u64) -> Ending {\n    if !same {\n        return Ending::Replaced;\n    }\n    match retired {\n        Some(floor) => if floor < after {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/ending_step.rs",
-          "function": "ending",
           "category": "postcondition not satisfied"
         }
       ]

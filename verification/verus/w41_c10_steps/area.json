@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for observed table versions, changed declarations, restores under a version, the head that a move finds, verified receipts, segment replays, decision images and versioned tables.",
+  "summary": "Table versions, changed declarations, restore bounds, movement and decision receipts.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/table_versions.rs",
     "rust/crates/tx/src/transact/decide.rs",
@@ -7,7 +7,6 @@
     "rust/crates/cell/src/lifecycle/seats/movement.rs",
     "rust/crates/client-api/src/decision.rs",
     "rust/crates/local-log/src/log.rs",
-    "rust/crates/typed-memory/src/durable/decisions.rs",
     "rust/crates/query/src/client_write.rs"
   ],
   "flags": [
@@ -48,16 +47,12 @@
     "proof::decision_w41_step::receipt_after": "rust/crates/client-api/src/decision/decision_w41_step.rs",
     "proof::log_w41_step::is_whole": "rust/crates/local-log/src/log/log_w41_step.rs",
     "proof::log_w41_step::has_moved": "rust/crates/local-log/src/log/log_w41_step.rs",
-    "proof::decisions_w41_step::fits": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
-    "proof::decisions_w41_step::front_bytes": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
-    "proof::decisions_w41_step::most_restored": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
     "proof::client_write_w41_step::is_versioned": "rust/crates/typed-model/src/client_write_w41_step.rs",
     "proof::laws::a_version_is_read_as_it_was_sent": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_later_version_stands_on_the_same_restore": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_move_leaves_only_a_head_of_its_pool": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_second_verification_changes_nothing": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_replay_that_stands_still_is_whole_only_without_decisions": "verification/verus/w41_c10_steps/laws.rs",
-    "proof::laws::a_written_image_can_be_restored": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_table_has_a_version_where_a_client_puts_rows": "verification/verus/w41_c10_steps/laws.rs"
   },
   "controls": {
@@ -571,57 +566,6 @@
         }
       ]
     },
-    "w41-c10-decisions-fits": {
-      "defect": "Codes a new image of any size.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
-          "find": "    previous < u32::MAX as usize && current < u32::MAX as usize\n",
-          "replace": "    previous < u32::MAX as usize\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
-          "function": "fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c10-decisions-front-bytes": {
-      "defect": "Leaves the length of the evidence out of the room before the change.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
-          "find": "{ Some(evidence + 8) }",
-          "replace": "{ Some(evidence) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
-          "function": "front_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c10-decisions-most-restored": {
-      "defect": "Allows no byte where the caller allows some.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
-          "find": "if limit < u32::MAX as usize { limit }",
-          "replace": "if limit < u32::MAX as usize { 0 }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
-          "function": "most_restored",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w41-c10-client-write-is-versioned": {
       "defect": "Typed and untyped client writes lose versioning.",
       "mutate": [
@@ -635,23 +579,6 @@
         {
           "file": "rust/crates/typed-model/src/client_write_w41_step.rs",
           "function": "is_versioned",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c10-laws-restored-image": {
-      "defect": "Asks for an image that no change could be written for.",
-      "mutate": [
-        {
-          "file": "verification/verus/w41_c10_steps/laws.rs",
-          "find": "    !fits(previous, current) || most_restored(current) == current\n",
-          "replace": "    most_restored(current) == current\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w41_c10_steps/laws.rs",
-          "function": "a_written_image_can_be_restored",
           "category": "postcondition not satisfied"
         }
       ]

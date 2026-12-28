@@ -1,9 +1,8 @@
 {
-  "summary": "PostgreSQL text readers and JSON-LD tags, inherited index coverage and replay conflicts.",
+  "summary": "PostgreSQL text readers, JSON-LD tags and replay conflicts.",
   "caller_sources": [
     "rust/crates/pg-codec/src/text.rs",
-    "rust/crates/fold-persisted/src/history/index_rows.rs",
-    "rust/crates/typed-memory/src/memory/predecessor.rs"
+    "rust/crates/fold-persisted/src/history/index_rows.rs"
   ],
   "flags": [
     "--edition",
@@ -17,8 +16,7 @@
     "proof::text_w46_step::json_tag_type": "rust/crates/pg-codec/src/text_w46_step.rs",
     "proof::index_rows_w46_step::whole": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
     "proof::laws::tagged_text_has_a_native_reader": "verification/verus/w46_a13_steps/laws.rs",
-    "proof::laws::tagged_timestamp_keeps_its_zone": "verification/verus/w46_a13_steps/laws.rs",
-    "proof::predecessor_w46_step::replay_conflict": "rust/crates/typed-memory/src/memory/predecessor_w46_step.rs"
+    "proof::laws::tagged_timestamp_keeps_its_zone": "verification/verus/w46_a13_steps/laws.rs"
   },
   "controls": {
     "w46-a13-reader-for": {
@@ -68,23 +66,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
           "function": "whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w46-a13-replay-conflict": {
-      "defect": "Reports a conflict only when the replay agrees.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_w46_step.rs",
-          "find": "if agrees { return None; }",
-          "replace": "if !agrees { return None; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_w46_step.rs",
-          "function": "replay_conflict",
           "category": "postcondition not satisfied"
         }
       ]

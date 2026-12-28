@@ -72,8 +72,6 @@ mod page_view_step;
 mod probe_step;
 #[path = "../../../rust/crates/host/src/meters/due_failures/due_failures_step.rs"]
 mod due_failures_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs"]
-mod table_versions_step;
 
 mod laws;
 

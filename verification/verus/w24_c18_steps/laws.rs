@@ -1,6 +1,6 @@
-//! Composition of the production decisions at their acceptance boundaries.
+//! Storage roots, late erases, persisted edits and claim footprints.
 
-use crate::{claim_step, edits_step, image_step, late_erase_step, layout_step};
+use crate::{claim_step, edits_step, late_erase_step, layout_step};
 use vstd::prelude::*;
 
 verus! {
@@ -37,32 +37,6 @@ proof fn persisted_clock_round_trips(first: i64, second: i64)
 
 proof fn the_first_missing_time_wins(first: u32, second: u32)
     ensures edits_step::read_clock(Err(first), Err(second)) == Err(first),
-{
-}
-
-proof fn a_linked_child_was_born_in_retained_history(floor: u64, head: u64, cut: u64, born: u64, inherited: bool)
-    requires image_step::covers(floor, head, cut), image_step::linked(cut, born, inherited),
-    ensures image_step::birth(Some(cut)) == born, floor <= born <= head, inherited,
-{
-}
-
-/// A reopened child accepted from its stored history and attached to its source
-/// cannot acquire a lease at another position, even when both cuts are retained.
-fn history_and_lease_agree(
-    parent: u64, cut: u64, floor: u64, head: u64, born: u64, inherited: bool, path: bool, attached: bool,
-) {
-    let history = image_step::member_history(Some(parent), born, path, attached);
-    let held = image_step::cut_retained(floor, head, cut);
-    let matches_birth = image_step::birth_matches(cut, born, inherited);
-    if history && held && matches_birth {
-        assert(parent == cut && attached && path && inherited);
-        assert(floor <= born && born <= head);
-    }
-}
-
-proof fn tags_and_body_exhaust_the_image(total: usize, tags: usize, body: usize)
-    requires image_step::body_size(total, tags) == Some(body),
-    ensures body + tags == total,
 {
 }
 

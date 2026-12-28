@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for derived files, affine maps, awaited births and the buckets of the point index.",
+  "summary": "Derived files, affine maps and awaited births.",
   "caller_sources": [
     "rust/crates/catalog/src/io/derived.rs",
     "rust/crates/geometry/src/affine.rs",
-    "rust/crates/host/src/meters/awaited_births.rs",
-    "rust/crates/typed-memory/src/memory/points.rs"
+    "rust/crates/host/src/meters/awaited_births.rs"
   ],
   "flags": [
     "--edition",
@@ -14,10 +13,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::points_step::slot_of": "rust/crates/typed-memory/src/memory/points_step.rs",
-    "proof::points_step::bucket_of": "rust/crates/typed-memory/src/memory/points_step.rs",
-    "proof::points_step::split_from": "rust/crates/typed-memory/src/memory/points_step.rs",
-    "proof::points_step::side_of": "rust/crates/typed-memory/src/memory/points_step.rs",
     "proof::affine_step::joined": "rust/crates/geometry/src/affine_step.rs",
     "proof::affine_step::parted": "rust/crates/geometry/src/affine_step.rs",
     "proof::affine_step::stored": "rust/crates/geometry/src/affine_step.rs",
@@ -28,82 +23,11 @@
     "proof::awaited_births_step::measure": "rust/crates/host/src/meters/awaited_births_step.rs",
     "proof::derived_step::is_replaced": "rust/crates/catalog/src/io/derived_step.rs",
     "proof::derived_step::one_derivation": "rust/crates/catalog/src/io/derived_step.rs",
-    "proof::memory_step::point_bucket": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "proof::laws::a_split_moves_only_the_keys_of_the_new_slot": "verification/verus/w27_c05_steps/laws.rs",
-    "proof::laws::a_split_reads_the_former_bucket": "verification/verus/w27_c05_steps/laws.rs",
     "proof::laws::a_joined_position_parts_again": "verification/verus/w27_c05_steps/laws.rs",
     "proof::laws::a_reservation_grows_with_its_value": "verification/verus/w27_c05_steps/laws.rs",
     "proof::laws::the_two_gauges_have_two_units": "verification/verus/w27_c05_steps/laws.rs"
   },
   "controls": {
-    "w27_c05_points_slot_of": {
-      "defect": "Gives every hash the last slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
-          "find": "    hash & mask\n",
-          "replace": "    mask\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
-          "function": "slot_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c05_points_bucket_of": {
-      "defect": "Gives every slot that is not open the first bucket.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
-          "find": "    point_bucket(slot, count, width / 2)\n",
-          "replace": "    if slot < count { slot } else { 0 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
-          "function": "bucket_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c05_points_split_from": {
-      "defect": "Splits the first bucket every time.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
-          "find": "    point_bucket(next, next, width / 2)\n",
-          "replace": "    0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
-          "function": "split_from",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c05_points_side_of": {
-      "defect": "Moves the keys that stay and keeps those that move.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
-          "find": "    if bucket == next { Side::Moves }",
-          "replace": "    if bucket != next { Side::Moves }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/points_step.rs",
-          "function": "side_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w27_c05_affine_joined": {
       "defect": "Swaps x and y on the way in.",
       "mutate": [

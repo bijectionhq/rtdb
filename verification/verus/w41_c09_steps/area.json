@@ -1,11 +1,10 @@
 {
-  "summary": "Pure decisions for speculative charges, claims of a restore chain, changed series of a replay, kept deletes of a checkpoint, retention floors, the ends of a log and the bytes of a row.",
+  "summary": "Speculative charges, restore chain claims, replay witnesses and fork retention.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/lineage.rs",
     "rust/crates/budget/src/admission.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
-    "rust/crates/typed-memory/src/memory/snapshot/materialized.rs",
     "rust/crates/unit-store/src/lineage/fork_retention.rs",
     "rust/crates/log/src/ended.rs",
     "rust/crates/typed-model/src/model.rs"
@@ -22,7 +21,6 @@
     "proof::lineage_w41_step::is_restore": "rust/crates/adapter-api/src/evidence/lineage/lineage_w41_step.rs",
     "proof::admission_w41_step::is_within": "rust/crates/budget/src/admission/admission_w41_step.rs",
     "proof::witness_w41_step::series_change": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w41_step.rs",
-    "proof::materialized_w41_step::is_delete_kept": "rust/crates/typed-memory/src/memory/snapshot/materialized/materialized_w41_step.rs",
     "proof::fork_retention_w41_step::raised": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs",
     "proof::fork_retention_w41_step::handed_on": "rust/crates/unit-store/src/lineage/fork_retention/fork_retention_w41_step.rs",
     "proof::model_w41_step::row_bytes": "rust/crates/typed-model/src/model/model_w41_step.rs",
@@ -99,23 +97,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/witness/witness_w41_step.rs",
           "function": "series_change",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w41-c09-materialized-is-delete-kept": {
-      "defect": "Keeps a delete that rests on no unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/materialized/materialized_w41_step.rs",
-          "find": "    units != 0 && first\n",
-          "replace": "    first\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/materialized/materialized_w41_step.rs",
-          "function": "is_delete_kept",
           "category": "postcondition not satisfied"
         }
       ]

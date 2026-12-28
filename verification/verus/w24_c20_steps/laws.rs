@@ -1,6 +1,6 @@
-//! Composition of the production decisions at replay, settlement and read boundaries.
+//! Arrow answers, missing erasure evidence, volatile draws, section cursors and instant series admission.
 
-use crate::{arrow_answer_step, control_step, drawn_step, missing_step, section_step, series_admission_step};
+use crate::{arrow_answer_step, drawn_step, missing_step, section_step, series_admission_step};
 use vstd::prelude::*;
 
 verus! {
@@ -18,39 +18,6 @@ fn no_third_present(first: i64, middle: i64, last: i64, now: i64) {
         series_admission_step::SeriesOrder::Around(now), true, false, middle, last,
     );
     assert(fresh);
-}
-
-/// The decoded register, the journal header and the live database must agree on one optional witness.
-fn register_replay_preserves_the_clock(
-    snapshot: Option<i64>, written: Option<i64>, live: Option<i64>, trailing: usize, parent: bool,
-) {
-    let same = control_step::witnessed_at(written, live);
-    let header = control_step::follows(1, 1, parent, same);
-    let payload = control_step::register_fits(trailing, snapshot, live);
-    let consumed = control_step::read_out(trailing);
-    assert((header && payload) == (parent && consumed && snapshot == written && written == live));
-}
-
-/// An older checkpoint may need collection. Replaying the same floor again cannot require it.
-fn restoring_a_floor_once_is_enough(held: u64, recorded: u64, head: u64, observed: u64) {
-    let bounded = control_step::register_floor(held, recorded, head);
-    let missing = control_step::raises_floor(held, recorded);
-    let reached = control_step::floor_agrees(observed, recorded);
-    if bounded && (!missing || reached) {
-        let installed = if missing { observed } else { held };
-        let again = control_step::register_floor(installed, recorded, head);
-        let another = control_step::raises_floor(installed, recorded);
-        assert(again && !another && held <= installed && installed == recorded);
-    }
-}
-
-/// Replaying a stationary change requires the original parent, a changed register and a complete payload.
-fn stationary_register_replay(parent: bool, unchanged: bool, trailing: usize, snapshot: Option<i64>, live: Option<i64>) {
-    let entry = control_step::stationary_entry(parent, unchanged);
-    let complete = control_step::register_fits(trailing, snapshot, live);
-    let consumed = control_step::read_out(trailing);
-    assert(((entry is Journal) && complete) == (parent && !unchanged && consumed && snapshot == live));
-    assert((entry is Unchanged) ==> parent && unchanged);
 }
 
 proof fn a_disposed_member_owes_neither_line(issuer: bool, disposed: bool, discharged: bool)

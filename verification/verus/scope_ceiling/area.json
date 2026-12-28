@@ -2,8 +2,7 @@
   "summary": "Global writes and counter settlements require both read and write authority over every label.",
   "caller_sources": [
     "rust/crates/typed-model/src/submit.rs",
-    "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
-    "rust/crates/typed-memory/src/memory/submissions.rs"
+    "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -1,4 +1,4 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Table schemas, Arrow pages, row charges, backup admission and key services.
 
 use crate::{backup_step, wire_charge, logical::ScalarType, pages_step, schema_step, service_step};
 use vstd::prelude::*;

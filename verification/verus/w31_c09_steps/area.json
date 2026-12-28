@@ -2,8 +2,7 @@
   "summary": "Pure decisions for pool routes and segment fences, local journal records, and the stored versions that a guard judges.",
   "caller_sources": [
     "rust/crates/log/src/database_scope.rs",
-    "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
-    "rust/crates/typed-memory/src/durable/local.rs"
+    "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
   ],
   "flags": [
     "--edition",

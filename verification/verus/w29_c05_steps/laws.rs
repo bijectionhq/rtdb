@@ -1,6 +1,6 @@
-//! Composition laws for the decisions on route pages, fork receipts and retention walks.
+//! Route feed pages, fork and restore receipts, keyed wakes and index-only answers.
 
-use crate::{admission_w29_step as told, retention_w29_step as retention, routes_w29_step as routes};
+use crate::{admission_w29_step as told, routes_w29_step as routes};
 use vstd::prelude::*;
 
 verus! {
@@ -47,14 +47,6 @@ proof fn a_receipt_of_another_request_tells_only_a_conflict<O, D>(outcome: Optio
 proof fn a_told_outcome_was_recorded<O, D>(same: bool, recorded: Option<O>, planned: Option<D>, outcome: O)
     requires told::says(Some((same, recorded, planned))) == told::ReceiptSays::<O, D>::Done(outcome),
     ensures same, recorded == Some(outcome),
-{
-}
-
-/// A cut that a restore undid neither raises the floor nor ends the walk, whatever its time says.
-proof fn an_undone_cut_decides_nothing(one: Option<bool>, other: Option<bool>)
-    ensures
-        retention::walks(true, one) is Skips,
-        retention::walks(true, one) == retention::walks(true, other),
 {
 }
 

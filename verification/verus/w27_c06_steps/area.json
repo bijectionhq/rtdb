@@ -1,12 +1,11 @@
 {
-  "summary": "Pure decisions for OTLP requests, resolved clock readings, recorded page overlays, probe orders, due failure series and table versions.",
+  "summary": "OTLP requests, resolved clock readings, recorded page overlays, probe orders and due failure series.",
   "caller_sources": [
     "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
     "rust/crates/storage-encoding/src/order/placed.rs",
     "rust/crates/catalog/src/page_view.rs",
     "rust/crates/format/src/probe.rs",
-    "rust/crates/host/src/meters/due_failures.rs",
-    "rust/crates/typed-memory/src/memory/table_versions.rs"
+    "rust/crates/host/src/meters/due_failures.rs"
   ],
   "flags": [
     "--edition",
@@ -24,8 +23,6 @@
     "probe_step",
     "--verify-module",
     "due_failures_step",
-    "--verify-module",
-    "table_versions_step",
     "--verify-module",
     "laws"
   ],
@@ -47,23 +44,10 @@
     "proof::probe_step::positions": "rust/crates/format/src/probe/probe_step.rs",
     "proof::due_failures_step::series_name": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
     "proof::due_failures_step::tags": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
-    "proof::table_versions_step::checked_version": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
     "proof::laws::a_full_request_is_small": "verification/verus/w27_c06_steps/laws.rs",
-    "proof::laws::positions_rise": "verification/verus/w27_c06_steps/laws.rs",
-    "proof::laws::a_selected_cut_is_stable": "verification/verus/w27_c06_steps/laws.rs",
-    "proof::laws::only_an_implicit_cut_tracks_the_head": "verification/verus/w27_c06_steps/laws.rs"
+    "proof::laws::positions_rise": "verification/verus/w27_c06_steps/laws.rs"
   },
   "controls": {
-    "implicit_cut_pinned_to_prior_head": {
-      "defect": "Checks an implicit expectation against a previous head.",
-      "mutate": [{"file": "verification/verus/w27_c06_steps/laws.rs", "find": "checked_version(asked, later)", "replace": "checked_version(asked, head)"}],
-      "expect": [{"file": "verification/verus/w27_c06_steps/laws.rs", "function": "only_an_implicit_cut_tracks_the_head", "category": "assertion failed"}]
-    },
-    "selected_cut_replaced_by_head": {
-      "defect": "Forgets the named cut when checking the same expectation after a new head.",
-      "mutate": [{"file": "verification/verus/w27_c06_steps/laws.rs", "find": "checked_version(Some(first), later)", "replace": "checked_version(None, later)"}],
-      "expect": [{"file": "verification/verus/w27_c06_steps/laws.rs", "function": "a_selected_cut_is_stable", "category": "assertion failed"}]
-    },
     "w27_c06_batch_batch_points": {
       "defect": "Sends a request of one point less.",
       "mutate": [
@@ -349,23 +333,6 @@
         {
           "file": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
           "function": "tags",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c06_table_versions_checked_version": {
-      "defect": "The head is checked at version zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
-          "find": "        None => head,\n",
-          "replace": "        None => 0,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
-          "function": "checked_version",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,11 +1,6 @@
-//! Composition laws for local writer keys, listed changes and route steps.
+//! Local keys, route steps, tier scopes and unread evidence.
 
-use crate::{
-    local_step,
-    phase_step::{self, Act, Phase},
-    transition_w33_step::{self, Asked},
-    transitions_step,
-};
+use crate::{local_step, phase_step::{self, Act, Phase}, transition_w33_step::{self, Asked}};
 use vstd::prelude::*;
 
 verus! {
@@ -18,21 +13,6 @@ proof fn a_domain_names_one_database(purpose: Seq<u8>, one: Seq<u8>, other: Seq<
     let whole = local_step::domain(purpose, one);
     assert(one =~= whole.subrange(purpose.len() as int, whole.len() as int));
     assert(other =~= whole.subrange(purpose.len() as int, whole.len() as int));
-}
-
-/// A change is compared with the position right before it, so the changes of adjoining positions leave no gap.
-proof fn adjoining_changes_leave_no_gap(position: u64)
-    requires position < u64::MAX,
-    ensures transitions_step::before((position + 1) as u64) == Some(position),
-{
-}
-
-/// An edit that does not name its rows stops the listing, also where its own row lies elsewhere.
-proof fn an_unlisted_edit_stops_the_listing_of_each_place(schema: bool, erased: bool, here: bool)
-    requires schema || erased,
-    ensures transitions_step::told(schema, erased, here) == transitions_step::told(schema, erased, !here),
-        transitions_step::told(schema, erased, here) is Unlisted,
-{
 }
 
 /// Every step that is proposed over a phase has an act that the journal applies to that phase.

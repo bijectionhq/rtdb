@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for change interests, the answers to an order, service groups, the terminal reply of a Submit, embedded reads, cyclic listings and the pages of a custodian.",
+  "summary": "Change interests, order answers, service groups and terminal submit replies.",
   "caller_sources": [
     "rust/crates/client/src/admin/messages.rs",
     "rust/crates/log/src/log_address.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
-    "rust/crates/typed-memory/src/memory/reads.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/typed-model/src/replication/observation.rs"
   ],
@@ -31,9 +30,6 @@
     "proof::submit_stream_w40_step::proves_refusal": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
     "proof::submit_stream_w40_step::is_early": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
     "proof::submit_stream_w40_step::is_bound": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
-    "proof::reads_w40_step::may_open": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-    "proof::reads_w40_step::is_of_cut": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-    "proof::reads_w40_step::is_primary_page": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
     "proof::observation_w40_step::is_page": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
     "proof::observation_w40_step::is_of_scope": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
     "proof::observation_w40_step::is_reached": "rust/crates/typed-model/src/replication/observation/observation_w40_step.rs",
@@ -317,57 +313,6 @@
         {
           "file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
           "function": "is_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c05_reads_may_open": {
-      "defect": "Refuses a guard of the greatest length.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-          "find": "    len <= most\n",
-          "replace": "    len < most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-          "function": "may_open",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c05_reads_is_of_cut": {
-      "defect": "Seals the cursor of another database.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-          "find": "    same_database && same_cut\n",
-          "replace": "    same_cut\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-          "function": "is_of_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c05_reads_is_primary_page": {
-      "defect": "Takes a page without room for a byte.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-          "find": " && page != 0 && page <= scan\n",
-          "replace": " && page <= scan\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs",
-          "function": "is_primary_page",
           "category": "postcondition not satisfied"
         }
       ]

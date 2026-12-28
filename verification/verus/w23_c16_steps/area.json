@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for patch pages, memory inheritance, cell reclamation, owed erases and column pruning.",
+  "summary": "Patch pages, cell reclamation, owed erases and column pruning.",
   "caller_sources": [
     "rust/crates/query-operators/src/patch.rs",
-    "rust/crates/typed-memory/src/memory/state.rs",
     "rust/crates/cell/src/control/reclamation.rs",
     "rust/crates/unit-store/src/lineage/owed_erase.rs",
     "rust/crates/plan/src/rules/columns.rs"
@@ -25,13 +24,6 @@
     "proof::patch_step::finished": "rust/crates/query-operators/src/patch_step.rs",
     "proof::patch_step::gather_document": "rust/crates/query-operators/src/patch_step.rs",
     "proof::patch_step::document_row": "rust/crates/query-operators/src/patch_step.rs",
-    "proof::state_step::keep_section": "rust/crates/typed-memory/src/memory/state_step.rs",
-    "proof::state_step::keep_bucket": "rust/crates/typed-memory/src/memory/state_step.rs",
-    "proof::state_step::placement": "rust/crates/typed-memory/src/memory/state_step.rs",
-    "proof::state_step::declaration": "rust/crates/typed-memory/src/memory/state_step.rs",
-    "proof::state_step::allows_first_visibility": "rust/crates/typed-memory/src/memory/state_step.rs",
-    "proof::state_step::expiry_bucket_ends": "rust/crates/typed-memory/src/memory/state_step.rs",
-    "proof::state_step::before_image": "rust/crates/typed-memory/src/memory/state_step.rs",
     "proof::reclamation_step::next_drain": "rust/crates/cell/src/control/reclamation_step.rs",
     "proof::reclamation_step::retry_soon": "rust/crates/cell/src/control/reclamation_step.rs",
     "proof::reclamation_step::wait_for": "rust/crates/cell/src/control/reclamation_step.rs",
@@ -58,8 +50,6 @@
     "proof::columns_step::with_child": "rust/crates/plan/src/rules/columns_step.rs",
     "proof::laws::the_final_page_has_room_for_one_gap": "verification/verus/w23_c16_steps/laws.rs",
     "proof::laws::a_page_that_fits_can_hold_three_spans_per_row": "verification/verus/w23_c16_steps/laws.rs",
-    "proof::laws::each_restored_section_comes_from_one_source": "verification/verus/w23_c16_steps/laws.rs",
-    "proof::laws::a_live_undeclared_table_with_rows_cannot_take_a_first_visibility": "verification/verus/w23_c16_steps/laws.rs",
     "proof::laws::an_early_retry_preserves_the_drain": "verification/verus/w23_c16_steps/laws.rs",
     "proof::laws::the_best_lower_bound_never_decreases": "verification/verus/w23_c16_steps/laws.rs",
     "proof::laws::empty_family_coverage_depends_only_on_the_end": "verification/verus/w23_c16_steps/laws.rs",
@@ -234,125 +224,6 @@
         {
           "file": "rust/crates/query-operators/src/patch_step.rs",
           "function": "document_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c16_state_keep_section": {
-      "defect": "Takes a surviving table from the restored state.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "find": "    survives == head\n",
-          "replace": "    survives != head\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "function": "keep_section",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c16_state_keep_bucket": {
-      "defect": "Keeps only empty index buckets.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "find": "    if empty { None } else { Some((key, bucket)) }\n",
-          "replace": "    if empty { Some((key, bucket)) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "function": "keep_bucket",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c16_state_placement": {
-      "defect": "Discards the placement of a dropped table.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "find": "    match live { Some(value) => Some(value), None => dropped }\n",
-          "replace": "    match live { Some(value) => Some(value), None => None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "function": "placement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c16_state_declaration": {
-      "defect": "Loses declared visibility on redefinition.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "find": "    match live { Some(value) => value, None => dropped }\n",
-          "replace": "    match live { Some(value) => value, None => None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "function": "declaration",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c16_state_allows_first_visibility": {
-      "defect": "Permits a first visibility over existing rows.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "find": "    match rows { None => true, Some(occupied) => !occupied }\n",
-          "replace": "    match rows { None => true, Some(occupied) => occupied }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "function": "allows_first_visibility",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c16_state_expiry_bucket_ends": {
-      "defect": "Removes an expiry bucket one entry too soon.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "find": "    remaining == 0\n",
-          "replace": "    remaining <= 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "function": "expiry_bucket_ends",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c16_state_before_image": {
-      "defect": "Marks an absent before image as masked.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "find": "    match prior { Some(image) => image, None => (empty, false) }\n",
-          "replace": "    match prior { Some(image) => image, None => (empty, true) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "function": "before_image",
           "category": "postcondition not satisfied"
         }
       ]

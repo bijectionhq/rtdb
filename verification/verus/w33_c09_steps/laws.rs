@@ -1,9 +1,8 @@
-//! Composition laws for the decisions used by the production callers.
+//! Retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites.
 
 use crate::gate_step::{Lease, may_stand};
 use crate::head_evidence_w33_step::bound_as;
 use crate::merge_w33_step::{parts_erases, predecessors};
-use crate::ending_step::ended_as;
 use crate::replication_w33_step::{Advance, advanced, custody_of, requested, stands};
 use crate::routes_w33_step::rests_at;
 use crate::simulation_step::published;
@@ -47,12 +46,6 @@ proof fn a_held_predecessor_needs_its_ancestry(durable: bool, position: u64, flo
 proof fn custody_outlives_the_rows(position: u64, floor: u64)
     requires stands(true, true, position, floor) is Collected,
     ensures custody_of(None, true, position, floor) is Kept,
-{
-}
-
-/// The end of a feed and the frontier agree on who lost his prefix.
-proof fn an_end_and_a_frontier_collect_alike(floor: u64, after: u64)
-    ensures ended_as(true, Some(floor), after) is Collected <==> stands(true, true, after, floor) is Collected,
 {
 }
 

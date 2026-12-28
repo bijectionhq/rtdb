@@ -1,7 +1,6 @@
-//! A directory changes membership at zero, and an edit depends on its predecessor.
+//! Series directory admission, page membership and occurrence revisions.
 
 use crate::series_w43_step::{Revision, action, installable, membership};
-use crate::snapshot_w43_step::same_encoding;
 use vstd::prelude::*;
 
 verus! {
@@ -20,20 +19,6 @@ proof fn last_occurrence(held: usize, count: usize)
         action(held, count) == Revision::Retire <==> membership(held > 0, count > 0) == Some(false),
         held > 0 && count > 0 && held != count ==> action(held, count) == Revision::Store(count)
             && membership(held > 0, count > 0) == None::<bool>,
-{
-}
-
-/// Even an unchanged entry must be measured again when it becomes the first full cut.
-proof fn edit_becomes_full(current: bool)
-    ensures
-        !same_encoding(current, false, true, None),
-        !same_encoding(current, true, false, None),
-        same_encoding(current, true, true, None) == current,
-{
-}
-
-proof fn edits_need_the_same_basis(current: bool, prior: bool)
-    ensures same_encoding(current, false, false, Some(prior)) <==> (current && prior),
 {
 }
 

@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions of commit proofs, checkpoint rotations, move admission and parallel decision waves.",
+  "summary": "Commit proofs, move admission and parallel decision waves.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/movement.rs",
     "rust/crates/frame-evidence/src/commit_proof.rs",
-    "rust/crates/typed-memory/src/durable/checkpoint.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs"
   ],
   "flags": [
@@ -20,8 +19,6 @@
     "proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::graded": "rust/crates/frame-evidence/src/commit_proof_step.rs",
-    "proof::checkpoint_w29_step::rotation_due": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs",
-    "proof::checkpoint_w29_step::retention_moves": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs",
     "proof::movement_w29_step::moves_between": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
     "proof::movement_w29_step::tenure_stands": "rust/crates/cell/src/lifecycle/seats/movement_w29_step.rs",
     "proof::decisions_w29_step::wave_room": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
@@ -31,8 +28,6 @@
     "proof::laws::both_paths_share_one_limit": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::votes_over_the_limit_prove_nothing": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::votes_answer_as_a_quorum_or_not_at_all": "verification/verus/w29_c11_steps/laws.rs",
-    "proof::laws::a_growing_log_stays_due": "verification/verus/w29_c11_steps/laws.rs",
-    "proof::laws::an_idle_probe_moves_nothing": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::a_move_needs_two_pools_and_a_segment": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::a_wave_never_overfills_the_pipeline": "verification/verus/w29_c11_steps/laws.rs"
   },
@@ -135,40 +130,6 @@
         {
           "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
           "function": "graded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c11_rotation_due": {
-      "defect": "Forgets the erase that still owes a replacement.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs",
-          "find": "pub(super) fn rotation_due(since: u64, limit: u64, erase_owed: bool) -> bool {\n    since >= limit || erase_owed\n}\n",
-          "replace": "pub(super) fn rotation_due(since: u64, limit: u64, erase_owed: bool) -> bool {\n    since >= limit\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs",
-          "function": "rotation_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c11_retention_moves": {
-      "defect": "Logs a collection that changes nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs",
-          "find": "pub(super) fn retention_moves(raised: u64, floor: u64, frees_keys: bool) -> bool {\n    raised > floor || frees_keys\n}\n",
-          "replace": "pub(super) fn retention_moves(raised: u64, floor: u64, frees_keys: bool) -> bool {\n    raised >= floor || frees_keys\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w29_step.rs",
-          "function": "retention_moves",
           "category": "postcondition not satisfied"
         }
       ]

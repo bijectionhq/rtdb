@@ -8,8 +8,6 @@ mod masks_step;
 mod scoped_path_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs"]
 mod text_sample_step;
-#[path = "../../../rust/crates/typed-memory/src/durable/writer/writer_step.rs"]
-mod writer_step;
 
 mod laws;
 

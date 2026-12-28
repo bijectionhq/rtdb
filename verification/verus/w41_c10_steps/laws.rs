@@ -1,8 +1,6 @@
-//! Composition laws for observed versions, restores under a version, the head that a move finds, receipts, replays, images and
-//! the versions of tables.
+//! Table versions, changed declarations, restore bounds, movement and decision receipts.
 
 use crate::client_write_w41_step::is_versioned;
-use crate::decisions_w41_step::{fits, most_restored};
 use crate::gate::{Act, Caller, Owner, may_touch};
 use crate::{decision_w41_step, log_w41_step, movement_w41_step, state_w41_step, table_versions_w41_step};
 use vstd::prelude::*;
@@ -44,13 +42,6 @@ proof fn a_second_verification_changes_nothing<T>(recorded: bool, held: Option<T
 proof fn a_replay_that_stands_still_is_whole_only_without_decisions(first: u64, expected: u64)
     ensures log_w41_step::whole(first, expected) <==> !log_w41_step::moved(first, expected),
 {
-}
-
-/// An image that a change was written for is restored whole by a caller that allows its size.
-fn a_written_image_can_be_restored(previous: usize, current: usize) -> (out: bool)
-    ensures out,
-{
-    !fits(previous, current) || most_restored(current) == current
 }
 
 /// The tables with a version are the ones where a client of either kind can put a row.

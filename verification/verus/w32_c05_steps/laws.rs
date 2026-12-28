@@ -1,6 +1,6 @@
-//! Composition laws for the decisions of journals and populations.
+//! Opaque journals and join pages.
 
-use crate::{journal_step, population_step};
+use crate::journal_step;
 use vstd::prelude::*;
 
 verus! {
@@ -22,29 +22,6 @@ proof fn a_retired_checkpoint_stays_retired(at: u64, through: u64, later: u64, s
 proof fn a_held_checkpoint_is_the_root(at: u64, through: u64, same: bool)
     requires journal_step::checkpoint_stands(at, through, same) is Held,
     ensures at == through, same,
-{
-}
-
-/// The change between two weights, laid on the earlier one, gives the later one.
-proof fn a_change_leads_from_the_earlier_weight_to_the_later(now: i64, before: i64)
-    requires 0 < now, 0 <= before,
-    ensures
-        population_step::differs(now as int, before as int) matches Some(change) ==>
-            population_step::corrected_to(before as int, change) == population_step::Corrected::Weighs(now),
-{
-}
-
-/// The withdrawal of a whole weight empties the key.
-proof fn a_withdrawal_empties_the_key(before: i64)
-    requires 0 < before,
-    ensures population_step::corrected_to(before as int, -before) is Emptied,
-{
-}
-
-/// A correction leaves no weight that a population may not hold.
-proof fn a_corrected_weight_is_a_weight(held: int, change: int)
-    ensures population_step::corrected_to(held, change) matches population_step::Corrected::Weighs(weight) ==>
-        0 < weight && weight == held + change,
 {
 }
 

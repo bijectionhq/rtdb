@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the family directory, attach ends, control refusals, repair links and table publications.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/cell/src/lifecycle/desk/operations.rs",
     "rust/crates/log/src/scoped_head.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs",

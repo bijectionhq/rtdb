@@ -1,6 +1,6 @@
-//! Compositions of the shipped contracts at the boundaries of the six callers.
+//! Parquet page spans, sealed read bindings, certificate issuance, column charges and database admission.
 
-use crate::{checkpoint_step, pages_step, pool_step, seal_step, selection_step, service_step};
+use crate::{pages_step, pool_step, seal_step, selection_step, service_step};
 
 use vstd::{bytes::{lemma_auto_spec_u64_to_from_le_bytes, spec_u64_from_le_bytes, spec_u64_to_le_bytes}, prelude::*};
 
@@ -129,23 +129,6 @@ fn a_reused_oid_retains_its_name(oid: u32, same: bool, names: usize, ids: usize)
 fn admin_cancellation_is_never_an_answer<T, E>() {
     let outcome = service_step::ending::<T, E>(None);
     assert(outcome is Lost);
-}
-
-/// Numeric round trip complements the derived prefix's proof that the host tail is unchanged.
-fn what_was_told_is_read(sequence: u64) {
-    let bytes = checkpoint_step::stamped(sequence);
-    let restored = checkpoint_step::unstamped(bytes);
-    proof {
-        lemma_auto_spec_u64_to_from_le_bytes();
-        assert(spec_u64_from_le_bytes(spec_u64_to_le_bytes(sequence)) == sequence);
-    }
-    assert(restored == sequence);
-}
-
-fn coverage_requires_held_decisions(previous: u64, captured: u64, accepted: u64, keeper_end: u64) {
-    let ready = checkpoint_step::covers_prefix(previous, captured, accepted, keeper_end);
-    assert(previous > captured || accepted < captured || keeper_end != accepted ==> !ready);
-    assert(previous <= captured && captured <= accepted && keeper_end == accepted ==> ready);
 }
 
 }

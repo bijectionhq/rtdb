@@ -10,8 +10,6 @@ mod query_witness_step;
 mod query_step;
 #[path = "../../../rust/crates/typed-model/src/read/primary/primary_step.rs"]
 mod primary_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/purge_step.rs"]
-mod purge_step;
 
 #[path = "../../../rust/crates/typed-model/src/seek/prefix.rs"]
 pub mod prefix;

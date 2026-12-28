@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for the acts of a park, the listing of the page sweep, the cuts of a family manifest and the expiry indexes of a writer.",
+  "summary": "Parking decisions and writer expiry indexes.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/seats/parking.rs",
-    "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
     "rust/crates/writer/src/pipeline/expiry.rs"
   ],
   "flags": [
@@ -16,16 +15,12 @@
     "proof::parking_w35_step::is_spent": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
     "proof::parking_w35_step::pause_millis": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
     "proof::parking_w35_step::arms_pass": "rust/crates/cell/src/lifecycle/seats/parking/parking_w35_step.rs",
-    "proof::manifest_w35_step::source_of": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
-    "proof::manifest_w35_step::image_bytes": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
     "proof::expiry_w35_step::holds_rows": "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs",
     "proof::laws::each_pause_is_longer": "verification/verus/w35_c02_steps/laws.rs",
     "proof::laws::a_lost_writer_is_not_spent": "verification/verus/w35_c02_steps/laws.rs",
     "proof::laws::a_full_round_is_deleted": "verification/verus/w35_c02_steps/laws.rs",
     "proof::laws::a_rest_follows_the_end": "verification/verus/w35_c02_steps/laws.rs",
     "proof::laws::a_beat_leaves_less": "verification/verus/w35_c02_steps/laws.rs",
-    "proof::laws::an_unknown_member_is_put_whole": "verification/verus/w35_c02_steps/laws.rs",
-    "proof::laws::a_copy_goes_by_its_entries": "verification/verus/w35_c02_steps/laws.rs",
     "proof::laws::a_flush_hides_no_index": "verification/verus/w35_c02_steps/laws.rs"
   },
   "controls": {
@@ -105,40 +100,6 @@
       ],
       "expect": [
         
-      ]
-    },
-    "w35_c02_manifest_source_of": {
-      "defect": "Takes the edits of a member that no image holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
-          "find": "        None => Source::Retained,\n",
-          "replace": "        None => Source::Edited,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
-          "function": "source_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w35_c02_manifest_image_bytes": {
-      "defect": "Charges an image without a record.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
-          "find": "        None => 0,\n",
-          "replace": "        None => 1,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/manifest_w35_step.rs",
-          "function": "image_bytes",
-          "category": "postcondition not satisfied"
-        }
       ]
     },
     "w35_c02_expiry_holds_rows": {

@@ -1,5 +1,5 @@
 {
-  "summary": "Pure Verus state-machine decision steps carved from query-operators ({mark, sort/batches}), lang ({functions/string, functions/temporal}), typed ({changes, query/ranked}), eval (run/column), and typed-memory (memory/predecessor).",
+  "summary": "Marks, batch sorting, strings, temporal values, change delivery, ranked pages and column evaluation.",
   "caller_sources": [
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/mark.rs",
@@ -14,8 +14,7 @@
     "rust/crates/typed-model/src/changes/page.rs",
     "rust/crates/typed-model/src/changes/transition.rs",
     "rust/crates/query/src/sections/query/ranked.rs",
-    "rust/crates/eval/src/run/column.rs",
-    "rust/crates/typed-memory/src/memory/predecessor.rs"
+    "rust/crates/eval/src/run/column.rs"
   ],
   "flags": [
     "--edition",
@@ -153,17 +152,6 @@
     "proof::column_step::cast_widening_safe": "rust/crates/eval/src/run/column/column_step.rs",
     "proof::column_step::cast_widening_scratch_bytes": "rust/crates/eval/src/run/column/column_step.rs",
     "proof::column_step::decimal_cast_preserved": "rust/crates/eval/src/run/column/column_step.rs",
-    "proof::predecessor_step::probed_rows_direct_lookup": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::guard_table_needs_unit_scan": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::unchanged_at_head_skips_history": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::history_empty_is_ok": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::expiring_window_open": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::expiring_row_qualifies": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::receipt_context_matches": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::expiry_lookup_time_clamped": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::unique_slice_upper_bound": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::answer_event_triggers_replay": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::ended_deadlines_triggered": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::laws::mark_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
     "proof::laws::batches_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
     "proof::laws::string_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
@@ -171,15 +159,9 @@
     "proof::laws::changes_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
     "proof::laws::a_projected_delivery_discloses_only_its_address": "verification/verus/w11_ttqel_steps/laws.rs",
     "proof::laws::ranked_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
-    "proof::laws::column_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
-    "proof::laws::predecessor_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs"
+    "proof::laws::column_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs"
   },
   "controls": {
-    "predecessor_ignores_bound_table": {
-      "defect": "Skips a bound table with no per-row unit keys.",
-      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "let bound = predecessor_step::guard_table_needs_unit_scan(true, true);", "replace": "let bound = predecessor_step::guard_table_needs_unit_scan(true, false);"}],
-      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "predecessor_step_invariants_hold", "category": "assertion failed"}]
-    },
     "w11_ttqel_steps_distance_hit": {
       "defect": "A new distance page repeats its lower cursor.",
       "mutate": [
@@ -2346,193 +2328,6 @@
         {
           "file": "rust/crates/eval/src/run/column/column_step.rs",
           "function": "decimal_cast_preserved",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_probed_direct_allows_zero": {
-      "defect": "Uses direct lookup for keys_len == 0.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    keys_len == 1\n}",
-          "replace": "    keys_len <= 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "probed_rows_direct_lookup",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_guard_scan_ignores_binding": {
-      "defect": "A bound table skips its unit scan.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "fn guard_table_needs_unit_scan(\n    unit_keys_empty: bool,\n    is_bound: bool,\n) -> bool {\n    !unit_keys_empty || is_bound",
-          "replace": "fn guard_table_needs_unit_scan(\n    unit_keys_empty: bool,\n    is_bound: bool,\n) -> bool {\n    !unit_keys_empty"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "guard_table_needs_unit_scan",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_unchanged_head_ignores_expires": {
-      "defect": "Skips history at head even when table expires.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    since == head && !table_expires\n}",
-          "replace": "    since == head\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "unchanged_at_head_skips_history",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_history_empty_allows_le": {
-      "defect": "Accepts empty history when since < head.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    since == head\n}",
-          "replace": "    since <= head\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "history_empty_is_ok",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_expiring_window_drops_plus_one": {
-      "defect": "Returns since_time instead of since_time + 1.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    if since_time < commit_time {\n        Some(since_time + 1)",
-          "replace": "    if since_time < commit_time {\n        Some(since_time)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "expiring_window_open",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_expiring_row_ignores_live_commit": {
-      "defect": "Marks row expiring even when still live at commit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    admits_place && has_expires && live_at_since && !live_at_commit\n}",
-          "replace": "    admits_place && has_expires && live_at_since\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "expiring_row_qualifies",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_receipt_ignores_retry_key": {
-      "defect": "Ignores retry_key mismatch in receipt context.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    principal_matches && retry_key_matches\n}",
-          "replace": "    principal_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "receipt_context_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_expiry_clamp_keeps_max": {
-      "defect": "Returns i64::MAX unclamped.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    } else {\n        i64::MAX - 1\n    }",
-          "replace": "    } else {\n        i64::MAX\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "expiry_lookup_time_clamped",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_unique_slice_drops_plus_one": {
-      "defect": "Returns time instead of time.saturating_add(1).",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    if time < i64::MAX {\n        time + 1\n    } else {\n        i64::MAX\n    }\n}",
-          "replace": "    time\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "unique_slice_upper_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_answer_event_total_ignores_erased": {
-      "defect": "Triggers total replay without event_erased.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "        event_erased && place_admitted",
-          "replace": "        place_admitted"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "answer_event_triggers_replay",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_ended_deadlines_ignores_nothing_left": {
-      "defect": "Ignores nothing_left in ended_deadlines_triggered.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    nothing_left || row_ended\n}",
-          "replace": "    row_ended\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "ended_deadlines_triggered",
           "category": "postcondition not satisfied"
         }
       ]

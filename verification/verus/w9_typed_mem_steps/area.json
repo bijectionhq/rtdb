@@ -1,12 +1,11 @@
 {
-  "summary": "Pure state-machine decision steps carved from typed ({seek, planning, query_witness, query, read/primary}) and typed-memory (memory/purge).",
+  "summary": "Seek, planning, query witnesses and primary reads.",
   "caller_sources": [
     "rust/crates/query/src/sections/index_seek.rs",
     "rust/crates/typed-model/src/planning.rs",
     "rust/crates/query/src/sections/query_witness.rs",
     "rust/crates/typed-model/src/query.rs",
-    "rust/crates/query/src/sections/read/primary.rs",
-    "rust/crates/typed-memory/src/memory/purge.rs"
+    "rust/crates/query/src/sections/read/primary.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -72,28 +71,6 @@
     "proof::primary_step::choose_primary_access_path": "rust/crates/typed-model/src/read/primary/primary_step.rs",
     "proof::primary_step::system_from_extra_bytes": "rust/crates/typed-model/src/read/primary/primary_step.rs",
     "proof::primary_step::unkept_window_release": "rust/crates/typed-model/src/read/primary/primary_step.rs",
-    "proof::purge_step::series_forget_flags": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::member_is_open": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::detach_is_singleton": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::release_key_expired": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::snapshot_key_matches": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::receipt_backed": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::laws::snapshot_target_is_local": "verification/verus/w9_typed_mem_steps/laws.rs",
-    "proof::laws::purge_family_and_snapshot_invariants_hold": "verification/verus/w9_typed_mem_steps/laws.rs",
-    "proof::purge_step::inherits_decision_step": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::shared_birth_min": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::reached_since_erase": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::reflect_skip_up_to_date": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::reflect_mask_applies": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::erase_status_is_pending": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::laws::purge_projection_preserves_eligibility": "verification/verus/w9_typed_mem_steps/laws.rs",
-    "proof::purge_step::purge_settled_event_excluded": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::cut_needs_payload_purge": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::single_snapshot_allowed": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::snapshot_erase_entry_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::full_snapshot_erase_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::publication_slot": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::settled_observed_time_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::query_witness_step::needs_table_erasure": "rust/crates/typed-model/src/query_witness/query_witness_step.rs"
   },
   "controls": {
@@ -113,11 +90,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "receipt_precedes_publication": {
-      "defect": "A durable erase can be reported before the local files were replaced.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/purge_step.rs", "find": "published || !durable", "replace": "published || durable"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/purge_step.rs", "function": "receipt_backed", "category": "postcondition not satisfied"}]
     },
     "w9_seek_place_label_admits_unverified": {
       "defect": "Admits place-label count even when ordered_rows_ok is false.",
@@ -1122,317 +1094,6 @@
         }
       ]
     },
-    "w9_prg_series_forget_drops_named": {
-      "defect": "Omits non-hit named series from reached flag.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "    let reached = hit || (named && !kept);",
-          "replace": "    let reached = hit;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "series_forget_flags",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_member_open_ignores_terminal": {
-      "defect": "Treats sealed terminal member as still open.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn member_is_open(terminal: bool, strong_count: usize) -> bool {\n    !terminal && strong_count > 0\n}",
-          "replace": "pub fn member_is_open(terminal: bool, strong_count: usize) -> bool {\n    strong_count > 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "member_is_open",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_detach_singleton_ignores_id": {
-      "defect": "Takes singleton fast path even when id is absent.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn detach_is_singleton(members_len: usize, contains_id: bool) -> bool {\n    members_len == 1 && contains_id\n}",
-          "replace": "pub fn detach_is_singleton(members_len: usize, contains_id: bool) -> bool {\n    members_len == 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "detach_is_singleton",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_release_key_expires_equal": {
-      "defect": "Expires names_keys when at == told.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn release_key_expired(names_keys: Option<u64>, told: u64) -> bool {\n    match names_keys {\n        Some(at) => at < told,",
-          "replace": "pub fn release_key_expired(names_keys: Option<u64>, told: u64) -> bool {\n    match names_keys {\n        Some(at) => at <= told,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "release_key_expired",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_snapshot_accepts_another_issuer": {
-      "defect": "The snapshot assigns a key target to a different erase.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "Some(position) => position == at && !published,",
-          "replace": "Some(position) => position <= at && !published,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "snapshot_key_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_snapshot_revives_published_keys": {
-      "defect": "A published erase can regain a key obligation at its issuing position.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "Some(position) => position == at && !published,",
-          "replace": "Some(position) => position == at,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "snapshot_key_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_inherits_decision_strict": {
-      "defect": "Rejects ancestor decision exactly at shared birth cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn inherits_decision_step(cut_through: u64, shared: u64) -> bool {\n    cut_through <= shared\n}",
-          "replace": "pub fn inherits_decision_step(cut_through: u64, shared: u64) -> bool {\n    cut_through < shared\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "inherits_decision_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_shared_birth_takes_max": {
-      "defect": "Takes max instead of min when tightening shared birth bound.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn shared_birth_min(shared: u64, birth: u64) -> u64 {\n    if shared <= birth { shared } else { birth }\n}",
-          "replace": "pub fn shared_birth_min(shared: u64, birth: u64) -> u64 {\n    if shared >= birth { shared } else { birth }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "shared_birth_min",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_reached_since_ignores_inherited": {
-      "defect": "Requires folded_reached even for inherited ancestor erases.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": ") -> bool {\n    erase_seq > epoch && (!same_db || folded_reached)\n}",
-          "replace": ") -> bool {\n    erase_seq > epoch && folded_reached\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "reached_since_erase",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_reflect_skip_ignores_force": {
-      "defect": "Skips reflection even when force_reflect is true.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": ") -> bool {\n    !force_reflect && reflected_erases == family_epoch\n}",
-          "replace": ") -> bool {\n    reflected_erases == family_epoch\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "reflect_skip_up_to_date",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_reflect_mask_applies_to_self": {
-      "defect": "Reflects own erase masks as inherited.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn reflect_mask_applies(same_db: bool, erase_seq: usize, reflected_erases: usize) -> bool {\n    !same_db && erase_seq > reflected_erases\n}",
-          "replace": "pub fn reflect_mask_applies(same_db: bool, erase_seq: usize, reflected_erases: usize) -> bool {\n    erase_seq > reflected_erases\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "reflect_mask_applies",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_status_pending_ignores_keys": {
-      "defect": "Marks erase purged even while names_keys remain.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) -> bool {\n    any_awaiting_live || any_names_keys\n}",
-          "replace": "pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) -> bool {\n    any_awaiting_live\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "erase_status_is_pending",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_unaffected_event_refunded": {
-      "defect": "A local event untouched by the erase is included in the domain change and refund.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/purge_step.rs", "find": "    !same_owner || !erased_by_units || erased_by_closed", "replace": "    !same_owner || erased_by_closed"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/purge_step.rs", "function": "purge_settled_event_excluded", "category": "postcondition not satisfied"}]
-    },
-    "w9_prg_settled_event_includes_closed": {
-      "defect": "Fails to exclude events already erased by closed units.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": ") -> bool {\n    !same_owner || !erased_by_units || erased_by_closed\n}",
-          "replace": ") -> bool {\n    !same_owner || !erased_by_units\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "purge_settled_event_excluded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_cut_purge_ignores_series": {
-      "defect": "Skips cut payload purge when only instant series are affected.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "fn cut_needs_payload_purge(\n    removed_rows: bool,\n    affected_series_nonempty: bool,\n) -> bool {\n    removed_rows || affected_series_nonempty",
-          "replace": "fn cut_needs_payload_purge(\n    removed_rows: bool,\n    affected_series_nonempty: bool,\n) -> bool {\n    removed_rows"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "cut_needs_payload_purge",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_single_snapshot_allows_parent": {
-      "defect": "Allows single-db snapshot even when member has a parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn single_snapshot_allowed(members_len: usize, has_parent: bool) -> bool {\n    members_len == 1 && !has_parent\n}",
-          "replace": "pub fn single_snapshot_allowed(members_len: usize, has_parent: bool) -> bool {\n    members_len == 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "single_snapshot_allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_snap_erase_allows_past_head": {
-      "defect": "Accepts snapshot erase positioned past head.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": ") -> bool {\n    same_db && at > previous && at <= head && !ids_empty && observed >= erased_time\n}",
-          "replace": ") -> bool {\n    same_db && at > previous && !ids_empty && observed >= erased_time\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "snapshot_erase_entry_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_full_snap_allows_zero_seq": {
-      "defect": "Accepts sequence 0 in full snapshot erase header.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "        && (!issuer_is_self || at <= head)\n        && sequence > 0\n        && sequence <= epoch",
-          "replace": "        && (!issuer_is_self || at <= head)\n        && sequence <= epoch"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "full_snapshot_erase_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_prg_settled_observed_strict": {
-      "defect": "Rejects settled observed time equal to erased_time.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "pub fn settled_observed_time_valid(observed: i64, erased_time: i64) -> bool {\n    observed >= erased_time\n}",
-          "replace": "pub fn settled_observed_time_valid(observed: i64, erased_time: i64) -> bool {\n    observed > erased_time\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "settled_observed_time_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "typed_needs_table_erasure": {
       "defect": "Scans a hidden table when the answer carries no row evidence.",
       "mutate": [
@@ -1446,23 +1107,6 @@
         {
           "file": "rust/crates/typed-model/src/query_witness/query_witness_step.rs",
           "function": "needs_table_erasure",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "absent_publication_is_present": {
-      "defect": "An absent publication is indistinguishable from an observed zero stamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "find": "None => (false, 0),",
-          "replace": "None => (true, 0),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
-          "function": "publication_slot",
           "category": "postcondition not satisfied"
         }
       ]

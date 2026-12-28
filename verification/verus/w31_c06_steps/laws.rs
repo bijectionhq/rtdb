@@ -1,13 +1,9 @@
-//! Composition laws for the decision journal, the pages of a join and the attempts of a checkpoint.
+//! Join and total pages and writer checkpoint attempts.
 
-use crate::{read_w31_step, reads_w31_step, writer_w31_step};
+use crate::{read_w31_step, writer_w31_step};
 use vstd::prelude::*;
 
 verus! {
-
-
-
-
 
 /// A join goes on past a left fact exactly where the right side of that fact is complete.
 proof fn a_join_passes_only_a_complete_fact(at: usize)

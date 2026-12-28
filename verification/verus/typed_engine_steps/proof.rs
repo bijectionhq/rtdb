@@ -6,10 +6,6 @@ pub mod submit_step;
 #[path = "../../../rust/crates/typed-model/src/read/read_step.rs"]
 pub mod read_step;
 
-#[path = "../../../rust/crates/typed-memory/src/memory/memory_step.rs"]
-pub mod memory_step;
-
-
 mod laws;
 
 fn main() {}

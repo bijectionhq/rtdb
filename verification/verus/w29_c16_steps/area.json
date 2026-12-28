@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions of cached regions, spatial tests, fresh reads, outstanding erases and the feeds and births of an embedded database.",
+  "summary": "Cached regions, spatial tests, fresh reads and outstanding erases.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure.rs",
     "rust/crates/geometry/src/spatial_read.rs",
     "rust/crates/read-tiers/src/disk_cache.rs",
-    "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/writer/src/pipeline/fresh.rs"
   ],
   "flags": [
@@ -31,16 +30,8 @@
     "proof::fresh_w29_step::reader_answer": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
     "proof::erasure_w29_step::pages": "rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs",
     "proof::erasure_w29_step::unreceipted": "rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs",
-    "proof::memory_w29_step::needs_retained_read": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-    "proof::memory_w29_step::between_lines": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-    "proof::memory_w29_step::inherited_position": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-    "proof::memory_w29_step::starts_empty": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-    "proof::memory_w29_step::finishes_cap": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-    "proof::memory_w29_step::gap_touch": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
     "proof::laws::a_recovered_record_ends_where_its_append_ended": "verification/verus/w29_c16_steps/laws.rs",
     "proof::laws::no_record_is_recovered_without_a_header": "verification/verus/w29_c16_steps/laws.rs",
-    "proof::laws::an_inherited_position_is_on_the_line": "verification/verus/w29_c16_steps/laws.rs",
-    "proof::laws::an_empty_reader_finishes_no_cap": "verification/verus/w29_c16_steps/laws.rs",
     "proof::laws::the_next_region_is_past_every_found_one": "verification/verus/w29_c16_steps/laws.rs",
     "proof::laws::the_parts_of_a_read_meet": "verification/verus/w29_c16_steps/laws.rs"
   },
@@ -317,108 +308,6 @@
         }
       ]
     },
-    "w29_c16_memory_needs_retained_read": {
-      "defect": "Reads a sealed member past its hold.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "find": "    retained || head > sealed\n",
-          "replace": "    head > sealed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "function": "needs_retained_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c16_memory_between_lines": {
-      "defect": "Takes the frame of the root for one of the child.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "find": "    cut < version && version <= root\n",
-          "replace": "    cut < version && version < root\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "function": "between_lines",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c16_memory_inherited_position": {
-      "defect": "Shows a cut above the head.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "find": "if floor == cut && floor <= head { Some(floor) } else { None }",
-          "replace": "if floor == cut { Some(floor) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "function": "inherited_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c16_memory_starts_empty": {
-      "defect": "Takes a reader inside the first commit for one that holds nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "find": "    after == 0 && !mid_commit\n",
-          "replace": "    after == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "function": "starts_empty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c16_memory_finishes_cap": {
-      "defect": "Lets a reader at the end of the cap pass over the restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "find": "    cap == after && mid_commit\n",
-          "replace": "    cap == after\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "function": "finishes_cap",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c16_memory_gap_touch": {
-      "defect": "Reports a touch above the gap as one inside it.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "find": "} else if at <= cursor {",
-          "replace": "} else if at >= cursor {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w29_step.rs",
-          "function": "gap_touch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w29_c16_laws_a_recovered_record_ends_where_its_append_ended": {
       "defect": "Forgets where the record began.",
       "mutate": [
@@ -449,40 +338,6 @@
         {
           "file": "verification/verus/w29_c16_steps/laws.rs",
           "function": "no_record_is_recovered_without_a_header",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c16_laws_an_inherited_position_is_on_the_line": {
-      "defect": "Asks for an inherited position that the birth leaves out.",
-      "mutate": [
-        {
-          "file": "verification/verus/w29_c16_steps/laws.rs",
-          "find": "=> !between_lines",
-          "replace": "=> between_lines"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w29_c16_steps/laws.rs",
-          "function": "an_inherited_position_is_on_the_line",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c16_laws_an_empty_reader_finishes_no_cap": {
-      "defect": "Takes either reader for both.",
-      "mutate": [
-        {
-          "file": "verification/verus/w29_c16_steps/laws.rs",
-          "find": "mid_commit) && finishes",
-          "replace": "mid_commit) || finishes"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w29_c16_steps/laws.rs",
-          "function": "an_empty_reader_finishes_no_cap",
           "category": "postcondition not satisfied"
         }
       ]

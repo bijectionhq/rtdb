@@ -1,13 +1,9 @@
-//! Composition of the decisions on family transitions and sealed append groups.
+//! Tasks that seal an append group.
 
 use crate::{append_step, append_w29_step as append};
 use vstd::prelude::*;
 
 verus! {
-
-
-
-
 
 /// A group that leaves the writer's own task gives at least four frames to each task.
 proof fn an_offloaded_task_has_four_frames(parallel: bool, frames: usize, available: usize)

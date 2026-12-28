@@ -1,13 +1,6 @@
-//! Consequences of public identity selection, checksum extension and snapshot reuse.
+//! Public error identity and the log origin of retention snapshots.
 
-use crate::{
-    class::caller_action, public,
-    durable_w46_step::{appended, bits, ieee, prefix},
-    error_w46_step::{Identity, KindName, identifies, selected, wire_name},
-    kind::{BusyKind, Kind, Overload},
-    public::Detail,
-    retention_w46_step::same_origin,
-};
+use crate::{class::caller_action, public, error_w46_step::{Identity, KindName, identifies, selected, wire_name}, kind::{BusyKind, Kind, Overload}, public::Detail, retention_w46_step::same_origin};
 use vstd::prelude::*;
 
 verus! {
@@ -39,22 +32,6 @@ proof fn overload_keeps_its_dimension(kind: &Kind, dimension: Overload)
         selected(None, kind) == Identity::Kind(kind),
         wire_name(kind) == KindName::Overload(dimension),
 {
-}
-
-/// Extending a prefix by one byte uses the entry at the reflected low byte.
-proof fn extend_from_table(table: Seq<u32>, bytes: Seq<u8>, start: u32, n: nat)
-    requires ieee(table), n < bytes.len(),
-    ensures ({
-        let sum = prefix(start, bytes, n);
-        let index = ((sum & 255u32) as u8) ^ bytes[n as int];
-        prefix(start, bytes, n + 1) == ((sum >> 8u32) ^ table[index as int])
-    }),
-{
-    let sum = prefix(start, bytes, n);
-    let index = ((sum & 255u32) as u8) ^ bytes[n as int];
-    assert(table[index as int] == bits(index, 8));
-    reveal_with_fuel(prefix, 2);
-    assert(prefix(start, bytes, n + 1) == appended(sum, bytes[n as int]));
 }
 
 /// Two successive reuses keep the original birth, even for an inherited log.

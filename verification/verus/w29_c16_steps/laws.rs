@@ -1,7 +1,6 @@
-//! What the cached regions and the births and feeds of an embedded database promise beyond their single steps.
+//! Cached regions, spatial tests, fresh reads and outstanding erases.
 
 use crate::disk_cache_w29_step::{earlier, holds_header, later, record_bytes, recovered_span};
-use crate::memory_w29_step::{between_lines, finishes_cap, inherited_position, starts_empty};
 use vstd::prelude::*;
 
 verus! {
@@ -23,23 +22,6 @@ pub(crate) fn no_record_is_recovered_without_a_header(at: u64, key_len: u64, hel
     ensures out,
 {
     holds_header(at, size) || recovered_span(at, key_len, Some(held), size).is_none()
-}
-
-/// The position that a child inherits is never one that its birth leaves out.
-pub(crate) fn an_inherited_position_is_on_the_line(cut: u64, root: u64, floor: u64, head: u64) -> (out: bool)
-    ensures out,
-{
-    match inherited_position(cut, floor, head) {
-        Some(at) => !between_lines(cut, root, at),
-        None => true,
-    }
-}
-
-/// A reader that holds nothing has no commit to finish at a cap.
-pub(crate) fn an_empty_reader_finishes_no_cap(cap: u64, after: u64, mid_commit: bool) -> (out: bool)
-    ensures !out,
-{
-    starts_empty(after, mid_commit) && finishes_cap(cap, after, mid_commit)
 }
 
 /// Whichever region file is found first, the next region gets the same id, and it is past both.

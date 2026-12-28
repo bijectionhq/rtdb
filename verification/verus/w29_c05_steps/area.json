@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for route feed pages, fork and restore receipts, keyed wakes, retention walks and index-only answers.",
+  "summary": "Route feed pages, fork and restore receipts, keyed wakes and index-only answers.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/routes.rs",
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
-    "rust/crates/typed-memory/src/memory/retention.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs"
   ],
   "flags": [
@@ -23,12 +22,6 @@
     "proof::admission_w29_step::receipt_says": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
     "proof::admission_w29_step::left_unborn": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
     "proof::admission_w29_step::same_fork": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
-    "proof::retention_w29_step::walk_cut": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-    "proof::retention_w29_step::above_floor": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-    "proof::retention_w29_step::first_frame": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-    "proof::retention_w29_step::receipt_stays": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-    "proof::retention_w29_step::raises_frozen_floor": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-    "proof::retention_w29_step::pin_restores": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
     "proof::adapter_read_w29_step::splits_places": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
     "proof::adapter_read_w29_step::keeps_primary_walk": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
     "proof::adapter_read_w29_step::leaves_id_order": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w29_step.rs",
@@ -42,8 +35,7 @@
     "proof::laws::a_listing_goes_on_where_it_began": "verification/verus/w29_c05_steps/laws.rs",
     "proof::laws::each_end_tells_its_own_steps": "verification/verus/w29_c05_steps/laws.rs",
     "proof::laws::a_receipt_of_another_request_tells_only_a_conflict": "verification/verus/w29_c05_steps/laws.rs",
-    "proof::laws::a_told_outcome_was_recorded": "verification/verus/w29_c05_steps/laws.rs",
-    "proof::laws::an_undone_cut_decides_nothing": "verification/verus/w29_c05_steps/laws.rs"
+    "proof::laws::a_told_outcome_was_recorded": "verification/verus/w29_c05_steps/laws.rs"
   },
   "controls": {
     "w29_c05_routes_names_database": {
@@ -195,108 +187,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
           "function": "same_fork",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_retention_walk_cut": {
-      "defect": "Raises the floor to a cut without a time.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "find": "            Some(true) => CutWalk::Takes,\n            Some(false) | None => CutWalk::Stops,\n",
-          "replace": "            Some(true) | None => CutWalk::Takes,\n            Some(false) => CutWalk::Stops,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "function": "walk_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_retention_above_floor": {
-      "defect": "Starts at the floor itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "find": "Some(floor + 1)",
-          "replace": "Some(floor)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "function": "above_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_retention_first_frame": {
-      "defect": "Asks genesis for a frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "find": "    if floor == 0 { 1 } else { floor }\n",
-          "replace": "    floor\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "function": "first_frame",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_retention_receipt_stays": {
-      "defect": "Keeps every receipt of this history.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "find": "    !excluded && owed\n",
-          "replace": "    !excluded\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "function": "receipt_stays",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_retention_raises_frozen_floor": {
-      "defect": "Lets a terminal image collect.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "find": "    terminal && requested > floor\n",
-          "replace": "    false\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "function": "raises_frozen_floor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_retention_pin_restores": {
-      "defect": "Takes back a pin that was opened in the gap of a birth.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "find": "    !(after_excluded || at_excluded) && bounded\n",
-          "replace": "    !after_excluded && bounded\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
-          "function": "pin_restores",
           "category": "postcondition not satisfied"
         }
       ]

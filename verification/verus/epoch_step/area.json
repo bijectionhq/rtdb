@@ -2,8 +2,7 @@
   "summary": "What one entry of a committed record advances: the catalog, the erasure version, and the version of its table. The persisted fold and the embedded engine both call it. Link area epoch_step proves the rules equal to Lean RTDB.Read.EpochSlice, whose whole_unchanged says what a version that stood still tells a reader. A restore advances the version of every table, by the same step. compare_step says whether a version that a caller expects is still in force; one that a record moved since never holds again.",
   "caller_sources": [
     "rust/crates/domain/src/table_versions.rs",
-    "rust/crates/tx/src/record_effect.rs",
-    "rust/crates/typed-memory/src/memory/table_versions.rs"
+    "rust/crates/tx/src/record_effect.rs"
   ],
   "flags": [
     "--no-external-by-default"

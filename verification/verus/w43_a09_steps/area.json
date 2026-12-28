@@ -1,8 +1,7 @@
 {
-  "summary": "Series directory admission, page membership, occurrence revisions and reuse of encoded snapshot sizes.",
+  "summary": "Series directory admission, page membership and occurrence revisions.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/catalog/pages/series.rs",
-    "rust/crates/typed-memory/src/memory/snapshot.rs"
+    "rust/crates/fold-persisted/src/catalog/pages/series.rs"
   ],
   "flags": [
     "--edition",
@@ -16,11 +15,8 @@
     "proof::series_w43_step::page_change": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
     "proof::series_w43_step::entry_matches": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
     "proof::series_w43_step::revision": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
-    "proof::snapshot_w43_step::reusable": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w43_step.rs",
     "proof::laws::first_occurrence": "verification/verus/w43_a09_steps/laws.rs",
-    "proof::laws::last_occurrence": "verification/verus/w43_a09_steps/laws.rs",
-    "proof::laws::edit_becomes_full": "verification/verus/w43_a09_steps/laws.rs",
-    "proof::laws::edits_need_the_same_basis": "verification/verus/w43_a09_steps/laws.rs"
+    "proof::laws::last_occurrence": "verification/verus/w43_a09_steps/laws.rs"
   },
   "controls": {
     "w43-a09-series-may-install": {
@@ -87,23 +83,6 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
           "function": "revision",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w43-a09-snapshot-reusable": {
-      "defect": "Reuses an edit size after the predecessor changes.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w43_step.rs",
-          "find": "Some(equal) => equal,",
-          "replace": "Some(equal) => !equal,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w43_step.rs",
-          "function": "reusable",
           "category": "postcondition not satisfied"
         }
       ]

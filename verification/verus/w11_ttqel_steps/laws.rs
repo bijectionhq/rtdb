@@ -1,15 +1,9 @@
-//! Cross-step invariants over the pure state-machine decision modules carved from
-//! `rtdb-query-operators` (`mark`, `sort/batches`),
-//! `rtdb-lang` (`functions/string`, `functions/temporal`),
-//! `rtdb-typed-model` and `rtdb-query` (`changes`, `query/ranked`),
-//! `rtdb-eval` (`run/column`), and
-//! `rtdb-typed-memory` (`memory/predecessor`).
+//! Marks, batch sorting, strings, temporal values, change delivery, ranked pages and column evaluation.
 
 use crate::batches_step;
 use crate::changes_step;
 use crate::column_step;
 use crate::mark_step;
-use crate::predecessor_step;
 use crate::ranked_step;
 use crate::string_step;
 use crate::temporal_step;
@@ -272,30 +266,6 @@ fn column_step_invariants_hold(start: usize, len: usize) {
     let dec_def = column_step::decimal_cast_preserved(true, 10i32, 2i32, 64u16, 18i32, 4i32, 128u16);
     let dec_mismatch = column_step::decimal_cast_preserved(false, 10i32, 2i32, 64u16, 18i32, 4i32, 128u16);
     assert(!narrow_i32 && wide_i64 && dec_def && !dec_mismatch);
-}
-
-/// Predecessor step invariants keep expiry windows strictly ordered, clamp expiry lookup below `i64::MAX`,
-/// and separate total vs non-total answer replay triggers.
-fn predecessor_step_invariants_hold(since_time: i64, commit_time: i64, lookup_time: i64) {
-    let direct_one = predecessor_step::probed_rows_direct_lookup(1usize);
-    let direct_two = predecessor_step::probed_rows_direct_lookup(2usize);
-    let empty = predecessor_step::guard_table_needs_unit_scan(true, false);
-    let bound = predecessor_step::guard_table_needs_unit_scan(true, true);
-    let keyed = predecessor_step::guard_table_needs_unit_scan(false, false);
-    assert(!empty && bound && keyed);
-    let skip_exp = predecessor_step::unchanged_at_head_skips_history(5u64, 5u64, true);
-    let hist_ok = predecessor_step::history_empty_is_ok(5u64, 6u64);
-    assert(direct_one && !direct_two && !skip_exp && !hist_ok);
-    if let Some(lo) = predecessor_step::expiring_window_open(since_time, commit_time) {
-        assert(lo == since_time + 1 && lo <= commit_time);
-    }
-    let clamped = predecessor_step::expiry_lookup_time_clamped(lookup_time);
-    assert(clamped <= i64::MAX - 1);
-    let upper_max = predecessor_step::unique_slice_upper_bound(i64::MAX);
-    let rcpt_bad = predecessor_step::receipt_context_matches(true, false);
-    let tot_no_erase = predecessor_step::answer_event_triggers_replay(true, false, true, true, false, true, false);
-    let end_none = predecessor_step::ended_deadlines_triggered(false, false);
-    assert(upper_max == i64::MAX && !rcpt_bad && !tot_no_erase && !end_none);
 }
 
 } // verus!

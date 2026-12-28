@@ -6,8 +6,6 @@ mod messages_w40_step;
 mod log_address_w40_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs"]
 mod submit_stream_w40_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/reads/reads_w40_step.rs"]
-mod reads_w40_step;
 #[path = "../../../rust/crates/typed-model/src/replication/observation/observation_w40_step.rs"]
 mod observation_w40_step;
 

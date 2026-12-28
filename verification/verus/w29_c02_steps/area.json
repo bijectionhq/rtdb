@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions of feed route probes, times of day in lists, erase receipts and PostgreSQL output cells.",
+  "summary": "Feed route probes, times of day in lists and PostgreSQL output cells.",
   "caller_sources": [
     "rust/crates/history/src/feed_coverage.rs",
     "rust/crates/pg-codec/src/output.rs",
-    "rust/crates/typed-memory/src/memory/purge.rs",
     "rust/crates/storage-encoding/src/scalar_list.rs"
   ],
   "flags": [
@@ -22,10 +21,6 @@
     "proof::feed_coverage_step::rotation_slot": "rust/crates/history/src/feed_coverage_step.rs",
     "proof::feed_coverage_step::sweep_place": "rust/crates/history/src/feed_coverage_step.rs",
     "proof::scalar_list_w29_step::time_array": "rust/crates/storage-encoding/src/scalar_list_w29_step.rs",
-    "proof::purge_w29_step::member_agrees": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-    "proof::purge_w29_step::owes_receipt": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-    "proof::purge_w29_step::names_each_once": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-    "proof::purge_w29_step::is_new_entry": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
     "proof::output_w29_step::omits_dimension": "rust/crates/pg-codec/src/output_w29_step.rs",
     "proof::output_w29_step::null_flag": "rust/crates/pg-codec/src/output_w29_step.rs",
     "proof::output_w29_step::owes_null_flag": "rust/crates/pg-codec/src/output_w29_step.rs",
@@ -37,8 +32,7 @@
     "proof::output_w29_step::member_depth": "rust/crates/pg-codec/src/output_w29_step.rs",
     "proof::laws::no_share_asks_a_member_twice": "verification/verus/w29_c02_steps/laws.rs",
     "proof::laws::a_whole_turn_reaches_every_member": "verification/verus/w29_c02_steps/laws.rs",
-    "proof::laws::no_two_time_arrays_share_a_layout": "verification/verus/w29_c02_steps/laws.rs",
-    "proof::laws::a_publication_names_no_position_twice": "verification/verus/w29_c02_steps/laws.rs"
+    "proof::laws::no_two_time_arrays_share_a_layout": "verification/verus/w29_c02_steps/laws.rs"
   },
   "controls": {
     "w29_c02_feed_rereads": {
@@ -173,74 +167,6 @@
         {
           "file": "rust/crates/storage-encoding/src/scalar_list_w29_step.rs",
           "function": "time_array",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c02_purge_member_agrees": {
-      "defect": "Leaves a live member behind without a copy.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-          "find": "    live == copied\n",
-          "replace": "    live || !copied\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-          "function": "member_agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c02_purge_owes_receipt": {
-      "defect": "Publishes a receipt a second time.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-          "find": "    own && !published\n",
-          "replace": "    own\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-          "function": "owes_receipt",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c02_purge_names_each_once": {
-      "defect": "Takes a publication that names no position.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-          "find": "    if positions.len() == 0 {\n        return false;\n",
-          "replace": "    if positions.len() == 0 {\n        return true;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-          "function": "names_each_once",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c02_purge_is_new_entry": {
-      "defect": "Lets two erases share a place in the family order.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-          "find": "    new_sequence && !replaced\n",
-          "replace": "    !replaced\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w29_step.rs",
-          "function": "is_new_entry",
           "category": "postcondition not satisfied"
         }
       ]

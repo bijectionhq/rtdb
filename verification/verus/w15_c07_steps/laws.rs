@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{engine_step, pages_step, prepared_step, text_step};
+use crate::{pages_step, prepared_step, text_step};
 use vstd::prelude::*;
 
 verus! {
@@ -53,36 +53,6 @@ proof fn a_page_end_ignores_the_order(held: Option<u64>, one: u64, other: u64)
     ensures
         pages_step::earlier(Some(pages_step::earlier(held, one)), other)
             == pages_step::earlier(Some(pages_step::earlier(held, other)), one),
-{
-}
-
-/// What is known of the samples under an edit does not depend on the order in which they are seen.
-proof fn covered_samples_ignore_the_order(covered: engine_step::Covered, one: bool, other: bool)
-    ensures
-        engine_step::sees(engine_step::sees(covered, one), other) == engine_step::sees(engine_step::sees(covered, other), one),
-{
-}
-
-/// A sample that was seen says one thing at least, and nothing that was seen is forgotten.
-proof fn a_seen_sample_stays_known(covered: engine_step::Covered, erased: bool)
-    ensures
-        engine_step::sees(covered, erased).stands || engine_step::sees(covered, erased).reached,
-        covered.stands ==> engine_step::sees(covered, erased).stands,
-        covered.reached ==> engine_step::sees(covered, erased).reached,
-{
-}
-
-/// Two slices that meet at an end share no instant.
-proof fn adjacent_slices_are_disjoint(from: i64, between: i64, to: Option<i64>, at: i64)
-    ensures !(engine_step::within(from, Some(between), at) && engine_step::within(between, to, at)),
-{
-}
-
-/// The incarnation of a restored database is a new one until the last.
-proof fn a_restore_changes_the_incarnation(held: u64)
-    ensures
-        engine_step::following(held) >= held,
-        engine_step::following(held) == held <==> held == u64::MAX,
 {
 }
 

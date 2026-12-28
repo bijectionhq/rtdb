@@ -1,7 +1,6 @@
 {
-  "summary": "Family membership and failed delivery evidence, keeper wait expiry and IPC alignment padding.",
+  "summary": "Keeper wait expiry and IPC alignment padding.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/local/family.rs",
     "rust/crates/cell-custody/src/logkeeper_logs.rs",
     "rust/crates/ipc/src/lib.rs"
   ],
@@ -13,46 +12,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::family_w42_step::member_at": "rust/crates/typed-memory/src/durable/local/family_w42_step.rs",
-    "proof::family_w42_step::delivery_record": "rust/crates/typed-memory/src/durable/local/family_w42_step.rs",
     "proof::logkeeper_logs_w42_step::rejoin": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
     "proof::lib_w42_step::padding": "rust/crates/ipc/src/lib_w42_step.rs"
   },
   "controls": {
-    "w42-a11-family-member-at": {
-      "defect": "Drops a member with a live matching opening.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family_w42_step.rs",
-          "find": "        Some(true) => Some(member),",
-          "replace": "        Some(true) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family_w42_step.rs",
-          "function": "member_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a11-family-delivery-record": {
-      "defect": "Reports the current directory sequence in place of the held sequence.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family_w42_step.rs",
-          "find": "        Some((sequence, append)) => (sequence, Some(append)),",
-          "replace": "        Some((sequence, append)) => (current, Some(append)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family_w42_step.rs",
-          "function": "delivery_record",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w42-a11-logkeeper-logs-rejoin": {
       "defect": "Ends a wait with one nanosecond left.",
       "mutate": [

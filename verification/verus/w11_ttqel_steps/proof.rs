@@ -14,8 +14,6 @@ mod changes_step;
 mod ranked_step;
 #[path = "../../../rust/crates/eval/src/run/column/column_step.rs"]
 mod column_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/predecessor_step.rs"]
-mod predecessor_step;
 
 mod laws;
 

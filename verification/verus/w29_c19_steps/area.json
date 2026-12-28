@@ -1,8 +1,6 @@
 {
-  "summary": "Pure decisions for the turns of the local writer, installed submissions, stated settings and the unit columns of stored puts.",
+  "summary": "Session settings and their admission bounds.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/writer.rs",
-    "rust/crates/typed-memory/src/memory/decided.rs",
     "rust/crates/session/src/settings.rs",
     "rust/crates/domain/src/typed_tables.rs"
   ],
@@ -14,145 +12,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::writer_w29_step::recorded_at_head": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-    "proof::writer_w29_step::erases_payload": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-    "proof::writer_w29_step::took_sequence": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-    "proof::writer_w29_step::is_outside_barrier": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-    "proof::writer_w29_step::owes_checkpoint": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-    "proof::decided_w29_step::is_not_later": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
-    "proof::decided_w29_step::is_behind": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
     "proof::settings_w29_step::stated": "rust/crates/session/src/settings/settings_w29_step.rs",
     "proof::settings_w29_step::stated_or": "rust/crates/session/src/settings/settings_w29_step.rs",
     "proof::settings_w29_step::read_only_default": "rust/crates/session/src/settings/settings_w29_step.rs",
     "proof::settings_w29_step::wire_access": "rust/crates/session/src/settings/settings_w29_step.rs",
-    "proof::laws::a_later_erase_keeps_the_checkpoint_owed": "verification/verus/w29_c19_steps/laws.rs",
-    "proof::laws::a_checkpoint_at_the_newest_erase_owes_only_what_settles": "verification/verus/w29_c19_steps/laws.rs",
-    "proof::laws::times_of_a_log_only_rise": "verification/verus/w29_c19_steps/laws.rs",
-    "proof::laws::a_decision_advances_both_coordinates": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::a_reset_undoes_every_set": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::a_given_value_is_never_lost": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::an_unreadable_mode_is_not_off": "verification/verus/w29_c19_steps/laws.rs"
   },
   "controls": {
-    "w29_c19_writer_recorded_at_head": {
-      "defect": "Records a decision at a head that its log does not cover.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "find": "    same_head && covered\n",
-          "replace": "    same_head\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "function": "recorded_at_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c19_writer_erases_payload": {
-      "defect": "Reports an erase as a batch that closed nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "find": "    erasures > 0\n",
-          "replace": "    erasures > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "function": "erases_payload",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c19_writer_took_sequence": {
-      "defect": "Installs a turn on a log that stopped under it.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "find": "    logged == expected && !stopped\n",
-          "replace": "    logged == expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "function": "took_sequence",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c19_writer_is_outside_barrier": {
-      "defect": "Retires an erase that the recovery did not capture.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "find": "    !idle || uncaptured\n",
-          "replace": "    !idle\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "function": "is_outside_barrier",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c19_writer_owes_checkpoint": {
-      "defect": "Owes no checkpoint for a later erase while an earlier one cannot settle.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "find": "        Some(at) => at > replaced || settles,\n",
-          "replace": "        Some(_) => settles,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-          "function": "owes_checkpoint",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c19_decided_is_not_later": {
-      "defect": "Takes a decision at the time that the log already has.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
-          "find": "        Some(last) => time <= last,\n",
-          "replace": "        Some(last) => time < last,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
-          "function": "is_not_later",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c19_decided_is_behind": {
-      "defect": "Takes a decision at a position that the log already has.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
-          "find": "    through <= head || is_not_later(time, last)\n",
-          "replace": "    through < head || is_not_later(time, last)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
-          "function": "is_behind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w29_c19_settings_stated": {
       "defect": "Keeps the setting that stands though a value was given.",
       "mutate": [
@@ -218,23 +86,6 @@
           "file": "rust/crates/session/src/settings/settings_w29_step.rs",
           "function": "wire_access",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c19_decision_compares_head_to_itself": {
-      "defect": "The caller checks the position against itself and rejects every advancing decision.",
-      "mutate": [
-        {
-          "file": "verification/verus/w29_c19_steps/laws.rs",
-          "find": "decided::is_behind(through, head, time, last)",
-          "replace": "decided::is_behind(head, head, time, last)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w29_c19_steps/laws.rs",
-          "function": "a_decision_advances_both_coordinates",
-          "category": "assertion failed"
         }
       ]
     }

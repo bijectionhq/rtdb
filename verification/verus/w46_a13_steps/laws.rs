@@ -1,4 +1,4 @@
-//! A recognized JSON-LD text tag selects a native reader and preserves its time zone distinction.
+//! PostgreSQL text readers, JSON-LD tags and replay conflicts.
 
 use crate::PgType;
 use crate::text_w46_step::{Input, Plain, Temporal, reads, tagged};

@@ -2,7 +2,6 @@
   "summary": "Production decisions in w15 c07 steps for the listed callers.",
   "caller_sources": [
     "rust/crates/geometry/src/predicates/prepared.rs",
-    "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/adapter-services/src/protocol/pages.rs",
     "rust/crates/pg-codec/src/text.rs",
     "rust/crates/storage-encoding/src/array_text.rs"
@@ -31,16 +30,6 @@
     "proof::pages_step::last_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::cut_time": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
     "proof::pages_step::whole_read": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
-    "proof::engine_step::slice_nonempty": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::reads_whole_history": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::next_incarnation": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::can_end_answer": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::masks_removal": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::cover": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::put_under": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::told_already": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::prior_sight": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::prepared_step::builds_topology": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
     "proof::prepared_step::added": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
     "proof::prepared_step::all_bytes": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
@@ -66,10 +55,6 @@
     "proof::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::json_decimal": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::laws::a_page_end_ignores_the_order": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::covered_samples_ignore_the_order": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::a_seen_sample_stays_known": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::adjacent_slices_are_disjoint": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::a_restore_changes_the_incarnation": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::capped_charges_add_up": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::a_boolean_word_says_one_thing": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::an_infinity_is_a_number": "verification/verus/w15_c07_steps/laws.rs",
@@ -275,176 +260,6 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "whole_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_slice_nonempty": {
-      "defect": "Counts a slice without an instant.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "Some(at) => from < at",
-          "replace": "Some(at) => from <= at"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "slice_nonempty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_reads_whole_history": {
-      "defect": "Asks a window for an edit that starts at the greatest instant.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "pub(super) fn reads_whole_history(always: bool, from: i64) -> bool {\n    always || from == i64::MAX",
-          "replace": "pub(super) fn reads_whole_history(always: bool, from: i64) -> bool {\n    always"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "reads_whole_history",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_within_walk": {
-      "defect": "Leaves out the instant at which a walk ends.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "Some(end) => at <= end",
-          "replace": "Some(end) => at < end"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "within_walk",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_next_incarnation": {
-      "defect": "Gives a restored database the incarnation it had.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "{ held + 1 } else { held }",
-          "replace": "{ held } else { held }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "next_incarnation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_can_end_answer": {
-      "defect": "Takes a row that the reader cannot read.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "&& in_time && admitted\n}",
-          "replace": "&& in_time\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "can_end_answer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_masks_removal": {
-      "defect": "Shows a delete that carries a closed unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "masked || !disjoint",
-          "replace": "masked"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "masks_removal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_cover": {
-      "defect": "Counts an erased sample as one that stands.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "stands: covered.stands, reached: true",
-          "replace": "stands: true, reached: true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "cover",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_put_under": {
-      "defect": "Counts a put that came after the edit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "put < edit && covers\n}",
-          "replace": "covers\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "put_under",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_told_already": {
-      "defect": "Tells the last event of a page again.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "first == at && index < skip,",
-          "replace": "first == at && skip > 0 && index < skip - 1,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "told_already",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_prior_sight": {
-      "defect": "Shows an image that a closed unit hides.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "if erased { PriorSight::Masked } else { PriorSight::Readable }",
-          "replace": "PriorSight::Readable"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "prior_sight",
           "category": "postcondition not satisfied"
         }
       ]

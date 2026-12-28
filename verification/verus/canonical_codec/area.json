@@ -2,12 +2,7 @@
   "summary": "A record whose codec is derived has one form: what was written reads back field by field, no two values share their bytes, and every other byte string is refused, one with an unknown tag, an earlier version, a missing byte or a byte too many included. The trait, the forms of the fields and the packing of any number of fields are proved once, and the derive expands to proofs that the verifier checks for each record.",
   "caller_sources": [
     "rust/crates/log/src/terminal_memo.rs",
-    "rust/crates/format-keys/src/vector_index_spec.rs",
-    "rust/crates/typed-memory/src/durable/checkpoint.rs",
-    "rust/crates/typed-memory/src/durable/local/family/delta.rs",
-    "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
-    "rust/crates/typed-memory/src/durable/writer.rs",
-    "rust/crates/typed-memory/src/memory/family.rs"
+    "rust/crates/format-keys/src/vector_index_spec.rs"
   ],
   "macros": [
     "codec-derive"
@@ -40,10 +35,6 @@
     "conflict_header",
     "--verify-module",
     "posting_suffix",
-    "--verify-module",
-    "durable_headers",
-    "--verify-module",
-    "family_cursor",
     "--verify-module",
     "answer_handle",
     "--verify-module",
@@ -87,12 +78,6 @@
     "proof::vector_declaration::write_checked": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
     "proof::vector_declaration::read_checked": "rust/crates/format-keys/src/vector_index_spec/stored.rs",
     "proof::laws::vector_declaration_reads_back": "verification/verus/canonical_codec/laws.rs",
-    "proof::durable_headers::checked_kind": "rust/crates/typed-memory/src/durable/stored.rs",
-    "proof::laws::checkpoint_sequence_preserves_host": "verification/verus/canonical_codec/laws.rs",
-    "proof::laws::family_record_preserves_body": "verification/verus/canonical_codec/laws.rs",
-    "proof::laws::family_delta_preserves_runs": "verification/verus/canonical_codec/laws.rs",
-    "proof::laws::family_run_preserves_tail": "verification/verus/canonical_codec/laws.rs",
-    "proof::laws::wal_prefix_is_not_a_whole_frame": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::successor_fields_read_back": "verification/verus/canonical_codec/laws.rs",
     "proof::codec::image": "rust/crates/value/src/codec.rs",
     "proof::codec::read_image": "rust/crates/value/src/codec.rs",
@@ -228,159 +213,6 @@
         {
           "file": "verification/verus/canonical_codec/laws.rs",
           "function": "vector_declaration_reads_back",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "journal_control_with_collection": {
-      "defect": "A control decision carries a collection effect reserved for submissions.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "find": "if !after.is_empty() || !collection.is_empty() {",
-          "replace": "if !after.is_empty() {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "function": "checked_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_register_metadata_refused": {
-      "defect": "Recovery refuses host metadata accompanying a register decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "find": "if !matches!(kind, Ok(DecisionKind::Register)) && !host.is_empty() {",
-          "replace": "if !host.is_empty() {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "function": "checked_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_unknown_tag_becomes_register": {
-      "defect": "A failed tag read installs a register mutation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "find": "        Err(_) => Err(InvalidDecision::UnknownOrEmpty),\n        Ok(tag) => Ok(tag),",
-          "replace": "        Err(_) => Ok(DecisionKind::Register),\n        Ok(tag) => Ok(tag),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "function": "checked_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "journal_witness_without_clock": {
-      "defect": "A witness can reach replay without a clock.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "find": "(clock.is_empty() || !body.is_empty())",
-          "replace": "!body.is_empty()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "function": "checked_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "family_run_count_precedes_source": {
-      "defect": "A run places the copy count in the source or literal marker slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "find": "pub source: [u8; 4],\n    pub count: [u8; 4],",
-          "replace": "pub count: [u8; 4],\n    pub source: [u8; 4],"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/canonical_codec/laws.rs",
-          "function": "family_run_preserves_tail",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "family_delta_steals_first_run": {
-      "defect": "Reading the decoded size consumes four bytes of the first run.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "find": "pub decoded: [u8; 4],",
-          "replace": "pub decoded: [u8; 8],"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/canonical_codec/laws.rs",
-          "function": "family_delta_preserves_runs",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "family_length_precedes_key": {
-      "defect": "A manifest record moves the payload length ahead of the ordered key.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/stored.rs",
-          "find": "pub index: [u8; 25],\n    pub size: [u8; 4],",
-          "replace": "pub size: [u8; 4],\n    pub index: [u8; 25],"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/canonical_codec/laws.rs",
-          "function": "family_record_preserves_body",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "checkpoint_sequence_loses_host": {
-      "defect": "The checkpoint sequence consumes the host metadata that follows it.",
-      "mutate": [
-        {
-          "file": "verification/verus/canonical_codec/laws.rs",
-          "find": "assert(stamp.ahead(host) == stamp.sequence@ + host);",
-          "replace": "assert(stamp.ahead(host) == stamp.sequence@);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/canonical_codec/laws.rs",
-          "function": "checkpoint_sequence_preserves_host",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "wal_header_consumes_the_suffix": {
-      "defect": "The reader treats the complete buffer as the header and loses the trailing checksum and sequence.",
-      "mutate": [
-        {
-          "file": "verification/verus/canonical_codec/laws.rs",
-          "find": "assert(suffix@ == trailer);",
-          "replace": "assert(suffix@.len() == 0);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/canonical_codec/laws.rs",
-          "function": "wal_prefix_is_not_a_whole_frame",
           "category": "assertion failed"
         }
       ]

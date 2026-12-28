@@ -1,7 +1,6 @@
 {
   "summary": "Which commit ends an answer for its reader. The hosted and the embedded judge of a witness both ask first_woken, which gives the first commit after the answer that ended or put an image that the answer asked for and that the reader may see. Two histories that show a reader the same images give it the same end, so an end tells nothing of a hidden row.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
   ],
   "flags": [

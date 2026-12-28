@@ -3,8 +3,6 @@
   "caller_sources": [
     "rust/crates/cell-bridge/src/writer_ports.rs",
     "rust/crates/fold-persisted/src/history/reservation.rs",
-    "rust/crates/typed-memory/src/memory.rs",
-    "rust/crates/typed-memory/src/memory/snapshot.rs",
     "rust/crates/typed-model/src/reservation.rs",
     "rust/crates/writer/src/pipeline/turns.rs"
   ],

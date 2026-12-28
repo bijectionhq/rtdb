@@ -16,11 +16,6 @@ pub mod timestamp;
 #[path = "../../../rust/crates/history/src/basis/interval.rs"]
 mod interval;
 pub mod basis { pub use crate::interval::RestoreLink; }
-#[path = "../../../rust/crates/typed-memory/src/memory/family_step.rs"]
-pub mod family_step;
-pub mod memory { pub use crate::family_step; }
-#[path = "../../../rust/crates/typed-memory/src/memory/family/transition/transition_step.rs"]
-mod transition_step;
 
 #[path = "../../../rust/crates/adapter-api/src/evidence/request/request_step.rs"]
 mod request_step;

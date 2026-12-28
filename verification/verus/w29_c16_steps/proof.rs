@@ -61,8 +61,6 @@ mod spatial_read_w29_step;
 mod erasure_w29_step;
 #[path = "../../../rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs"]
 mod disk_cache_w29_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/memory_w29_step.rs"]
-mod memory_w29_step;
 
 mod laws;
 

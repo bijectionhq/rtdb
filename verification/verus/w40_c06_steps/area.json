@@ -1,13 +1,11 @@
 {
-  "summary": "Pure decisions for the evidence that a client judges, stored series values, the entries of a family journal, failover certificates and the deadlines and interests of rows.",
+  "summary": "Client evidence, stored series values, failover certificates and takeover decisions.",
   "caller_sources": [
     "rust/crates/client/src/evidence/verifier.rs",
     "rust/crates/client/src/evidence.rs",
     "rust/crates/typed-model/src/series_query/numeric.rs",
     "rust/crates/adapter-api/src/evidence/failover.rs",
-    "rust/crates/typed-memory/src/durable/local/family/journal.rs",
-    "rust/crates/recovery-proof/src/failover.rs",
-    "rust/crates/typed-memory/src/memory.rs"
+    "rust/crates/recovery-proof/src/failover.rs"
   ],
   "flags": [
     "--edition",
@@ -39,29 +37,15 @@
     "proof::numeric_w40_step::column_charge": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
     "proof::failover_w40_step::unique_version": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
     "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
-    "proof::journal_w40_step::record_tag": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-    "proof::journal_w40_step::tagged_record": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-    "proof::journal_w40_step::whole": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-    "proof::journal_w40_step::begins": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-    "proof::journal_w40_step::place": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-    "proof::journal_w40_step::grown": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-    "proof::journal_w40_step::is_bounded": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
     "proof::takeover_w40_step::fields": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
     "proof::takeover_w40_step::end_read": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
     "proof::takeover_w40_step::observed_point": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
-    "proof::memory_w40_step::likeness": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
-    "proof::memory_w40_step::starts_over": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
-    "proof::memory_w40_step::stays_fresh": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
     "proof::laws::an_unsigned_takeover_says_nothing": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::a_key_joins_once": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::a_series_tag_names_one_form": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::costs_add_up_in_any_order": "verification/verus/w40_c06_steps/laws.rs",
     "proof::laws::a_column_costs_no_less_than_its_field": "verification/verus/w40_c06_steps/laws.rs",
-    "proof::laws::a_journal_tag_names_one_entry": "verification/verus/w40_c06_steps/laws.rs",
-    "proof::laws::an_entry_needs_its_place": "verification/verus/w40_c06_steps/laws.rs",
-    "proof::laws::a_shorter_suffix_stays_within": "verification/verus/w40_c06_steps/laws.rs",
-    "proof::laws::a_width_names_one_part": "verification/verus/w40_c06_steps/laws.rs",
-    "proof::laws::likeness_goes_both_ways": "verification/verus/w40_c06_steps/laws.rs"
+    "proof::laws::a_width_names_one_part": "verification/verus/w40_c06_steps/laws.rs"
   },
   "controls": {
     "adapter_unique_version": {
@@ -438,125 +422,6 @@
         }
       ]
     },
-    "w40_c06_journal_record_tag": {
-      "defect": "Stores a whole receipt under the tag of an edit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "find": "        Record::FullReceipt => 4,\n    }\n}\n\n/// The entry that a tag",
-          "replace": "        Record::FullReceipt => 3,\n    }\n}\n\n/// The entry that a tag"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "function": "record_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_journal_tagged_record": {
-      "defect": "Reads a whole image as an edit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "find": "        Some(Record::Replace)\n",
-          "replace": "        Some(Record::Turn)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "function": "tagged_record",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_journal_whole": {
-      "defect": "Writes the whole form of a receipt as a turn.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "find": "        Record::Receipt | Record::FullReceipt => Record::FullReceipt,\n",
-          "replace": "        Record::Receipt | Record::FullReceipt => Record::Replace,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "function": "whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_journal_begins": {
-      "defect": "Begins a journal with a root that names a predecessor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "find": "        Some(Record::Root) => first && published,\n",
-          "replace": "        Some(Record::Root) => published,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "function": "begins",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_journal_place": {
-      "defect": "Takes a receipt behind a later turn.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "find": "        Some(Record::Receipt) => if beside_root { Place::Extends } else { Place::Misplaced },\n",
-          "replace": "        Some(Record::Receipt) => Place::Extends,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "function": "place",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_journal_grown": {
-      "defect": "Forgets the bytes of an entry.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "find": "{ None } else { Some(suffix + entry) }\n",
-          "replace": "{ None } else { Some(suffix) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "function": "grown",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_journal_is_bounded": {
-      "defect": "Lets a suffix grow without a limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "find": "pub(super) fn is_bounded(replaces: bool, generation: bool, suffix: u64, limit: u64) -> bool {\n    replaces || (generation && suffix <= limit)\n",
-          "replace": "pub(super) fn is_bounded(replaces: bool, generation: bool, suffix: u64, limit: u64) -> bool {\n    replaces || generation\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
-          "function": "is_bounded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w40_c06_takeover_fields": {
       "defect": "Begins the birth of a replacement with too few fields.",
       "mutate": [
@@ -621,57 +486,6 @@
         {
           "file": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
           "function": "observed_point",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_memory_likeness": {
-      "defect": "Takes lists under different masks for the same.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
-          "find": "    if !same_mask || len != other {\n",
-          "replace": "    if len != other {\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
-          "function": "likeness",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_memory_starts_over": {
-      "defect": "Leaves the entries of versions that a turn replaces.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
-          "find": "    first == 0\n",
-          "replace": "    false\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
-          "function": "starts_over",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_memory_stays_fresh": {
-      "defect": "Forgets that an earlier version was recorded before.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
-          "find": "    fresh && !replaced\n",
-          "replace": "    !replaced\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
-          "function": "stays_fresh",
           "category": "postcondition not satisfied"
         }
       ]

@@ -18,35 +18,6 @@ use vstd::prelude::*;
 
 verus! {
 
-/// One range may advance on either page. Its evidence cannot exceed the delivery prefix.
-fn range_union_releases_exactly_the_covered_prefix(prior: u64, offered: u64, same_end: bool, stop: u64, p: u64) {
-    let joined = crate::feed_step::extend_range(prior, offered, same_end);
-    match joined {
-        None => { assert(!same_end); },
-        Some(held) => {
-            let released = crate::delivery::intersect_source(held, stop);
-            assert(same_end);
-            assert((p <= released) <==> (p <= stop && (p <= prior || p <= offered)));
-        },
-    }
-}
-
-/// No change strictly after the opening can be acknowledged past a witness or the requested end.
-fn invalidation_keeps_a_subwindow(after: u64, upper: u64, head: u64, count: usize, invalidated: u64, p: u64) {
-    if crate::feed_step::open_window(after, upper, head, count) {
-        let stop = crate::feed_step::witness_end(after, invalidated, upper);
-        let valid = crate::feed_step::open_window(after, stop, head, count);
-        assert(valid);
-        assert(after < p ==> ((p <= stop) <==> (p <= invalidated && p <= upper)));
-    }
-}
-
-fn restore_requires_a_marker(cap: u64, after: u64, marker: u64, head: u64, through: u64) {
-    if crate::feed_step::restore_here(cap, after, marker, head) {
-        assert(!stays_clear(after, through, cap, marker));
-    }
-}
-
 /// With the same measured size, a native reservation fits the reader's limits and spends one slot.
 fn funded_delivery_fits_both_counts(
     used: usize, limit: usize, groups: usize, cap: usize, bytes: usize, ceiling: usize, hard: usize,

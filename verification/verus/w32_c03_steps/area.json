@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for decision log tips and family directories.",
+  "summary": "Decision log tips.",
   "caller_sources": [
-    "rust/crates/frame-evidence/src/decision_log.rs",
-    "rust/crates/typed-memory/src/durable/local/family.rs"
+    "rust/crates/frame-evidence/src/decision_log.rs"
   ],
   "flags": [
     "--edition",
@@ -15,17 +14,10 @@
     "proof::decision_log_step::movement": "rust/crates/frame-evidence/src/decision_log_step.rs",
     "proof::decision_log_step::next_ordinal": "rust/crates/frame-evidence/src/decision_log_step.rs",
     "proof::decision_log_step::counters_after": "rust/crates/frame-evidence/src/decision_log_step.rs",
-    "proof::family_w32_step::checkpoint_bytes": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-    "proof::family_w32_step::is_unbound": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-    "proof::family_w32_step::discarding": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-    "proof::family_w32_step::drops_copy": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-    "proof::family_w32_step::writes_base": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
     "proof::laws::a_decision_takes_the_next_place": "verification/verus/w32_c03_steps/laws.rs",
     "proof::laws::a_later_decision_stands_later": "verification/verus/w32_c03_steps/laws.rs",
     "proof::laws::no_decision_goes_back": "verification/verus/w32_c03_steps/laws.rs",
-    "proof::laws::a_new_version_counts_from_zero": "verification/verus/w32_c03_steps/laws.rs",
-    "proof::laws::an_attached_copy_is_never_discarded": "verification/verus/w32_c03_steps/laws.rs",
-    "proof::laws::a_checkpoint_grows_with_its_records": "verification/verus/w32_c03_steps/laws.rs"
+    "proof::laws::a_new_version_counts_from_zero": "verification/verus/w32_c03_steps/laws.rs"
   },
   "controls": {
     "w32_c03_decision_log_movement": {
@@ -75,91 +67,6 @@
         {
           "file": "rust/crates/frame-evidence/src/decision_log_step.rs",
           "function": "counters_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c03_family_checkpoint_bytes": {
-      "defect": "Leaves the digest out of the length of a checkpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "find": "{ digest + records } else { usize::MAX }",
-          "replace": "{ records } else { usize::MAX }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "function": "checkpoint_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c03_family_is_unbound": {
-      "defect": "Binds a member of another directory.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "find": "    families && projection && members\n",
-          "replace": "    families && projection\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "function": "is_unbound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c03_family_discarding": {
-      "defect": "Discards the copy that an attachment won.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "find": "        Discarding::Attached\n",
-          "replace": "        Discarding::Born\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "function": "discarding",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c03_family_drops_copy": {
-      "defect": "Drops the copy of a reservation that is still open.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "function": "drops_copy",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c03_family_writes_base": {
-      "defect": "Leaves erased contents in the base while no key was discarded.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "find": "    discards || removals\n",
-          "replace": "    discards\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
-          "function": "writes_base",
           "category": "postcondition not satisfied"
         }
       ]

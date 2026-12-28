@@ -1,7 +1,6 @@
 {
-  "summary": "Journal rotation, catalog hashing, keeper time, custody stamps, provider diagnostics and retry slot order.",
+  "summary": "Catalog hashing, custody stamps, provider diagnostics and retry slot order.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/local/family/journal.rs",
     "rust/crates/storage-encoding/src/hash.rs",
     "rust/crates/cell/src/control/store_admission.rs",
     "rust/crates/host/src/providers.rs",
@@ -17,8 +16,6 @@
   "required_functions": {
     "proof::hash::ValueHash::hash_bytes_64": "rust/crates/storage-encoding/src/hash.rs",
     "proof::hash::ValueHash::catalog_oid": "rust/crates/storage-encoding/src/hash.rs",
-    "proof::journal_step::needs_compaction": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-    "proof::journal_step::accepts_turn": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
     "proof::hash::hash_step::mix_first": "rust/crates/storage-encoding/src/hash_step.rs",
     "proof::hash::hash_step::mix_second": "rust/crates/storage-encoding/src/hash_step.rs",
     "proof::hash::hash_step::mix": "rust/crates/storage-encoding/src/hash_step.rs",
@@ -52,7 +49,6 @@
     "proof::slot_order_step::named_left": "rust/crates/tx-contract/src/slot_order_step.rs",
     "proof::slot_order_step::scope_order": "rust/crates/tx-contract/src/slot_order_step.rs",
     "proof::slot_order_step::needs_word": "rust/crates/tx-contract/src/slot_order_step.rs",
-    "proof::laws::compaction_covers_the_committed_end": "verification/verus/w27_c11_steps/laws.rs",
     "proof::laws::one_byte_then_length": "verification/verus/w27_c11_steps/laws.rs",
     "proof::laws::holding_never_moves_the_wall_back": "verification/verus/w27_c11_steps/laws.rs",
     "proof::laws::a_larger_clock_bound_never_shortens_the_hold": "verification/verus/w27_c11_steps/laws.rs",
@@ -92,40 +88,6 @@
         {
           "file": "rust/crates/storage-encoding/src/hash.rs",
           "function": "catalog_oid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_journal_needs_compaction": {
-      "defect": "Compact only an empty suffix.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "find": "    committed != checkpoint\n",
-          "replace": "    committed == checkpoint\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "function": "needs_compaction",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c11_journal_accepts_turn": {
-      "defect": "Allow a publication after sequence exhaustion.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "find": "sequence == proposed, None => false",
-          "replace": "sequence == proposed, None => true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/journal_step.rs",
-          "function": "accepts_turn",
           "category": "postcondition not satisfied"
         }
       ]

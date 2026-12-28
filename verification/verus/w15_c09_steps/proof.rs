@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs"]
-mod snapshot_step;
 #[path = "../../../rust/crates/tx/src/typed/routers/routers_step.rs"]
 mod routers_step;
 #[path = "../../../rust/crates/fold-persisted/src/router_rows/router_rows_step.rs"]

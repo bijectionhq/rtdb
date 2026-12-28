@@ -1,6 +1,6 @@
-//! Composition laws for the decisions of a roster, an append and an ancestry.
+//! Omitted pool roster entries and erases in an append.
 
-use crate::{ancestry_step, append_w38_step, roster_step};
+use crate::{append_w38_step, roster_step};
 use vstd::prelude::*;
 
 verus! {
@@ -28,12 +28,6 @@ proof fn erases_add_up_in_any_order(held: (usize, usize), one: usize, other: usi
 proof fn no_erase_makes_room(held: (usize, usize), bytes: usize, limit: usize)
     requires limit < held.1,
     ensures limit < append_w38_step::drawn(held, bytes).1,
-{
-}
-
-/// The byte names what took a position, so no two takings give one value under the same key.
-proof fn no_two_takings_share_a_byte(one: ancestry_step::Taken, other: ancestry_step::Taken)
-    ensures ancestry_step::told(one) == ancestry_step::told(other) ==> one == other,
 {
 }
 

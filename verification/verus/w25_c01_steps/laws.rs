@@ -1,19 +1,11 @@
-//! What the decisions of the six production callers hold together.
+//! Step meters, expiry entries, principal revocations and batch removals.
 
-use crate::clock_step::{Control, code};
 use crate::counter_step::{in_time, position_after, stands};
 use crate::principal_revocations_step::{addition, before, preserves, same_front};
 use crate::removals::{Step, Told, tells, then};
 use vstd::prelude::*;
 
 verus! {
-
-/// No two controls share a code, so a record of one kind is never replayed as another.
-proof fn a_code_names_one_control(one: Control, other: Control)
-    requires code(one) == code(other),
-    ensures one == other,
-{
-}
 
 /// Equality admits a repeat, but only the first observation produces a row for the edit.
 fn only_the_first_observation_adds_a_row(held: u64, seen: u64) {

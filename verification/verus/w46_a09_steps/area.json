@@ -1,8 +1,7 @@
 {
-  "summary": "Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin.",
+  "summary": "Public error identity and the log origin of retention snapshots.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
-    "rust/crates/typed-memory/src/durable.rs",
     "rust/crates/writer-retention/src/retention.rs"
   ],
   "flags": [
@@ -16,13 +15,9 @@
     "proof::error_w46_step::identity": "rust/crates/value/src/error_w46_step.rs",
     "proof::error_w46_step::has_detail": "rust/crates/value/src/error_w46_step.rs",
     "proof::error_w46_step::kind_name": "rust/crates/value/src/error_w46_step.rs",
-    "proof::durable_w46_step::entry": "rust/crates/typed-memory/src/durable_w46_step.rs",
-    "proof::durable_w46_step::crc_table": "rust/crates/typed-memory/src/durable_w46_step.rs",
-    "proof::durable_w46_step::checksum": "rust/crates/typed-memory/src/durable_w46_step.rs",
     "proof::retention_w46_step::same_log": "rust/crates/writer-retention/src/retention_w46_step.rs",
     "proof::laws::selected_detail_is_reported": "verification/verus/w46_a09_steps/laws.rs",
     "proof::laws::overload_keeps_its_dimension": "verification/verus/w46_a09_steps/laws.rs",
-    "proof::laws::extend_from_table": "verification/verus/w46_a09_steps/laws.rs",
     "proof::laws::reuse_preserves_birth": "verification/verus/w46_a09_steps/laws.rs",
     "proof::class::classify": "rust/crates/value/src/error/class.rs",
     "proof::public::lookup": "rust/crates/value/src/error/public.rs",
@@ -80,57 +75,6 @@
         {
           "file": "rust/crates/value/src/error_w46_step.rs",
           "function": "kind_name",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w46-a09-durable-entry": {
-      "defect": "Flips the low bit after eight polynomial steps.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
-          "find": "    value\n}",
-          "replace": "    value ^ 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
-          "function": "entry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w46-a09-durable-crc-table": {
-      "defect": "Corrupts the entry for a zero low byte.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
-          "find": "    table\n}",
-          "replace": "    table[0] = 1;\n    table\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
-          "function": "crc_table",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w46-a09-durable-checksum": {
-      "defect": "Returns the internal CRC register without its final complement.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
-          "find": "    sum ^ u32::MAX\n}",
-          "replace": "    sum\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable_w46_step.rs",
-          "function": "checksum",
           "category": "postcondition not satisfied"
         }
       ]

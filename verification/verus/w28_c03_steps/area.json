@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for family manifest records, refusal codes, birth census generations and the valid time of a fork.",
+  "summary": "Refusal codes, birth census generations and the valid time of a fork.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
     "rust/crates/value/src/errors.rs",
     "rust/crates/fold-persisted/src/persisted/history.rs"
   ],
@@ -13,105 +12,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::manifest_step::edit_of": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-    "proof::manifest_step::role_of": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-    "proof::manifest_step::record_turn": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-    "proof::manifest_step::history_is_whole": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-    "proof::manifest_step::cuts_are_read": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
     "proof::errors_step::by_refusal": "rust/crates/storage-encoding/src/errors_step.rs",
     "proof::history_step::ForkFrom::valid_time": "rust/crates/fold-persisted/src/persisted/history_step.rs",
-    "proof::laws::an_edit_leaves_nothing_to_edit": "verification/verus/w28_c03_steps/laws.rs",
-    "proof::laws::only_a_change_removes": "verification/verus/w28_c03_steps/laws.rs",
-    "proof::laws::one_kind_holds_one_role": "verification/verus/w28_c03_steps/laws.rs",
     "proof::laws::two_refusals_have_two_answers": "verification/verus/w28_c03_steps/laws.rs",
     "proof::laws::only_a_bitemporal_fork_cuts_the_valid_time": "verification/verus/w28_c03_steps/laws.rs"
   },
   "controls": {
-    "w28_c03_manifest_edit_of": {
-      "defect": "Keeps an old record where the edit brings other bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "find": "if same && present { Edit::Keep }",
-          "replace": "if present { Edit::Keep }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "function": "edit_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c03_manifest_role_of": {
-      "defect": "Takes controls that name a position for the controls of a member.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "find": "} else if kind == CONTROL && at == 0 {",
-          "replace": "} else if kind == CONTROL {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "function": "role_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c03_manifest_record_turn": {
-      "defect": "Decodes a removal as an empty record.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "find": "    if family_step::drops_record(edit, encoded) { return Turn::Drop; }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "function": "record_turn",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c03_manifest_history_is_whole": {
-      "defect": "Takes a history whole that lacks a cut between its floor and its head.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "find": "    held == expected && spanned == expected\n",
-          "replace": "    held == expected\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "function": "history_is_whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c03_manifest_cuts_are_read": {
-      "defect": "Admits a cut that no member read.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "find": "    read == stored\n",
-          "replace": "    read <= stored\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-          "function": "cuts_are_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w28_c03_errors_by_refusal": {
       "defect": "Tells an unsigned number that is too large as an overflow.",
       "mutate": [

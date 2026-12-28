@@ -1,7 +1,6 @@
 {
-  "summary": "Holds, replays, closures and successors of family transitions, and the tasks that seal an append group.",
+  "summary": "Tasks that seal an append group.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/memory/family/transition.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs"
   ],
   "flags": [

@@ -1,12 +1,11 @@
 {
-  "summary": "Pure decisions for spatial operands, measured sums, lowered session writes, pool pressure, point reads and reserved footprints.",
+  "summary": "Spatial operands, measured sums, lowered session writes, pool pressure and point reads.",
   "caller_sources": [
     "rust/crates/geometry/src/predicates/evaluation.rs",
     "rust/crates/geometry/src/measure.rs",
     "rust/crates/resolve/src/lower.rs",
     "rust/crates/cell/src/control/balancer/pressure.rs",
-    "rust/crates/query/src/point_read.rs",
-    "rust/crates/typed-memory/src/memory/submissions.rs"
+    "rust/crates/query/src/point_read.rs"
   ],
   "flags": [
     "--edition",
@@ -35,7 +34,6 @@
     "proof::point_read_step::keeps_pages": "rust/crates/query/src/point_read/point_read_step.rs",
     "proof::point_read_step::gathers_again": "rust/crates/query/src/point_read/point_read_step.rs",
     "proof::point_read_step::is_ambiguous": "rust/crates/query/src/point_read/point_read_step.rs",
-    "proof::submissions_w29_step::names_footprint": "rust/crates/typed-memory/src/memory/submissions_w29_step.rs",
     "proof::laws::a_containment_is_exact_on_both_sides_only_in_a_pair": "verification/verus/w29_c18_steps/laws.rs",
     "proof::laws::both_sums_are_exact_on_the_same_frames": "verification/verus/w29_c18_steps/laws.rs",
     "proof::laws::lowering_keeps_bounds_apart": "verification/verus/w29_c18_steps/laws.rs",
@@ -362,23 +360,6 @@
         {
           "file": "rust/crates/query/src/point_read/point_read_step.rs",
           "function": "is_ambiguous",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c18_submissions_names_footprint": {
-      "defect": "Reserves a membership that was not resolved.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/submissions_w29_step.rs",
-          "find": "    resolved || !membership\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/submissions_w29_step.rs",
-          "function": "names_footprint",
           "category": "postcondition not satisfied"
         }
       ]

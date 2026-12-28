@@ -6,8 +6,6 @@ mod log_w33_step;
 mod bound_seed_w33_step;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs"]
 mod durable_roots_w33_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/memory_w33_step.rs"]
-mod memory_w33_step;
 
 mod laws;
 

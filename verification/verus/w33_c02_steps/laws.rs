@@ -1,6 +1,6 @@
-//! Composition laws for the embedded log and the instants of a witness.
+//! Embedded log positions, appends and barriers, bound seed walks and durable replay bases.
 
-use crate::{log_w33_step as log, memory_w33_step as memory};
+use crate::log_w33_step as log;
 use vstd::prelude::*;
 
 verus! {
@@ -66,20 +66,6 @@ proof fn a_handover_of_a_part_is_no_root(through: u64, end: u64)
 proof fn a_segment_behind_its_root_leaves_no_hole(through: u64, base: u64)
     requires log::next_at(through as int, 1) == Some(base),
     ensures log::reaches(through, base) is Holds,
-{
-}
-
-/// The next instant does not depend on which of its two causes is asked first.
-proof fn two_instants_have_one_first(one: Option<i64>, other: Option<i64>, first: Option<i64>, again: Option<i64>)
-    requires memory::earlier(one, other, first), memory::earlier(other, one, again),
-    ensures first == again,
-{
-}
-
-/// A witness that wakes at the next instant misses neither cause.
-proof fn the_next_instant_misses_no_cause(one: i64, other: Option<i64>, first: Option<i64>)
-    requires memory::earlier(Some(one), other, first),
-    ensures first matches Some(at) && at <= one && (other matches Some(late) ==> at <= late),
 {
 }
 

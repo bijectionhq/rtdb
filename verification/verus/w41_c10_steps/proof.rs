@@ -16,8 +16,6 @@ mod movement_w41_step;
 mod decision_w41_step;
 #[path = "../../../rust/crates/local-log/src/log/log_w41_step.rs"]
 mod log_w41_step;
-#[path = "../../../rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs"]
-mod decisions_w41_step;
 #[path = "../../../rust/crates/typed-model/src/client_write_w41_step.rs"]
 mod client_write_w41_step;
 

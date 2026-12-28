@@ -8,12 +8,8 @@ mod evidence_w40_step;
 mod numeric_w40_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs"]
 mod failover_w40_step;
-#[path = "../../../rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs"]
-mod journal_w40_step;
 #[path = "../../../rust/crates/recovery-proof/src/failover/failover_w40_step.rs"]
 mod takeover_w40_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/memory_w40_step.rs"]
-mod memory_w40_step;
 
 mod laws;
 

@@ -1,52 +1,9 @@
-//! What the decisions of the six production callers give together.
+//! Text samples, series masks, held windows and database directories.
 
-use crate::{held_step, masks_step, scoped_path_step, text_sample_step, writer_step};
+use crate::{held_step, masks_step, scoped_path_step, text_sample_step};
 use vstd::prelude::*;
 
 verus! {
-
-fn exactly_one_reply_path(failed: bool, holders: Option<usize>, grouped: bool, pending: bool) {
-    let stopped = writer_step::session_stopped(failed, holders);
-    let direct = writer_step::permits_reply(writer_step::ReplyPath::Direct, grouped, stopped);
-    let deferred = writer_step::permits_reply(writer_step::ReplyPath::Group, grouped, stopped);
-    let settled = writer_step::turn_settled(stopped, pending);
-    let owed = writer_step::owed::<u8>(pending, None);
-    assert(!(direct && deferred));
-    assert((direct || deferred) == (!failed && holders != Some(1usize)));
-    assert((deferred && settled) == (grouped && !stopped && owed is Nothing));
-    assert(holders == Some(1usize) ==> !settled);
-}
-
-fn advancing_preserves_the_prior_receipt(same: bool, previous: u64, time: i64, next: u64, stamp: i64) {
-    let advance = writer_step::submission_advance(same, previous, time, next, stamp);
-    let prior = writer_step::receipt_origin(same, previous, time, next, stamp);
-    let current = writer_step::receipt_origin(same, next, stamp, next, stamp);
-    let register = writer_step::register_advance(true, previous, next);
-    assert(advance ==> current && (prior == (previous != 0)));
-    assert(advance && register ==> previous < u64::MAX && next == previous + 1);
-    assert(advance && !register ==> previous + 1 < next);
-}
-
-/// A turn that owes nothing leaves no clock behind that its answer was judged by.
-proof fn no_answer_leaves_before_its_clock<T>(clock: bool, effect: Option<T>)
-    requires writer_step::owed_by(clock, effect) is Nothing,
-    ensures !clock, effect is None,
-{
-}
-
-/// Once a decision took the clock, the next flush writes nothing.
-proof fn a_clock_is_owed_once<T>()
-    ensures writer_step::owed_by::<T>(false, None) is Nothing,
-{
-}
-
-/// A clock that is pending without bytes would be carried as none at all.
-proof fn an_absent_clock_is_the_empty_field(clock: Vec<u8>)
-    requires clock@.len() == 0,
-    ensures writer_step::clock_bytes(Some(clock)) == writer_step::clock_bytes(None),
-{
-    assert(clock@ =~= Seq::<u8>::empty());
-}
 
 /// Neighbours in order put every earlier correction before every later one.
 proof fn ordered_corrections_ascend(pairs: Seq<(u64, u32)>, first: int, last: int)

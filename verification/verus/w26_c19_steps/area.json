@@ -1,11 +1,10 @@
 {
-  "summary": "Seat job lifetime, float list layout, CloudWatch batches, secondary metrics, read admission and page refusals.",
+  "summary": "Seat job lifetime, float list layout, CloudWatch batches, secondary metrics and page refusals.",
   "caller_sources": [
     "rust/crates/cell/src/seat.rs",
     "rust/crates/columnar/src/float_vectors.rs",
     "rust/crates/telemetry/src/metric_export/cloudwatch.rs",
     "rust/crates/host/src/meters/key_home.rs",
-    "rust/crates/typed-memory/src/memory/reads.rs",
     "rust/crates/typed-model/src/errors.rs"
   ],
   "flags": [
@@ -45,14 +44,6 @@
     "proof::key_home_step::silence_charge": "rust/crates/host/src/meters/key_home_step.rs",
     "proof::key_home_step::single_row": "rust/crates/host/src/meters/key_home_step.rs",
     "proof::key_home_step::registrations": "rust/crates/host/src/meters/key_home_step.rs",
-    "proof::reads_step::plan_basis": "rust/crates/typed-memory/src/memory/reads_step.rs",
-    "proof::reads_step::governed": "rust/crates/typed-memory/src/memory/reads_step.rs",
-    "proof::reads_step::may_describe": "rust/crates/typed-memory/src/memory/reads_step.rs",
-    "proof::reads_step::definition_key": "rust/crates/typed-memory/src/memory/reads_step.rs",
-    "proof::reads_step::validated": "rust/crates/typed-memory/src/memory/reads_step.rs",
-    "proof::reads_step::read_limits": "rust/crates/typed-memory/src/memory/reads_step.rs",
-    "proof::reads_step::unbounded_page": "rust/crates/typed-memory/src/memory/reads_step.rs",
-    "proof::reads_step::disclose_work": "rust/crates/typed-memory/src/memory/reads_step.rs",
     "proof::errors_step::private_page": "rust/crates/typed-model/src/errors_step.rs",
     "proof::errors_step::first_row": "rust/crates/typed-model/src/errors_step.rs",
     "proof::errors_step::page_limit": "rust/crates/typed-model/src/errors_step.rs",
@@ -66,9 +57,7 @@
     "proof::laws::fixed_null_padding_matches_an_explicit_row": "verification/verus/w26_c19_steps/laws.rs",
     "proof::laws::an_admitted_batch_has_a_representable_size": "verification/verus/w26_c19_steps/laws.rs",
     "proof::laws::batch_grouping_preserves_the_first_failure": "verification/verus/w26_c19_steps/laws.rs",
-    "proof::laws::secondary_registration_order": "verification/verus/w26_c19_steps/laws.rs",
-    "proof::laws::a_page_limit_does_not_change_scan_funding": "verification/verus/w26_c19_steps/laws.rs",
-    "proof::laws::either_refusal_reports_the_requested_ceiling": "verification/verus/w26_c19_steps/laws.rs"
+    "proof::laws::secondary_registration_order": "verification/verus/w26_c19_steps/laws.rs"
   },
   "controls": {
     "a_variable_null_advances": {
@@ -536,142 +525,6 @@
         {
           "file": "rust/crates/host/src/meters/key_home_step.rs",
           "function": "registrations",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_reads_plan_basis": {
-      "defect": "Plans a historical query at the head.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    match at { None => Basis::Head, Some(version) => Basis::Exact(version) }\n",
-          "replace": "    Basis::Head\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "function": "plan_basis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_reads_governed": {
-      "defect": "Treats a missing table as governed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    match visibility { None => false, Some(governed) => governed }\n",
-          "replace": "    match visibility { None => true, Some(governed) => governed }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "function": "governed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_reads_may_describe": {
-      "defect": "Exposes the definition of a hidden table.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    match access { Access::Whole => true, Access::Hidden => false }\n",
-          "replace": "    match access { Access::Whole => true, Access::Hidden => true }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "function": "may_describe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_reads_definition_key": {
-      "defect": "Looks up a hidden table for a diagnostic.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    if may_describe(access) { Some(table) } else { None }\n",
-          "replace": "    Some(table)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "function": "definition_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_reads_validated": {
-      "defect": "Returns a plan that failed validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    match check { Err(error) => Err(error), Ok(()) => Ok(choice) }\n",
-          "replace": "    Ok(choice)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "function": "validated",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_reads_read_limits": {
-      "defect": "Removes an explicit page ceiling.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    Limits { scan, page }\n",
-          "replace": "    Limits { scan, page: None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "function": "read_limits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_reads_unbounded_page": {
-      "defect": "Gives an ordinary read a zero page ceiling.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    read_limits(scan, None)\n",
-          "replace": "    read_limits(scan, Some(0))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "function": "unbounded_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c19_reads_disclose_work": {
-      "defect": "Exposes detailed work counts to public readers.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "find": "    match reader { Reader::Unrestricted => true, Reader::Public | Reader::Scoped => false }\n",
-          "replace": "    match reader { Reader::Unrestricted | Reader::Public => true, Reader::Scoped => false }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/reads_step.rs",
-          "function": "disclose_work",
           "category": "postcondition not satisfied"
         }
       ]

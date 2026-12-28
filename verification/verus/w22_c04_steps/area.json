@@ -1,7 +1,6 @@
 {
-  "summary": "Pure steps for local files, table schemas, Arrow pages, row charges, pins at a time and key services.",
+  "summary": "Table schemas, Arrow pages, row charges, backup admission and key services.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/local.rs",
     "rust/crates/fold-persisted/src/history/schema.rs",
     "rust/crates/format/src/ipc/pages.rs",
     "rust/crates/format/src/ipc/prepared.rs",
@@ -25,7 +24,6 @@
     "proof::charge::same_bytes": "rust/crates/typed-model/src/model/charge.rs",
     "proof::charge::compared": "rust/crates/typed-model/src/model/charge.rs",
     "proof::charge::ordered": "rust/crates/typed-model/src/model/charge.rs",
-    "proof::local_step::may_answer": "rust/crates/typed-memory/src/durable/local_step.rs",
     "proof::schema_step::is_key_type": "rust/crates/fold-persisted/src/history/schema_step.rs",
     "proof::schema_step::widens_to_key": "rust/crates/fold-persisted/src/history/schema_step.rs",
     "proof::schema_step::admits_key": "rust/crates/fold-persisted/src/history/schema_step.rs",
@@ -63,23 +61,6 @@
     "proof::laws::a_charge_ignores_the_order_of_its_parts": "verification/verus/w22_c04_steps/laws.rs"
   },
   "controls": {
-    "w22_c04_local_may_answer": {
-      "defect": "Answers after a failed barrier.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "find": "Some(stopped) => !stopped,",
-          "replace": "Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local_step.rs",
-          "function": "may_answer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c04_schema_is_key_type": {
       "defect": "Refuses a table whose key is a UUID.",
       "mutate": [

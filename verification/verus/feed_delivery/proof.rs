@@ -8,9 +8,6 @@ pub mod database;
 #[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
 mod delivery;
 
-#[path = "../../../rust/crates/typed-memory/src/memory/feeds/feed_step.rs"]
-mod feed_step;
-
 #[path = "../../../rust/crates/typed-model/src/changes/replaced.rs"]
 mod replaced;
 

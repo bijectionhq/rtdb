@@ -1,17 +1,11 @@
-//! Composition across the decisions made by each production caller.
+//! Catalog hashing, custody stamps, provider diagnostics and retry slot order.
 
-use crate::{hash::hash_step, journal_step, providers_step, slot_order_step, store_admission_step};
+use crate::{hash::hash_step, providers_step, slot_order_step, store_admission_step};
 use providers_step::{Role, RoutingRole, StorageRole};
 use std::cmp::Ordering;
 use vstd::prelude::*;
 
 verus! {
-
-fn compaction_covers_the_committed_end(end: u64, root: u64) {
-    let due = journal_step::needs_compaction(end, root);
-    let compacted = journal_step::needs_compaction(end, end);
-    assert(!compacted && (due == (end != root)));
-}
 
 proof fn one_byte_then_length(byte: u8, seed: u64)
     ensures

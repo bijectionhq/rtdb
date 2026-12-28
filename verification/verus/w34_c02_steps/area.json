@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for the exports of transitions, the branches of an ending parent and the cells of a plain leaf column.",
+  "summary": "Branches of an ending parent and cells of a plain leaf column.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/transitions.rs",
     "rust/crates/cell/src/lifecycle/seats/terminal.rs",
     "rust/crates/format/src/batch/selected.rs"
   ],
@@ -13,11 +12,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::transitions_w34_step::owned": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-    "proof::transitions_w34_step::guarded": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-    "proof::transitions_w34_step::stamped": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-    "proof::transitions_w34_step::answered": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-    "proof::transitions_w34_step::exact_suffix": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
     "proof::terminal_w34_step::is_visible": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
     "proof::terminal_w34_step::routed": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
     "proof::terminal_w34_step::may_serve": "rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs",
@@ -27,97 +21,9 @@
     "proof::selected_w34_step::has_width": "rust/crates/format/src/batch/selected_w34_step.rs",
     "proof::laws::cells_fit_in_any_order": "verification/verus/w34_c02_steps/laws.rs",
     "proof::laws::a_null_always_fits": "verification/verus/w34_c02_steps/laws.rs",
-    "proof::laws::a_birth_has_one_parent": "verification/verus/w34_c02_steps/laws.rs",
-    "proof::laws::a_page_of_another_cut_is_an_unanswered_read": "verification/verus/w34_c02_steps/laws.rs",
-    "proof::laws::a_suffix_is_never_made_up": "verification/verus/w34_c02_steps/laws.rs",
-    "proof::laws::a_collected_suffix_is_no_budget_fault": "verification/verus/w34_c02_steps/laws.rs"
+    "proof::laws::a_birth_has_one_parent": "verification/verus/w34_c02_steps/laws.rs"
   },
   "controls": {
-    "w34_c02_transitions_owned": {
-      "defect": "Tells an owner that cannot answer as a position outside the archive.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "find": "pub(super) fn owned<T, E>(read: Result<T, E>) -> Result<T, Fault> {\n    match read {\n        Ok(held) => Ok(held),\n        Err(_) => Err(Fault::InvalidHistory),",
-          "replace": "pub(super) fn owned<T, E>(read: Result<T, E>) -> Result<T, Fault> {\n    match read {\n        Ok(held) => Ok(held),\n        Err(_) => Err(Fault::OutsideArchive),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "function": "owned",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c02_transitions_guarded": {
-      "defect": "Exports a snapshot under the guard of another cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "find": "if same_cut { Ok(guard) } else { Err(Fault::InvalidHistory) }",
-          "replace": "Ok(guard)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "function": "guarded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c02_transitions_stamped": {
-      "defect": "Tells a position without a stamp as invalid history.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "find": "        None => Err(Fault::OutsideArchive),",
-          "replace": "        None => Err(Fault::InvalidHistory),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "function": "stamped",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c02_transitions_answered": {
-      "defect": "Answers a page that was read at another cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "find": "if at_cut { Ok(held) } else { Err(Fault::InvalidHistory) }",
-          "replace": "Ok(held)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "function": "answered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c02_transitions_exact_suffix": {
-      "defect": "Tells a collected suffix as one over its budget.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "find": "pub(super) fn exact_suffix<T>(planned: Planned<T>) -> Result<T, Fault> {\n    match planned {\n        Planned::Changes(turns) => Ok(turns),\n        Planned::Collected => Err(Fault::OutsideArchive),",
-          "replace": "pub(super) fn exact_suffix<T>(planned: Planned<T>) -> Result<T, Fault> {\n    match planned {\n        Planned::Changes(turns) => Ok(turns),\n        Planned::Collected => Err(Fault::TooLarge),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs",
-          "function": "exact_suffix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w34_c02_terminal_is_visible": {
       "defect": "Takes a hidden child for a visible one.",
       "mutate": [

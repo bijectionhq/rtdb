@@ -3,8 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/retention.rs",
     "rust/crates/fold-persisted/src/head.rs",
-    "rust/crates/fold-persisted/src/history.rs",
-    "rust/crates/typed-memory/src/memory/retention.rs"
+    "rust/crates/fold-persisted/src/history.rs"
   ],
   "flags": [
     "--no-external-by-default"

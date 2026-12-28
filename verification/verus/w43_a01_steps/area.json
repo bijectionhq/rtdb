@@ -1,8 +1,7 @@
 {
-  "summary": "Revision reuse and retirement, settled journal progress and resident series reservations.",
+  "summary": "Revision reuse and retirement and resident series reservations.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store/revisions.rs",
-    "rust/crates/typed-memory/src/memory/purge.rs",
     "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs"
   ],
   "flags": [
@@ -15,11 +14,7 @@
   "required_functions": {
     "proof::revisions_w43_step::rewrite": "rust/crates/fold-persisted/src/persisted/timeseries_store/revisions_w43_step.rs",
     "proof::revisions_w43_step::retire": "rust/crates/fold-persisted/src/persisted/timeseries_store/revisions_w43_step.rs",
-    "proof::purge_w43_step::settled_counts": "rust/crates/typed-memory/src/memory/purge_w43_step.rs",
-    "proof::purge_w43_step::discarded": "rust/crates/typed-memory/src/memory/purge_w43_step.rs",
     "proof::section_sizes_w43_step::series_bytes": "rust/crates/fold-persisted/src/catalog/pages/section_sizes_w43_step.rs",
-    "proof::laws::settlement_advances_exactly_the_affected_journals": "verification/verus/w43_a01_steps/laws.rs",
-    "proof::laws::progress_survives_further_settlements": "verification/verus/w43_a01_steps/laws.rs",
     "proof::laws::oldest_surviving_span_stops_the_whole_suffix": "verification/verus/w43_a01_steps/laws.rs",
     "proof::laws::trimming_the_last_span_removes_the_revision": "verification/verus/w43_a01_steps/laws.rs",
     "proof::laws::a_retained_rewrite_reuses_only_unchanged_payloads": "verification/verus/w43_a01_steps/laws.rs",
@@ -56,40 +51,6 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/revisions_w43_step.rs",
           "function": "retire",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w43-a01-purge-settled-counts": {
-      "defect": "Counts keyless settlements by issuer instead of key retention.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w43_step.rs",
-          "find": "let keyless = if names_keys { 0 } else { 1 };",
-          "replace": "let keyless = if own { 0 } else { 1 };"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w43_step.rs",
-          "function": "settled_counts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w43-a01-purge-discarded": {
-      "defect": "Requires both journal counters to increase before reporting a discard.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w43_step.rs",
-          "find": "now.0 > prior.0 || now.1 > prior.1",
-          "replace": "now.0 > prior.0 && now.1 > prior.1"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/purge_w43_step.rs",
-          "function": "discarded",
           "category": "postcondition not satisfied"
         }
       ]

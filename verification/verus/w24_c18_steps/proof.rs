@@ -6,8 +6,6 @@ mod layout_step;
 mod late_erase_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/edits_step.rs"]
 mod edits_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/family/image_step.rs"]
-mod image_step;
 #[path = "../../../rust/crates/domain/src/claim/footprint/limits.rs"]
 mod limits;
 #[path = "../../../rust/crates/domain/src/claim/claim_step.rs"]

@@ -6,14 +6,6 @@ mod model_step;
 mod bound_step;
 #[path = "../../../rust/crates/budget/src/workspace/workspace_step.rs"]
 mod workspace_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/retention_step.rs"]
-mod retention_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/source_step.rs"]
-mod source_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/submissions_step.rs"]
-mod submissions_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/decided_step.rs"]
-mod decided_step;
 
 mod laws;
 

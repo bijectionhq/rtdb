@@ -1,6 +1,6 @@
-//! Composition laws for the parks, the page sweep, the family manifest and the expiry indexes.
+//! Parking decisions and writer expiry indexes.
 
-use crate::{expiry_w35_step, manifest_w35_step, page_sweep_w35_step, parking_w35_step};
+use crate::{expiry_w35_step, page_sweep_w35_step, parking_w35_step};
 use vstd::prelude::*;
 
 verus! {
@@ -35,18 +35,6 @@ proof fn a_rest_follows_the_end(found: usize, continues: bool)
 proof fn a_beat_leaves_less(listed: usize, most: usize)
     requires listed > 0, most > 0,
     ensures page_sweep_w35_step::left(listed, most) < listed,
-{
-}
-
-/// A member that no image holds never has its edits taken for its whole history.
-proof fn an_unknown_member_is_put_whole<T>(detached: Option<T>)
-    ensures !(manifest_w35_step::sourced(detached, false) is Edited),
-{
-}
-
-/// A copied member is compared with what it was copied with, whether an image holds it or not.
-proof fn a_copy_goes_by_its_entries<T>(entries: T, one: bool, other: bool)
-    ensures manifest_w35_step::sourced(Some(entries), one) == manifest_w35_step::sourced(Some(entries), other),
 {
 }
 

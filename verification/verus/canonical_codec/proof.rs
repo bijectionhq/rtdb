@@ -33,8 +33,6 @@ pub mod posting_suffix;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/decision_kind.rs"]
 pub mod decision_kind;
 pub mod frame_header { pub use crate::decision_kind::DecisionKind; }
-#[path = "../../../rust/crates/typed-memory/src/durable/stored.rs"]
-pub mod durable_headers;
 #[path = "../../../rust/crates/index/src/read_token/stored.rs"]
 pub mod answer_handle;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/stored.rs"]

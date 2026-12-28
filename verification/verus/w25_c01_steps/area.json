@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for step meters, expiry entries, terminal revocations, clock records, batch removals and walks of fired databases.",
+  "summary": "Step meters, expiry entries, principal revocations and batch removals.",
   "caller_sources": [
     "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/fold-persisted/src/expiry_entries.rs",
     "rust/crates/fold-persisted/src/history/principal_revocations.rs",
-    "rust/crates/typed-memory/src/memory/controls.rs",
     "rust/crates/query/src/judge.rs"
   ],
   "flags": [
@@ -42,17 +41,8 @@
     "proof::principal_revocations_step::is_revocation": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
     "proof::principal_revocations_step::names_row": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
     "proof::principal_revocations_step::required": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
-    "proof::clock_step::control_code": "rust/crates/typed-memory/src/memory/clock_step.rs",
-    "proof::clock_step::clock_move": "rust/crates/typed-memory/src/memory/clock_step.rs",
-    "proof::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::clock_step::carries_register": "rust/crates/typed-memory/src/memory/clock_step.rs",
-    "proof::clock_step::all_held": "rust/crates/typed-memory/src/memory/clock_step.rs",
-    "proof::clock_step::register_of_clock": "rust/crates/typed-memory/src/memory/clock_step.rs",
-    "proof::clock_step::may_fire": "rust/crates/typed-memory/src/memory/clock_step.rs",
-    "proof::clock_step::published_at": "rust/crates/typed-memory/src/memory/clock_step.rs",
     "proof::removals::expired_at": "rust/crates/query/src/judge/removals.rs",
     "proof::removals::all_due": "rust/crates/query/src/judge/removals.rs",
-    "proof::laws::a_code_names_one_control": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::only_the_first_observation_adds_a_row": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::no_principal_stands_before_itself": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::the_order_of_principals_passes_on": "verification/verus/w25_c01_steps/laws.rs",
@@ -532,125 +522,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
           "function": "required",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_clock_control_code": {
-      "defect": "Collection and clock share one code.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "find": "fn control_code(control: Control) -> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Collection => 3,",
-          "replace": "fn control_code(control: Control) -> u8 {\n    match control {\n        Control::Register => 1,\n        Control::Collection => 4,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "function": "control_code",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_clock_clock_move": {
-      "defect": "Installs a clock that does not move the witness.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "find": "    if advances { Some(offered) } else { None }\n",
-          "replace": "    Some(offered)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "function": "clock_move",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_clock_carries_register": {
-      "defect": "Leaves a changed register out of the record.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "find": "    !same_register\n",
-          "replace": "    same_register\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "function": "carries_register",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_clock_all_held": {
-      "defect": "Retires a receipt that is not held.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "find": "            return false;\n",
-          "replace": "            return true;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "function": "all_held",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_clock_register_of_clock": {
-      "defect": "Takes a register that no instant witnessed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "function": "register_of_clock",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_clock_may_fire": {
-      "defect": "Fires the deadlines of a terminal database only.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "find": "    !terminal\n",
-          "replace": "    terminal\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "function": "may_fire",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_clock_published_at": {
-      "defect": "Publishes no register that has a cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "find": "(Some(position), Some(time)) => Some((position, time)),",
-          "replace": "(Some(_), Some(_)) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/clock_step.rs",
-          "function": "published_at",
           "category": "postcondition not satisfied"
         }
       ]

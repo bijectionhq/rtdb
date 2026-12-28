@@ -14,10 +14,6 @@ mod rollover_step;
 mod sample_step;
 #[path = "../../../rust/crates/telemetry/src/metrics/turn_step.rs"]
 mod turn_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/clock_step.rs"]
-mod clock_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/control_step.rs"]
-mod control_step;
 #[path = "../../../rust/crates/query/src/judge/removals.rs"]
 mod removals;
 

@@ -4,8 +4,6 @@
 mod roster_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/append/append_w38_step.rs"]
 mod append_w38_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/ancestry/ancestry_step.rs"]
-mod ancestry_step;
 
 mod laws;
 

@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for journaled controls, cells left out of a read, filtered forks, recorded submissions, pool keys and seal packs.",
+  "summary": "Read selection, recorded submissions, pool keys, row retention and seal packs.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/memory/controls.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/aside.rs",
     "rust/crates/typed-model/src/submit/recorded.rs",
     "rust/crates/keys/src/pool_keys.rs",
@@ -15,18 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::control_step::body_end": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::same_digest": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::follows": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::basis_stands": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::register_motion": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::stationary_entry": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::advanced_entry": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::register_head": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::collection_request": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::aside_step::version_name": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
     "proof::aside_step::is_marked": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
     "proof::aside_step::may_lack": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
@@ -71,9 +58,6 @@
     "proof::laws::first_cover_ends_the_prefix": "verification/verus/w22_c01_steps/laws.rs",
     "proof::seal_pack_step::birth_at_base": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
     "proof::seal_pack_step::header_end": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
-    "proof::laws::a_folded_time_does_not_advance_the_clock_again": "verification/verus/w22_c01_steps/laws.rs",
-    "proof::laws::a_decision_moves_the_head_by_one_at_most": "verification/verus/w22_c01_steps/laws.rs",
-    "proof::laws::a_collected_floor_is_admitted_by_a_register": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_read_without_a_cell_left_out_is_refused": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_read_of_all_columns_shows_each": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_mark_refuses_only_its_surviving_put": "verification/verus/w22_c01_steps/laws.rs",
@@ -250,142 +234,6 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
           "function": "settled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "control_missing_empty_body": {
-      "defect": "A complete token with an empty body is treated as truncated.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "find": "if bytes < width",
-          "replace": "if bytes <= width"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "function": "body_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "control_truncated_digest": {
-      "defect": "A truncated digest compares equal to a full one.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "find": "if signed.len() != actual.len() { return false; }",
-          "replace": "if signed.len() != actual.len() { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "function": "same_digest",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "control_wrong_clock": {
-      "defect": "A record issued before a clock change survives the change.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "find": "same_parent && same_witness && action == kind",
-          "replace": "same_parent && action == kind"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "function": "follows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "control_floor_changed": {
-      "defect": "A collection can change the floor inside a pin operation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "find": "prior == current && same_database && same_witness",
-          "replace": "same_database && same_witness"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "function": "basis_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "control_silent_register_change": {
-      "defect": "A stationary register change escapes journaling.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "find": "else { StationaryEntry::Journal }",
-          "replace": "else { StationaryEntry::Unchanged }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "function": "stationary_entry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "control_unrelated_stamp": {
-      "defect": "A stamp from an unrelated ancestry advances the register.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "find": "if !expected_parent { None } else { time }",
-          "replace": "time"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "function": "advanced_entry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "control_stale_head": {
-      "defect": "Replay decodes an advanced register under the previous head.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "find": "match position { None => head, Some(next) => next }",
-          "replace": "head"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "function": "register_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "control_changed_clamp": {
-      "defect": "A different clamp is accepted at the recorded floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "find": "same_clamp && recorded == observed",
-          "replace": "recorded == observed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
-          "function": "collection_admitted",
           "category": "postcondition not satisfied"
         }
       ]

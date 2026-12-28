@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-memory/src/durable/local/family/family_step.rs"]
-mod family_step;
 #[path = "../../../rust/crates/catalog/src/taint/taint_step.rs"]
 mod taint_step;
 #[path = "../../../rust/crates/cell/src/agent/asked_passes/asked_passes_step.rs"]

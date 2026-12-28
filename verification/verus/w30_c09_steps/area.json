@@ -1,9 +1,7 @@
 {
-  "summary": "Pure decisions for family writer registers and turns and the walk to a fenced head cut.",
+  "summary": "Traversal of a fenced head cut.",
   "caller_sources": [
-    "rust/crates/log/src/scoped_head.rs",
-    "rust/crates/typed-memory/src/memory/family/register.rs",
-    "rust/crates/typed-memory/src/memory/family/transaction.rs"
+    "rust/crates/log/src/scoped_head.rs"
   ],
   "flags": [
     "--edition",
@@ -13,86 +11,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::transaction_w30_step::rank": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-    "proof::transaction_w30_step::owed_change": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-    "proof::transaction_w30_step::binds_attempt": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-    "proof::transaction_w30_step::will_decide": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
     "proof::scoped_head_w30_step::serves_pool": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
     "proof::scoped_head_w30_step::lies_in_segment": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
     "proof::scoped_head_w30_step::page_rows": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
-    "proof::scoped_head_w30_step::standing_pending": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs",
-    "proof::laws::owed_changes_commute": "verification/verus/w30_c09_steps/laws.rs",
-    "proof::laws::no_edit_narrows_an_obligation": "verification/verus/w30_c09_steps/laws.rs"
+    "proof::scoped_head_w30_step::standing_pending": "rust/crates/log/src/scoped_head/scoped_head_w30_step.rs"
   },
   "controls": {
-    "w30_c09_transaction_rank": {
-      "defect": "Ranks a directory change with a decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-          "find": "        FamilyChange::Directory => 2,\n    }\n}\n\n/// A turn",
-          "replace": "        FamilyChange::Directory => 1,\n    }\n}\n\n/// A turn"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-          "function": "rank",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c09_transaction_owed_change": {
-      "defect": "Lets a later edit narrow what a turn owes.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-          "find": "        Some(prior) => if rank(prior) > rank(next) { prior } else { next },\n",
-          "replace": "        Some(_) => next,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-          "function": "owed_change",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c09_transaction_binds_attempt": {
-      "defect": "Orders a request in the log of another database.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-          "find": "    same_key && same_log\n",
-          "replace": "    same_key\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-          "function": "binds_attempt",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c09_transaction_will_decide": {
-      "defect": "Decides for a retry as for a fresh attempt.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-          "find": "    fresh && lowered\n",
-          "replace": "    lowered\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/family/transaction/transaction_w30_step.rs",
-          "function": "will_decide",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w30_c09_scoped_head_serves_pool": {
       "defect": "Serves the head of another pool.",
       "mutate": [

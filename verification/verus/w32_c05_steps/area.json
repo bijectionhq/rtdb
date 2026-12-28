@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for opaque journals, maintained populations, and the pages of joins.",
+  "summary": "Opaque journals and join pages.",
   "caller_sources": [
     "rust/crates/local-log/src/journal.rs",
     "rust/crates/local-log/src/journal/object.rs",
-    "rust/crates/typed-memory/src/replication/population.rs",
     "rust/crates/query/src/sections/read.rs"
   ],
   "flags": [
@@ -23,20 +22,11 @@
     "proof::journal_step::compares_image": "rust/crates/local-log/src/journal/journal_step.rs",
     "proof::journal_step::checkpoint_standing": "rust/crates/local-log/src/journal/journal_step.rs",
     "proof::journal_step::follows": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::population_step::is_weight": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-    "proof::population_step::weight_of": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-    "proof::population_step::change_of": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-    "proof::population_step::withdrawal_of": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-    "proof::population_step::is_next_release": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-    "proof::population_step::corrected": "rust/crates/typed-memory/src/replication/population/population_step.rs",
     "proof::read_w32_step::told_ceiling": "rust/crates/query/src/sections/read/read_w32_step.rs",
     "proof::read_w32_step::resumed_fact": "rust/crates/query/src/sections/read/read_w32_step.rs",
     "proof::laws::registrations_keep_apart": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_retired_checkpoint_stays_retired": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_held_checkpoint_is_the_root": "verification/verus/w32_c05_steps/laws.rs",
-    "proof::laws::a_change_leads_from_the_earlier_weight_to_the_later": "verification/verus/w32_c05_steps/laws.rs",
-    "proof::laws::a_withdrawal_empties_the_key": "verification/verus/w32_c05_steps/laws.rs",
-    "proof::laws::a_corrected_weight_is_a_weight": "verification/verus/w32_c05_steps/laws.rs",
     "proof::journal_step::chunk_room": "rust/crates/local-log/src/journal/journal_step.rs",
     "proof::journal_step::record_count": "rust/crates/local-log/src/journal/journal_step.rs",
     "proof::journal_step::record_tag": "rust/crates/local-log/src/journal/journal_step.rs",
@@ -199,108 +189,6 @@
         {
           "file": "rust/crates/local-log/src/journal/journal_step.rs",
           "function": "follows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c05_population_is_weight": {
-      "defect": "Keeps a key that has no weight.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "find": "    weight > 0\n",
-          "replace": "    weight >= 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "function": "is_weight",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c05_population_weight_of": {
-      "defect": "Counts a key that is not held.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "find": "        None => 0,\n",
-          "replace": "        None => 1,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "function": "weight_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c05_population_change_of": {
-      "defect": "Tells a change of a key whose weight stayed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "find": "    if now == before { None } else { Some(now - before) }\n}\n\n/// The change",
-          "replace": "    Some(now - before)\n}\n\n/// The change"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "function": "change_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c05_population_withdrawal_of": {
-      "defect": "Takes away one of a key that is held more often.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "find": "    -before\n",
-          "replace": "    -1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "function": "withdrawal_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c05_population_is_next_release": {
-      "defect": "Corrects a population over a gap.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "find": "    prior < u64::MAX && next == prior + 1\n",
-          "replace": "    prior < next\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "function": "is_next_release",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c05_population_corrected": {
-      "defect": "Takes more of a key than there is, and calls it emptied.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "find": "    if sum < 0 {\n        Corrected::Refused\n    } else if sum == 0 {",
-          "replace": "    if sum <= 0 {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/replication/population/population_step.rs",
-          "function": "corrected",
           "category": "postcondition not satisfied"
         }
       ]

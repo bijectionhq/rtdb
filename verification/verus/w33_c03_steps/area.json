@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for exports of transitions, the writes of an append group and the pins of a feed.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/transitions.rs",
     "rust/crates/writer/src/pipeline/backup.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs"
   ],

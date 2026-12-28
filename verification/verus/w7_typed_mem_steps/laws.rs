@@ -1,93 +1,11 @@
-//! Cross-step invariants over the pure decision modules carved from `rtdb-typed-model`
-//! (`model`, `bound`, `workspace`, `changes/lanes`) and
-//! `rtdb-typed-memory` (`retention`, `ended_rows`, `place_census`, `source`,
-//! `submissions`, `decided`).
+//! Model validation, schema evolution, bound ledgers and workspace budgets.
 
 use crate::bound_step;
-use crate::decided_step;
 use crate::model_step;
-use crate::retention_step;
-use crate::source_step;
-use crate::submissions_step;
 use crate::workspace_step;
 use vstd::prelude::*;
 
 verus! {
-
-/// The request was armed and no submission was decided.
-/// Only a definite refusal removes its arming on this proposal.
-fn definite_refusal_captures_once(deferred: bool, unknown: bool, head: u64) {
-    let action = submissions_step::pin_settlement_outcome(false, false, deferred, unknown);
-    let remains = match action {
-        submissions_step::PinSettlementAction::NoOp => true,
-        submissions_step::PinSettlementAction::RefuseRequest => false,
-        submissions_step::PinSettlementAction::SettlePrimary |
-        submissions_step::PinSettlementAction::SettleNonPrimary => { assert(false); false },
-    };
-    let record = retention_step::refused_pin_record(true, remains, true, head, head, true);
-    assert((record is Capture) == (!deferred && !unknown));
-    let retry = retention_step::refused_pin_record(remains, remains, true, head, head, true);
-    assert(retry is Unchanged);
-}
-
-fn birth_covers_both_clocks(held: i64, parent: Option<i64>) {
-    let child = retention_step::child_stamp(Some(held), parent);
-    let first = retention_step::extend_family_order(parent, child);
-    let second = retention_step::extend_family_order(child, parent);
-    assert(first == second);
-    if let Some(stamp) = child {
-        assert(stamp > held);
-        assert(first == Some(stamp));
-        assert(parent == Some(stamp) || stamp as int == held as int + 1);
-    } else {
-        assert(held == i64::MAX);
-    }
-}
-
-fn expiry_commit_cannot_widen_the_witness(through: i64, prior: Option<i64>, ordered: i64) {
-    let plan = retention_step::expiry_plan(1, through, prior, Some(ordered));
-    if let retention_step::ExpiryPlan::Commit(witness, stamp) = plan {
-        let seen = retention_step::clock_witness(Some(witness), Some(stamp));
-        assert(seen == Some(witness));
-        assert(witness >= through && (witness == through || prior == Some(witness)));
-        assert(stamp > ordered && stamp >= witness);
-        assert(stamp == witness || stamp as int == ordered as int + 1);
-    } else {
-        assert(ordered == i64::MAX);
-    }
-}
-
-fn a_sibling_can_open_the_window_but_not_advance_the_witness(lower: i64, sibling: i64) {
-    let order = retention_step::fresh_time(Some(lower), None, Some(sibling), Some(sibling));
-    let allowed = retention_step::window_admits(sibling, Some(sibling));
-    assert(allowed);
-    proof {
-        match order {
-            Ok(_) | Err(retention_step::StampRefusal::ClockExhausted) | Err(retention_step::StampRefusal::WindowPending) => {}
-        }
-    }
-    assert(order is Ok);
-    if let Ok(stamp) = order {
-        assert(stamp >= sibling && stamp >= lower);
-        assert(stamp == sibling || stamp == lower);
-        let witness = retention_step::clock_witness(Some(lower), Some(stamp));
-        assert(witness == Some(lower));
-    }
-}
-
-fn assigned_time_cannot_advance_physical_expiry(lower: i64, ordered: i64) {
-    let seen = retention_step::observed_time(Some(lower), Some(ordered));
-    let assigned = retention_step::next_time(Some(lower), Some(ordered));
-    let witness = retention_step::clock_witness(Some(lower), assigned);
-    assert(witness == Some(lower));
-    assert(seen >= ordered && seen >= lower);
-    if let Some(at) = assigned {
-        assert(at > ordered && at >= seen);
-        assert(at as int == ordered as int + 1 || at == lower);
-    } else {
-        assert(ordered == i64::MAX);
-    }
-}
 
 /// Model validation rejects out-of-range valid-time modes, enforces non-empty bounded
 /// row keys, forbids removing a table lifetime, and forbids binding grouped kept totals.
@@ -156,44 +74,6 @@ fn workspace_accounting_invariants_hold(
     }
     if let Some(sum) = workspace_step::checked_add_u64(a, b) {
         assert(sum as int == a as int + b as int);
-    }
-}
-
-/// Retention floor collection never regresses `old`, sealed partial truncation stays
-/// strictly above `after`, budget headroom never exceeds available room, and decided
-/// coherence refuses zero-through records while next-cut strictly advances position.
-fn memory_retention_source_and_decided_invariants_hold(
-    old: u64, requested: u64, min_blocker: u64,
-    room: u64, ceiling: Option<u64>, charged: u64,
-    head: u64, last_time: Option<i64>, time: i64,
-) {
-    let floor = retention_step::retained_floor_step(old, requested, min_blocker);
-    assert(floor >= old);
-    let repeated = retention_step::retained_floor_step(floor, requested, min_blocker);
-    assert(repeated == floor);
-    let total = source_step::budget_checked_total(charged, room);
-    if let Some(held) = total {
-        let remaining = source_step::budget_release_keep(held, room);
-        assert(remaining as int == charged as int);
-    } else {
-        assert(charged as int + room as int > u64::MAX as int
-            || charged as int + room as int > usize::MAX as int);
-    }
-    let headroom = source_step::budget_headroom(room, ceiling, charged);
-    assert(headroom <= room);
-    let dc = decided_step::decided_coherent(true, 0, true, true, false, false, true);
-    assert(!dc);
-    let pf = decided_step::pin_fence_verdict(true, true, true);
-    assert(pf is KeyConflict);
-    if let Some(next) = submissions_step::next_cut_position(head, last_time, time) {
-        assert(next == head + 1u64);
-        let retry = submissions_step::next_cut_position(next, Some(time), time);
-        assert(retry is None);
-    } else {
-        assert(head == u64::MAX || (last_time matches Some(prev) && time <= prev));
-    }
-    if let Some(cut) = retention_step::sealed_complete_cut(requested, old) {
-        assert(cut > old && cut < requested);
     }
 }
 

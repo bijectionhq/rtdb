@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for local writer keys, listed changes, route steps, tier scopes and unread evidence.",
+  "summary": "Local keys, route steps, tier scopes and unread evidence.",
   "caller_sources": [
     "rust/crates/crypto/src/local.rs",
-    "rust/crates/typed-memory/src/memory/transitions.rs",
     "rust/crates/cell-registers/src/records/routes/transition.rs",
     "rust/crates/log/src/keeper/tier.rs",
     "rust/crates/log/src/refusal.rs"
@@ -16,10 +15,6 @@
   ],
   "required_functions": {
     "proof::local_step::writer_domain": "rust/crates/crypto/src/local/local_step.rs",
-    "proof::transitions_step::prior": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-    "proof::transitions_step::is_same_table": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-    "proof::transitions_step::names_each_row": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-    "proof::transitions_step::edit": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
     "proof::transition_w33_step::is_proposed": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
     "proof::transition_w33_step::has_next": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
     "proof::transition_w33_step::is_bound": "rust/crates/cell-registers/src/records/routes/transition_w33_step.rs",
@@ -39,8 +34,6 @@
     "proof::word::may_tell": "rust/crates/log/src/refusal/word.rs",
     "proof::word::unopened": "rust/crates/log/src/refusal/word.rs",
     "proof::laws::a_domain_names_one_database": "verification/verus/w33_c10_steps/laws.rs",
-    "proof::laws::adjoining_changes_leave_no_gap": "verification/verus/w33_c10_steps/laws.rs",
-    "proof::laws::an_unlisted_edit_stops_the_listing_of_each_place": "verification/verus/w33_c10_steps/laws.rs",
     "proof::laws::a_proposed_step_applies": "verification/verus/w33_c10_steps/laws.rs",
     "proof::laws::a_settling_route_takes_no_step": "verification/verus/w33_c10_steps/laws.rs"
   },
@@ -58,74 +51,6 @@
         {
           "file": "rust/crates/crypto/src/local/local_step.rs",
           "function": "writer_domain",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_transitions_prior": {
-      "defect": "Compares a change with itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-          "find": "{ Some(position - 1) }",
-          "replace": "{ Some(position) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-          "function": "prior",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_transitions_is_same_table": {
-      "defect": "Compares two generations of a table as one.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-          "find": "    incarnation && generation && definition\n}",
-          "replace": "    incarnation && definition\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-          "function": "is_same_table",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_transitions_names_each_row": {
-      "defect": "Lists the rows of a commit that erased one without its name.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-          "find": "    !erased && !wholesale && !redacted\n",
-          "replace": "    !wholesale && !redacted\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-          "function": "names_each_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w33_c10_transitions_edit": {
-      "defect": "Passes over an erased address that lies elsewhere.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-          "find": "    if schema || erased {\n        Told::Unlisted\n",
-          "replace": "    if schema {\n        Told::Unlisted\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
-          "function": "edit",
           "category": "postcondition not satisfied"
         }
       ]

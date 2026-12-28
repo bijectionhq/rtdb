@@ -1,11 +1,9 @@
 {
-  "summary": "Pure decisions for peer frames, the route journal feed, OTLP metric publication and family turns.",
+  "summary": "Peer frames, route journal feeds and OTLP metric publication.",
   "caller_sources": [
     "rust/crates/cell-membership/src/peer_protocol.rs",
     "rust/crates/cell-registers/src/records/routes/feed.rs",
-    "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
-    "rust/crates/typed-memory/src/memory/family/transition.rs",
-    "rust/crates/typed-memory/src/memory/purge.rs"
+    "rust/crates/telemetry/src/metric_export/otlp/mod.rs"
   ],
   "flags": [
     "--edition",
@@ -34,124 +32,15 @@
     "proof::otlp_step::buckets_hold": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
-    "proof::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::laws::rewind_visibility": "verification/verus/w24_c01_steps/laws.rs",
-    "proof::transition_step::after_control": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::restore_marker": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::named_or": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::owes_here": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::marked_by": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::same_reading": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::purge_step::member_is_open": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::history_retained": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::registered_root": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::direct_child": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::scan_peers": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::awaiting_member": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::latest_key_target": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::erase_status_is_pending": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::release_key_expired": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::laws::settlement_does_not_release_retained_keys": "verification/verus/w24_c01_steps/laws.rs",
-    "proof::laws::the_last_key_target_covers_both_erasures": "verification/verus/w24_c01_steps/laws.rs",
-    "proof::laws::a_direct_child_has_one_retained_birth": "verification/verus/w24_c01_steps/laws.rs",
-    "proof::laws::an_absent_reading_has_no_restore_target": "verification/verus/w24_c01_steps/laws.rs",
     "proof::otlp_step::first_buckets_hold_no_more": "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs",
     "proof::laws::a_length_has_one_header": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::a_written_frame_is_admitted": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::a_charge_ignores_the_order_of_rows_and_tags": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::a_last_bucket_adds_its_observations": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::a_batch_fails_no_more_than_it_sent": "verification/verus/w24_c01_steps/laws.rs",
-    "proof::laws::a_mark_stays_in_the_history": "verification/verus/w24_c01_steps/laws.rs",
-    "proof::laws::a_quiet_control_kept_its_database_and_head": "verification/verus/w24_c01_steps/laws.rs",
-    "proof::laws::a_sealed_database_never_closes_again": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
-    "visible_at_prior_head": {
-      "defect": "Shows the marker at the position before the rewind.",
-      "mutate": [{"file": "verification/verus/w24_c01_steps/laws.rs", "find": "transition_step::marked_by(next, observed)", "replace": "transition_step::marked_by(head, observed)"}],
-      "expect": [{"file": "verification/verus/w24_c01_steps/laws.rs", "function": "rewind_visibility", "category": "assertion failed"}]
-    },
-    "skip_two_member_ledger": {
-      "defect": "A lone child is never asked to settle.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    members > 1\n","replace":"    members > 2\n"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"scan_peers","category":"postcondition not satisfied"}]
-    },
-    "retire_all_awaiting": {
-      "defect": "A live descendant disappears from settlement.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"Some(count) => history_retained(count)","replace":"Some(count) => false"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"awaiting_member","category":"postcondition not satisfied"}]
-    },
-    "forget_newer_resolution": {
-      "defect": "The older local resolution is used for both retained keys.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"if next > prior { next } else { prior }","replace":"if next < prior { next } else { prior }"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"latest_key_target","category":"postcondition not satisfied"}]
-    },
-    "release_keys_on_last_settlement": {
-      "defect": "Settling the last peer releases a key still visible in the history.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    any_awaiting_live || any_names_keys\n","replace":"    any_awaiting_live\n"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"erase_status_is_pending","category":"postcondition not satisfied"}]
-    },
-    "release_at_current_position": {
-      "defect": "The first position still told no longer keeps its keys.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    match names_keys {\n        Some(at) => at < told,","replace":"    match names_keys {\n        Some(at) => at <= told,"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"release_key_expired","category":"postcondition not satisfied"}]
-    },
-    "sole_owner_forgets_history": {
-      "defect": "The last remaining owner vanishes from a detached family.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    owners != 0","replace":"    owners > 1"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"history_retained","category":"postcondition not satisfied"}]
-    },
-    "absent_member_is_root": {
-      "defect": "An unregistered database passes root admission.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"matches!(parent, Some(false))","replace":"!matches!(parent, Some(true))"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"registered_root","category":"postcondition not satisfied"}]
-    },
-    "child_precedes_split": {
-      "defect": "A live child forked before the requested cut passes successor admission.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"Some(at) => at == cut","replace":"Some(at) => at <= cut"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"direct_child","category":"postcondition not satisfied"}]
-    },
-    "missing_member_holds_genesis": {
-      "defect": "A missing member passes the head check at genesis.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(held) => held == head, None => false","replace":"Some(held) => held == head, None => head == 0"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"holds_head","category":"postcondition not satisfied"}]
-    },
-    "lost_reply_drops_head": {
-      "defect": "A changed head only trims the floor.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"else { Control::Observe }","replace":"else { Control::Trim }"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"after_control","category":"postcondition not satisfied"}]
-    },
-    "stationary_marker": {
-      "defect": "A head-only selection publishes a restore marker.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    if rewind { Some(cut) } else { None }","replace":"    Some(cut)"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"restore_marker","category":"postcondition not satisfied"}]
-    },
-    "override_explicit_source": {
-      "defect": "A split overrides its explicit source with the closing cut.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    match named { Some(value) => value, None => fallback }","replace":"    fallback"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"named_or","category":"postcondition not satisfied"}]
-    },
-    "another_ledger_pays": {
-      "defect": "Equal database identifiers permit a resolution against another ledger.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    same_member && same_ledger","replace":"    same_member"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"owes_here","category":"postcondition not satisfied"}]
-    },
-    "family_loses_marker_at_cut": {
-      "defect": "The marker vanishes at its own position.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    marker <= cut\n","replace":"    marker < cut\n"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"marked_by","category":"postcondition not satisfied"}]
-    },
-    "family_restores_missing_reading": {
-      "defect": "An absent history entry authorizes an untimed restore.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"(Some(None), None) => true,","replace":"(None, None) | (Some(None), None) => true,"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"same_reading","category":"postcondition not satisfied"}]
-    },
-    "sealed_member_revives_with_a_lease": {
-      "defect": "A retained lease lets a sealed database close a second time.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    !terminal && strong_count > 0\n","replace":"    strong_count > 0\n"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"member_is_open","category":"postcondition not satisfied"}]
-    },
     "w24_c01_frame_framed_bytes": {
       "defect": "States one byte less than a frame has.",
       "mutate": [

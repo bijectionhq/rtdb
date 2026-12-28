@@ -1,25 +1,9 @@
-//! Composition laws for the decisions used by the four production callers.
+//! Derived files, affine maps and awaited births.
 
-use crate::{affine_step, awaited_births_step, points_step};
+use crate::{affine_step, awaited_births_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// Opening bucket `next` changes the bucket of the keys whose slot it is, and of no other.
-proof fn a_split_moves_only_the_keys_of_the_new_slot(slot: int, next: int, half: int)
-    requires 0 <= slot < 2 * half, half <= next < 2 * half,
-    ensures
-        points_step::home(slot, next + 1, half)
-            == if slot == next { next } else { points_step::home(slot, next, half) },
-{
-}
-
-/// The keys of the new slot were in the one bucket that the split reads.
-proof fn a_split_reads_the_former_bucket(next: int, half: int)
-    requires 0 < half <= next,
-    ensures points_step::home(next, next, half) + half == next,
-{
-}
 
 /// A position that is joined and parted again has its ordinates in their old places.
 proof fn a_joined_position_parts_again<T>(point: Seq<T>, height: T)

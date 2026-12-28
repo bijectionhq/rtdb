@@ -22,11 +22,6 @@ pub mod coercion;
 #[path = "../../../rust/crates/storage-encoding/src/errors_step.rs"]
 mod errors_step;
 
-#[path = "../../../rust/crates/typed-memory/src/durable/local/family/family_step.rs"]
-mod family_step;
-#[path = "../../../rust/crates/typed-memory/src/durable/local/family/manifest_step.rs"]
-mod manifest_step;
-
 #[path = "../../../rust/crates/fold-persisted/src/census/counted.rs"]
 mod counted;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/history_step.rs"]

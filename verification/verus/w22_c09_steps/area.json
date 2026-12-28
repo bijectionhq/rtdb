@@ -1,11 +1,8 @@
 {
-  "summary": "Pure decisions for Parquet page spans, sealed read bindings, checkpoint rotations, certificate issuance, column charges and database administration calls.",
+  "summary": "Parquet page spans, sealed read bindings, certificate issuance, column charges and database admission.",
   "caller_sources": [
     "rust/crates/format/src/parquet/pages.rs",
     "rust/crates/adapter-api/src/evidence/read_selection.rs",
-    "rust/crates/typed-memory/src/durable.rs",
-    "rust/crates/typed-memory/src/durable/checkpoint.rs",
-    "rust/crates/typed-memory/src/durable/wal.rs",
     "rust/crates/identity/src/issuance.rs",
     "rust/crates/columnar/src/memory.rs",
     "rust/crates/adapter-services/src/admin/mod.rs"
@@ -43,11 +40,6 @@
     "proof::selection_step::binds": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
     "proof::pool_step::scan_window": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::selection_step::one_oid_each": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
-    "proof::checkpoint_step::stamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "proof::checkpoint_step::unstamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "proof::checkpoint_step::after": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
-    "proof::checkpoint_step::covers_prefix": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::issuance_step::validity_seconds": "rust/crates/identity/src/issuance/issuance_step.rs",
     "proof::issuance_step::is_task": "rust/crates/identity/src/issuance/issuance_step.rs",
     "proof::issuance_step::is_whole": "rust/crates/identity/src/issuance/issuance_step.rs",
@@ -69,8 +61,6 @@
     "proof::laws::a_seal_keeps_its_digest": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_reused_oid_retains_its_name": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::admin_cancellation_is_never_an_answer": "verification/verus/w22_c09_steps/laws.rs",
-    "proof::laws::what_was_told_is_read": "verification/verus/w22_c09_steps/laws.rs",
-    "proof::laws::coverage_requires_held_decisions": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::each_allocation_is_charged": "verification/verus/w22_c09_steps/laws.rs",
     "proof::laws::a_charge_never_shrinks": "verification/verus/w22_c09_steps/laws.rs",
     "proof::selection_step::same_cut": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
@@ -106,31 +96,6 @@
       "defect": "A single table receives two different OIDs.",
       "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"    distinct_oids == distinct_names\n","replace":"    distinct_oids >= distinct_names\n"}],
       "expect": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","function":"one_oid_each","category":"postcondition not satisfied"}]
-    },
-    "checkpoint_zero_sequence": {
-      "defect": "The stored sequence drops every nonzero decision number.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "    bytes\n}", "replace": "    [0; 8]\n}"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "stamped", "category": "postcondition not satisfied"}]
-    },
-    "checkpoint_lost_sequence": {
-      "defect": "Reopening an existing checkpoint discards its WAL coverage.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "u64::from_le_bytes(bytes)", "replace": "0"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "unstamped", "category": "postcondition not satisfied"}]
-    },
-    "checkpoint_standalone_host": {
-      "defect": "A standalone checkpoint encodes an installation key.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "    [0; 32]\n}", "replace": "    [1; 32]\n}"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "standalone_key", "category": "postcondition not satisfied"}]
-    },
-    "checkpoint_truncated_header": {
-      "defect": "A checksum displaces the last byte of the header.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "if size < 68", "replace": "if size < 67"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "after", "category": "postcondition not satisfied"}]
-    },
-    "checkpoint_premature_coverage": {
-      "defect": "A checkpoint claims future decisions.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "    previous <= captured && captured <= accepted && accepted == keeper_end", "replace": "    previous <= captured && accepted == keeper_end"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "covers_prefix", "category": "postcondition not satisfied"}]
     },
     "w22_c09_pages_columns_fit": {
       "defect": "Takes a row group without columns.",

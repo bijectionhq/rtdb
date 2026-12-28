@@ -1,7 +1,6 @@
 {
-  "summary": "Key order and counts of the manifest tree, the columns of a wide product, recorded sketch lengths and the line of a hold.",
+  "summary": "Wide product columns, recorded sketch lengths and retention of a hold.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs",
     "rust/crates/storage-encoding/src/exact_sum/product.rs",
     "rust/crates/fold-persisted/src/head/sketches.rs",
     "rust/crates/fold-persisted/src/history/retention.rs"
@@ -14,17 +13,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::tree_step::first_octet": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::bit_number": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::difference": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::octet_of": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::has_bit": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::upper": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::descends": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::placed": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::is_apart": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::overlap": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-    "proof::tree_step::counted": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
     "proof::product::halves": "rust/crates/storage-encoding/src/exact_sum/product.rs",
     "proof::product::product": "rust/crates/storage-encoding/src/exact_sum/product.rs",
     "proof::product::product_step::partial": "rust/crates/storage-encoding/src/exact_sum/product_step.rs",
@@ -34,201 +22,9 @@
     "proof::sketches_step::addressable": "rust/crates/fold-persisted/src/head/sketches_step.rs",
     "proof::sketches_step::stated": "rust/crates/fold-persisted/src/head/sketches_step.rs",
     "proof::retention_step::is_other_line": "rust/crates/fold-persisted/src/history/retention_step.rs",
-    "proof::laws::two_keys_part_once": "verification/verus/w28_c02_steps/laws.rs",
-    "proof::laws::keys_part_from_each_other": "verification/verus/w28_c02_steps/laws.rs",
-    "proof::laws::a_differing_bit_separates": "verification/verus/w28_c02_steps/laws.rs",
-    "proof::laws::a_new_branch_stands_above_the_old": "verification/verus/w28_c02_steps/laws.rs",
-    "proof::laws::a_count_ignores_the_shape_of_the_tree": "verification/verus/w28_c02_steps/laws.rs",
     "proof::laws::a_shorter_file_fits": "verification/verus/w28_c02_steps/laws.rs"
   },
   "controls": {
-    "w28_c02_tree_first_octet": {
-      "defect": "Calls two keys equal where they part.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "{ return Some(at); }",
-          "replace": "{ return None; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "first_octet",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_bit_number": {
-      "defect": "Leaves out the place of the bit in its octet.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "8 * octet as u8 + zeros as u8",
-          "replace": "8 * octet as u8"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "bit_number",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_difference": {
-      "defect": "Calls every two keys equal.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "Some(bit_number(at, parted.leading_zeros()))",
-          "replace": "None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "difference",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_octet_of": {
-      "defect": "Counts four bits to an octet.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "(bit / 8) as usize",
-          "replace": "(bit / 4) as usize"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "octet_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_has_bit": {
-      "defect": "Calls a set bit clear.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "octet & (128u8 >> (bit % 8)) != 0",
-          "replace": "octet & (128u8 >> (bit % 8)) == 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "has_bit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_upper": {
-      "defect": "Puts a key on the other side of a branch.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "    has_bit(key[octet_of(bit)], bit)",
-          "replace": "    !has_bit(key[octet_of(bit)], bit)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "upper",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_descends": {
-      "defect": "Ends the descent at a branch of the same bit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "Some(at) => at >= bit",
-          "replace": "Some(at) => at > bit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "descends",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_placed": {
-      "defect": "Changes the sides of a new branch.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "if upper(key, bit) { Placed::Above(bit) } else { Placed::Below(bit) }",
-          "replace": "if upper(key, bit) { Placed::Below(bit) } else { Placed::Above(bit) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "placed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_is_apart": {
-      "defect": "Takes a subtree on one side of the interval for one that it meets.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "    after || before\n}",
-          "replace": "    after && before\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "is_apart",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_overlap": {
-      "defect": "Counts a subtree whole that sticks out on one side.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "from && to {\n        Overlap::Whole",
-          "replace": "from || to {\n        Overlap::Whole"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "overlap",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c02_tree_counted": {
-      "defect": "Counts the low side alone.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "find": "else { low + high }",
-          "replace": "else { low }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/local/family/manifest/tree_step.rs",
-          "function": "counted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w28_c02_product_halves": {
       "defect": "Changes the places of the two halves.",
       "mutate": [

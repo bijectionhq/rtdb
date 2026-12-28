@@ -1,7 +1,6 @@
 {
-  "summary": "Pure decisions for family transitions, signed write requests, the route journal, restore sections, node maintenance and calibrated vector reads.",
+  "summary": "Signed write requests, route journals, restore sections, node maintenance and vector calibration.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/memory/family/transition.rs",
     "rust/crates/adapter-api/src/evidence/request.rs",
     "rust/crates/adapter-services/src/cell/heads/route/route_feed.rs",
     "rust/crates/history/src/identity/restore.rs",
@@ -16,15 +15,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::laws::only_a_rewind_marks": "verification/verus/w23_c02_steps/laws.rs",
-    "proof::laws::a_resolution_belongs_to_its_ledger": "verification/verus/w23_c02_steps/laws.rs",
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
-    "proof::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::after_control": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::restore_marker": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::named_or": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-    "proof::transition_step::owes_here": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::request_step::whole_key": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::request_step::unsigned_flag": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
     "proof::route_feed_step::journal_gate": "rust/crates/adapter-services/src/cell/heads/route/route_feed/route_feed_step.rs",
@@ -66,36 +58,6 @@
     "proof::read_step::witnesses_rank": "rust/crates/sql-indexes/src/vector/read/read_step.rs"
   },
   "controls": {
-    "rewind_marks_old_head": {
-      "defect": "Publishes the prior head as the rewind marker.",
-      "mutate": [{"file": "verification/verus/w23_c02_steps/laws.rs", "find": "transition_step::restore_marker(true, next)", "replace": "transition_step::restore_marker(true, head)"}],
-      "expect": [{"file": "verification/verus/w23_c02_steps/laws.rs", "function": "only_a_rewind_marks", "category": "assertion failed"}]
-    },
-    "missing_member_holds_genesis": {
-      "defect": "A missing member passes the head check at genesis.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(held) => held == head, None => false","replace":"Some(held) => held == head, None => head == 0"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"holds_head","category":"postcondition not satisfied"}]
-    },
-    "lost_reply_drops_head": {
-      "defect": "A changed head only trims the floor.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"else { Control::Observe }","replace":"else { Control::Trim }"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"after_control","category":"postcondition not satisfied"}]
-    },
-    "stationary_marker": {
-      "defect": "A head-only selection publishes a restore marker.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    if rewind { Some(cut) } else { None }","replace":"    Some(cut)"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"restore_marker","category":"postcondition not satisfied"}]
-    },
-    "override_explicit_source": {
-      "defect": "A split overrides its explicit source with the closing cut.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    match named { Some(value) => value, None => fallback }","replace":"    fallback"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"named_or","category":"postcondition not satisfied"}]
-    },
-    "another_ledger_pays": {
-      "defect": "Equal database identifiers permit a resolution against another ledger.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"    same_member && same_ledger","replace":"    same_member"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"owes_here","category":"postcondition not satisfied"}]
-    },
     "w23_c02_request_whole_key": {
       "defect": "Loses a key that the wire gave whole.",
       "mutate": [

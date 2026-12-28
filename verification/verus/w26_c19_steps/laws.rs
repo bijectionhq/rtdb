@@ -1,9 +1,6 @@
-//! Composition across withdrawal, packing, export, read and refusal decisions.
+//! Seat job lifetime, float list layout, CloudWatch batches, secondary metrics and page refusals.
 
-use crate::{
-    cloudwatch_step as cloud, errors_step as errors, key_home_step as home,
-    reads_step as reads, seat_step as seat, values_funded_step as floats,
-};
+use crate::{cloudwatch_step as cloud, errors_step as errors, key_home_step as home, seat_step as seat, values_funded_step as floats};
 use vstd::prelude::*;
 
 verus! {
@@ -44,22 +41,6 @@ proof fn secondary_registration_order(repairs: int, failures: int, silence: int)
         home::named(home::Series::Total(home::Counter::Failures), repairs, failures, silence),
         home::named(home::Series::Silence, repairs, failures, silence),
     ) == seq![failures, silence],
-{
-}
-
-proof fn a_page_limit_does_not_change_scan_funding(scan: usize, ceiling: u64)
-    ensures reads::bounded(scan, Some(ceiling)).scan == reads::bounded(scan, None).scan,
-{
-}
-
-proof fn either_refusal_reports_the_requested_ceiling(scan: usize, limit: u64, needed: u64)
-    ensures
-        errors::decoded(Some(Some(errors::ceiling(errors::Page::Ceiling(limit)))))
-            == reads::bounded(scan, Some(limit)).page,
-        errors::decoded(Some(Some(errors::ceiling(errors::Page::FirstRow { limit, needed }))))
-            == reads::bounded(scan, Some(limit)).page,
-        errors::disclosed(errors::Page::Ceiling(limit)) is None,
-        errors::disclosed(errors::Page::FirstRow { limit, needed }) == Some(needed),
 {
 }
 

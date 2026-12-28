@@ -19,8 +19,6 @@ mod error_w46_step;
 mod class;
 #[path = "../../../rust/crates/value/src/error/reason.rs"]
 mod reason;
-#[path = "../../../rust/crates/typed-memory/src/durable_w46_step.rs"]
-mod durable_w46_step;
 #[path = "../../../rust/crates/writer-retention/src/retention_w46_step.rs"]
 mod retention_w46_step;
 

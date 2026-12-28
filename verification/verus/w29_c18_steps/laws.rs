@@ -1,4 +1,4 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Spatial operands, measured sums, lowered session writes, pool pressure and point reads.
 
 use crate::{evaluation_w29_step, lower_step, measure_w29_step, point_read_step, pressure_w29_step};
 use vstd::prelude::*;

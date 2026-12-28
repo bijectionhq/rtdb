@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/log/src/scoped_head.rs",
     "rust/crates/log/src/seat.rs",
-    "rust/crates/typed-memory/src/durable/decisions.rs",
     "rust/crates/query/src/judge.rs"
   ],
   "flags": [

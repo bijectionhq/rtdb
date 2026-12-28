@@ -6,7 +6,6 @@ use crate::{birth_root::BirthRoot, conflict_header::ConflictHeader, edge_page::P
 use crate::{answer_handle::Handle, family_header::{First, Later}, page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point}};
 // The records of `each_register_and_token_reads_back`.
 use crate::{restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence};
-use crate::durable_headers::{CheckpointSequence, FamilyDeltaRun, FamilyDeltaSize, FamilyRecordHeader};
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
 use crate::restored_arming::RestoredArming;
@@ -167,7 +166,6 @@ pub fn each_record_reads_back(
     declaration: &Declaration, custody: &Custody, index: &Index, page: &Page,
     header: &ConflictHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
     posting: &crate::posting_suffix::PostingSuffix,
-    checkpoint: &crate::durable_headers::CheckpointHeader, frame: &crate::durable_headers::DecisionStamp,
     decision: &crate::decision_kind::DecisionKind,
 ) {
     a_written_record_reads_back(declaration);
@@ -176,8 +174,6 @@ pub fn each_record_reads_back(
     a_written_record_reads_back(page);
     a_written_record_reads_back(header);
     a_written_record_reads_back(posting);
-    a_written_record_reads_back(checkpoint);
-    a_written_record_reads_back(frame);
     a_written_record_reads_back(decision);
     a_written_record_reads_back(memo);
     a_written_record_reads_back(root);
@@ -241,90 +237,6 @@ pub fn each_tree_record_reads_back(tree: &TreeRoot, row: &RowLeaf, page: &PageLe
 
 pub fn a_restored_arming_reads_back(arming: &RestoredArming) {
     a_written_record_reads_back(arming);
-}
-
-/// A checkpoint reader consumes exactly the sequence before returning the host metadata.
-pub fn checkpoint_sequence_preserves_host(
-    stamp: &CheckpointSequence, stored: &[u8], Ghost(host): Ghost<Seq<u8>>,
-)
-    requires stored@ == stamp.ahead(host),
-{
-    proof {
-        reveal(CheckpointSequence::__codec_pack);
-        assert(stamp.fits());
-        assert(stamp.ahead(host) == stamp.sequence@ + host);
-    }
-    a_written_record_reads_back(stamp);
-    a_header_ends_where_it_was_written(stamp, stored, Ghost(host));
-}
-
-/// A manifest header leaves the entire encoded body and the next record for the caller.
-pub fn family_record_preserves_body(
-    header: &FamilyRecordHeader, stored: &[u8], Ghost(body): Ghost<Seq<u8>>,
-)
-    requires stored@ == header.ahead(body),
-{
-    proof {
-        reveal(FamilyRecordHeader::__codec_pack);
-        reveal(Pair::__fits);
-        reveal(Pair::__ahead);
-        assert(header.fits());
-        assert(header.ahead(body) == header.index@ + (header.size@ + body));
-        assert(stored@.len() == 29 + body.len());
-    }
-    a_written_record_reads_back(header);
-    a_header_ends_where_it_was_written(header, stored, Ghost(body));
-}
-
-/// A present empty record still writes the decoded length before its empty run list.
-pub fn family_delta_preserves_runs(
-    size: &FamilyDeltaSize, stored: &[u8], Ghost(runs): Ghost<Seq<u8>>,
-)
-    requires stored@ == size.ahead(runs),
-{
-    proof {
-        reveal(FamilyDeltaSize::__codec_pack);
-        assert(size.fits());
-        assert(size.ahead(runs) == size.decoded@ + runs);
-        assert(stored@.len() == 4 + runs.len());
-    }
-    a_written_record_reads_back(size);
-    a_header_ends_where_it_was_written(size, stored, Ghost(runs));
-}
-
-/// A copy leaves the next run and a literal leaves the bytes it names.
-pub fn family_run_preserves_tail(
-    run: &FamilyDeltaRun, stored: &[u8], Ghost(tail): Ghost<Seq<u8>>,
-)
-    requires stored@ == run.ahead(tail),
-{
-    proof {
-        reveal(FamilyDeltaRun::__codec_pack);
-        reveal(Pair::__fits);
-        reveal(Pair::__ahead);
-        assert(run.fits());
-        assert(run.ahead(tail) == run.source@ + (run.count@ + tail));
-        assert(stored@.len() == 8 + tail.len());
-    }
-    a_written_record_reads_back(run);
-    a_header_ends_where_it_was_written(run, stored, Ghost(tail));
-}
-
-/// The checksum and sequence follow the WAL fields.
-/// A prefix read preserves them, and a whole-record read must reject them.
-pub fn wal_prefix_is_not_a_whole_frame(
-    header: &crate::durable_headers::DecisionStamp, stored: &[u8], Ghost(trailer): Ghost<Seq<u8>>,
-)
-    requires header.fits(), trailer.len() == 12, stored@ == header.ahead(trailer),
-{
-    let prefix = crate::durable_headers::DecisionStamp::restore(stored);
-    assert(prefix is Ok);
-    if let Ok((fields, suffix)) = prefix {
-        proof { header.exact(&fields, trailer, suffix@); }
-        assert(header.same(&fields));
-        assert(suffix@ == trailer);
-    }
-    a_longer_record_is_refused(header, stored, Ghost(trailer));
 }
 
 /// What follows a header is what was written behind it.

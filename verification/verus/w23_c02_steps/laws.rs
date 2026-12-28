@@ -1,35 +1,9 @@
-//! Composition laws for the decisions used by their production callers.
+//! Signed write requests, route journals, restore sections, node maintenance and vector calibration.
 
-use crate::{maintenance_step, read_step, restore_step, route_feed_step, transition_step};
+use crate::{maintenance_step, read_step, restore_step, route_feed_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// A stationary restore consumes no ordinal, even at the last representable head.
-fn only_a_rewind_marks(cap: u64, head: u64) {
-    let target = crate::family_step::restore_target(true, cap, head, 0, false, true);
-    match target {
-        crate::family_step::RestoreTarget::Unchanged => {
-            let marker = transition_step::restore_marker(false, head);
-            assert(cap == head && marker is None);
-        },
-        crate::family_step::RestoreTarget::Rewind(next) => {
-            let marker = transition_step::restore_marker(true, next);
-            assert(cap < head && marker == Some(next) && next == head + 1);
-        },
-        crate::family_step::RestoreTarget::Invalid => { assert(cap > head); },
-        crate::family_step::RestoreTarget::Retired => { assert(false); },
-        crate::family_step::RestoreTarget::Exhausted => { assert(cap < head && head == u64::MAX); },
-    }
-}
-
-/// A member that switched identities or ledgers cannot publish another member's resolution.
-fn a_resolution_belongs_to_its_ledger(same_member: bool, same_ledger: bool, before: u64, after: u64) {
-    let owns = transition_step::owes_here(same_member, same_ledger);
-    let control = transition_step::after_control(same_member, before, after);
-    assert(owns <==> (!(control is Reject) && same_ledger));
-    assert(owns && before != after ==> control is Observe);
-}
 
 /// M59. Writing the cursor preserves the cell and pool checked by Cursor::open and the entire resume point.
 fn snapshot_cursor_round_trip<Q, K>(question: (Q, Q), start: (u64, K)) -> (out: ((Q, Q), (u64, K)))

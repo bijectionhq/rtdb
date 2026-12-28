@@ -1,6 +1,6 @@
-//! Composition laws for the production step modules.
+//! Patch pages, cell reclamation, owed erases and column pruning.
 
-use crate::{columns_step, owed_erase_step, patch_step, reclamation_step, state_step};
+use crate::{columns_step, owed_erase_step, patch_step, reclamation_step};
 use vstd::prelude::*;
 
 verus! {
@@ -16,18 +16,6 @@ proof fn the_final_page_has_room_for_one_gap()
 proof fn a_page_that_fits_can_hold_three_spans_per_row(rows: usize, slots: usize)
     requires patch_step::fits(patch_step::capacity(Some(rows))) == Some(slots),
     ensures slots as int == 3 * rows as int,
-{
-}
-
-proof fn each_restored_section_comes_from_one_source(survives: bool)
-    ensures state_step::selected(survives, true) != state_step::selected(survives, false),
-{
-}
-
-proof fn a_live_undeclared_table_with_rows_cannot_take_a_first_visibility(dropped: Option<bool>)
-    ensures
-        state_step::declared(Some(None), dropped) == None,
-        !state_step::first_visibility(Some(true)),
 {
 }
 

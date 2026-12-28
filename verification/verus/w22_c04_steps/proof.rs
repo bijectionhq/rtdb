@@ -29,8 +29,6 @@ mod seen;
 #[path = "../../../rust/crates/typed-model/src/model/charge.rs"]
 mod charge;
 
-#[path = "../../../rust/crates/typed-memory/src/durable/local_step.rs"]
-mod local_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/schema_step.rs"]
 mod schema_step;
 #[path = "../../../rust/crates/ipc/src/arrow_tail.rs"]
