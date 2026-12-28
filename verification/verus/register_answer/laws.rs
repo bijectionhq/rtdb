@@ -38,10 +38,16 @@ fn a_reading_tells_no_more_than_it_shows(proof: Proof, shown: Option<u64>) {
     assert(proof is Resend || proof is Superseded ==> !(out is Applied) && !(out is NotApplied));
 }
 
-/// REGISTER-ANSWER-4: a record with an earlier tag and another write is not the record that was read before.
-fn an_equal_tag_is_not_the_same_record(same_tag: bool) {
-    let same = same_record(same_tag, false);
-    assert(!same);
+/// REGISTER-ANSWER-4: a replacement with a distinct identity cannot mistake its predecessor for its own write.
+/// A reused tag alone cannot establish that the predecessor still stands.
+fn an_equal_tag_is_not_the_same_record(same_tag: bool, proposed: u128, previous: u128, held: u128) {
+    let collision = same_write_id(proposed, previous);
+    let same = same_record(same_tag, same_write_id(held, previous));
+    let evidence = write_evidence(proposed, Some(held), Some((previous, same_tag)));
+    assert(held != previous ==> !same && !(evidence is Predecessor));
+    assert(!collision && same ==> evidence is Predecessor && !(evidence is Own));
+    assert(evidence is Own <==> held == proposed);
+    assert(evidence is Other <==> !same && held != proposed);
 }
 
 /// REGISTER-ANSWER-5: send classification, delete settlement, exchange landing, envelope format checks, and non-nil

@@ -107955,11 +107955,13 @@
         "rtdb_store::register::answer_step::is_non_nil_bytes": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::proved": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::same_record": "rust/crates/store/src/register/answer_step.rs",
+        "rtdb_store::register::answer_step::same_write_id": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::settle_tagged_delete": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::settled_landing": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::told": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::unwritten_answer": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::answer_step::write_decision": "rust/crates/store/src/register/answer_step.rs",
+        "rtdb_store::register::answer_step::write_evidence": "rust/crates/store/src/register/answer_step.rs",
         "rtdb_store::register::exchange::Proposal::answered": "rust/crates/store/src/register/exchange.rs",
         "rtdb_store::register::exchange::Proposal::next": "rust/crates/store/src/register/exchange.rs",
         "rtdb_store::register::exchange::Proposal::over": "rust/crates/store/src/register/exchange.rs",
@@ -107976,6 +107978,20 @@
           "file": "rust/crates/store/src/register/answer_step.rs",
           "find": "Answer::Refused if !doubt => Told::NotDone,",
           "replace": "Answer::Refused => Told::NotDone,"
+        },
+        "write_id_ignores_high_bits": {
+          "function": "rtdb_store::register::answer_step::same_write_id",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "{ left == right }",
+          "replace": "{ left % 0x1_0000_0000_0000_0000 == right % 0x1_0000_0000_0000_0000 }",
+          "defect": "Compare only the low half of two write identities."
+        },
+        "predecessor_ignores_changed_tag": {
+          "function": "rtdb_store::register::answer_step::write_evidence",
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "if same_record(same_tag, same_write_id(held, previous)) {",
+          "replace": "if same_write_id(held, previous) {",
+          "defect": "Treat a replacement as pending under a different provider tag."
         },
         "lost_write_reported_as_applied": {
           "function": "rtdb_store::register::answer_step::write_decision",

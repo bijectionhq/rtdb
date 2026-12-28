@@ -52,6 +52,17 @@ pub(super) enum Proof {
     Superseded,
 }
 
+/// What a read-back identifies before the blob store applies the family's write discipline.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WriteEvidence {
+    Absent,
+    Own,
+    Predecessor,
+    Other,
+}
+
 /// What a reading that found `S` says of a write without an answer.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -185,10 +196,35 @@ pub(super) fn told<D, E>(answer: Answer<D, E>, doubt: bool) -> Told<D, E> {
     }
 }
 
+/// Compare the entire UUID both when drawing a replacement and when settling it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left == right)))]
+pub(super) fn same_write_id(left: u128, right: u128) -> bool { left == right }
+
 /// Whether two readings saw one and the same write. A tag alone does not say so: a store can form it from the bytes, and give
 /// it again to equal bytes that were written later.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_tag && same_write)))]
 pub(super) fn same_record(same_tag: bool, same_write: bool) -> bool { same_tag && same_write }
+
+/// A replacement supplies the predecessor's identity and whether its tag matches the reading.
+/// A create has no predecessor. Only the proposed identity establishes that this write landed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Absent <==> observed is None,
+    out is Own <==> observed == Some(proposed),
+    out is Predecessor <==> (observed matches Some(id) && id != proposed && predecessor == Some((id, true))),
+    out is Other <==> (observed matches Some(id) && id != proposed && predecessor != Some((id, true))),
+))]
+pub(super) fn write_evidence(proposed: u128, observed: Option<u128>, predecessor: Option<(u128, bool)>) -> WriteEvidence {
+    let Some(held) = observed else { return WriteEvidence::Absent };
+    if same_write_id(held, proposed) {
+        return WriteEvidence::Own;
+    }
+    let Some((previous, same_tag)) = predecessor else { return WriteEvidence::Other };
+    if same_record(same_tag, same_write_id(held, previous)) {
+        WriteEvidence::Predecessor
+    } else {
+        WriteEvidence::Other
+    }
+}
 
 /// What the reading that found `shown` says of a write without an answer. The law lands no write that nothing shows, and such
 /// a proof would prove nothing.

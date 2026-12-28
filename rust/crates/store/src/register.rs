@@ -43,9 +43,9 @@ mod numbered_edit;
 mod tag;
 pub use answer_step::DeleteProof;
 use answer_step::{
-    Answer, DeleteDone, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told,
-    cas_reply_answer, delete_proved, delete_reply_answer, settle_tagged_delete, is_non_nil_bytes, proved, same_record,
-    settled_landing as answer_settled_landing, told, unwritten_answer, write_decision,
+    Answer, DeleteDone, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told, WriteEvidence,
+    cas_reply_answer, delete_proved, delete_reply_answer, is_non_nil_bytes, proved, same_record, same_write_id,
+    settle_tagged_delete, settled_landing as answer_settled_landing, told, unwritten_answer, write_decision, write_evidence,
 };
 pub(crate) use answer_step::format_matches;
 pub use exchange::{Attempts, Ruling};
@@ -144,7 +144,7 @@ impl WriteId {
     /// A fresh identity that differs from the one it takes the place of.
     fn after(entropy: &dyn bijection_effects::Entropy, replaced: Self) -> Result<Self> {
         let mut write = Self::fresh(entropy)?;
-        while write == replaced {
+        while same_write_id(write.0.as_u128(), replaced.0.as_u128()) {
             write = Self::fresh(entropy)?;
         }
         Ok(write)
@@ -300,20 +300,20 @@ impl<T> PreparedWrite<T> {
 pub fn settle_identified(
     discipline: WriteDiscipline, precondition: &WritePrecondition, write: WriteId, observed: Option<(&Tag, WriteId)>,
 ) -> TaggedSettlement {
-    let (is_create, predecessor_matches) = match precondition {
-        WritePrecondition::Absent => (true, false),
-        WritePrecondition::Matches { tag, write: predecessor } => (
-            false,
-            observed.is_some_and(|(current, held)| same_record(current == tag, held == *predecessor)),
-        ),
+    let predecessor = match precondition {
+        WritePrecondition::Absent => None,
+        WritePrecondition::Matches { tag, write } => {
+            Some((write.0.as_u128(), observed.is_some_and(|(current, _)| current == tag)))
+        }
     };
+    let evidence = write_evidence(write.0.as_u128(), observed.map(|(_, held)| held.0.as_u128()), predecessor);
     settle_tagged_mutation(
-        is_create,
+        predecessor.is_none(),
         discipline.allows_replace(),
         discipline.allows_delete(),
-        observed.is_some(),
-        observed.is_some_and(|(_, held)| held == write),
-        predecessor_matches,
+        !matches!(evidence, WriteEvidence::Absent),
+        matches!(evidence, WriteEvidence::Own),
+        matches!(evidence, WriteEvidence::Predecessor),
     )
 }
 
@@ -396,7 +396,8 @@ impl PreparedDelete {
     /// payload when present.
     pub fn settle_observed<T>(&self, observed: Option<Identified<T>>) -> DeleteSettlement<T> {
         let same = observed.as_ref().map(|current| {
-            same_record(current.tag == self.target_tag, current.write == self.target_write)
+            let same_write = same_write_id(current.write.0.as_u128(), self.target_write.0.as_u128());
+            same_record(current.tag == self.target_tag, same_write)
         });
         let proof = settle_tagged_delete(same);
         match delete_proved(proof, observed) {
@@ -1592,6 +1593,29 @@ mod tests {
     }
 
     #[test]
+    fn a_replacement_retries_a_repeated_identity_and_keeps_a_difference_in_the_high_bits() {
+        use std::sync::atomic::{AtomicU8, Ordering};
+
+        struct Draws(AtomicU8);
+        impl bijection_effects::Entropy for Draws {
+            fn fill_bytes(&self, bytes: &mut [u8]) -> std::result::Result<(), bijection_effects::EntropyFailed> {
+                bytes.fill(0);
+                bytes[0] = match self.0.fetch_add(1, Ordering::Relaxed) {
+                    0 | 1 => 1,
+                    2 => 2,
+                    _ => return Err(bijection_effects::EntropyFailed),
+                };
+                Ok(())
+            }
+        }
+        let draws = Draws(AtomicU8::new(0));
+        let first = WriteId::fresh(&draws).unwrap();
+        let next = WriteId::after(&draws, first).unwrap();
+        assert_eq!(next.as_uuid().as_bytes()[0], 2);
+        assert_eq!(draws.0.load(Ordering::Relaxed), 3);
+    }
+
+    #[test]
     fn envelope_requires_non_nil_write_identity_and_mints_fresh_bytes_per_write() {
         let first = encode_envelope(rtdb_effects::system::entropy().as_ref(), 2, &Counter { n: 7 }).unwrap();
         let second = encode_envelope(rtdb_effects::system::entropy().as_ref(), 2, &Counter { n: 7 }).unwrap();
@@ -1664,6 +1688,13 @@ mod tests {
         let unchanged = prepared_replace.settle_observed(Some(prev.clone()));
         assert_eq!(unchanged, WriteSettlement::Pending(Some(prev.clone())));
         assert_eq!(unchanged.decision(), None);
+        let changed_tag = Identified { tag: at(&cas_key, "other"), ..prev.clone() };
+        assert_eq!(prepared_replace.settle_observed(Some(changed_tag.clone())), WriteSettlement::Unknown(Some(changed_tag)));
+        let reused_tag = Identified { write: other.write, ..prev.clone() };
+        assert_eq!(prepared_replace.settle_observed(Some(reused_tag.clone())), WriteSettlement::Unknown(Some(reused_tag)));
+        let landed = Identified { value: Counter { n: 2 }, tag: prev.tag.clone(), write: prepared_replace.write_id() };
+        assert_eq!(prepared_replace.settle_observed(Some(landed.clone())), WriteSettlement::Applied(landed));
+        assert_eq!(prepared_replace.settle_observed(None), WriteSettlement::Unknown(None));
         // Equal payload under a distinct WriteId must settle Unknown/Superseded, never Applied.
         let rival_same_payload = Identified {
             value: Counter { n: 2 },

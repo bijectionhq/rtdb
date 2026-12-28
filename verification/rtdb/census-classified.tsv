@@ -32387,7 +32387,7 @@ rust/crates/store-fs/src/object_metadata.rs	stream	shell	appends Windows alterna
 rust/crates/store-fs/src/object_metadata.rs	write	shell	packs metadata via settled::pack_object_metadata and writes platform xattr or stream
 rust/crates/store/src/register.rs	__from_macro_family	shell	compile-time macro guard asserting WriteDiscipline::allows_delete
 rust/crates/store/src/register.rs	advance	shell	validates prefix key and forwards ListingWalk::advance
-rust/crates/store/src/register.rs	after	shell	draws a fresh WriteId distinct from the replaced WriteId
+rust/crates/store/src/register.rs	after	shell	repeats the entropy draw while answer_step::same_write_id identifies the predecessor
 rust/crates/store/src/register.rs	applied	shell	projects Applied tag from CasOutcome
 rust/crates/store/src/register.rs	as_str	shell	macro-generated string slice accessor on scope component newtype
 rust/crates/store/src/register.rs	cas	shell	checks family/replace discipline and dispatches create or replace
@@ -32464,7 +32464,7 @@ rust/crates/store/src/register.rs	sent	shell	maps verified answer_step::Answer::
 rust/crates/store/src/register.rs	serialize	shell	passes the inner value to serde
 rust/crates/store/src/register.rs	settle	shell	reads register back preserving doubt via unread and delegates to PreparedWrite::settle_observed
 rust/crates/store/src/register.rs	settle_delete	shell	reads register back preserving doubt via unread and delegates to PreparedDelete::settle_observed
-rust/crates/store/src/register.rs	settle_identified	shell	compares predecessor via verified answer_step::same_record and delegates to rtdb_blob::mutation::settle_tagged_mutation
+rust/crates/store/src/register.rs	settle_identified	shell	passes UUIDs and the provider tag comparison to answer_step::write_evidence and forwards its evidence and family discipline to rtdb_blob::mutation::settle_tagged_mutation
 rust/crates/store/src/register.rs	settle_observed	shell	delegates write/delete read-back settlement to verified answer_step::proved and delete_proved
 rust/crates/store/src/register.rs	settle_unknown_offer	shell	reads back an unanswered offer and classifies landing via settle_identified and settled_landing
 rust/crates/store/src/register.rs	settled_landing	shell	delegates to verified answer_step::settled_landing

@@ -1,5 +1,5 @@
 {
-  "summary": "A caller hears of a definite refusal only when no send succeeded. A lost answer leaves doubt until the record settles the write. Only a landed or definitively lost write yields a CAS decision. This relies on Error::is_unknown_write distinguishing uncertain failures and rtdb_blob::mutation::settle_tagged_mutation classifying read-back evidence.",
+  "summary": "Read-back identifies the proposed write by its full identity and its predecessor by both identity and tag. A caller hears of a definite refusal only when no send succeeded. A lost answer leaves doubt until the record settles the write. Only a landed or definitively lost write yields a CAS decision. This relies on Error::is_unknown_write distinguishing uncertain failures and rtdb_blob::mutation::settle_tagged_mutation classifying read-back evidence.",
   "caller_sources": [
     "rust/crates/store/src/register.rs"
   ],
@@ -15,8 +15,10 @@
     "proof::answer_step::Answer::send_kind": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::told": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::same_record": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::same_write_id": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::proved": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::write_decision": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::write_evidence": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::unwritten_answer": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::cas_reply_answer": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::delete_reply_answer": "rust/crates/store/src/register/answer_step.rs",
@@ -113,6 +115,74 @@
         {
           "file": "rust/crates/store/src/register/answer_step.rs",
           "function": "same_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_id_ignores_high_bits": {
+      "defect": "Compare only the low half of two write identities.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "{ left == right }",
+          "replace": "{ left % 0x1_0000_0000_0000_0000 == right % 0x1_0000_0000_0000_0000 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "same_write_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "predecessor_ignores_changed_tag": {
+      "defect": "Treat a replacement as pending under a different provider tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "if same_record(same_tag, same_write_id(held, previous)) {",
+          "replace": "if same_write_id(held, previous) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "write_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reused_tag_hides_new_write": {
+      "defect": "Treat a reused tag as evidence that the original write still stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "if same_record(same_tag, same_write_id(held, previous)) {",
+          "replace": "if same_tag {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "write_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_read_proves_write": {
+      "defect": "Treat an absent register as evidence that the proposed write landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "let Some(held) = observed else { return WriteEvidence::Absent };",
+          "replace": "let Some(held) = observed else { return WriteEvidence::Own };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "write_evidence",
           "category": "postcondition not satisfied"
         }
       ]
