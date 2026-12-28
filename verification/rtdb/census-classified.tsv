@@ -29239,8 +29239,8 @@ rust/crates/reclaim-ledger/src/collection.rs	is_past	shell	thin collection proje
 rust/crates/reclaim-ledger/src/collection.rs	join	shell	Checks both root identities with register::same_root before passing both sets of names, reservations and seals to object_names::join.
 rust/crates/reclaim-ledger/src/collection.rs	key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	kind	shell	Uses unit_key_step for database records and projects the named kind otherwise.
-rust/crates/reclaim-ledger/src/collection.rs	lease_edit_act	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	lease_edit_error	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	lease_edit_act	shell	Reads and edits an open row, passes the row and its tag to edit_step and the comparison result to store_step.
+rust/crates/reclaim-ledger/src/collection.rs	lease_edit_error	shell	Maps the terminal failures from retry_step to the original anomaly, Busy or malformed retirement.
 rust/crates/reclaim-ledger/src/collection.rs	living_descendants	shell	thin collection shell; lineage::descendants decides
 rust/crates/reclaim-ledger/src/collection.rs	log_tail_claims	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	malformed_disposal	shell	thin collection projection or adapter over verified steps
@@ -29305,7 +29305,7 @@ rust/crates/reclaim-ledger/src/collection.rs	show_successor	shell	reads the root
 rust/crates/reclaim-ledger/src/collection.rs	stage_boundary	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	tagged_lease_row	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	tombstones	shell	thin async I/O shell over verified collection steps
-rust/crates/reclaim-ledger/src/collection.rs	update_key_leases	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	update_key_leases	shell	Backs off before each bounded attempt and reads again only when retry_step requests it.
 rust/crates/reclaim-ledger/src/collection.rs	validate	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	wake_checkpoint	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	withdraw_late_birth	shell	Probes each root before confirming disposal and applies late_root_step to the close result and original listing.

@@ -1376,11 +1376,9 @@ impl<'a> CollectionRecords<'a> {
             let mut backoff = self.store.cas_backoff();
             for _ in 0..MAX_LEASE_CAS_ATTEMPTS {
                 backoff.wait().await;
-                match self.run_lease_edit_once(&key, &update).await {
-                    Ok(()) => return Ok(()),
-                    Err(lease_edit_run::Unfinished::Moved) => {}
-                    Err(lease_edit_run::Unfinished::Sealed) => break,
-                    Err(other) => return Err(lease_edit_error(other)),
+                let end = self.run_lease_edit_once(&key, &update).await;
+                if let Some(result) = lease_edit_run::retry_step(end) {
+                    return result.map_err(lease_edit_error);
                 }
             }
             Err(rtdb_log::log_error(Cause::Busy))
@@ -1399,11 +1397,12 @@ impl<'a> CollectionRecords<'a> {
                 let LeaseRow::Open(current) = row else { return Ok(Told::Sealed) };
                 let mut next = current.clone();
                 update(&mut next)?;
-                if next == current { return Ok(Told::Same); }
-                Told::Changed((next, tag))
+                lease_edit_run::edit_step(next == current, (next, tag))
             }
-            Act::Store((next, tag)) =>
-                if self.publish_lease_row(key, tag.as_ref(), LeaseRow::Open(next)).await? { Told::Stored } else { Told::Moved },
+            Act::Store((next, tag)) => {
+                let stored = self.publish_lease_row(key, tag.as_ref(), LeaseRow::Open(next)).await?;
+                lease_edit_run::store_step(stored)
+            }
         })
     }
 
@@ -1899,11 +1898,11 @@ impl RetiredKeyLeases {
     }
 }
 
-fn lease_edit_error(unfinished: lease_edit_run::Unfinished<Anomaly>) -> Anomaly {
-    match unfinished {
-        lease_edit_run::Unfinished::Failed(error) => error,
-        lease_edit_run::Unfinished::Moved | lease_edit_run::Unfinished::Sealed => rtdb_log::log_error(Cause::Busy),
-        lease_edit_run::Unfinished::Mismatch => malformed_retirement(),
+fn lease_edit_error(stop: lease_edit_run::Stop<Anomaly>) -> Anomaly {
+    match stop {
+        lease_edit_run::Stop::Failed(error) => error,
+        lease_edit_run::Stop::Sealed => rtdb_log::log_error(Cause::Busy),
+        lease_edit_run::Stop::Mismatch => malformed_retirement(),
     }
 }
 

@@ -88887,6 +88887,9 @@
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+        "rtdb_reclaim_ledger::collection::lease_edit_run::edit_step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+        "rtdb_reclaim_ledger::collection::lease_edit_run::store_step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+        "rtdb_reclaim_ledger::collection::lease_edit_run::retry_step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::completed_trim": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::copy_due_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::copy_window_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
@@ -89150,6 +89153,41 @@
           "file": "rust/crates/reclaim-ledger/src/held_answers/hold_run.rs",
           "find": "(_, Told::Failed(error)) => Next::Done(Err(Refusal::Failed(error))),",
           "replace": "(_, Told::Failed(_)) => Next::Done(Ok(())),"
+        },
+        "lease_edit_discards_change": {
+          "function": "rtdb_reclaim_ledger::collection::lease_edit_run::edit_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "if same { Told::Same } else { Told::Changed(row) }",
+          "replace": "if same { Told::Changed(row) } else { Told::Same }",
+          "defect": "Reports a changed lease row as already stored."
+        },
+        "lease_store_credits_lost_compare": {
+          "function": "rtdb_reclaim_ledger::collection::lease_edit_run::store_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "if stored { Told::Stored } else { Told::Moved }",
+          "replace": "if stored { Told::Moved } else { Told::Stored }",
+          "defect": "Credits a lease write that lost its comparison."
+        },
+        "lease_retry_accepts_moved": {
+          "function": "rtdb_reclaim_ledger::collection::lease_edit_run::retry_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "Err(Unfinished::Moved) => None,",
+          "replace": "Err(Unfinished::Moved) => Some(Ok(())),",
+          "defect": "Acknowledges a lost comparison without reading again."
+        },
+        "lease_retry_reopens_sealed": {
+          "function": "rtdb_reclaim_ledger::collection::lease_edit_run::retry_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "Err(Unfinished::Sealed) => Some(Err(Stop::Sealed)),",
+          "replace": "Err(Unfinished::Sealed) => None,",
+          "defect": "Retries a lease edit after disposal sealed the row."
+        },
+        "lease_retry_loses_failure": {
+          "function": "rtdb_reclaim_ledger::collection::lease_edit_run::retry_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "Err(Unfinished::Failed(error)) => Some(Err(Stop::Failed(error))),",
+          "replace": "Err(Unfinished::Failed(_)) => None,",
+          "defect": "Retries a failed act whose write may already have landed."
         },
         "a_lost_lease_write_counts_as_stored": {
           "function": "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step",

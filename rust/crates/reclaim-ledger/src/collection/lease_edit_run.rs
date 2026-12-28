@@ -53,6 +53,48 @@ pub struct LeaseEditRun {
 pub type End<F> = Result<(), Unfinished<F>>;
 pub type Turn<H, F> = Next<Act<H>, LeaseEditRun, End<F>>;
 
+/// A lost comparison can be retried. Only these failures leave the retry loop.
+pub enum Stop<F> {
+    Sealed,
+    Mismatch,
+    Failed(F),
+}
+
+/// Keep the edited row paired with the tag of the read that supplied it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    same ==> out == Told::<H, F>::Same,
+    !same ==> out == Told::<H, F>::Changed(row),
+))]
+pub fn edit_step<H, F>(same: bool, row: H) -> Told<H, F> {
+    if same { Told::Same } else { Told::Changed(row) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    stored ==> out == Told::<H, F>::Stored,
+    !stored ==> out == Told::<H, F>::Moved,
+))]
+pub fn store_step<H, F>(stored: bool) -> Told<H, F> {
+    if stored { Told::Stored } else { Told::Moved }
+}
+
+/// Only a lost comparison asks for a fresh read, never an ambiguous store error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match end {
+    Ok(()) => out == Some(Ok(())),
+    Err(Unfinished::Moved) => out is None,
+    Err(Unfinished::Sealed) => out == Some(Err(Stop::<F>::Sealed)),
+    Err(Unfinished::Mismatch) => out == Some(Err(Stop::<F>::Mismatch)),
+    Err(Unfinished::Failed(error)) => out == Some(Err(Stop::<F>::Failed(error))),
+}))]
+pub fn retry_step<F>(end: End<F>) -> Option<Result<(), Stop<F>>> {
+    match end {
+        Ok(()) => Some(Ok(())),
+        Err(Unfinished::Moved) => None,
+        Err(Unfinished::Sealed) => Some(Err(Stop::Sealed)),
+        Err(Unfinished::Mismatch) => Some(Err(Stop::Mismatch)),
+        Err(Unfinished::Failed(error)) => Some(Err(Stop::Failed(error))),
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
