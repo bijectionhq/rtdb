@@ -4350,11 +4350,12 @@ rust/crates/scalar/src/wide.rs	rust/crates/scalar	kernel	9	9	0	0	0	0	0	0	0	0	9	0
 rust/crates/scalar/src/window_target.rs	rust/crates/scalar	kernel+test	15	0	9	0	0	0	0	0	6	0	9	0	-
 rust/crates/scalar/tests/float_text.rs	rust/crates/scalar	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/scalar/tests/ordered_hex.rs	rust/crates/scalar	test	1	0	0	0	0	0	0	0	1	0	0	0	-
-rust/crates/schema-vocab/src/built_in_schema.rs	rust/crates/schema-vocab	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
+rust/crates/schema-vocab/src/built_in_schema.rs	rust/crates/schema-vocab	kernel	2	1	0	0	0	0	0	0	0	1	1	0	coord_engine_steps
 rust/crates/schema-vocab/src/control_modes.rs	rust/crates/schema-vocab	kernel	3	0	0	0	0	0	0	0	0	3	0	0	-
 rust/crates/schema-vocab/src/copy_format.rs	rust/crates/schema-vocab	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/schema-vocab/src/index_declaration/index_declaration_step.rs	rust/crates/schema-vocab	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w16_c10_steps
 rust/crates/schema-vocab/src/index_declaration/names.rs	rust/crates/schema-vocab	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w16_c10_steps
+rust/crates/schema-vocab/src/primary_key.rs	rust/crates/schema-vocab	kernel+test	3	1	0	0	0	0	0	0	2	0	1	0	text_lookup
 rust/crates/schema-vocab/src/relation_types.rs	rust/crates/schema-vocab	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/schema-vocab/src/relation_types_step.rs	rust/crates/schema-vocab	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w24_c09_steps
 rust/crates/schema-vocab/src/system_column.rs	rust/crates/schema-vocab	kernel+test	16	0	0	8	0	0	0	5	3	0	0	0	-
