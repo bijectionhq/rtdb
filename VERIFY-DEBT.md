@@ -13380,3 +13380,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **fix(verification): four shell laws over the reads of a database follow the code that moved to `adapter-feeds` and `erasure` (2026-12-28, by reading).** Two of them forbade a call in `rust/crates/database/src` alone, while the code that can make it had left for `rust/crates/adapter-feeds/src`; both crates are read now.
   Each planted error of these laws stands once in the source, and the expression of its law refuses it.
   Nothing was compiled, tested or proved. Owes `python3 -B verification/rtdb/shell_gate.py --selftest`.
+
+- [ ] tidy(storage-encoding): give the trait that opens a value its own name (unverified)
+  `tree::Node` is `TreeNode`, so `KeyNode::count` and `KeyNode::member` no longer share a trait name with the IID trie. By reading, 16 functions of the crate stay open, all in `keyed.rs`.
+  - [ ] Run the Verus areas `flat_key`, `vector_hash`, `value_identity`, `w24_c15_steps`, `w25_c10_steps` and `w27_c07_steps`.
+  - [ ] Run `python3 verification/in_place.py <crate> --verify` for `rust/crates/storage-encoding`, `rust/crates/columnar` and `rust/crates/query-operators`. The edit outdated the record of `columnar`.
+  - [ ] Run `python3 -B verification/rtdb/shell_gate.py --selftest`: the law of the owned key in `keyed-adapters` repeated that of the borrowed one, and now has two planted errors of its own.
+  - [ ] `stored_key` and `stored_pair` promise the key itself only where a clone is equal in structure (`obeys_clone_eq`). The shipped `Address` and `(SectionKey, Vec<u8>)` hold a `Vec<u8>`, which `one_key` compares by its bytes alone, so no row of `census-premises.tsv` can name them. `Stored` has to name a key up to its order.
+  - [ ] The 14 adapters of `keyed::believed` answer for contracts that hold of every key and every map. `BTreeMap::{get, set}` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
+    The other nine, `first_where` and those of `imbl`, call code for which `vstd` states nothing. They need a contract that we assume of the library, or a collection of our own.
