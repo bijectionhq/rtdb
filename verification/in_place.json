@@ -27618,6 +27618,48 @@
           "find": "if prefix[i] != scheme[i] { return None; }",
           "replace": "if prefix[i] != scheme[i] { return Some(scheme.len()); }"
         },
+        "cell_bytes_reverse_halves": {
+          "function": "rtdb_domain::cell::number::halves",
+          "file": "rust/crates/domain/src/cell/number.rs",
+          "find": "ensures bytes(cell) == bytes32(high) + bytes32(low),",
+          "replace": "ensures bytes(cell) == bytes32(low) + bytes32(high),",
+          "defect": "Puts the coordinate before the place in the cell encoding."
+        },
+        "name_run_consumes_delimiter": {
+          "function": "rtdb_domain::names::syntax::one_run",
+          "file": "rust/crates/domain/src/names/syntax.rs",
+          "find": "ensures end == stop,",
+          "replace": "ensures end == stop + 1,",
+          "defect": "Counts the first byte outside the alphabet as part of the name."
+        },
+        "retry_prefix_excludes_epoch": {
+          "function": "rtdb_domain::retry_identity::ledger::prefix_opens",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "prefix(h)[0] >= 128, opens(prefix(h)) == h,",
+          "replace": "prefix(h)[0] > 128, opens(prefix(h)) == h,",
+          "defect": "Excludes the tag byte of a bounded horizon at the Unix epoch."
+        },
+        "retry_prefix_loses_low_byte": {
+          "function": "rtdb_domain::retry_identity::ledger::opens_prefix",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "prefix(opens(bytes)) == bytes.take(8),",
+          "replace": "prefix(opens(bytes)) == bytes.take(7),",
+          "defect": "Drops the low byte of a reopened horizon."
+        },
+        "table_tie_ignores_schema": {
+          "function": "rtdb_domain::typed_tables::table_name::two_names",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "ensures (name_order(a, b) == Ordering::Equal) == one_name(a, b),",
+          "replace": "ensures (name_order(a, b) == Ordering::Equal) == (a.name@ == b.name@),",
+          "defect": "Equates identically named tables in different schemas."
+        },
+        "table_order_ignores_name": {
+          "function": "rtdb_domain::typed_tables::table_name::names_are_ordered",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "(#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_name(a, b),",
+          "replace": "(#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> (a.schema@ == b.schema@),",
+          "defect": "Makes all tables of one schema compare equal in ordered collections."
+        },
         "new_rows_promise_a_revocation": {
           "function": "rtdb_domain::principal_revocation::RevocationRows::new",
           "file": "rust/crates/domain/src/principal_revocation.rs",
