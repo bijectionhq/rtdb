@@ -15,7 +15,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 #[cfg(not(answer_footprint_model))]
 use serde::{Deserialize, Serialize};
 
-use super::{MembershipRange, TotalTime};
+use super::{MembershipRange, TotalFrame, TotalTime};
 use crate::footprint::Footprint;
 
 #[cfg(all(verus_keep_ghost, answer_footprint_model))]
@@ -258,6 +258,27 @@ impl<A> DerivedFootprint<A> {
 
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures out == self.clock()))]
     pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
+
+    /// A captured frame takes precedence over the section's expiry instant, even after restoration.
+    /// Only a captured frame can move with valid time.
+    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out =>
+        requires self.clock() is None ==> call_requires(section_time, ()),
+        ensures
+            self.clock() matches Some(time) ==> out == time.frame,
+            self.clock() is None ==> {
+                &&& !out.moving_valid_time
+                &&& (call_ensures(section_time, (), Some(out.live_at))
+                    || (call_ensures(section_time, (), None::<Timestamp>) && out.live_at == cut))
+            },
+    ))]
+    pub(super) fn evaluation_frame<F: FnOnce() -> Option<Timestamp>>(&self, cut: Timestamp, section_time: F) -> TotalFrame {
+        if let Some(time) = self.total_time() { return time.frame; }
+        let live_at = match section_time() {
+            Some(instant) => instant,
+            None => cut,
+        };
+        TotalFrame { live_at, moving_valid_time: false }
+    }
 
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
         out matches Some(i) ==> first_rowed(self.parts(), i as int),

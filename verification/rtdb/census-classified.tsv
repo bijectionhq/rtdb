@@ -20639,7 +20639,7 @@ rust/crates/index-witness/src/witness.rs	schedule	shell	Uses candidate membershi
 rust/crates/index-witness/src/witness.rs	sections	shell	Flattens Sections::keys for every projection in the footprint.
 rust/crates/index-witness/src/witness.rs	summary	shell	Pairs a summary value with its own section and key ranges.
 rust/crates/index-witness/src/witness.rs	summary_clock	shell	Passes the first summary projection and its frame to SummaryClock with the supplied slices and kept counts.
-rust/crates/index-witness/src/witness.rs	summary_frame	shell	Returns the captured total frame when present, otherwise uses the section expiry instant or the cut time for a fixed frame.
+rust/crates/index-witness/src/witness.rs	summary_frame	shell	Passes the cut time and a lazy lookup of the section expiry instant to evaluation_frame.
 rust/crates/index-witness/src/witness.rs	summary_places	shell	Decodes places from the lower bounds of the ranges selected by summary_projection.
 rust/crates/index-witness/src/witness.rs	try_encode	shell	Uses witness_encode_mode to choose the tag family and tries fixed-width encoding before compact encoding.
 rust/crates/index-witness/src/witness.rs	try_encode_as	shell	Uses witness_payload_fits before allocating the tagged payload and serializing the evidence.

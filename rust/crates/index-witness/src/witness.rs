@@ -410,10 +410,7 @@ impl<A: Clone> DerivedFootprint<A> {
 
     /// The clock at which the summary over `section` was read at `cut`.
     pub fn summary_frame(&self, section: &SectionKey, cut: TimedCut) -> TotalFrame {
-        self.total_time().map_or_else(
-            || TotalFrame { live_at: self.live_at(section).unwrap_or(cut.system_time), moving_valid_time: false },
-            |time| time.frame,
-        )
+        self.evaluation_frame(cut.system_time, || self.live_at(section))
     }
 
     pub fn summary_clock(
@@ -855,6 +852,16 @@ mod tests {
         assert_eq!(ranges, vec![(section, interval)]);
         let encoded = witness_encoding().serialize(&held).unwrap();
         assert!(!encoded.windows(b"private input".len()).any(|bytes| bytes == b"private input"));
+    }
+
+    #[test]
+    fn a_summary_without_a_captured_frame_uses_only_its_sections_instant_or_the_cut() {
+        let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
+        let other = SectionKey { generation: 2, ..section.clone() };
+        let cut = TimedCut { basis: rtdb_storage_encoding::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let footprint = DerivedFootprint::summary(section.clone(), Vec::new(), ()).with_live_at(Timestamp(17));
+        assert_eq!(footprint.summary_frame(&section, cut), TotalFrame { live_at: Timestamp(17), moving_valid_time: false });
+        assert_eq!(footprint.summary_frame(&other, cut), TotalFrame { live_at: cut.system_time, moving_valid_time: false });
     }
 
     #[test]

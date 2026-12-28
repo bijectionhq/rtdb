@@ -8,7 +8,9 @@ verus! {
 
 // LAW: a live answer that was held as a digest gets its matcher back on the very ranges, epochs and instant that it was read
 // with, where no other part has ranges over its section.
-fn a_held_summary_is_live_again<A>(live: DerivedFootprint<A>, at: Ghost<int>, section: SectionKey, summary: A)
+fn a_held_summary_is_live_again<A>(
+    live: DerivedFootprint<A>, at: Ghost<int>, section: SectionKey, summary: A, cut: Timestamp, section_time: Option<Timestamp>,
+)
     requires
         0 <= at@ < live.parts().len(), *live.parts()[at@].sections == Sections::Summary(section, summary),
         forall|i: int| 0 <= i < live.parts().len() && i != at@ ==> match *(#[trigger] live.parts()[i]).sections {
@@ -38,6 +40,14 @@ fn a_held_summary_is_live_again<A>(live: DerivedFootprint<A>, at: Ghost<int>, se
     }
     let restored_time = held.total_time();
     assert(restored_time == live.clock());
+    let lookup = || -> (at: Option<Timestamp>) ensures at == section_time { section_time };
+    let frame = held.evaluation_frame(cut, lookup);
+    assert(live.clock() matches Some(time) ==> frame == time.frame);
+    if restored_time.is_none() {
+        assert(!frame.moving_valid_time);
+        assert(section_time matches Some(at) ==> frame.live_at == at);
+        assert(section_time is None ==> frame.live_at == cut);
+    }
 }
 
 // LAW: a matcher is never restored by a guess. Two parts with ranges over one section refuse it, and nothing changes.

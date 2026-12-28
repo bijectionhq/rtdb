@@ -20,6 +20,7 @@
     "proof::parts::DerivedFootprint::is_place_selection": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::with_total_time": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::total_time": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::DerivedFootprint::evaluation_frame": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::first_rows": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::first_summary": "rust/crates/index-witness/src/witness/parts.rs",
     "proof::parts::DerivedFootprint::row_scope": "rust/crates/index-witness/src/witness/parts.rs",
@@ -46,6 +47,57 @@
     "proof::laws::kept_rows_reach_their_section_alone": "verification/verus/answer_footprint/laws.rs"
   },
   "controls": {
+    "a_restored_frame_uses_the_cut": {
+      "defect": "A restored summary starts at the cut even when it captured a different evaluation time.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "if let Some(time) = self.total_time() { return time.frame; }",
+          "replace": "if let Some(time) = self.total_time() { return TotalFrame { live_at: cut, moving_valid_time: time.frame.moving_valid_time }; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "evaluation_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_summary_ignores_the_section_instant": {
+      "defect": "A summary without a captured clock falls back to the cut even when the section judged expiry later.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "Some(instant) => instant,\n            None => cut,",
+          "replace": "Some(_) => cut,\n            None => cut,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "evaluation_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncaptured_frame_moves_with_valid_time": {
+      "defect": "A summary with no recorded clock follows a moving valid instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "TotalFrame { live_at, moving_valid_time: false }",
+          "replace": "TotalFrame { live_at, moving_valid_time: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "evaluation_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_restored_total_forgets_its_clock": {
       "defect": "Reading a held total loses its captured evaluation frame and recheck deadline.",
       "mutate": [
