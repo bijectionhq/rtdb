@@ -379,7 +379,7 @@ impl MaskingMarks {
     /// listed or retired. Take the mark before listing, so a concurrent preparation cannot become a purge target.
     async fn accounted_positions(&self, store: &UnitStore, issuer: Uuid) -> Result<(Option<u64>, Vec<u64>, bool)> {
         if rtdb_buggify::buggify!("erase_ledger.purge.yield_before_scan", 120_000) {
-            rtdb_effects::yield_now().await;
+            store.keys().monotonic().yield_now().await;
         }
         let mark = self.read(issuer).await?;
         let (retired, positions) = retained_positions(store, &self.domain, issuer).await?;

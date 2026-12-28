@@ -32,7 +32,7 @@ use rtdb_storage_encoding::{coord::DatabaseId, format_tag};
 use rtdb_value::{error::{Anomaly, Result}, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
 use std::{collections::BTreeMap, fmt, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 use async_lock::OnceCell;
-use rtdb_effects::task::TaskGroup;
+use rtdb_unit_store::unit_store::PageReads;
 use uuid::Uuid;
 
 use crate::{
@@ -70,7 +70,9 @@ pub(crate) fn stored(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
     Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/closed-pages"), issuer)?)
 }
 
-fn fresh() -> Uuid { Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()) }
+pub(crate) fn fresh(entropy: &dyn bijection_effects::Entropy) -> Result<Uuid> {
+    rtdb_effects::entropy::uuid_from(entropy).map(Uuid::from_bytes).map_err(|_| rtdb_value::errors::entropy_failed())
+}
 
 /// A run as its marker names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -383,7 +385,7 @@ pub(crate) struct OpenRuns {
     answers: Arc<Answers>,
     clock: Arc<dyn KeyLeaseTime>,
     /// Shared across refreshes that keep these answers. Tasks hold the answers but never this group.
-    fetches: Arc<TaskGroup>,
+    fetches: Arc<PageReads>,
 }
 
 impl OpenRuns {
@@ -396,12 +398,7 @@ impl OpenRuns {
         let closed = ClosedUnits::open(store, domain, issuer, relied, known.map(|known| known.closed.as_ref())).await?;
         let same = known.filter(|known| known.closed.standing.chosen.iter().map(|run| run.run).eq(closed.standing.chosen.iter().map(|run| run.run)));
         let answers = same.map_or_else(|| Arc::new(Answers::charged_to(memory)), |known| Arc::clone(&known.answers));
-        let fetches = match same {
-            Some(known) => Arc::clone(&known.fetches),
-            None => Arc::new(TaskGroup::capture().ok_or_else(|| Anomaly::from_code(
-                crate::errors::ERASE_LEDGER, "Opening closed units requires an executor for page reads",
-            ))?),
-        };
+        let fetches = same.map_or_else(|| Arc::new(store.page_reads()), |known| Arc::clone(&known.fetches));
         Ok(Self { closed: Arc::new(closed), relied, answers, clock, fetches })
     }
 
@@ -500,7 +497,7 @@ pub async fn close(
     // No entry lies between the joined runs, so the new one holds each entry from the first of them on.
     let from = joined.first().map_or(held + 1, |first| first.span.from);
     let run = Run {
-        span: Span { from, to: settled.entries, through: settled.through }, units: units.len() as u64, run: fresh(), marker: fresh(),
+        span: Span { from, to: settled.entries, through: settled.through }, units: units.len() as u64, run: fresh(marking.keys().entropy().as_ref())?, marker: fresh(marking.keys().entropy().as_ref())?,
     };
     let filter = run.filter(domain, issuer)?;
     put_unit(marking, filter.clone(), Bytes::from([FILTER, &write_filter(&filter_of(&units))].concat())).await?;
@@ -551,7 +548,7 @@ pub async fn outlives(
     for run in &closed.standing.chosen {
         match opened_marker(store, domain, issuer, &closed.standing.named, run.run).await? {
             Some(marker) => store.publish_erase_closure([marker]).await?,
-            None => name_run(store, marks, marking, domain, issuer, Run { marker: fresh(), ..*run }).await?,
+            None => name_run(store, marks, marking, domain, issuer, Run { marker: fresh(marking.keys().entropy().as_ref())?, ..*run }).await?,
         }
     }
     for unit in units {

@@ -189,7 +189,7 @@ pub async fn raise(
     };
     let mut bytes = MARKER.to_vec();
     ciborium::into_writer(&marker, &mut bytes).map_err(corrupt)?;
-    let marker = Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
+    let marker = crate::closed_units::fresh(marking.keys().entropy().as_ref())?;
     put_unit(marking, directory(domain, issuer)?.object(name(next, marker))?, Bytes::from(bytes)).await?;
     Ok(Some(next))
 }

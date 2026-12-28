@@ -311,8 +311,9 @@ impl ErasureStorage {
 /// A catalog page cache of one pass, charged to its memory. A pass over a large domain runs long, so its pages age too.
 pub(crate) fn page_cache(options: &ErasureOptions) -> Arc<PageCache> {
     let limit = usize::try_from(options.cache_bytes).unwrap_or(usize::MAX);
-    PageCache::funding_reads_from(options.memory.scope_with_limit(limit), Arc::clone(&options.memory))
-        .ageing(Arc::clone(&options.monotonic))
+    let cache = PageCache::funding_reads_from(options.memory.scope_with_limit(limit), Arc::clone(&options.memory));
+    drop(rtdb_effects::task::spawn(cache.ageing(Arc::clone(&options.monotonic))));
+    cache
 }
 
 /// Whether a disposal of `issuer` may have deleted entries of its ledger. The sweep follows both a recorded admission and

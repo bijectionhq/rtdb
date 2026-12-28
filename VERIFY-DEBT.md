@@ -12403,3 +12403,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - fix(effects): drive periodic work from monotonic ports and capture pin releases at the runtime boundary (unverified)
   - [ ] Run `cargo test --locked -p rtdb-cell passes::`, `cargo test --locked -p rtdb-cell-membership membership`, `cargo test --locked -p rtdb-flight-sql server` and `cargo test --locked -p rtdb-client release_from_another_thread`.
     Qualify late and cancelled ticks, simultaneous cancellation and the Flight SQL catch-up cadence under virtual time.
+
+- refactor(index): give cache ageing to callers and use injected ledger ports (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-erase-ledger closed_units`, `cargo test --locked -p rtdb-fold-persisted catalog`, `cargo check --locked -p rtdb-writer -p rtdb-erasure`.
+    Qualify cross-thread reads, executor shutdown, retry after a refused read and cache expiration during long passes.

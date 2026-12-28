@@ -33,7 +33,7 @@ rtdb-typed-model.workspace = true
 rtdb-text.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-effects.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-fold-core.workspace = true

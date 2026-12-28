@@ -2056,7 +2056,7 @@ impl<E: HistoryEvent + Send> ProjectedSeek<'_, '_, '_, E> {
         charge_page(self.allowance.as_deref_mut(), &self.decoded, (trie, page), again, events.len());
         self.decoded.insert((trie, page), events.len() as u64);
         self.name_page(walk, seek, raw, trie, &events, spent)?;
-        if spent { rtdb_effects::consume_budget().await; }
+        if spent { self.reader.storage.monotonic().cooperate().await; }
         Ok(())
     }
 

@@ -185,7 +185,7 @@ impl<'a> PurgeArchive<'a> {
     /// nothing is proposed, and the erase has to be judged again.
     pub async fn prepare(&self, issuer: Uuid, position: u64, entry: &Entry, receipt: ArchivedPurge, judged: u64) -> Result<()> {
         if rtdb_buggify::buggify!("erase_ledger.purge_archive.yield_before_prepare", 120_000) {
-            rtdb_effects::yield_now().await;
+            self.registers.space().monotonic().yield_now().await;
         }
         self.check_live(&receipt, issuer, position, entry)?;
         let key = self.key(issuer, position)?;

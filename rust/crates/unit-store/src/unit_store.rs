@@ -284,6 +284,20 @@ pub struct UnitStore {
     rows: Arc<crate::remembered_rows::RememberedRows>,
 }
 
+/// Page reads submitted from synchronous decisions, including decisions on other threads.
+/// Dropping the owner cancels outstanding reads on the opening executor.
+pub struct PageReads {
+    executor: Arc<dyn bijection_effects::Monotonic>,
+    tasks: bijection_effects::Tasks,
+}
+
+impl PageReads {
+    pub fn start(&self, read: impl Future<Output = ()> + Send + 'static) {
+        // A refused submission drops the read, releasing its reserved answer slot.
+        drop(self.tasks.spawn(self.executor.as_ref(), read));
+    }
+}
+
 impl UnitStore {
     /// Consumes a provider leaf's [`rtdb_blob::OpenedProvider`], moving its private
     /// [`rtdb_blob::UnitSpace`] permanently inside `UnitStore` and returning the remaining
@@ -330,6 +344,12 @@ impl UnitStore {
     }
 
     pub fn scratch_parent(&self) -> &Path { &self.scratch_parent }
+
+    pub fn page_reads(&self) -> PageReads {
+        let clock = self.keys().monotonic();
+        let executor = clock.on_current_runtime().unwrap_or_else(|| Arc::clone(clock));
+        PageReads { executor, tasks: bijection_effects::Tasks::new() }
+    }
 
     /// Counts each damaged object that a reader finds on `incidents`. Stores cloned from this one share what was told.
     pub fn with_damage_told_to(self, incidents: Arc<dyn rtdb_observe::IncidentSink>) -> Self {

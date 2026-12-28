@@ -4804,6 +4804,7 @@ version = "0.1.0"
 dependencies = [
  "async-lock",
  "async-trait",
+ "bijection-effects",
  "bytes",
  "ciborium",
  "futures",

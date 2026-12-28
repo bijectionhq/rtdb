@@ -285,19 +285,17 @@ impl PageCache {
         inner.turn += 1;
     }
 
-    /// Keeps every page out of this cache once it is [`PAGE_AGE`] old, used or not, until the cache is dropped. Every
-    /// cache a process keeps past one operation is made with this. It has to be called on the process's own runtime:
-    /// a runtime that ends takes the task with it.
-    pub fn ageing(self: Arc<Self>, monotonic: Arc<dyn bijection_effects::Monotonic>) -> Arc<Self> {
-        let cache = Arc::downgrade(&self);
-        rtdb_effects::task::spawn(async move {
+    /// The process drives this future on its own runtime for each long-lived cache.
+    /// The weak reference lets the next tick end the work after the cache is gone.
+    pub fn ageing(self: &Arc<Self>, monotonic: Arc<dyn bijection_effects::Monotonic>) -> impl Future<Output = ()> + Send + 'static {
+        let cache = Arc::downgrade(self);
+        async move {
             loop {
                 monotonic.sleep(PAGE_AGE / 2).await;
                 let Some(cache) = cache.upgrade() else { return };
                 cache.turn_over();
             }
-        });
-        self
+        }
     }
 
     pub(super) fn table(&self, reference: &CacheKey) -> Option<Arc<TableBody>> {
