@@ -12514,3 +12514,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(ipc): request compression at stream boundaries (unverified)
   - [ ] Run `cargo test --locked -p rtdb-arrow-ipc --features lz4,zstd compression`, `cargo test --locked -p rtdb-columnar ipc` and `cargo test --locked -p rtdb-ipc compression`. Check Flight and client stream interoperability.
+
+- [ ] refactor(history): keep prost in wire parity tests (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-history --features proto-tests` and `cargo check --locked -p rtdb-history --no-default-features`. Verify canonical descriptor IDs and protobuf admission, restore and proof bytes.

@@ -5334,6 +5334,7 @@ dependencies = [
  "prost-types",
  "protoc-bin-vendored",
  "rtdb-domain",
+ "rtdb-history",
  "rtdb-storage-encoding",
  "rtdb-value",
  "serde",

@@ -1,6 +1,5 @@
 #![allow(unexpected_cfgs)]
 
-use prost::Message;
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
@@ -260,6 +259,8 @@ fn check_marker_time(cap: i64, marker_commit_micros: i64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reference as proto;
+    use prost::Message;
 
     #[test]
     fn restored_section_round_trips_and_refuses_zero_predecessor_or_absent_fields() {
@@ -284,7 +285,9 @@ mod tests {
             }),
             previous_marker: Some(Version(6)),
         };
-        assert_eq!(Restored::try_decode(&base.encode().unwrap()).unwrap(), base);
+        let encoded = base.encode().unwrap();
+        assert_eq!(proto::Restored::decode(encoded.as_slice()).unwrap().encode_to_vec(), encoded);
+        assert_eq!(Restored::try_decode(&encoded).unwrap(), base);
         let zero_prev = Restored { previous_marker: Some(Version(0)), ..base.clone() };
         assert!(zero_prev.encode().is_err());
 
@@ -296,7 +299,9 @@ mod tests {
             let mut scope = base.scope_change.clone().unwrap();
             scope.proof = Some(proof);
             let record = Restored { scope_change: Some(scope), ..base.clone() };
-            assert_eq!(Restored::try_decode(&record.encode().unwrap()).unwrap(), record);
+            let encoded = record.encode().unwrap();
+            assert_eq!(proto::Restored::decode(encoded.as_slice()).unwrap().encode_to_vec(), encoded);
+            assert_eq!(Restored::try_decode(&encoded).unwrap(), record);
         }
 
         assert!(Restored::try_decode(&proto::Restored {

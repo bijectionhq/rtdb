@@ -124,7 +124,7 @@ mod tests {
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
-    use crate::proto;
+    use crate::reference as proto;
 
     impl From<Birth> for proto::Birth {
         fn from(birth: Birth) -> Self {

@@ -84,6 +84,24 @@ with tempfile.TemporaryDirectory(prefix='persisted-fixture-') as d:
                    rc == 0 and got == {'schemas': want_schemas, 'names': want_names, 'renames': []}, got))
     checks.append(('unchanged tree passes', run('--check')[0] == 0, None))
 
+    lib.write_text(orig_lib + '''
+#[cfg_attr(test, derive(prost::Message))]
+struct Manual {
+    #[cfg_attr(test, prost(uint32, tag = "1"))]
+    kind: u32,
+}
+#[cfg(test)]
+#[derive(prost::Message)]
+struct Fixture {
+    #[prost(uint32, tag = "2")]
+    other: u32,
+}
+''')
+    rc, out = run('--check')
+    checks.append(('reference derives retain production wire tags only',
+                   rc == 0 and 'prost.tag Manual#1=uint32' in out and 'Fixture#2' not in out, out))
+    reset()
+
     # Added name passes and is printed.
     lib.write_text(orig_lib.replace('    PutDocs,\n', '    PutDocs,\n    Purge,\n'))
     rc, out = run('--check')

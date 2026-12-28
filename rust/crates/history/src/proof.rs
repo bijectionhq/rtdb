@@ -2,33 +2,45 @@
 //! Each field is a big-endian byte count followed by exactly that many bytes.
 //! Readers borrow the input and bound the field count before allocating.
 
-use prost::Message;
+use rtdb_value::proto_field::{has, put_bytes, put_number, take_bytes, take_number};
 
 #[path = "proof_w45_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod proof_w45_step;
 use proof_w45_step::{LinkStep, has_evidence, link_step, payload_matches};
 
-// Private spelling of the two-field CommitProof protobuf for transport-free implementations.
-#[derive(Clone, PartialEq, Message)]
-struct Envelope {
-    #[prost(uint32, tag = "1")]
-    kind: u32,
-    #[prost(bytes, tag = "2")]
-    bytes: Vec<u8>,
-}
-
 pub const HOSTED_CUT_V1: u32 = 6;
 pub const EMBEDDED_CUT_V1: u32 = 7;
 pub const DECISION_V1: u32 = 8;
+
+// The same fields describe the production envelope and the independent reference encoder.
+#[cfg_attr(test, derive(Clone, PartialEq, prost::Message))]
+struct Envelope {
+    #[cfg_attr(test, prost(uint32, tag = "1"))]
+    kind: u32,
+    #[cfg_attr(test, prost(bytes, tag = "2"))]
+    bytes: Vec<u8>,
+}
+
+impl Envelope {
+    fn into_wire(self) -> Vec<u8> {
+        let mut out = Vec::new();
+        if self.kind != 0 { put_number(&mut out, 8, u64::from(self.kind)); }
+        if !self.bytes.is_empty() { put_bytes(&mut out, 18, &self.bytes); }
+        out
+    }
+}
+
 pub fn wrap(kind: u32, bytes: Vec<u8>) -> Vec<u8> {
-    Envelope { kind, bytes }.encode_to_vec()
+    Envelope { kind, bytes }.into_wire()
 }
 
 pub fn open(kind: u32, bytes: &[u8]) -> Option<Vec<u8>> {
-    let envelope = Envelope::decode(bytes).ok()?;
-    if !payload_matches(envelope.kind, kind, envelope.bytes.len()) { return None; }
-    (envelope.encode_to_vec() == bytes).then_some(envelope.bytes)
+    let (actual, rest) = if has(bytes, 8) { take_number(bytes, 8).ok()? } else { (0, bytes) };
+    // Proto3 omits a zero kind. The field readers require minimal varints.
+    if actual == 0 && has(bytes, 8) { return None; }
+    let (payload, rest) = take_bytes(rest, 18).ok()?;
+    (rest.is_empty() && payload_matches(actual.try_into().ok()?, kind, payload.len())).then(|| payload.to_vec())
 }
 
 pub const BATCH_V1: u32 = 1;
@@ -86,6 +98,22 @@ pub fn path(kind: u32, mut bytes: &[u8], max_links: usize) -> Option<Path<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proof_fields_match_proto3_defaults_and_varint_boundaries() {
+        use prost::Message;
+        for kind in [0, 1, 127, 128, u32::MAX] {
+            for length in [0, 1, 127, 128, 16384] {
+                let bytes = vec![42; length];
+                let encoded = wrap(kind, bytes.clone());
+                assert_eq!(encoded, Envelope { kind, bytes: bytes.clone() }.encode_to_vec());
+                assert_eq!(open(kind, &encoded), (length != 0).then_some(bytes));
+            }
+        }
+        assert_eq!(open(0, &[8, 0, 18, 1, 1]), None);
+        assert_eq!(open(1, &[8, 129, 0, 18, 1, 1]), None);
+        assert_eq!(open(1, &[8, 1, 18, 129, 0, 1]), None);
+    }
 
     #[test]
     fn envelopes_require_the_right_kind_nonempty_content_and_canonical_bytes() {

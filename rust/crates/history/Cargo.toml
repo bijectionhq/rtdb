@@ -10,13 +10,14 @@ publish.workspace = true
 verify = true
 
 [features]
+# Generate the reference messages only for wire parity tests.
+proto-tests = ["dep:prost-build", "dep:prost-types", "dep:prost"]
 verus = ["logkeeper-law/verus", "rtdb-domain/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-domain.workspace = true
 imbl.workspace = true
 logkeeper-law.workspace = true
-prost.workspace = true
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
@@ -25,11 +26,15 @@ sha2.workspace = true
 uuid.workspace = true
 
 [build-dependencies]
-prost.workspace = true
-prost-build.workspace = true
-prost-types.workspace = true
+prost = { workspace = true, optional = true }
+prost-build = { workspace = true, optional = true }
+prost-types = { workspace = true, optional = true }
 protoc-bin-vendored.workspace = true
 sha2.workspace = true
+
+[dev-dependencies]
+prost.workspace = true
+rtdb-history = { path = ".", features = ["proto-tests"] }
 
 [lints]
 workspace = true

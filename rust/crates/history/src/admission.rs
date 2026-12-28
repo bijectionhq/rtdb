@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, btree_map::Entry as MapEntry};
 use std::sync::Arc;
 
-use prost::Message;
+use rtdb_value::proto_field::put_bytes;
 use rtdb_storage_encoding::schema::{Framed, Schema, SchemaId, behind_schema};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{Register, Section, proto};
+use crate::{Register, Section, proto::Fields};
 
 use crate::schemas::{ADMISSION_ID, ADMISSION_NAME};
 
@@ -110,27 +110,33 @@ impl Schema for SchemaAdmitted {
     const ID: SchemaId = ADMISSION_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::SchemaAdmitted {
-            admissions: self.schemas().map(|(family, id)| proto::Admission {
-                family: Some(family.into()),
-                schema: Some(id.0.to_vec()),
-            }).collect(),
-        }.encode_to_vec())
+        let mut out = Vec::new();
+        let mut entry = Vec::new();
+        for (family, id) in self.schemas() {
+            entry.clear();
+            put_bytes(&mut entry, 10, family.as_bytes());
+            put_bytes(&mut entry, 18, &id.0);
+            put_bytes(&mut out, 10, &entry);
+        }
+        Ok(out)
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::SchemaAdmitted::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::SchemaAdmitted> for SchemaAdmitted {
-    type Error = Anomaly;
-
-    fn try_from(record: proto::SchemaAdmitted) -> Result<Self> {
         let mut admissions = BTreeMap::new();
-        for admission in record.admissions {
-            let family = admission.family.filter(|family| !family.is_empty()).ok_or_else(|| invalid("Admission family is absent"))?;
-            let schema = admission.schema.and_then(|schema| schema.try_into().ok()).map(SchemaId)
+        let mut record = Fields(bytes);
+        while let Some((tag, value)) = record.next().map_err(invalid)? {
+            if tag != 1 { continue; }
+            let mut entry = Fields(value.bytes().map_err(invalid)?);
+            let (mut family, mut schema) = (None, None);
+            while let Some((tag, value)) = entry.next().map_err(invalid)? {
+                match tag {
+                    1 => family = Some(value.text().map_err(invalid)?),
+                    2 => schema = Some(value.bytes().map_err(invalid)?),
+                    _ => {}
+                }
+            }
+            let family = family.filter(|name| !name.is_empty()).ok_or_else(|| invalid("Admission family is absent"))?;
+            let schema = schema.and_then(|schema| schema.try_into().ok()).map(SchemaId)
                 .ok_or_else(|| invalid("Admitted schema must contain 32 bytes"))?;
             let MapEntry::Vacant(slot) = admissions.entry(family) else {
                 return Err(invalid("The same family is admitted twice"));
@@ -271,7 +277,8 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Entry, RegisterSet};
+    use crate::{Entry, RegisterSet, reference as proto};
+    use prost::Message;
 
     struct Current;
     struct Earlier;
@@ -356,6 +363,13 @@ mod tests {
 
     #[test]
     fn admission_decoder_refuses_a_missing_identity() {
+        let family = "rtdb.test.Record";
+        let record = SchemaAdmitted::from_single(family, SchemaId([2; 32]));
+        let expected = proto::SchemaAdmitted { admissions: vec![proto::Admission {
+            family: Some(family.into()), schema: Some(vec![2; 32]),
+        }] }.encode_to_vec();
+        assert_eq!(record.encode().unwrap(), expected);
+        assert_eq!(SchemaAdmitted::try_decode(&expected).unwrap(), record);
         let invalid = proto::SchemaAdmitted { admissions: vec![proto::Admission { family: Some("rtdb.test.Record".into()), schema: None }] };
         assert_eq!(SchemaAdmitted::try_decode(&invalid.encode_to_vec()).unwrap_err().code.name, "rtdb.history/invalid-admission");
     }

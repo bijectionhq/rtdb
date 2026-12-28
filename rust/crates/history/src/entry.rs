@@ -72,7 +72,7 @@ fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proto;
+    use crate::reference as proto;
     use prost::Message;
 
     fn section(family: &str) -> Section {

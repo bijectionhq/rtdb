@@ -85,7 +85,7 @@ def attrs_before(code, at):
 CFG_ATTR = re.compile(r'#\s*\[\s*cfg_attr\s*\(')
 
 
-def applied(attr_texts):
+def applied(attr_texts, *, reference_codec=False):
     """The attribute texts with every `cfg_attr` of a shipped build replaced by the attributes that it applies.
 
     A verified type hides its derives from Verus by `cfg_attr(not(verus_keep_ghost), ..)`, and every other build has them."""
@@ -96,7 +96,10 @@ def applied(attr_texts):
         close = cg.match_close(t, m.end() - 1, '(', ')')
         (s, e), *rest = top_level_parts(t, m.end(), close)
         given = re.sub(r'\s+', '', t[s:e])
-        if given in ('test', 'verus_keep_ghost') or any(f'feature="{x}"' in given for x in TEST_FEATURES): continue
+        # Handwritten wire codecs can keep the reference derive on their production type.
+        # Test-only types are still excluded by skipped() before inspecting attributes.
+        if given == 'test' and not reference_codec: continue
+        if given == 'verus_keep_ghost' or any(f'feature="{x}"' in given for x in TEST_FEATURES): continue
         out += applied([f'#[{t[a:b].strip()}]' for a, b in rest if t[a:b].strip()])
     return out
 
@@ -139,7 +142,7 @@ def top_level_parts(code, a, b):
     return parts
 
 
-def member(f, s, e):
+def member(f, s, e, *, reference_codec=False):
     """(name, [attribute texts], name offset) for one variant or field declared in code[s:e]."""
     code, attrs, i, texts = f.code, f.attrs, s, []
     while True:
@@ -149,7 +152,8 @@ def member(f, s, e):
             texts.append(attrs[i:close + 1]); i = close + 1; continue
         break
     m = re.compile(rf'(?:pub(?:\s*\([^)]*\))?\s+)?({IDENT})').match(code, i, e)
-    return (m.group(1), applied(texts), m.start(1)) if m else (None, applied(texts), i)
+    attrs = applied(texts, reference_codec=reference_codec)
+    return (m.group(1), attrs, m.start(1)) if m else (None, attrs, i)
 
 
 def serde_names(f, add):
@@ -209,7 +213,7 @@ def prost_names(f, add):
     code = f.code
     for m in ITEM.finditer(code):
         if skipped(f, m.start()): continue
-        texts = applied([f.attrs[a:b] for a, b in attrs_before(code, item_start(code, m.start()))])
+        texts = applied([f.attrs[a:b] for a, b in attrs_before(code, item_start(code, m.start()))], reference_codec=True)
         derives = ' '.join(t for t in texts if re.match(r'#\s*\[\s*derive', t))
         if not re.search(r'\b(Message|Oneof|Enumeration)\b', derives): continue
         j = m.end()
@@ -217,7 +221,7 @@ def prost_names(f, add):
         if j >= len(code) or code[j] != '{': continue
         close = cg.match_close(code, j)
         for s, e in top_level_parts(code, j + 1, close):
-            mname, mtexts, _ = member(f, s, e)
+            mname, mtexts, _ = member(f, s, e, reference_codec=True)
             for t in mtexts:
                 p = PROST.match(t)
                 if not p: continue

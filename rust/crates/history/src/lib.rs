@@ -33,7 +33,10 @@ pub mod settle;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod succession;
 
-mod proto {
+mod proto;
+
+#[cfg(test)]
+mod reference {
     include!(concat!(env!("OUT_DIR"), "/rtdb.history.rs"));
 }
 

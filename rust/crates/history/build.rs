@@ -1,12 +1,10 @@
-use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
+use std::{collections::BTreeSet, env, fmt::Write, fs, path::PathBuf, process::Command};
 
-use prost::Message;
-use prost_types::{FileDescriptorProto, FileDescriptorSet};
 use sha2::{Digest, Sha256};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut config = prost_build::Config::new();
-    config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
+    let protoc = protoc_bin_vendored::protoc_bin_path()?;
+    let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);
     println!("cargo:rerun-if-changed=proto");
     let families = [
         ("ENTRY", "entry.proto", "Entry"),
@@ -15,40 +13,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("FORK_MATERIALIZED", "controls.proto", "ForkMaterialized"),
         ("RESTORED", "controls.proto", "Restored"),
     ];
-    let paths = ["entry.proto", "admission.proto", "birth.proto", "controls.proto"]
-        .map(|file| PathBuf::from("proto").join(file));
-    let descriptors = config.load_fds(&paths, &["proto"])?;
     let mut schemas = String::new();
+    let mut files = BTreeSet::new();
     for (symbol, path, message) in families {
-        let mut files = BTreeMap::new();
-        include_dependencies(&descriptors, path, &mut files)?;
-        let file = &files[path];
-        let message = file.message_type.iter().find(|ty| ty.name() == message).ok_or("family message is absent")?;
-        let name = format!("{}.{}", file.package(), message.name());
-        let canonical = FileDescriptorSet { file: files.into_values().collect() };
-        let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
+        // Each history file is self-contained. Request one descriptor without source locations.
+        let descriptor = out.join(format!("{path}.bin"));
+        if files.insert(path) && !Command::new(&protoc).arg("--proto_path=proto")
+            .arg("--descriptor_set_out").arg(&descriptor).arg(PathBuf::from("proto").join(path)).status()?.success()
+        {
+            return Err(format!("cannot describe {path}").into());
+        }
+        let canonical = fs::read(descriptor)?;
+        let name = format!("rtdb.history.{message}");
+        #[cfg(feature = "proto-tests")]
+        check_descriptor(&canonical, message)?;
+        let id: [u8; 32] = Sha256::digest(canonical).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_storage_encoding::schema::SchemaId = rtdb_storage_encoding::schema::SchemaId({id:?});")?;
     }
-    fs::write(PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"), schemas)?;
-    config.compile_fds(descriptors)?;
+    fs::write(out.join("schemas.rs"), schemas)?;
+    #[cfg(feature = "proto-tests")]
+    {
+        let paths: Vec<_> = files.into_iter().map(|file| PathBuf::from("proto").join(file)).collect();
+        let mut config = prost_build::Config::new();
+        config.protoc_executable(protoc);
+        let descriptors = config.load_fds(&paths, &["proto"])?;
+        config.compile_fds(descriptors)?;
+    }
     Ok(())
 }
 
-fn include_dependencies<'a>(
-    descriptors: &'a FileDescriptorSet,
-    path: &'a str,
-    files: &mut BTreeMap<&'a str, FileDescriptorProto>,
-) -> Result<(), &'static str> {
-    if files.contains_key(path) {
-        return Ok(());
-    }
-    let file = descriptors.file.iter().find(|file| file.name() == path).ok_or("family descriptor is absent")?;
-    let mut canonical = file.clone();
-    canonical.source_code_info = None;
-    files.insert(path, canonical);
-    for dependency in &file.dependency {
-        include_dependencies(descriptors, dependency, files)?;
+#[cfg(feature = "proto-tests")]
+fn check_descriptor(bytes: &[u8], message: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use prost::Message;
+    let descriptors = prost_types::FileDescriptorSet::decode(bytes)?;
+    let [file] = descriptors.file.as_slice() else { return Err("expected one history descriptor".into()) };
+    if !file.dependency.is_empty() || file.package() != "rtdb.history" || !file.message_type.iter().any(|ty| ty.name() == message)
+        || file.source_code_info.is_some() || descriptors.encode_to_vec() != bytes
+    {
+        return Err(format!("noncanonical history descriptor for {message}").into());
     }
     Ok(())
 }
