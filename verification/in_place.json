@@ -115710,6 +115710,9 @@
         "rtdb_unit_store::lineage::lineage_step::live_birth_has_signal": "rust/crates/unit-store/src/lineage/lineage_step.rs",
         "rtdb_unit_store::lineage::lineage_step::live_birth_link_check": "rust/crates/unit-store/src/lineage/lineage_step.rs",
         "rtdb_unit_store::lineage::lineage_step::live_child_matches": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::birth_route": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::cross_parent": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+        "rtdb_unit_store::lineage::lineage_step::loss_continuation": "rust/crates/unit-store/src/lineage/lineage_step.rs",
         "rtdb_unit_store::lineage::lineage_step::lost_record_confirmed": "rust/crates/unit-store/src/lineage/lineage_step.rs",
         "rtdb_unit_store::lineage::lineage_step::lost_record_probe": "rust/crates/unit-store/src/lineage/lineage_step.rs",
         "rtdb_unit_store::lineage::lineage_step::pin_edge_gate": "rust/crates/unit-store/src/lineage/lineage_step.rs",
@@ -116084,6 +116087,42 @@
           "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "find": "else if born && !over {\n        LiveBirthLinkCheck::CheckLeadsTo",
           "replace": "else if born {\n        LiveBirthLinkCheck::CheckLeadsTo"
+        },
+        "ancestry_crosses_at_capacity": {
+          "function": "rtdb_unit_store::lineage::lineage_step::cross_parent",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    if visited == limit {",
+          "replace": "    if visited > limit {"
+        },
+        "ancestry_accepts_cycle": {
+          "function": "rtdb_unit_store::lineage::lineage_step::cross_parent",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    } else if !insert() {",
+          "replace": "    } else if insert() {"
+        },
+        "ancestry_widens_cut": {
+          "function": "rtdb_unit_store::lineage::lineage_step::cross_parent",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "Crossing::Inherit(if source < through { source } else { through })",
+          "replace": "Crossing::Inherit(if source > through { source } else { through })"
+        },
+        "loss_continues_across_fork": {
+          "function": "rtdb_unit_store::lineage::lineage_step::loss_continuation",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if fork_at.is_some() { Some(false) }",
+          "replace": "if fork_at.is_some() { Some(true) }"
+        },
+        "birth_route_crosses_fork": {
+          "function": "rtdb_unit_store::lineage::lineage_step::birth_route",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if at != through || !at_source { return BirthRoute::Conflict; }",
+          "replace": "if at != through { return BirthRoute::Conflict; }"
+        },
+        "birth_route_forgets_recorded_cut": {
+          "function": "rtdb_unit_store::lineage::lineage_step::birth_route",
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    if recorded != through {",
+          "replace": "    if recorded > through {"
         },
         "live_child_matches_includes_unlinked": {
           "function": "rtdb_unit_store::lineage::lineage_step::live_child_matches",

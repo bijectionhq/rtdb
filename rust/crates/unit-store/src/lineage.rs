@@ -71,7 +71,7 @@ use birth_edge::{Above, Below};
 use chain::Loss;
 use child_edit_run::Finished;
 use lineage_step::{
-    ClosedForksGate, EndedParentOutcome, ExpiredEdgeStep, FamilyEdgesNext, FamilyEdgesPrecheck,
+    BirthRoute, ClosedForksGate, Crossing, EndedParentOutcome, ExpiredEdgeStep, FamilyEdgesNext, FamilyEdgesPrecheck,
     FinishEditStep, LiveBirthLinkCheck, LostRecordProbe, PinEdgeGate, birth_is_unrecorded,
     closed_fork_edge_blocks, closed_forks_gate, ended_parent_outcome, expired_edge_step,
     family_edges_next, family_edges_precheck, family_page_valid, family_page_visits,
@@ -958,11 +958,14 @@ impl<'a> Ancestry<'a> {
     async fn cross(&mut self) -> Result<ControlFlow<Lineage, Inherited>> {
         let own = lineage(self.store, self.child).await?;
         let Some(birth) = own.born_of else { return Ok(ControlFlow::Break(own)) };
-        if self.seen.len() == MAX_CLOSURE_MEMBERS { return Err(reach_limit()); }
-        if !self.seen.insert(birth.database) {
-            return Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
-        }
-        self.through = self.through.min(birth.source_through);
+        self.through = match lineage_step::cross_parent(
+            self.seen.len(), MAX_CLOSURE_MEMBERS, self.through, birth.source_through,
+            || self.seen.insert(birth.database),
+        ) {
+            Crossing::Limit => return Err(reach_limit()),
+            Crossing::Cycle => return Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle")),
+            Crossing::Inherit(cut) => cut,
+        };
         let child = std::mem::replace(&mut self.child, birth.database);
         Ok(ControlFlow::Continue(Inherited { child, birth, through: self.through }))
     }
@@ -992,8 +995,9 @@ pub async fn continues(store: &UnitStore, database: Uuid, listed: Uuid) -> Resul
     if database == listed { return Ok(true); }
     let mut ancestry = Ancestry::of(store, database);
     while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
-        if birth.birth != Birth::DeclaredLoss { return Ok(false); }
-        if birth.database == listed { return Ok(true); }
+        if let Some(answer) = lineage_step::loss_continuation(birth.birth.fork_at(), birth.database.as_u128(), listed.as_u128()) {
+            return Ok(answer);
+        }
     }
     Ok(false)
 }
@@ -1818,16 +1822,11 @@ pub async fn birth_path(store: &UnitStore, successor: Uuid, source: Uuid, throug
     let mut losses = Vec::new();
     let mut ancestry = Ancestry::of(store, successor);
     while let Some(Inherited { birth, .. }) = ancestry.parent().await? {
-        if birth.source_through != through || birth.birth.fork_at().is_some_and(|at| at != through) {
-            return Err(parent_conflict());
+        match lineage_step::birth_route(through, birth.source_through, birth.birth.fork_at(), birth.database == source) {
+            BirthRoute::Conflict => return Err(parent_conflict()),
+            BirthRoute::Terminal => return Ok(BirthPath { losses, terminal: birth.birth }),
+            BirthRoute::Loss => losses.push(birth.database),
         }
-        if birth.database == source {
-            return Ok(BirthPath { losses, terminal: birth.birth });
-        }
-        if birth.birth != Birth::DeclaredLoss {
-            return Err(parent_conflict());
-        }
-        losses.push(birth.database);
     }
     Err(Anomaly::from_code(crate::errors::FORK_EDGE_MISSING, "The birth path ends before its catalog source"))
 }
@@ -2951,6 +2950,20 @@ mod tests {
         assert!(!read_beside_loss(&store, last).await.unwrap(), "the successor's own edge");
         open_birth_edge(&store, lost, fork, 0, Uuid::from_u128(1), i64::MAX, None).await.unwrap();
         assert!(read_beside_loss(&store, last).await.unwrap(), "a fork whose birth is not settled");
+    }
+
+    #[test]
+    fn crossing_at_capacity_preserves_the_seen_set_and_a_later_birth_cannot_widen_the_cut() {
+        let mut seen = BTreeSet::from([1]);
+        assert!(matches!(lineage_step::cross_parent(seen.len(), 1, 5, 9, || seen.insert(2)), Crossing::Limit));
+        assert_eq!(seen, BTreeSet::from([1]));
+        assert!(matches!(lineage_step::cross_parent(seen.len(), 2, 5, 9, || seen.insert(2)), Crossing::Inherit(5)));
+    }
+
+    #[test]
+    fn a_terminal_fork_must_agree_with_the_recorded_cut() {
+        assert!(matches!(lineage_step::birth_route(5, 5, Some(9), true), BirthRoute::Conflict));
+        assert!(matches!(lineage_step::birth_route(5, 5, Some(5), true), BirthRoute::Terminal));
     }
 
     #[tokio::test]

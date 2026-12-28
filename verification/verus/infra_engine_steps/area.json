@@ -41,6 +41,9 @@
     "proof::lineage_step::family_page_valid": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::lineage_step::family_page_visits": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::lineage_step::live_child_matches": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::birth_route": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::cross_parent": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+    "proof::lineage_step::loss_continuation": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::lineage_step::family_edges_next": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::lineage_step::birth_is_unrecorded": "rust/crates/unit-store/src/lineage/lineage_step.rs",
     "proof::lineage_step::incoming_reference_lost": "rust/crates/unit-store/src/lineage/lineage_step.rs",
@@ -538,6 +541,108 @@
         {
           "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
           "function": "family_page_visits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ancestry_crosses_at_capacity": {
+      "defect": "The last available slot is reused past the reach limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    if visited == limit {",
+          "replace": "    if visited > limit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "function": "cross_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ancestry_accepts_cycle": {
+      "defect": "A repeated parent is treated as fresh.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    } else if !insert() {",
+          "replace": "    } else if insert() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "function": "cross_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ancestry_widens_cut": {
+      "defect": "The larger of two cuts widens the inheritance.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "Crossing::Inherit(if source < through { source } else { through })",
+          "replace": "Crossing::Inherit(if source > through { source } else { through })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "function": "cross_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_continues_across_fork": {
+      "defect": "A fork continues the parent line as though it were a loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if fork_at.is_some() { Some(false) }",
+          "replace": "if fork_at.is_some() { Some(true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "function": "loss_continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_route_crosses_fork": {
+      "defect": "A nonterminal fork is followed as a loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "if at != through || !at_source { return BirthRoute::Conflict; }",
+          "replace": "if at != through { return BirthRoute::Conflict; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "function": "birth_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_route_forgets_recorded_cut": {
+      "defect": "A smaller recorded cut is accepted for a later source.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "find": "    if recorded != through {",
+          "replace": "    if recorded > through {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/lineage_step.rs",
+          "function": "birth_route",
           "category": "postcondition not satisfied"
         }
       ]

@@ -2,7 +2,7 @@
 //!
 //! Covers expired-edge settlement accounting, candidate root-pin gating, bounded family-edge
 //! pagination and completeness checks, incoming/live birth signal and lost-record classification,
-//! closed-parent fork enumeration, and child-edit retry transitions.
+//! ancestry cuts and loss routes, closed-parent fork enumeration, and child-edit retry transitions.
 //!
 //! `verification/verus/infra_engine_steps` mounts this file and Cargo Verus checks it in-place.
 
@@ -10,6 +10,63 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Crossing { Limit, Cycle, Inherit(u64) }
+
+/// Check the bound before recording the parent. A crossing can only narrow the inherited cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires visited != limit ==> call_requires(insert, ()),
+    ensures
+        out is Limit <==> visited == limit,
+        out is Cycle ==> visited != limit && call_ensures(insert, (), false),
+        out matches Crossing::Inherit(cut) ==> visited != limit && call_ensures(insert, (), true)
+            && cut <= through && cut <= source && (cut == through || cut == source),
+))]
+pub(super) fn cross_parent<F: FnOnce() -> bool>(
+    visited: usize, limit: usize, through: u64, source: u64, insert: F,
+) -> Crossing {
+    if visited == limit {
+        Crossing::Limit
+    } else if !insert() {
+        Crossing::Cycle
+    } else {
+        Crossing::Inherit(if source < through { source } else { through })
+    }
+}
+
+/// A fork ends the line even when the fork parent is the database sought.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(false) <==> fork_at is Some,
+        out == Some(true) <==> fork_at is None && parent == listed,
+        out is None <==> fork_at is None && parent != listed,
+))]
+pub(super) fn loss_continuation(fork_at: Option<u64>, parent: u128, listed: u128) -> Option<bool> {
+    if fork_at.is_some() { Some(false) } else if parent == listed { Some(true) } else { None }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum BirthRoute { Conflict, Terminal, Loss }
+
+/// Every edge preserves the requested cut. Only the source can be reached by a fork.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Terminal <==> at_source && recorded == through && (fork_at is None || fork_at == Some(through)),
+        out is Loss <==> !at_source && recorded == through && fork_at is None,
+        out is Conflict <==> recorded != through || (fork_at matches Some(at) && (at != through || !at_source)),
+))]
+pub(super) fn birth_route(through: u64, recorded: u64, fork_at: Option<u64>, at_source: bool) -> BirthRoute {
+    if recorded != through {
+        return BirthRoute::Conflict;
+    }
+    if let Some(at) = fork_at {
+        if at != through || !at_source { return BirthRoute::Conflict; }
+    }
+    if at_source { BirthRoute::Terminal } else { BirthRoute::Loss }
+}
 
 /// Accounting outcome after trying to settle one expired birth edge.
 #[derive(Clone, Copy)]

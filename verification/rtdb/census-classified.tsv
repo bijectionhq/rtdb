@@ -38234,7 +38234,7 @@ rust/crates/unit-store/src/lineage.rs	begin_child_edit	shell	delegates pure line
 rust/crates/unit-store/src/lineage.rs	begin_fork_root_pin	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	birth_admitted	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	birth_cuts	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/unit-store/src/lineage.rs	birth_path	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	birth_path	shell	reads admitted parents and collects the losses that birth_route accepts before its terminal edge
 rust/crates/unit-store/src/lineage.rs	birth_refused	shell	refused_for_good of the membership decides; open callees: membership (this file)
 rust/crates/unit-store/src/lineage.rs	birth_root_reference	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	birth_root_references	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
@@ -38259,8 +38259,8 @@ rust/crates/unit-store/src/lineage.rs	collect_family_page_members	shell	delegate
 rust/crates/unit-store/src/lineage.rs	confirm_birth	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	confirm_lost_record	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	contains	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/unit-store/src/lineage.rs	continues	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
-rust/crates/unit-store/src/lineage.rs	cross	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
+rust/crates/unit-store/src/lineage.rs	continues	shell	checks the starting identity and walks parents until loss_continuation answers or the ancestry ends
+rust/crates/unit-store/src/lineage.rs	cross	shell	reads the next manifest and applies cross_parent to the visited set insertion and inherited cut, translating limit and cycle refusals
 rust/crates/unit-store/src/lineage.rs	decide	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	decide_child_edit_end	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
 rust/crates/unit-store/src/lineage.rs	decode	shell	delegates pure lineage transitions to verified lineage_step and membership/birth_edge/chain/child_edit_run
