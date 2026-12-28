@@ -55,6 +55,31 @@ pub(crate) fn registers(form: FeedForm, kind: InterestKind, live: bool) -> bool 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (held == renews)))]
 pub(crate) fn names_authority(held: bool, renews: bool) -> bool { held == renews }
 
+/// Only a selection draws on the read envelope, including its registration framing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (kind is Rows ==> encoded <= limit),
+))]
+pub(crate) fn registration_fits(kind: InterestKind, encoded: usize, limit: usize) -> bool {
+    !matches!(kind, InterestKind::Rows) || encoded <= limit
+}
+
+/// The feed retains four copies of the encoded entry and its 512 bytes of bookkeeping.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 4 * (encoded as int + 512) <= usize::MAX,
+    out matches Some(bytes) ==> bytes as int == 4 * (encoded as int + 512),
+))]
+pub(crate) fn entry_charge(encoded: usize) -> Option<usize> {
+    encoded.checked_add(512)?.checked_mul(4)
+}
+
+/// An event cursor has not delivered the whole commit at its position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    if partial && position > 0 { out as int + 1 == position } else { out == position },
+))]
+pub(crate) fn indexed_basis(position: u64, partial: bool) -> u64 {
+    if partial { position.saturating_sub(1) } else { position }
+}
+
 /// The outer command and the nested cursor each carry a length delimiter.
 /// Subtract each charge before the next, so even unrepresentable overhead cannot wrap.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -86,6 +111,32 @@ pub(crate) fn subscribes(id: usize, cut_is_its_own: bool, cursor: usize, most_cu
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_selection_needs_room_in_the_read_envelope() {
+        assert!(registration_fits(InterestKind::Rows, 8, 8));
+        assert!(!registration_fits(InterestKind::Rows, 9, 8));
+        for kind in [InterestKind::LatestRows, InterestKind::KeyedRows, InterestKind::Witness] {
+            assert!(registration_fits(kind, 9, 8));
+        }
+    }
+
+    #[test]
+    fn retained_entries_cannot_wrap_to_a_smaller_charge() {
+        let last = usize::MAX / 4 - 512;
+        assert_eq!(entry_charge(0), Some(2048));
+        assert_eq!(entry_charge(last), Some(usize::MAX - 3));
+        assert_eq!(entry_charge(last + 1), None);
+        assert_eq!(entry_charge(usize::MAX), None);
+    }
+
+    #[test]
+    fn indexed_registration_starts_at_the_last_complete_commit() {
+        assert_eq!(indexed_basis(0, true), 0);
+        assert_eq!(indexed_basis(1, true), 0);
+        assert_eq!(indexed_basis(u64::MAX, true), u64::MAX - 1);
+        assert_eq!(indexed_basis(u64::MAX, false), u64::MAX);
+    }
 
     #[test]
     fn both_message_lengths_and_the_full_subscribe_payload_consume_the_frame() {

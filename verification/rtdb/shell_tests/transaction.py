@@ -4751,7 +4751,7 @@ class TransactionShellTests(ShellCase):
             ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
              "erasure.check(|unit| erased.contains(unit), |_, _| false))?;", "Ok(()))?;"),
             ("indexed registration charges membership at the resume cut",
-             "let basis = after.position.saturating_sub(u64::from(after.event.is_some()));", "let basis = after.position;"),
+             "let basis = admission_step::indexed_basis(after.position, after.event.is_some());", "let basis = after.position;"),
             ("derived registration checks the interest authority",
              "port.admit_witness(admission, sealed, positioned, report).await?", "port.admit_witness(admission, sealed, false, report).await?"),
         ):

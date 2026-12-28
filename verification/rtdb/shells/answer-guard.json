@@ -388,7 +388,7 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
-        "indexed registration charges membership at the resume cut": "(?s)let basis = after\\.position\\.saturating_sub\\(u64::from\\(after\\.event\\.is_some\\(\\)\\)\\);\\s+let witness = port\\.admit_indexed_selection\\(admission, selection, basis, positioned, reservation, report\\)\\.await\\?;",
+        "indexed registration charges membership at the resume cut": "(?s)let basis = admission_step::indexed_basis\\(after\\.position, after\\.event\\.is_some\\(\\)\\);\\s+let witness = port\\.admit_indexed_selection\\(admission, selection, basis, positioned, reservation, report\\)\\.await\\?;",
         "derived registration checks the interest authority": "port\\.admit_witness\\(admission, sealed, positioned, report\\)\\.await\\?"
       }
     },

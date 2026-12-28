@@ -1928,6 +1928,8 @@ entity TypedChangeFeed {
     -- The open of a sealed range draws from the same 4 MiB envelope across all its interests.
     -- The stream's own credentials authorise the opening under Read and cursor controls under Write.
     -- The feed admits credentials under stream-local authority handles and charges those entries to feed memory.
+    -- Each interest registration or handle credential reserves four times its encoded size plus four times 512 bytes of bookkeeping.
+    -- An unrepresentable reservation is refused as an exhausted change feed budget before the entry is installed.
     -- Every interest names a live handle and reads under that handle's admitted label scope and writer epoch.
     -- Each active handle is checked once before reading a page and once after its snapshot.
     -- Renewing a handle replaces its credential and lapse time, preserving its admitted scope, target admission constraints, interests and feed position.

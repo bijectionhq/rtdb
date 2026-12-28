@@ -11,6 +11,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::admission_step::entry_charge": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+    "proof::admission_step::indexed_basis": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+    "proof::admission_step::registration_fits": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
     "proof::admission_step::cursor_room": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
     "proof::laws::database_cursor_fits_exactly": "verification/verus/feed_admission/laws.rs",
     "proof::admission_step::registers": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
@@ -21,6 +24,57 @@
     "proof::laws::a_handle_is_registered_or_renewed": "verification/verus/feed_admission/laws.rs"
   },
   "controls": {
+    "feed_omits_retained_copies": {
+      "defect": "The feed reserves only one copy of each entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "encoded.checked_add(512)?.checked_mul(4)",
+          "replace": "encoded.checked_add(512)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "function": "entry_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "feed_skips_partial_suffix": {
+      "defect": "Indexed admission skips the undelivered suffix of a partial commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "if partial { position.saturating_sub(1) } else { position }",
+          "replace": "if partial { position } else { position.saturating_sub(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "function": "indexed_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "feed_excludes_exact_limit": {
+      "defect": "A selection that exactly fills the read envelope is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "!matches!(kind, InterestKind::Rows) || encoded <= limit",
+          "replace": "!matches!(kind, InterestKind::Rows) || encoded < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "function": "registration_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cursor_loses_outer_length": {
       "defect": "The reserved length omits the Subscribe message delimiter.",
       "mutate": [{"file":"rust/crates/adapter-services/src/protocol/interests/admission_step.rs","find":".saturating_sub(subscribe_key)\n        .saturating_sub(delimiter)","replace":".saturating_sub(subscribe_key)"}],

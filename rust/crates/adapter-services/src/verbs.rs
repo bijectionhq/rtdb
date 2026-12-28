@@ -47,7 +47,7 @@ use crate::protocol::{
     Verb, WriteOutcome, WriterBinding,
     change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
     fields,
-    interests::{Admission, AuthorityHandle, InterestId, InterestIndex, Target, admission_step::{FeedForm, names_authority, registers, subscribes}, interest_kind},
+    interests::{Admission, AuthorityHandle, InterestId, InterestIndex, Target, admission_step::{self, FeedForm, InterestKind, names_authority, registers, subscribes}, interest_kind},
     proto,
     status::{
         lost_effect,
@@ -665,22 +665,19 @@ pub fn change_feed<P: ChangeFeedPort>(
     }.boxed()
 }
 
-/// What one interest costs its feed beyond its encoded selection, held four times over.
-const INTEREST_OVERHEAD: usize = 512;
-
 fn admit_interest_form<A>(
     open: &DecodedChangesOpen,
     positioned: bool,
     interest: &proto::Interest,
     interests: &InterestIndex<A>,
     id: InterestId,
-) -> Outcome<()> {
-    // A witnessed answer is something that its opener holds.
+) -> Outcome<InterestKind> {
+    let kind = interest_kind(interest.target.as_ref());
     let form = FeedForm { of_owner: open.owner_scope.is_some(), positioned };
-    if !registers(form, interest_kind(interest.target.as_ref()), interests.target(id).is_some()) {
+    if !registers(form, kind, interests.target(id).is_some()) {
         return Err(proto::Reason::InvalidRequest(Default::default()));
     }
-    Ok(())
+    Ok(kind)
 }
 
 /// Registers `interest` in `interests` under the authority `registration` names, admitted by `port`, charged to
@@ -701,11 +698,9 @@ async fn register<P: ChangeFeedPort>(
     let invalid = || proto::Reason::InvalidRequest(Default::default());
     let id = interest.id.ok_or_else(invalid)?;
     let positioned = open.event_limits.is_some();
-    admit_interest_form(open, positioned, interest, interests, id)?;
+    let kind = admit_interest_form(open, positioned, interest, interests, id)?;
     let bytes = registration.encoded_len();
-    if matches!(&interest.target, Some(proto::interest::Target::Selection(_)))
-        && bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES
-    {
+    if !admission_step::registration_fits(kind, bytes, rtdb_index::read_token::READ_ENVELOPE_BYTES) {
         return Err(proto::Reason::LimitExceeded(proto::refusal::LimitExceeded {
             kind: proto::refusal::LimitKind::ReadRequestBytes.into(),
             limit: Some(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64),
@@ -714,10 +709,11 @@ async fn register<P: ChangeFeedPort>(
     }
     let handle = registration.authority_handle.ok_or_else(invalid)?;
     let admission = interests.admission(handle).ok_or_else(invalid)?;
-    let mut charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + bytes)).ok_or_else(change_feed_bytes_refusal)?;
+    let mut charge = admission_step::entry_charge(bytes)
+        .and_then(|bytes| memory.try_reserve(bytes)).ok_or_else(change_feed_bytes_refusal)?;
     let reservation = Arc::get_mut(&mut charge).ok_or(proto::Reason::Internal(proto::Empty {}))?;
     let target = register_target(
-        port, admission, interest, interest.target.as_ref().ok_or_else(invalid)?, after, open, positioned, reservation, report,
+        port, admission, interest, interest.target.as_ref().ok_or_else(invalid)?, after, positioned, reservation, report,
     ).await?;
     let lapses_at = admission.lapses_at;
     interests.register_target(id, target, handle, Some(charge)).map_err(|_| invalid())?;
@@ -729,7 +725,6 @@ async fn register_selection_target<P: ChangeFeedPort>(
     admission: &Admission<P::Authority>,
     interest: &proto::Interest,
     after: &FeedCursor,
-    open: &DecodedChangesOpen,
     positioned: bool,
     reservation: &mut rtdb_budget::memory::MemoryReservation,
     report: &ReadReport,
@@ -744,7 +739,7 @@ async fn register_selection_target<P: ChangeFeedPort>(
             Target::Selection(selection)
         }
         typed_wire::ChangeSelection::Indexed(selection) => {
-            let basis = after.position.saturating_sub(u64::from(after.event.is_some()));
+            let basis = admission_step::indexed_basis(after.position, after.event.is_some());
             let witness = port.admit_indexed_selection(admission, selection, basis, positioned, reservation, report).await?;
             Target::Witnessed(witness)
         }
@@ -757,7 +752,6 @@ async fn register_target<P: ChangeFeedPort>(
     interest: &proto::Interest,
     target: &proto::interest::Target,
     after: &FeedCursor,
-    open: &DecodedChangesOpen,
     positioned: bool,
     reservation: &mut rtdb_budget::memory::MemoryReservation,
     report: &ReadReport,
@@ -765,7 +759,7 @@ async fn register_target<P: ChangeFeedPort>(
     let invalid = || proto::Reason::InvalidRequest(Default::default());
     Ok(match target {
         proto::interest::Target::Selection(_) => {
-            register_selection_target(port, admission, interest, after, open, positioned, reservation, report).await?
+            register_selection_target(port, admission, interest, after, positioned, reservation, report).await?
         }
         proto::interest::Target::LatestRows(selection) => {
             let table = typed_wire::table(selection.table.as_ref()).map_err(|_| invalid())?;
@@ -800,7 +794,8 @@ async fn set_authority<P: ChangeFeedPort>(
         return Err(invalid());
     }
     let credential = credential.ok_or_else(invalid)?;
-    let charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + credential.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
+    let charge = admission_step::entry_charge(credential.encoded_len())
+        .and_then(|bytes| memory.try_reserve(bytes)).ok_or_else(change_feed_bytes_refusal)?;
     let admission = port.admit_authority(credential).await?;
     let lapses_at = admission.lapses_at.map(WallTime::as_micros);
     if let Some(previous) = previous {

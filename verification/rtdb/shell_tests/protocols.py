@@ -2487,8 +2487,8 @@ class ProtocolsShellTests(ShellCase):
             ("Changes checks the encoded selection registration before charging feed memory",
              "let bytes = registration.encoded_len();", ("let bytes = interest.encoded_len();",)),
             ("Changes checks the encoded selection registration before charging feed memory",
-             "&& bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES",
-             ("&& bytes > CHANGE_FEED_BYTES",)),
+             "admission_step::registration_fits(kind, bytes, rtdb_index::read_token::READ_ENVELOPE_BYTES)",
+             ("admission_step::registration_fits(kind, bytes, CHANGE_FEED_BYTES)",)),
             ("shared gRPC construction uses the selected codec and applies each configured limit",
              "grpc = grpc.max_decoding_message_size(limit);", ("let _ = limit;",)),
             ("shared gRPC construction uses the selected codec and applies each configured limit",
@@ -2601,7 +2601,7 @@ class ProtocolsShellTests(ShellCase):
             ("indexed Changes admits the registration scope and charges retained evidence before installation",
              "charge.extend(captured.saturating_mul(4))", "Ok(())"),
             ("indexed Changes captures from the preceding complete cut of a partial cursor",
-             "let basis = after.position.saturating_sub(u64::from(after.event.is_some()));", "let basis = after.position;"),
+             "let basis = admission_step::indexed_basis(after.position, after.event.is_some());", "let basis = after.position;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

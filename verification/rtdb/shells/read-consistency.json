@@ -36,7 +36,7 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
-        "indexed Changes captures from the preceding complete cut of a partial cursor": "(?s)let\\s+after\\s+=\\s+FeedCursor\\s+\\{\\s+position,\\s+event:\\s+after_event\\.clone\\(\\)\\s+\\};\\s+let\\s+report\\s+=\\s+ReadReport::default\\(\\);\\s+match\\s+register\\(port\\.as_ref\\(\\),\\s+\\&mut\\s+interests,\\s+\\&memory,\\s+\\&registration,\\s+interest,\\s+\\&after,\\s+\\&open,\\s+\\&report\\)\\.await.*?typed_wire::ChangeSelection::Indexed\\(selection\\)\\s+=>\\s+\\{\\s+let\\s+basis\\s+=\\s+after\\.position\\.saturating_sub\\(u64::from\\(after\\.event\\.is_some\\(\\)\\)\\);\\s+let\\s+witness\\s+=\\s+port\\.admit_indexed_selection\\(admission,\\s+selection,\\s+basis,\\s+positioned,\\s+reservation,\\s+report\\)\\.await\\?;\\s+Target::Witnessed\\(witness\\)\\s+\\}"
+        "indexed Changes captures from the preceding complete cut of a partial cursor": "(?s)let\\s+after\\s+=\\s+FeedCursor\\s+\\{\\s+position,\\s+event:\\s+after_event\\.clone\\(\\)\\s+\\};\\s+let\\s+report\\s+=\\s+ReadReport::default\\(\\);\\s+match\\s+register\\(port\\.as_ref\\(\\),\\s+\\&mut\\s+interests,\\s+\\&memory,\\s+\\&registration,\\s+interest,\\s+\\&after,\\s+\\&open,\\s+\\&report\\)\\.await.*?typed_wire::ChangeSelection::Indexed\\(selection\\)\\s+=>\\s+\\{\\s+let\\s+basis\\s+=\\s+admission_step::indexed_basis\\(after\\.position, after\\.event\\.is_some\\(\\)\\);\\s+let\\s+witness\\s+=\\s+port\\.admit_indexed_selection\\(admission,\\s+selection,\\s+basis,\\s+positioned,\\s+reservation,\\s+report\\)\\.await\\?;\\s+Target::Witnessed\\(witness\\)\\s+\\}"
       }
     },
     {
@@ -76,7 +76,7 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
-        "Changes checks the encoded selection registration before charging feed memory": "(?s)let bytes = registration\\.encoded_len\\(\\);\\s*if matches!\\(&interest\\.target, Some\\(proto::interest::Target::Selection\\(_\\)\\)\\)\\s*&& bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES\\s*\\{\\s*return Err\\(proto::refusal::Reason::LimitExceeded\\(proto::refusal::LimitExceeded \\{\\s*kind: proto::refusal::LimitKind::ReadRequestBytes\\.into\\(\\),\\s*limit: Some\\(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64\\),\\s*feed_item: None,\\s*\\}\\)\\);.*?memory\\.try_reserve\\(4 \\* \\(INTEREST_OVERHEAD \\+ bytes\\)\\)"
+        "Changes checks the encoded selection registration before charging feed memory": "let kind = admit_interest_form\\(open, positioned, interest, interests, id\\)\\?;\\s+let bytes = registration\\.encoded_len\\(\\);\\s+if !admission_step::registration_fits\\(kind, bytes, rtdb_index::read_token::READ_ENVELOPE_BYTES\\) \\{\\s+return Err\\(proto::Reason::LimitExceeded\\(proto::refusal::LimitExceeded \\{\\s+kind: proto::refusal::LimitKind::ReadRequestBytes\\.into\\(\\),\\s+limit: Some\\(rtdb_index::read_token::READ_ENVELOPE_BYTES as u64\\),\\s+feed_item: None,\\s+\\}\\)\\);\\s+\\}\\s+let handle = registration\\.authority_handle\\.ok_or_else\\(invalid\\)\\?;\\s+let admission = interests\\.admission\\(handle\\)\\.ok_or_else\\(invalid\\)\\?;\\s+let mut charge = admission_step::entry_charge\\(bytes\\)\\s+\\.and_then\\(\\|bytes\\| memory\\.try_reserve\\(bytes\\)\\)\\.ok_or_else\\(change_feed_bytes_refusal\\)\\?;"
       }
     },
     {

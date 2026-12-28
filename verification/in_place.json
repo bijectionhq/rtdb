@@ -3653,6 +3653,9 @@
         "rust/crates/adapter-services/src/protocol/native/typed_rights.rs"
       ],
       "required": {
+        "rtdb_adapter_services::protocol::interests::admission_step::entry_charge": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+        "rtdb_adapter_services::protocol::interests::admission_step::indexed_basis": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+        "rtdb_adapter_services::protocol::interests::admission_step::registration_fits": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
         "rtdb_adapter_services::admin::admin_step::call_named": "rust/crates/adapter-services/src/admin/admin_step.rs",
         "rtdb_adapter_services::admin::admin_step::configured_account": "rust/crates/adapter-services/src/admin/admin_step.rs",
         "rtdb_adapter_services::admin::admin_step::message_limit": "rust/crates/adapter-services/src/admin/admin_step.rs",
@@ -4307,6 +4310,24 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "feed_omits_retained_copies": {
+          "function": "rtdb_adapter_services::protocol::interests::admission_step::entry_charge",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "encoded.checked_add(512)?.checked_mul(4)",
+          "replace": "encoded.checked_add(512)"
+        },
+        "feed_skips_partial_suffix": {
+          "function": "rtdb_adapter_services::protocol::interests::admission_step::indexed_basis",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "if partial { position.saturating_sub(1) } else { position }",
+          "replace": "if partial { position } else { position.saturating_sub(1) }"
+        },
+        "feed_excludes_exact_limit": {
+          "function": "rtdb_adapter_services::protocol::interests::admission_step::registration_fits",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "!matches!(kind, InterestKind::Rows) || encoded <= limit",
+          "replace": "!matches!(kind, InterestKind::Rows) || encoded < limit"
+        },
         "scan_lane_skips_queries": {
           "function": "rtdb_adapter_services::protocol::verb::table::needs_scan_permit",
           "file": "rust/crates/adapter-services/src/protocol/verb/table.rs",
