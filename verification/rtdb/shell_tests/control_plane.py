@@ -189,12 +189,10 @@ class ControlPlaneShellTests(ShellCase):
              "footprint.text_scores_may_be_sampled = may_be_sampled;",
              "footprint.text_scores_may_be_sampled = used_published_epochs;"),
             ("typed ranking expands and folds through the admitted section view",
-             "sources = sources.into_iter().map(|source| RankedSectionsAtPlace {\n"
-             "            place: source.place,\n"
-             "            sections: source.sections.with_admitted_versions(Some(admitted)),",
-             "sources = sources.into_iter().map(|source| RankedSectionsAtPlace {\n"
-             "            place: source.place,\n"
-             "            sections: source.sections,"),
+             "RowAccess::Hidden => (BTreeSet::new(), Self::Hidden),", "RowAccess::Hidden => (places, Self::Hidden),"),
+            ("typed ranking expands and folds through the admitted section view",
+             "let (places, ranked) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);",
+             "let (places, ranked) = (places.clone(), RankedAccess::Unrestricted);"),
             ("typed corpus funds document keys before retaining them",
              "charge(entry.key.len().saturating_mul(3).saturating_add(128) as u64)?;", ""),
             ("an unfunded or incomplete scoped corpus refuses with row visibility",

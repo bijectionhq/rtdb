@@ -4837,6 +4837,8 @@ class TransactionShellTests(ShellCase):
             ("text orders its first chunk before consulting the pivot",
              "led && beyond(&self.hits[from])", "beyond(&self.hits[from])"),
             ("exact vector scans every surviving masked source before finalizing",
+             "RowAccess::Hidden => (BTreeSet::new(), Self::Hidden),", "RowAccess::Hidden => (places, Self::Hidden),"),
+            ("exact vector scans every surviving masked source before finalizing",
              "let candidates = sources.iter().flat_map(|source| plan.score(source));",
              "let candidates = sources.iter().take(1).flat_map(|source| plan.score(source));"),
             ("the signed candidate hydrates only its own valid slice in vector and text scoring",
