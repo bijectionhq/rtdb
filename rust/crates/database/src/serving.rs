@@ -1114,10 +1114,10 @@ impl HostedDatabase {
     async fn feed_window(
         &self, head: &UnopenedHead, wait: &mut FeedWait, observed: u64, next_premise: Option<Timestamp>,
     ) -> Result<Option<Window>> {
-        let (applied, placed, restored) = head.feed_window(observed);
+        let (ordering, placed, restored) = head.feed_window(observed);
         let position = head.cut().basis.position();
         let found = Found {
-            applied: applied.max(position), placed,
+            applied: feed_wait::feed_frontier(ordering, position), placed,
             floor: head.raised_floor().map(|floor| floor.position), restored,
         };
         if wait.must_judge(found) {

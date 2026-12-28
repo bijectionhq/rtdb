@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::feed_wait::feed_frontier": "rust/crates/database/src/serving/feed_wait.rs",
     "proof::feed_wait::FeedWait::begin": "rust/crates/database/src/serving/feed_wait.rs",
     "proof::feed_wait::FeedWait::must_judge": "rust/crates/database/src/serving/feed_wait.rs",
     "proof::feed_wait::FeedWait::has_crossed": "rust/crates/database/src/serving/feed_wait.rs",
@@ -20,6 +21,23 @@
     "proof::laws::an_uncertain_version_goes_back_to_the_page": "verification/verus/feed_wait/laws.rs"
   },
   "controls": {
+    "database_feed_stops_at_earlier_position": {
+      "defect": "The feed stops at the smaller position and can miss the latest applied changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "if ordering < cut { cut } else { ordering }",
+          "replace": "if ordering < cut { ordering } else { cut }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "function": "feed_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "no_new_version_is_looked_at": {
       "defect": "The windows that were looked at are told as none.",
       "mutate": [

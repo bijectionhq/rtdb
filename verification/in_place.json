@@ -25319,6 +25319,7 @@
         "rtdb_database::serving::cut_step::page_end_at_birth": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::tip_answers": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::delivery_step::may_leave": "rust/crates/database/src/serving/delivery_step.rs",
+        "rtdb_database::serving::feed_wait::feed_frontier": "rust/crates/database/src/serving/feed_wait.rs",
         "rtdb_database::serving::feed_wait::FeedWait::begin": "rust/crates/database/src/serving/feed_wait.rs",
         "rtdb_database::serving::feed_wait::FeedWait::has_crossed": "rust/crates/database/src/serving/feed_wait.rs",
         "rtdb_database::serving::feed_wait::FeedWait::look": "rust/crates/database/src/serving/feed_wait.rs",
@@ -25384,6 +25385,12 @@
           "file": "rust/crates/database/src/head_choice.rs",
           "find": "    equal\n}",
           "replace": "    !equal\n}"
+        },
+        "database_feed_stops_at_earlier_position": {
+          "function": "rtdb_database::serving::feed_wait::feed_frontier",
+          "file": "rust/crates/database/src/serving/feed_wait.rs",
+          "find": "if ordering < cut { cut } else { ordering }",
+          "replace": "if ordering < cut { ordering } else { cut }"
         },
         "database_request_discards_named_cut": {
           "function": "rtdb_database::serving::cut_step::TypedCut::requested",

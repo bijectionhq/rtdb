@@ -535,7 +535,7 @@
       ],
       "require": {
         "the served definition and keyed history take the confirmed head": "async fn require_keyed_history\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.linearizable_head\\(\\)\\.await\\?\\.require_keyed_history\\(\\)\\s*\\}[\\s\\S]*?async fn adapter_definition\\([\\s\\S]*?self\\.linearizable_head\\(\\)\\.await\\?\\.definition\\(&self\\.storage, table\\)\\.await",
-        "a waiting feed ends when its seat lost the writer": "async fn adapter_wait_applied\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let head = self\\.handle\\.feed_head\\(\\)\\.await\\?;\\s*let fold = head\\.registers\\(\\)\\.state\\(\\);"
+        "a waiting feed ends when its seat lost the writer": "async fn adapter_wait_applied\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let head = self\\.handle\\.feed_head\\(\\)\\.await\\?;\\s*let Some\\(Window \\{ after, through \\}\\) = self\\.feed_window\\(&head, &mut wait, observed, next_premise\\)\\.await\\?"
       }
     },
     {

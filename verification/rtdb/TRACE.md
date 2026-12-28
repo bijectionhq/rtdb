@@ -1129,7 +1129,7 @@ The table says what is registered. A run record says what passed.
 | [`feed_hold`](../verus/feed_hold/area.json) | 7 | 4 | `rust/crates/typed-engine/src/changes/feed_hold_step.rs` |
 | [`feed_page`](../verus/feed_page/area.json) | 2 | 6 | `rust/crates/typed-model/src/changes/feed_page.rs` |
 | [`feed_spans`](../verus/feed_spans/area.json) | 13 | 13 | `rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs` |
-| [`feed_wait`](../verus/feed_wait/area.json) | 10 | 10 | `rust/crates/adapter-feeds/src/read_progress/watched.rs`, `rust/crates/database/src/serving/feed_wait.rs` |
+| [`feed_wait`](../verus/feed_wait/area.json) | 11 | 11 | `rust/crates/adapter-feeds/src/read_progress/watched.rs`, `rust/crates/database/src/serving/feed_wait.rs` |
 | [`feed_watch`](../verus/feed_watch/area.json) | 14 | 12 | `rust/crates/adapter-feeds/src/read_progress/wake_step.rs`, `rust/crates/adapter-feeds/src/read_progress/watch_step.rs` |
 | [`field_shape`](../verus/field_shape/area.json) | 9 | 4 | `rust/crates/adapter-services/src/protocol/fields/shape_step.rs` |
 | [`file_block`](../verus/file_block/area.json) | 9 | 9 | `rust/crates/ipc/src/file_block.rs` |

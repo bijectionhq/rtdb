@@ -33,6 +33,15 @@ pub(super) struct Window {
     pub(super) through: u64,
 }
 
+/// The feed must cover both the folded ordering position and the cut of the captured head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ordering <= out && cut <= out,
+    out == ordering || out == cut,
+))]
+pub(super) fn feed_frontier(ordering: u64, cut: u64) -> u64 {
+    if ordering < cut { cut } else { ordering }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -127,6 +136,13 @@ mod tests {
     use super::*;
 
     const QUIET: Found = Found { applied: 9, placed: false, floor: None, restored: false };
+
+    #[test]
+    fn a_feed_window_reaches_both_positions_without_advancing_beyond_them() {
+        assert_eq!(feed_frontier(0, u64::MAX), u64::MAX);
+        assert_eq!(feed_frontier(u64::MAX, 0), u64::MAX);
+        assert_eq!(feed_frontier(7, 7), 7);
+    }
 
     #[test]
     fn a_wait_starts_at_the_earlier_cursor_and_takes_each_version_once() {

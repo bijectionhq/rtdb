@@ -10266,7 +10266,7 @@ rust/crates/database/src/serving.rs	erase_status	shell	cut_step::can_be_recorded
 rust/crates/database/src/serving.rs	execute_typed_read_queries	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	explicit_ceilings	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	feed_router_places	shell	passes the positions to changed_router_places; open callees: changed_router_places (tx/src/typed/routers.rs)
-rust/crates/database/src/serving.rs	feed_window	shell	Supplies the captured progress to FeedWait and checks premise_reached before advancing the watched window.
+rust/crates/database/src/serving.rs	feed_window	shell	Combines the ordering position and captured cut with feed_frontier and checks FeedWait and premise_reached before advancing the watched window.
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	fleet_clock_bounds	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	inherited_erase_status	shell	thin serving wrapper delegating pure decisions to serving_step

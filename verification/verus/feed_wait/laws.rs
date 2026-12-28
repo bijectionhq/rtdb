@@ -18,7 +18,7 @@ fn every_new_version_is_looked_at(
     ensures forall|i: int, version: u64| 0 <= i < heads@.len() && FeedWait::start(observed, witnessed) < version
         && version <= #[trigger] heads@[i] ==> #[trigger] taken(windows@, version),
 {
-    let mut wait = FeedWait::begin(observed, witnessed, None, false);
+    let mut wait = FeedWait::begin(observed, witnessed, None);
     let ghost mut windows: Seq<Window> = Seq::empty();
     let ghost start = FeedWait::start(observed, witnessed);
     let mut i: usize = 0;
