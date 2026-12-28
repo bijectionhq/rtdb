@@ -32064,20 +32064,26 @@ rust/crates/storage-encoding/src/hll.rs	invalid	shell	Formats the invalid sketch
 rust/crates/storage-encoding/src/hll.rs	new	shell	Allocates zero registers after index_bits and sketch_length validate the count.
 rust/crates/storage-encoding/src/id.rs	at	shell	passes the requested place and the home IID to row_address::of_row
 rust/crates/storage-encoding/src/id.rs	cell	shell	reads the first eight bytes of the iid as a big-endian number (shells/one-placer.json)
+rust/crates/storage-encoding/src/id.rs	class	shell	Borrows the stored placement class, including through the RowKeying implementation.
 rust/crates/storage-encoding/src/id.rs	derived	shell	joins the cell of the base row and eight bytes of the digest (shells/one-placer.json)
 rust/crates/storage-encoding/src/id.rs	eq	shell	certified: keys_alike decides; compares the tables and the keyings
+rust/crates/storage-encoding/src/id.rs	fmt	shell	Formats IID bytes as hex, displays table metadata without its keying, or emits a fixed redaction for StatsSeed.
 rust/crates/storage-encoding/src/id.rs	from_slice	shell	certified: exactly decides; words the refusal
 rust/crates/storage-encoding/src/id.rs	from_subkey	shell	certified: seed_word and seed_half take the bytes; reads each as a number
 rust/crates/storage-encoding/src/id.rs	hll_hash	shell	certified: low_word takes the word; runs the keyed hash
 rust/crates/storage-encoding/src/id.rs	iid	shell	certified: of_row decides; words the refusal
 rust/crates/storage-encoding/src/id.rs	iid_at	shell	forwards the requested place and entity to TableIids::at
 rust/crates/storage-encoding/src/id.rs	iid_for_handle	shell	forwards the unchanged tag and payload to TableIids::of_handle
+rust/crates/storage-encoding/src/id.rs	locality_column	shell	Delegates to PlacementClass::locality_column on the stored class.
+rust/crates/storage-encoding/src/id.rs	new	shell	Stores the supplied keying and table or the supplied table identities and placement class.
 rust/crates/storage-encoding/src/id.rs	of	shell	TableIids forwards the tag and payload from handle_parts, and RowIids uses placing::locality to select the home, placed or missing result
 rust/crates/storage-encoding/src/id.rs	of_handle	shell	binds the table reference and passes the typed handle to LineageKeying::table_iid
 rust/crates/storage-encoding/src/id.rs	place	shell	RowKeying forwards to RowIids, which passes its placement class and the supplied locality to TableIids::place_of
 rust/crates/storage-encoding/src/id.rs	place_of	shell	TableIids forwards the class and locality to LineageKeying, where PlacementClass::place decides whether to request a prefix
 rust/crates/storage-encoding/src/id.rs	placed	shell	passes the supplied four-byte prefix and the home IID to Iid::placed
 rust/crates/storage-encoding/src/id.rs	states	shell	is_stated decides; reads the place where the locality is known
+rust/crates/storage-encoding/src/id.rs	table	shell	Borrows the table reference held by TableIids.
+rust/crates/storage-encoding/src/id.rs	table_iids	shell	Borrows the TableIids supplied to RowIids.
 rust/crates/storage-encoding/src/id.rs	validate	shell	certified: declarable decides; words the refusal
 rust/crates/storage-encoding/src/id.rs	validate_catalog	shell	certified: declarable_in_catalog decides; words the refusal
 rust/crates/storage-encoding/src/index_key.rs	split_ordered_field	shell	gives the proved split of the key and the reader of ordered floats to the proved first value
@@ -32092,11 +32098,13 @@ rust/crates/storage-encoding/src/key_id.rs	new	shell	Wraps the nonempty set retu
 rust/crates/storage-encoding/src/key_id.rs	of	shell	Hashes the complete unit under the erased-unit domain.
 rust/crates/storage-encoding/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
 rust/crates/storage-encoding/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
+rust/crates/storage-encoding/src/key_id.rs	units	shell	Borrows the unit set admitted at construction.
 rust/crates/storage-encoding/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
 rust/crates/storage-encoding/src/keyed.rs	enter	shell	keyed-adapters checks the wiring only, the adapter forwards the stored item to set_enter or decodes the displaced persistent item with is_new
 rust/crates/storage-encoding/src/keyed.rs	first_where	shell	Passes both cuts to bounds and lends the map range to first_in_bounds, which handles rejection and scans for the first match.
 rust/crates/storage-encoding/src/keyed.rs	get	shell	keyed-adapters checks the wiring only, the adapter passes the requested key to map_probe or lends its stored form to OrdMap::get
 rust/crates/storage-encoding/src/keyed.rs	holds	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_probe or the persistent membership query
+rust/crates/storage-encoding/src/keyed.rs	into_stored	shell	Returns an owned key directly or passes a borrowed key to stored_key or stored_pair.
 rust/crates/storage-encoding/src/keyed.rs	is_none	shell	keyed-adapters checks the wiring only, the adapter forwards persistent group emptiness to OrdSet::is_empty
 rust/crates/storage-encoding/src/keyed.rs	leave	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_leave or decodes the persistent removal with was_present
 rust/crates/storage-encoding/src/keyed.rs	none	shell	keyed-adapters checks the wiring only, the adapter constructs an empty persistent group with OrdSet::new
@@ -32112,6 +32120,10 @@ rust/crates/storage-encoding/src/object.rs	history_name	shell	Pairs the database
 rust/crates/storage-encoding/src/object.rs	producer	shell	Converts the producer space for the given allocation into an ObjectSpace.
 rust/crates/storage-encoding/src/object.rs	published_object_key	shell	formats the recovered object or reports UNRESOLVABLE_OBJECT_NAME
 rust/crates/storage-encoding/src/order.rs	compare_row	shell	Passes the directed key comparison and both row identities to cursor::resolve_tie.
+rust/crates/storage-encoding/src/order.rs	direction	shell	Copies the stored ordering direction.
+rust/crates/storage-encoding/src/order.rs	iid	shell	Copies the optional row identity from the bound.
+rust/crates/storage-encoding/src/order.rs	key	shell	Borrows the owned cursor key.
+rust/crates/storage-encoding/src/order.rs	new	shell	Stores the supplied key, optional row identity and direction together.
 rust/crates/storage-encoding/src/order.rs	precedes	shell	Passes the bound comparison to cursor::strictly_before.
 rust/crates/storage-encoding/src/page_layout.rs	chunk_count	shell	thin shell delegating paging layout rules to verified layout_step
 rust/crates/storage-encoding/src/page_layout.rs	fixed	shell	thin shell delegating paging layout rules to verified layout_step
@@ -32126,6 +32138,7 @@ rust/crates/storage-encoding/src/position.rs	merge	shell	joins database maps wit
 rust/crates/storage-encoding/src/position.rs	prefix	shell	Supplies the origin and UUID bytes to position_step::prefix in wire order.
 rust/crates/storage-encoding/src/record_reader.rs	ascending	shell	needs_order, ascends and is_ordered decide; words the refusal
 rust/crates/storage-encoding/src/record_reader.rs	fixed	shell	adapts the fixed-width byte check to the record refusal
+rust/crates/storage-encoding/src/record_reader.rs	new	shell	Binds the supplied refusal code and record description without interpreting either.
 rust/crates/storage-encoding/src/record_reader.rs	once	shell	attaches the record diagnostic to the uniqueness verdict
 rust/crates/storage-encoding/src/record_reader.rs	refused	shell	formats the selected field failure under the record code
 rust/crates/storage-encoding/src/record_reader.rs	required	shell	attaches the record diagnostic to the required field verdict
