@@ -12,6 +12,7 @@ verify = true
 [features]
 verus = [
     "rtdb-adapter-api/verus",
+    "rtdb-adapter-feeds/verus",
     "rtdb-auth/verus",
     "rtdb-budget/verus",
     "rtdb-columnar/verus",
