@@ -35360,9 +35360,11 @@ rust/crates/typed-engine/src/bound/ledger.rs	judge_lending	shell	asks the block 
 rust/crates/typed-engine/src/bound/ledger.rs	judge_reclaimed	shell	reclaims at one cut and borrows again, held by the shell law escrow-bounds; reclaim and borrow decide
 rust/crates/typed-engine/src/bound/ledger.rs	past_full	shell	refuses or owes as on_full says, held by the shell law bound-judge
 rust/crates/typed-model/src/changes/assembly.rs	accept	shell	joins seam, charge, group check, tail join and release in this order, and moves nothing before every check passed
+rust/crates/typed-model/src/changes/assembly.rs	charge	shell	Passes the turn, added work and assembly limits to assembly_page_step::charge.
 rust/crates/typed-model/src/changes/assembly.rs	check_groups	shell	walks the groups through assembly_page_step::next_group and leaves price, end and tail stamp to pays, closes and meets_tail
 rust/crates/typed-model/src/changes/assembly.rs	join_tail	shell	moves the tail events before those of the first group when assembly_page_step::continues_tail says that it is of one commit
 rust/crates/typed-model/src/changes/assembly.rs	native_page	shell	charges every event and range of the page, priced by assembly_page_step::counted and range_bytes, then the page as one read
+rust/crates/typed-model/src/changes/assembly.rs	page	shell	Hands the expansion and assembly limits to assembly_page_step::charge_page, which includes the read.
 rust/crates/typed-model/src/changes/assembly.rs	position	shell	projects the tail position into assembly_page_step::standing
 rust/crates/typed-model/src/changes/assembly.rs	release	shell	pops the unfinished group into the tail and publishes the prefix before it
 rust/crates/typed-model/src/changes/assembly.rs	retained	shell	Projects the held tail's work or the default empty charge.

@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::assembly_page_step::charge": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+    "proof::assembly_page_step::charge_page": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
     "proof::assembly_page_step::counted": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
     "proof::assembly_page_step::range_bytes": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
     "proof::assembly_page_step::within": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
@@ -57,6 +59,40 @@
     "proof::laws::a_writer_finds_its_own_put": "verification/verus/w28_c09_steps/laws.rs"
   },
   "controls": {
+    "w28_c09_assembly_page_charge": {
+      "defect": "Updates the held work before checking either allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "find": "    if let Err(why) = within(bytes, items, limits.bytes, limits.items) { return Err(why); }\n    *held = Work { bytes, items };",
+          "replace": "    *held = Work { bytes, items };\n    if let Err(why) = within(bytes, items, limits.bytes, limits.items) { return Err(why); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_c09_assembly_page_charge_page": {
+      "defect": "Omits the read charge on each page, making an empty page free.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "find": "items: counted(expanded.items, 1)",
+          "replace": "items: expanded.items"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "function": "charge_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w28_c09_assembly_page_counted": {
       "defect": "A sum past the largest number loses its second part.",
       "mutate": [

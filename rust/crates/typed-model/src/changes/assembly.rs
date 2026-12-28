@@ -14,27 +14,18 @@ pub trait DeliveryPosition {
 #[path = "assembly_page_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod assembly_page_step;
-pub use assembly_page_step::Refused;
+pub use assembly_page_step::{Refused, Work};
 
 /// Allow a decoded page beside its unfinished predecessor. The byte charge
 /// includes projected expansion (each reference to a shared row counts).
 /// The item ceiling also bounds empty reads, tiny pieces and quiet sources.
 pub const ASSEMBLY_BYTES: usize = 2 * MAX_BYTES;
 pub const ASSEMBLY_ITEMS: usize = 16 * MAX_EVENTS;
-
-#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
-pub struct Work {
-    bytes: usize,
-    items: usize,
-}
+const LIMITS: Work = Work { bytes: ASSEMBLY_BYTES, items: ASSEMBLY_ITEMS };
 
 impl Work {
     pub fn charge(&mut self, bytes: usize, items: usize) -> Result<(), Refused> {
-        let bytes = assembly_page_step::counted(self.bytes, bytes);
-        let items = assembly_page_step::counted(self.items, items);
-        assembly_page_step::within(bytes, items, ASSEMBLY_BYTES, ASSEMBLY_ITEMS)?;
-        *self = Self { bytes, items };
-        Ok(())
+        assembly_page_step::charge(self, Work { bytes, items }, LIMITS)
     }
 
     /// Count all native pieces before projecting, including repeated
@@ -59,7 +50,7 @@ impl Work {
 
     /// The caller charges each event and each read, even if it is filtered.
     pub fn page(&mut self, expanded: Self) -> Result<(), Refused> {
-        self.charge(expanded.bytes, assembly_page_step::counted(expanded.items, 1))
+        assembly_page_step::charge_page(self, expanded, LIMITS)
     }
 }
 
@@ -277,6 +268,18 @@ mod tests {
         let (end, kept) = merged(1);
         assert_eq!(end, 2);
         assert_eq!(kept, groups[..1]);
+    }
+
+    #[test]
+    fn a_page_pays_for_its_read_and_expansion_together() {
+        let mut used = Work { bytes: ASSEMBLY_BYTES - 2, items: ASSEMBLY_ITEMS - 4 };
+        let before = used;
+        assert_eq!(used.page(Work { bytes: 2, items: usize::MAX }), Err(Refused::Items));
+        assert_eq!(used, before);
+        assert_eq!(used.page(Work { bytes: 3, items: 4 }), Err(Refused::Bytes));
+        assert_eq!(used, before);
+        used.page(Work { bytes: 2, items: 3 }).unwrap();
+        assert_eq!(used, Work { bytes: ASSEMBLY_BYTES, items: ASSEMBLY_ITEMS });
     }
 
     #[test]

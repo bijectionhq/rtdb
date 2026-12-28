@@ -19,11 +19,35 @@ pub enum Refused {
     Commit,
 }
 
+/// The bytes and items held together by one turn.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Work {
+    pub(super) bytes: usize,
+    pub(super) items: usize,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 /// A count that stops at the largest number instead of starting over.
 pub(crate) open spec fn capped(total: int) -> int {
     if total > usize::MAX { usize::MAX as int } else { total }
+}
+
+/// A turn pays both charges or neither. Byte exhaustion takes precedence.
+pub(super) open spec fn charged(
+    before: Work, after: Work, bytes: int, items: int, limits: Work, result: Result<(), Refused>,
+) -> bool {
+    let b = capped(before.bytes + bytes);
+    let i = capped(before.items + items);
+    if b > limits.bytes {
+        result == Err(Refused::Bytes) && after == before
+    } else if i > limits.items {
+        result == Err(Refused::Items) && after == before
+    } else {
+        result == Ok(()) && after.bytes == b && after.items == i
+    }
 }
 
 pub(crate) open spec fn length_or_none(end: Option<usize>) -> int {
@@ -80,7 +104,7 @@ pub(super) fn range_bytes(start: usize, end: Option<usize>, inline: usize) -> us
     out is Ok <==> bytes <= most_bytes && items <= most_items,
     out matches Err(why) ==> (why is Bytes <==> bytes > most_bytes) && (why is Items <==> bytes <= most_bytes),
 ))]
-pub(super) fn within(bytes: usize, items: usize, most_bytes: usize, most_items: usize) -> Result<(), Refused> {
+fn within(bytes: usize, items: usize, most_bytes: usize, most_items: usize) -> Result<(), Refused> {
     if bytes > most_bytes {
         Err(Refused::Bytes)
     } else if items > most_items {
@@ -88,6 +112,26 @@ pub(super) fn within(bytes: usize, items: usize, most_bytes: usize, most_items: 
     } else {
         Ok(())
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    charged(*old(held), *final(held), more.bytes as int, more.items as int, limits, out),
+))]
+pub(super) fn charge(held: &mut Work, more: Work, limits: Work) -> Result<(), Refused> {
+    let bytes = counted(held.bytes, more.bytes);
+    let items = counted(held.items, more.items);
+    if let Err(why) = within(bytes, items, limits.bytes, limits.items) { return Err(why); }
+    *held = Work { bytes, items };
+    Ok(())
+}
+
+/// Each page costs one read in addition to the items it expands into.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    charged(*old(held), *final(held), expanded.bytes as int, expanded.items + 1, limits, out),
+))]
+pub(super) fn charge_page(held: &mut Work, expanded: Work, limits: Work) -> Result<(), Refused> {
+    let page = Work { bytes: expanded.bytes, items: counted(expanded.items, 1) };
+    charge(held, page, limits)
 }
 
 /// Whether a page moves the private cursor. `precedes` compares the held cursor with that of the page, and a page without

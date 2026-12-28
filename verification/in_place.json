@@ -131705,6 +131705,8 @@
         "rtdb_typed_model::operators::algebra::evidence::is_last": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
         "rtdb_typed_model::operators::algebra::evidence::reached": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
         "rtdb_typed_model::operators::algebra::evidence::same": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+        "rtdb_typed_model::changes::assembly::assembly_page_step::charge": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+        "rtdb_typed_model::changes::assembly::assembly_page_step::charge_page": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
         "rtdb_typed_model::changes::assembly::assembly_page_step::closes": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
         "rtdb_typed_model::changes::assembly::assembly_page_step::continues_tail": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
         "rtdb_typed_model::changes::assembly::assembly_page_step::counted": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
@@ -139155,6 +139157,18 @@
           "file": "rust/crates/typed-model/src/changes/whole_step.rs",
           "find": "    would_truncate(before, limit) || (kept > 1 && bytes > target)\n",
           "replace": "    would_truncate(before, limit) || bytes > target\n"
+        },
+        "w28_c09_assembly_page_charge": {
+          "function": "rtdb_typed_model::changes::assembly::assembly_page_step::charge",
+          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "find": "    if let Err(why) = within(bytes, items, limits.bytes, limits.items) { return Err(why); }\n    *held = Work { bytes, items };",
+          "replace": "    *held = Work { bytes, items };\n    if let Err(why) = within(bytes, items, limits.bytes, limits.items) { return Err(why); }"
+        },
+        "w28_c09_assembly_page_charge_page": {
+          "function": "rtdb_typed_model::changes::assembly::assembly_page_step::charge_page",
+          "file": "rust/crates/typed-model/src/changes/assembly_page_step.rs",
+          "find": "items: counted(expanded.items, 1)",
+          "replace": "items: expanded.items"
         },
         "w28_c09_assembly_page_closes": {
           "function": "rtdb_typed_model::changes::assembly::assembly_page_step::closes",
