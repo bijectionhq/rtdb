@@ -1203,7 +1203,7 @@ class ReadShellTests(ShellCase):
         shell = "shard-ranked-merge"
         for law, original, mutants in (
             ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
-             "other.rank(), other.table.as_ref(), &other.id, &other.place", ("other.rank(), None, &other.id, &other.place",)),
+             "other.rank(), other.table.as_ref(), &other.key.suffix, &other.key.prefix", ("other.rank(), None, &other.key.suffix, &other.key.prefix",)),
             ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
              "fused_order(other.score, owner, other_place, other_id)", ("fused_order(other.score, owner, other_id, other_place)",)),
             ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
@@ -1213,6 +1213,9 @@ class ReadShellTests(ShellCase):
             ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
              "Self::Fused => fused_order(score.score, table, place, id)",
              ("Self::Fused => fused_order(score.score, table, id, place)",)),
+            ("ranked reads compare the row key and valid start against the slice cursor",
+             "After::Slice(position) => self.order.compare_prefix(score, table, &row.key.suffix, &row.key.prefix, position)",
+             ("After::Slice(position) => self.order.compare_prefix(score, table, &row.key.prefix, &row.key.suffix, position)",)),
             ("the Fuse order ends at the effective valid-time start (SHARD-v2 ix-stats, R34)",
              "Self::Fused => valid_from.cmp(&other.valid_from),",
              ("Self::Fused => other.valid_from.cmp(&valid_from),", "Self::Fused => Ordering::Equal,")),

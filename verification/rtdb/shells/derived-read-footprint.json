@@ -300,8 +300,8 @@
         "rust/crates/query/src/sections/filter.rs"
       ],
       "require": {
-        "found places become a selection only when there is one, because a selection that names none takes every place": "pub fn at\\(&self, places: BTreeSet<Vec<u8>>\\) -> Option<Self> \\{\\s*\\(!places\\.is_empty\\(\\)\\)\\.then\\(\\|\\| Self \\{\\s*table: self\\.table\\.clone\\(\\), places, families: BTreeSet::new\\(\\), valid: self\\.valid, filter: self\\.row_filter\\(\\)\\.cloned\\(\\),",
-        "membership interval sets reject reversed and overlapping key ranges and keep each family": "(?s)for interval in &intervals .*?let \\(lower, upper\\) = interval\\.selector\\(\\)\\.key_range\\(&\\[\\]\\)\\.ok\\(\\)\\?;\\s*if previous_upper\\.is_some_and\\(\\|previous\\| previous > lower\\) \\{ return None; \\}\\s*previous_upper = Some\\(upper\\);.*?!intervals\\.is_empty\\(\\).*?if lo >= hi \\{ return Err\\(invalid\\(.*?intervals\\.iter\\(\\)\\.map\\(move \\|interval\\| \\(interval\\.family\\.as_slice\\(\\), MembershipOperand \\{\\s*registry, selector: interval\\.selector\\(\\),"
+        "found places become a selection only when there is one, because a selection that names none takes every place": "pub fn at\\(&self, places: BTreeSet<Vec<u8>>\\) -> Option<Self> \\{\\s*\\(!places\\.is_empty\\(\\)\\)\\.then\\(\\|\\| Self \\{\\s*table: self\\.table\\.clone\\(\\), partition_in: places, partition_prefixes: BTreeSet::new\\(\\), valid: self\\.valid, filter: self\\.row_filter\\(\\)\\.cloned\\(\\),",
+        "membership interval sets reject reversed and overlapping key ranges and keep each family": "(?s)for interval in &intervals .*?let \\(lower, upper\\) = interval\\.selector\\(\\)\\.key_range\\(&\\[\\]\\)\\.ok\\(\\)\\?;\\s*if previous_upper\\.is_some_and\\(\\|previous\\| previous > lower\\) \\{ return None; \\}\\s*previous_upper = Some\\(upper\\);.*?!intervals\\.is_empty\\(\\).*?if lo >= hi \\{ return Err\\(invalid\\(.*?intervals\\.iter\\(\\)\\.map\\(move \\|interval\\| \\(interval\\.output_prefix\\.as_slice\\(\\), MembershipOperand \\{\\s*registry, selector: interval\\.selector\\(\\),"
       }
     },
     {
@@ -376,6 +376,14 @@
       ],
       "require": {
         "the batch checks every lowered operator before reading sections": "(?s)fn lower_pages<.*?PageOperator::lower\\(.*?for \\(query, operator\\) in queries\\.iter\\(\\)\\.zip\\(\\&operators\\) \\{\\s*operator\\.check_order\\(query\\)\\?;\\s*\\}\\s*Ok\\(operators\\).*?let operators = lower_pages\\(queries, \\&defined_per_query, \\&units, scope\\.access\\(\\)\\)\\?;.*?batch\\.read_table\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/interest.rs"
+      ],
+      "require": {
+        "positioned and pinned interests select exactly the destinations resolved at the cut": "(?s)async fn capture_interest<.*?let \\(places, dependencies\\) = read::resolve_key_in\\(source, definitions, \\&predicate, cut, scope, budget, None\\)\\.await\\?;.*?let rows = if positioned \\{ predicate\\.at\\(places\\)\\.map\\(\\|rows\\| Selection::of\\(rows, projection\\)\\) \\} else \\{ None \\};.*?async fn registry_at<.*?let \\(places, _\\) = read::resolve_key_in\\(source, definitions, predicate, cut, scope, budget, Some\\(\\&mut digest\\)\\)\\.await\\?;\\s*let rows = predicate\\.at\\(places\\)\\.map\\(\\|rows\\| Selection::of\\(rows, projection\\.clone\\(\\)\\)\\);"
       }
     }
   ]
