@@ -5810,6 +5810,122 @@
         }
       }
     },
+    "rust/crates/grpc": {
+      "source": "be782cc0b087fec52cc2787df99ec67d85c4f6f7e915a909415566dcb1474136",
+      "functions": {
+        "rust/crates/grpc/src/admission_step.rs": {
+          "75": "rtdb_grpc::admission::admission_step::accepted_origin",
+          "90": "rtdb_grpc::admission::admission_step::decoder_for",
+          "101": "rtdb_grpc::admission::admission_step::cross_pool_refused",
+          "112": "rtdb_grpc::admission::admission_step::relay_refused",
+          "123": "rtdb_grpc::admission::admission_step::stray_member",
+          "134": "rtdb_grpc::admission::admission_step::is_watch",
+          "146": "rtdb_grpc::admission::admission_step::is_stranger",
+          "158": "rtdb_grpc::admission::admission_step::watch_refused",
+          "165": "rtdb_grpc::admission::admission_step::seat",
+          "177": "rtdb_grpc::admission::admission_step::has_capacity",
+          "185": "rtdb_grpc::admission::admission_step::routes_answers",
+          "196": "rtdb_grpc::admission::admission_step::nameless_places",
+          "204": "rtdb_grpc::admission::admission_step::header_bytes",
+          "214": "rtdb_grpc::admission::admission_step::one_actor"
+        },
+        "rust/crates/grpc/src/deadline_step.rs": {
+          "98": "rtdb_grpc::deadline::deadline_step::stated",
+          "109": "rtdb_grpc::deadline::deadline_step::is_digit",
+          "118": "rtdb_grpc::deadline::deadline_step::amount",
+          "170": "rtdb_grpc::deadline::deadline_step::span",
+          "193": "rtdb_grpc::deadline::deadline_step::limit_nanos",
+          "199": "rtdb_grpc::deadline::deadline_step::has_come",
+          "205": "rtdb_grpc::deadline::deadline_step::frame_passes",
+          "225": "rtdb_grpc::deadline::deadline_step::frame_action",
+          "236": "rtdb_grpc::deadline::deadline_step::stream_ended"
+        },
+        "rust/crates/grpc/src/egress_step.rs": {
+          "24": "rtdb_grpc::egress::egress_step::ends_in_order",
+          "39": "rtdb_grpc::egress::egress_step::waits_for_client",
+          "59": "rtdb_grpc::egress::egress_step::unread"
+        },
+        "rust/crates/grpc/src/login_step.rs": {
+          "48": "rtdb_grpc::login::login_step::header_count",
+          "55": "rtdb_grpc::login::login_step::has_identity",
+          "62": "rtdb_grpc::login::login_step::pair_scheme",
+          "75": "rtdb_grpc::login::login_step::accept_bearer",
+          "85": "rtdb_grpc::login::login_step::credential_scheme",
+          "97": "rtdb_grpc::login::login_step::bearer_route",
+          "111": "rtdb_grpc::login::login_step::source_network"
+        },
+        "rust/crates/grpc/src/origin_step.rs": {
+          "27": "rtdb_grpc::origin::origin_step::forged",
+          "34": "rtdb_grpc::origin::origin_step::route_header",
+          "41": "rtdb_grpc::origin::origin_step::one_value",
+          "48": "rtdb_grpc::origin::origin_step::unique",
+          "67": "rtdb_grpc::origin::origin_step::pool_route",
+          "78": "rtdb_grpc::origin::origin_step::has_address",
+          "85": "rtdb_grpc::origin::origin_step::key_width",
+          "92": "rtdb_grpc::origin::origin_step::key_bytes",
+          "102": "rtdb_grpc::origin::origin_step::read_key"
+        },
+        "rust/crates/grpc/src/refusal_step.rs": {
+          "25": "rtdb_grpc::refusal_step::login_failure",
+          "40": "rtdb_grpc::refusal_step::flight_write",
+          "48": "rtdb_grpc::refusal_step::by_statement_time"
+        },
+        "rust/crates/grpc/src/relayed_call.rs": {
+          "24": "rtdb_grpc::relayed_call::Opening::takes"
+        },
+        "rust/crates/grpc/src/request_body_step.rs": {
+          "32": "rtdb_grpc::request_body::request_body_step::small_budget",
+          "42": "rtdb_grpc::request_body::request_body_step::large_budget",
+          "51": "rtdb_grpc::request_body::request_body_step::large_message",
+          "71": "rtdb_grpc::request_body::request_body_step::charge_for",
+          "88": "rtdb_grpc::request_body::request_body_step::frame_take",
+          "97": "rtdb_grpc::request_body::request_body_step::prefix_ready",
+          "105": "rtdb_grpc::request_body::request_body_step::body_left",
+          "128": "rtdb_grpc::request_body::request_body_step::fragment",
+          "141": "rtdb_grpc::request_body::request_body_step::with_frame",
+          "148": "rtdb_grpc::request_body::request_body_step::message_complete",
+          "157": "rtdb_grpc::request_body::request_body_step::after_fragment",
+          "209": "rtdb_grpc::request_body::request_body_step::payload_length",
+          "220": "rtdb_grpc::request_body::request_body_step::fill_prefix",
+          "245": "rtdb_grpc::request_body::request_body_step::Framing::empty",
+          "259": "rtdb_grpc::request_body::request_body_step::Framing::advance",
+          "299": "rtdb_grpc::request_body::request_body_step::needs_timer",
+          "308": "rtdb_grpc::request_body::request_body_step::first_bytes",
+          "322": "rtdb_grpc::request_body::request_body_step::reset_timer"
+        },
+        "rust/crates/grpc/src/router_step.rs": {
+          "65": "rtdb_grpc::router::router_step::missing_ingress",
+          "73": "rtdb_grpc::router::router_step::cross_pool_path_refused",
+          "82": "rtdb_grpc::router::router_step::service_end",
+          "108": "rtdb_grpc::router::router_step::method_start",
+          "126": "rtdb_grpc::router::router_step::same_name",
+          "157": "rtdb_grpc::router::router_step::position",
+          "182": "rtdb_grpc::router::router_step::method_at",
+          "200": "rtdb_grpc::router::router_step::flight_method",
+          "217": "rtdb_grpc::router::router_step::is_statement",
+          "223": "rtdb_grpc::router::router_step::may_write",
+          "230": "rtdb_grpc::router::router_step::statement_limit"
+        },
+        "rust/crates/grpc/src/server_step.rs": {
+          "27": "rtdb_grpc::server::server_step::queue_capacity",
+          "34": "rtdb_grpc::server::server_step::can_transfer",
+          "42": "rtdb_grpc::server::server_step::received",
+          "49": "rtdb_grpc::server::server_step::remaining",
+          "56": "rtdb_grpc::server::server_step::complete",
+          "63": "rtdb_grpc::server::server_step::needs_timer",
+          "70": "rtdb_grpc::server::server_step::advance",
+          "78": "rtdb_grpc::server::server_step::timed_out"
+        },
+        "rust/crates/grpc/src/status_step.rs": {
+          "23": "rtdb_grpc::status::status_step::unmapped",
+          "30": "rtdb_grpc::status::status_step::page_context",
+          "37": "rtdb_grpc::status::status_step::write_action"
+        },
+        "rust/crates/grpc/src/traffic_lane_step.rs": {
+          "23": "rtdb_grpc::traffic_lane_step::lane_named"
+        }
+      }
+    },
     "rust/crates/grpc-flight": {
       "source": "563c8136302a71fe8ee0334dc7069d105a4c7e7c9e7a5d20e464000843a62200",
       "functions": {
