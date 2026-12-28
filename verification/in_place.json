@@ -19908,6 +19908,7 @@
         "rtdb_cell_membership::rank::rank_step::draws": "rust/crates/cell-membership/src/rank_step.rs",
         "rtdb_cell_membership::rank::rank_step::first_decided": "rust/crates/cell-membership/src/rank_step.rs",
         "rtdb_cell_membership::rank::rank_step::is_decided": "rust/crates/cell-membership/src/rank_step.rs",
+        "rtdb_cell_membership::rank::rank_step::leading_bits": "rust/crates/cell-membership/src/rank_step.rs",
         "rtdb_cell_membership::rank::rank_step::place": "rust/crates/cell-membership/src/rank_step.rs",
         "rtdb_cell_membership::rank::rank_step::reversed": "rust/crates/cell-membership/src/rank_step.rs",
         "rtdb_cell_membership::rank::rank_step::room": "rust/crates/cell-membership/src/rank_step.rs",
@@ -20420,6 +20421,12 @@
           "file": "rust/crates/cell-membership/src/rank_step.rs",
           "find": "    if !below_whole {\n        Room::Full",
           "replace": "    if !below_whole {\n        Room::Part"
+        },
+        "rank_takes_the_ninth_byte_instead_of_the_eighth": {
+          "function": "rtdb_cell_membership::rank::rank_step::leading_bits",
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "score[6] as u64 * 256 + score[7] as u64",
+          "replace": "score[6] as u64 * 256 + score[8] as u64"
         },
         "w23_c10_rank_sample": {
           "function": "rtdb_cell_membership::rank::rank_step::sample",

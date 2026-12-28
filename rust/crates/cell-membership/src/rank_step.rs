@@ -43,6 +43,20 @@ pub(super) open spec fn draw(bits: int) -> int { bits / 4096 + 1 }
 
 }
 
+/// Both node and pool placement read the first eight bytes of a score in network order.
+#[allow(clippy::indexing_slicing, reason = "The score has 32 bytes.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == score@[0] * 0x0100_0000_0000_0000 + score@[1] * 0x0001_0000_0000_0000
+        + score@[2] * 0x0100_0000_0000 + score@[3] * 0x0001_0000_0000
+        + score@[4] * 0x0100_0000 + score@[5] * 0x0001_0000
+        + score@[6] * 0x0100 + score@[7],
+))]
+pub(crate) fn leading_bits(score: &[u8; 32]) -> u64 {
+    let high = (score[0] as u64 * 256 + score[1] as u64) * 65536 + (score[2] as u64 * 256 + score[3] as u64);
+    let low = (score[4] as u64 * 256 + score[5] as u64) * 65536 + (score[6] as u64 * 256 + score[7] as u64);
+    high * 4_294_967_296 + low
+}
+
 /// The upper 52 bits of a score, which a float holds exactly.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bits / 4096, out < 0x10_0000_0000_0000u64))]
 pub(super) fn sample(bits: u64) -> u64 {

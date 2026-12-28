@@ -44,6 +44,7 @@
     "proof::entity_history_step::directory_charge": "rust/crates/query/src/point_read/entity_history_step.rs",
     "proof::entity_history_step::page_charge": "rust/crates/query/src/point_read/entity_history_step.rs",
     "proof::entity_history_step::grown": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::rank_step::leading_bits": "rust/crates/cell-membership/src/rank_step.rs",
     "proof::rank_step::sample": "rust/crates/cell-membership/src/rank_step.rs",
     "proof::rank_step::drawn": "rust/crates/cell-membership/src/rank_step.rs",
     "proof::rank_step::draws": "rust/crates/cell-membership/src/rank_step.rs",
@@ -461,6 +462,23 @@
         {
           "file": "rust/crates/query/src/point_read/entity_history_step.rs",
           "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rank_reverses_the_score_words": {
+      "defect": "The last four bytes of the score prefix outweigh the first four.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "    high * 4_294_967_296 + low\n",
+          "replace": "    low * 4_294_967_296 + high\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "function": "leading_bits",
           "category": "postcondition not satisfied"
         }
       ]

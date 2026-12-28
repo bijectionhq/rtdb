@@ -10,6 +10,7 @@ use rtdb_store::register::{Millis, NodeId};
 #[path = "rank_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rank_step;
+pub(crate) use rank_step::leading_bits;
 use rank_step::{self as step, Room};
 
 /// About eight: enough candidates to skip a few draining or expired members without a second listing.
@@ -53,12 +54,6 @@ pub(crate) fn placement_order(key: &str, candidates: Vec<Candidate>, now: Millis
 /// `schemas`, weighted by headroom as node placement is, so one database's reads settle on the same few followers.
 pub(crate) fn follower_order(key: &str, followers: &[Candidate], now: Millis, schemas: Option<&AdmittedSchemas>) -> Vec<Candidate> {
     by_headroom(key, followers.iter().filter(|candidate| candidate.record.is_follower(now, schemas)).cloned().collect())
-}
-
-/// The first eight bytes of a score, big-endian.
-pub(crate) fn leading_bits(score: &[u8; 32]) -> u64 {
-    let [a, b, c, d, e, f, g, h, ..] = *score;
-    u64::from_be_bytes([a, b, c, d, e, f, g, h])
 }
 
 /// An eligible member with its priority and its score for `key`.
@@ -114,6 +109,15 @@ mod tests {
             placement_load: None,
             evidence: None,
         })
+    }
+
+    #[test]
+    fn ranking_reads_only_the_first_eight_bytes_in_network_order() {
+        let mut score = [0xff; 32];
+        for prefix in [0_u64, 1, 0x0123_4567_89ab_cdef, 1 << 63, u64::MAX] {
+            score[..8].copy_from_slice(&prefix.to_be_bytes());
+            assert_eq!(leading_bits(&score), prefix);
+        }
     }
 
     /// Two platforms' logarithms differ in the last bit of ln(3), and every node must rank as its peers do.
