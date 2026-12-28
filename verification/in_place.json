@@ -105230,7 +105230,6 @@
         "rtdb_typed_memory::memory::submissions_step::submit_database_matches": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
         "rtdb_typed_memory::memory::table_versions::table_versions_step::checked_version": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
-        "rtdb_typed_memory::memory::table_versions::table_versions_step::removed_row": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
         "rtdb_typed_memory::memory::transitions::transitions_step::edit": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
         "rtdb_typed_memory::memory::transitions::transitions_step::is_same_table": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
         "rtdb_typed_memory::memory::transitions::transitions_step::names_each_row": "rust/crates/typed-memory/src/memory/transitions/transitions_step.rs",
@@ -106979,12 +106978,6 @@
           "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
           "find": "        None => head,\n",
           "replace": "        None => 0,\n"
-        },
-        "w27_c06_table_versions_removed_row": {
-          "function": "rtdb_typed_memory::memory::table_versions::table_versions_step::removed_row",
-          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
-          "find": "    if system { Some(false) } else { None }\n",
-          "replace": "    if system { Some(true) } else { None }\n"
         },
         "w27_c11_journal_accepts_turn": {
           "function": "rtdb_typed_memory::durable::local::family::journal::journal_step::accepts_turn",

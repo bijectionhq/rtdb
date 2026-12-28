@@ -73,7 +73,7 @@
     "proof::series_admission_step::unexpired": "rust/crates/typed-model/src/query/series_admission_step.rs",
     "proof::series_admission_step::resume_at_last": "rust/crates/typed-model/src/query/series_admission_step.rs",
     "proof::series_admission_step::edit_allowed": "rust/crates/typed-model/src/query/series_admission_step.rs",
-    "proof::laws::replay_fires_only_complete_changes": "verification/verus/w24_c20_steps/laws.rs",
+    "proof::laws::stationary_register_replay": "verification/verus/w24_c20_steps/laws.rs",
     "proof::laws::register_replay_preserves_the_clock": "verification/verus/w24_c20_steps/laws.rs",
     "proof::laws::restoring_a_floor_once_is_enough": "verification/verus/w24_c20_steps/laws.rs",
     "proof::laws::a_disposed_member_owes_neither_line": "verification/verus/w24_c20_steps/laws.rs",
@@ -84,6 +84,11 @@
     "proof::laws::present_is_inside_the_straddling_interval": "verification/verus/w24_c20_steps/laws.rs"
   },
   "controls": {
+    "stationary_replay_ignores_trailing_bytes": {
+      "defect": "Ignores unconsumed bytes when installing a changed register at a stationary head.",
+      "mutate": [{"file": "verification/verus/w24_c20_steps/laws.rs", "find": "let complete = control_step::register_fits(trailing, snapshot, live);", "replace": "let complete = control_step::register_fits(0, snapshot, live);"}],
+      "expect": [{"file": "verification/verus/w24_c20_steps/laws.rs", "function": "stationary_register_replay", "category": "assertion failed"}]
+    },
     "point_accepts_another_sample": {
       "defect": "A point page repeats the same series at a second instant.",
       "mutate": [{"file": "rust/crates/typed-model/src/query/series_admission_step.rs", "find": "SeriesOrder::Single => false,\n        SeriesOrder::Around(now) => crosses_present", "replace": "SeriesOrder::Single => true,\n        SeriesOrder::Around(now) => crosses_present"}],

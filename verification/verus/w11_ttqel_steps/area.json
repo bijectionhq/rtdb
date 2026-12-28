@@ -175,6 +175,11 @@
     "proof::laws::predecessor_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs"
   },
   "controls": {
+    "predecessor_ignores_bound_table": {
+      "defect": "Skips a bound table with no per-row unit keys.",
+      "mutate": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "find": "let bound = predecessor_step::guard_table_needs_unit_scan(true, true);", "replace": "let bound = predecessor_step::guard_table_needs_unit_scan(true, false);"}],
+      "expect": [{"file": "verification/verus/w11_ttqel_steps/laws.rs", "function": "predecessor_step_invariants_hold", "category": "assertion failed"}]
+    },
     "w11_ttqel_steps_distance_hit": {
       "defect": "A new distance page repeats its lower cursor.",
       "mutate": [

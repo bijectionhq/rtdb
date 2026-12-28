@@ -283,21 +283,23 @@ fn column_step_invariants_hold(start: usize, len: usize) {
 fn predecessor_step_invariants_hold(since_time: i64, commit_time: i64, lookup_time: i64) {
     let direct_one = predecessor_step::probed_rows_direct_lookup(1usize);
     let direct_two = predecessor_step::probed_rows_direct_lookup(2usize);
-    let no_scan = predecessor_step::guard_table_needs_unit_scan(true, false, false);
+    let empty = predecessor_step::guard_table_needs_unit_scan(true, false);
+    let bound = predecessor_step::guard_table_needs_unit_scan(true, true);
+    let keyed = predecessor_step::guard_table_needs_unit_scan(false, false);
+    assert(!empty && bound && keyed);
     let skip_exp = predecessor_step::unchanged_at_head_skips_history(5u64, 5u64, true);
     let hist_ok = predecessor_step::history_empty_is_ok(5u64, 6u64);
-    assert(direct_one && !direct_two && !no_scan && !skip_exp && !hist_ok);
+    assert(direct_one && !direct_two && !skip_exp && !hist_ok);
     if let Some(lo) = predecessor_step::expiring_window_open(since_time, commit_time) {
         assert(lo == since_time + 1 && lo <= commit_time);
     }
     let clamped = predecessor_step::expiry_lookup_time_clamped(lookup_time);
     assert(clamped <= i64::MAX - 1);
     let upper_max = predecessor_step::unique_slice_upper_bound(i64::MAX);
-    let closed_bad = predecessor_step::unit_binding_closed_at_anchor(false, true);
     let rcpt_bad = predecessor_step::receipt_context_matches(true, false);
     let tot_no_erase = predecessor_step::answer_event_triggers_replay(true, false, true, true, false, true, false);
     let end_none = predecessor_step::ended_deadlines_triggered(false, false);
-    assert(upper_max == i64::MAX && !closed_bad && !rcpt_bad && !tot_no_erase && !end_none);
+    assert(upper_max == i64::MAX && !rcpt_bad && !tot_no_erase && !end_none);
 }
 
 } // verus!

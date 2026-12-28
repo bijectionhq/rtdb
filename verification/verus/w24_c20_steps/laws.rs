@@ -44,11 +44,13 @@ fn restoring_a_floor_once_is_enough(held: u64, recorded: u64, head: u64, observe
     }
 }
 
-fn replay_fires_only_complete_changes(changed: usize, trailing: usize) {
-    let owes = control_step::owes_firing(changed);
-    let replay = control_step::fires(changed, trailing);
+/// Replaying a stationary change requires the original parent, a changed register and a complete payload.
+fn stationary_register_replay(parent: bool, unchanged: bool, trailing: usize, snapshot: Option<i64>, live: Option<i64>) {
+    let entry = control_step::stationary_entry(parent, unchanged);
+    let complete = control_step::register_fits(trailing, snapshot, live);
     let consumed = control_step::read_out(trailing);
-    assert(replay == (owes && consumed));
+    assert(((entry is Journal) && complete) == (parent && !unchanged && consumed && snapshot == live));
+    assert((entry is Unchanged) ==> parent && unchanged);
 }
 
 proof fn a_disposed_member_owes_neither_line(issuer: bool, disposed: bool, discharged: bool)

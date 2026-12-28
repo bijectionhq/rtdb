@@ -71,8 +71,6 @@ mod probe_step;
 mod due_failures_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs"]
 mod table_versions_step;
-#[path = "../../../rust/crates/typed-memory/src/memory/memory_step.rs"]
-mod memory_step;
 
 mod laws;
 

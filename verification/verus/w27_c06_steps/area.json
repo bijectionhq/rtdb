@@ -25,7 +25,7 @@
     "--verify-module",
     "due_failures_step",
     "--verify-module",
-    "epochs_step",
+    "table_versions_step",
     "--verify-module",
     "laws"
   ],
@@ -47,14 +47,23 @@
     "proof::probe_step::positions": "rust/crates/format/src/probe/probe_step.rs",
     "proof::due_failures_step::series_name": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
     "proof::due_failures_step::tags": "rust/crates/host/src/meters/due_failures/due_failures_step.rs",
-    "proof::table_versions_step::removed_row": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
     "proof::table_versions_step::checked_version": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
     "proof::laws::a_full_request_is_small": "verification/verus/w27_c06_steps/laws.rs",
     "proof::laws::positions_rise": "verification/verus/w27_c06_steps/laws.rs",
-    "proof::laws::another_removal_moves_it_only_for_retention_holds": "verification/verus/w27_c06_steps/laws.rs",
-    "proof::laws::a_removed_binding_moves_the_erasure_version": "verification/verus/w27_c06_steps/laws.rs"
+    "proof::laws::a_selected_cut_is_stable": "verification/verus/w27_c06_steps/laws.rs",
+    "proof::laws::only_an_implicit_cut_tracks_the_head": "verification/verus/w27_c06_steps/laws.rs"
   },
   "controls": {
+    "implicit_cut_pinned_to_prior_head": {
+      "defect": "Checks an implicit expectation against a previous head.",
+      "mutate": [{"file": "verification/verus/w27_c06_steps/laws.rs", "find": "checked_version(asked, later)", "replace": "checked_version(asked, head)"}],
+      "expect": [{"file": "verification/verus/w27_c06_steps/laws.rs", "function": "only_an_implicit_cut_tracks_the_head", "category": "assertion failed"}]
+    },
+    "selected_cut_replaced_by_head": {
+      "defect": "Forgets the named cut when checking the same expectation after a new head.",
+      "mutate": [{"file": "verification/verus/w27_c06_steps/laws.rs", "find": "checked_version(Some(first), later)", "replace": "checked_version(None, later)"}],
+      "expect": [{"file": "verification/verus/w27_c06_steps/laws.rs", "function": "a_selected_cut_is_stable", "category": "assertion failed"}]
+    },
     "w27_c06_batch_batch_points": {
       "defect": "Sends a request of one point less.",
       "mutate": [
@@ -344,24 +353,7 @@
         }
       ]
     },
-    "w27_c06_epochs_removed_row": {
-      "defect": "A removed binding counts as live.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
-          "find": "    if system { Some(false) } else { None }\n",
-          "replace": "    if system { Some(true) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/table_versions/table_versions_step.rs",
-          "function": "removed_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c06_epochs_checked_version": {
+    "w27_c06_table_versions_checked_version": {
       "defect": "The head is checked at version zero.",
       "mutate": [
         {
