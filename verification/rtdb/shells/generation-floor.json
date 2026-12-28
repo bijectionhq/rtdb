@@ -87,14 +87,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/fork_child.rs"
-      ],
-      "require": {
-        "a fork starts with the birth root's generation floors": "(?s)let fence_floors = &parent\\.index\\.fence_floors;.*?meta\\.advance\\(Cut \\{ basis: Basis::new\\(child, root\\.version\\.0\\), system_time: root\\.time \\}\\)\\s*\\.and_then\\(\\|child\\| child\\.with_inherited_fence_floors\\(\\[&fence_floors\\.0\\]\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],

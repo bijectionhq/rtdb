@@ -60,7 +60,15 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "the Home restore fold removes the undone generations (SHARD-v2 R60, R94)": "(?s)pub fn restored\\(.*?global_generations\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);"
+        "the Home restore fold removes the undone generations (SHARD-v2 R60, R94)": "(?s)pub fn restored\\(.*?global_generations\\.rewind\\(rtdb_storage_encoding::coord::Version\\(position\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a fork inherits the global generation history only through its selected cut": "(?s)let selected = cut\\.unwrap_or\\(\\*head\\);.*?let index = parent\\.fork_index\\(fresh, child, selected, fork_depth, cap, valid_time\\)\\?;.*?fn fork_index\\(.*?global_generations: global_generations\\.through\\(selected\\.basis\\.version\\(\\)\\),"
       }
     }
   ]

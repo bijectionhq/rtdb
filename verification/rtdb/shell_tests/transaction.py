@@ -1326,7 +1326,7 @@ class TransactionShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "fold-subfolds", "restore adds its cap and rewinds versioned subfolds",
-            "text_epochs.rewind(rtdb_value::coord::Version(position))?;",
+            "text_epochs.rewind(rtdb_storage_encoding::coord::Version(position))?;",
             ("",),
         )
 
@@ -3886,7 +3886,7 @@ class TransactionShellTests(ShellCase):
              "slot::probe(&self.receipts, anchor, namespace.copied(), key)",
              ("slot::probe(&self.receipts, anchor, None, key)",)),
             ("a receipt prefetch reserves the slot even when empty",
-             "charge.hold(slot::retained_bytes::<rtdb_value::id::Place, ReceiptRead>(key))?;",
+             "charge.hold(slot::retained_bytes::<rtdb_storage_encoding::id::Place, ReceiptRead>(key))?;",
              ("",)),
             ("a retry extends the selected read set at its own cut",
              "reads = prefetch(head, buffers, &more, reads, admission).await?",
@@ -5593,11 +5593,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
-            shell, "a fork starts with the birth root's generation floors",
-            ".and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))",
-            (".and_then(|child| Ok(child))",),
-        )
-        self.check_rejected_replacements(
             shell, "a write below its current generation floor never commits",
             "held::admit(&self.0, predecessor,",
             ("held::admit(&BTreeMap::new(), predecessor,", "held::admit(&self.0, |_| GenerationFloor::INITIAL,"),
@@ -5666,11 +5661,6 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "a join takes the higher floor of both maps",
             "} else if held::any_rises(&self.0, &other.0) {", ("} else if other.is_empty() {",),
-        )
-        self.check_rejected_replacements(
-            shell, "a fork starts with the birth root's generation floors",
-            ".with_inherited_fence_floors([&fence_floors.0])",
-            (".with_inherited_fence_floors([])",),
         )
 
     def test_expiry_counts_only_compact_history_outside_retention(self):
@@ -5909,8 +5899,13 @@ class TransactionShellTests(ShellCase):
              "if !global_generations.is_empty() {", ("if true {",)),
             ("the predecessor uses the line position immediately below the decision (R87 R94)",
              "predecessor.global_through = Version(position.saturating_sub(1));", ("predecessor.global_through = head(view).cut.through;",)),
+            ("a fork inherits the global generation history only through its selected cut",
+             "let selected = cut.unwrap_or(*head);", ("let selected = *head;",)),
+            ("a fork inherits the global generation history only through its selected cut",
+             "global_generations: global_generations.through(selected.basis.version()),",
+             ("global_generations: global_generations.clone(),",)),
             ("the Home restore fold removes the undone generations (SHARD-v2 R60, R94)",
-             "global_generations.rewind(rtdb_value::coord::Version(position));", ("",)),
+             "global_generations.rewind(rtdb_storage_encoding::coord::Version(position));", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

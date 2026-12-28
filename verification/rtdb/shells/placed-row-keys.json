@@ -58,7 +58,7 @@
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {
-        "a snapshot's placement is its table catalog's": "pub\\s+fn\\s+placement\\(&self,\\s+table:\\s+&TableRef\\)\\s+->\\s+&rtdb_value::id::PlacementClass\\s+\\{\\s+self\\.visible\\.table_catalog\\.placement\\(table\\)\\s+\\}",
+        "a snapshot's placement is its table catalog's": "pub\\s+fn\\s+placement\\(&self,\\s+table:\\s+&TableRef\\)\\s+->\\s+&rtdb_storage_encoding::id::PlacementClass\\s+\\{\\s+self\\.visible\\.table_catalog\\.placement\\(table\\)\\s+\\}",
         "a snapshot's shared table catalog is its table catalog": "pub\\s+fn\\s+shared_table_catalog\\(&self\\)\\s+->\\s+&Arc<TableCatalog>\\s+\\{\\s+&self\\.visible\\.table_catalog\\s+\\}"
       }
     },
@@ -126,7 +126,7 @@
         "rust/crates/fold-persisted/src/errors.rs"
       ],
       "require": {
-        "PLACEMENT_LOCALITY is declared PLACEMENT_LOCALITY with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+PLACEMENT_LOCALITY:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::id::PLACEMENT_LOCALITY,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+        "PLACEMENT_LOCALITY is declared PLACEMENT_LOCALITY with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+PLACEMENT_LOCALITY:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_storage_encoding::id::PLACEMENT_LOCALITY,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     }
   ]

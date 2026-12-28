@@ -287,7 +287,7 @@
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
-        "the base checkpoint refuses the old placed layout even at version zero (seam decision 17 Q1)": "if let Some\\(retired\\) = snapshots\\.section\\(\"rtdb.fold.ShardPlacementSnapshot\"\\) \\{\\s*return Err\\(rtdb_value::schema::behind_schema\\(retired\\.family\\(\\), retired\\.schema\\(\\)\\)\\);\\s*\\}[\\s\\S]+?let read = \\|bytes: &\\[u8\\]\\| proto::DedicatedTurnSnapshot::decode\\(bytes\\);\\s*let written = \\|snapshot: &proto::DedicatedTurnSnapshot\\| snapshot\\.encode_to_vec\\(\\);\\s*match listed::canonical\\(bytes, MAX_SNAPSHOT_BYTES, read, written\\) \\{"
+        "the base checkpoint refuses the old placed layout even at version zero (seam decision 17 Q1)": "if let Some\\(retired\\) = snapshots\\.section\\(\"rtdb.fold.ShardPlacementSnapshot\"\\) \\{\\s*return Err\\(rtdb_storage_encoding::schema::behind_schema\\(retired\\.family\\(\\), retired\\.schema\\(\\)\\)\\);\\s*\\}[\\s\\S]+?let read = \\|bytes: &\\[u8\\]\\| proto::DedicatedTurnSnapshot::decode\\(bytes\\);\\s*let written = \\|snapshot: &proto::DedicatedTurnSnapshot\\| snapshot\\.encode_to_vec\\(\\);\\s*match listed::canonical\\(bytes, MAX_SNAPSHOT_BYTES, read, written\\) \\{"
       }
     },
     {

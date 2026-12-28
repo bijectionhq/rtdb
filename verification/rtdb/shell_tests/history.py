@@ -1276,8 +1276,8 @@ class HistoryShellTests(ShellCase):
              "if trie.hides(&event.header()) { Ok(()) } else { observe(event) }",
              ("observe(event)",)),
             ("the signed mask checks live rows and matching original file versions under the fork cap",
-             "if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::key_id::KeyId))? { continue; }",
-             ("if trie.may_contain_units(table, erased.closed_units().map(rtdb_value::key_id::KeyId))? { continue; }",)),
+             "if !trie.may_contain_units(table, erased.closed_units().map(rtdb_storage_encoding::key_id::KeyId))? { continue; }",
+             ("if trie.may_contain_units(table, erased.closed_units().map(rtdb_storage_encoding::key_id::KeyId))? { continue; }",)),
             ("published epochs cannot substitute for sections when they lack the unit or historical mask",
              "erasures.has_inherited_unit_masks() && !crate::erasure::unit_mask_columns(erasures, &key.table).is_empty()",
              ("false",)),
@@ -2268,9 +2268,9 @@ class HistoryShellTests(ShellCase):
             ("fold-subfolds", "the lowest cap of a reached basis root limits visibility",
              "ForkCap::of_file(self.caps.all(), self.caps.births(), survives, capped_at.0)", "ForkCap::of_file(self.caps.all(), self.caps.all(), survives, capped_at.0)"),
             ("fold-subfolds", "no restore caps a file of a table that survives it",
-             "file_cap(rtdb_value::id::survives_restore(table), capped_at)", "file_cap(false, capped_at)"),
+             "file_cap(rtdb_storage_encoding::id::survives_restore(table), capped_at)", "file_cap(false, capped_at)"),
             ("fold-subfolds", "a rebuilt census counts every row of a table that survives a restore",
-             "if rtdb_value::id::survives_restore(table) { head.cut() } else { cut }", "cut"),
+             "if rtdb_storage_encoding::id::survives_restore(table) { head.cut() } else { cut }", "cut"),
             ("fold-subfolds", "an embedded restore takes the tables that survive it from the head",
              "state.keep_surviving(&self.state);", ""),
             ("fold-subfolds", "only the retry receipts table survives a restore",
@@ -3940,15 +3940,15 @@ class HistoryShellTests(ShellCase):
             ("ForkCap { at: root.version.0, position: root.version.0, system_time: root.time }",),
         )
         for original, mutants in (
-            ("instant_series.rewind(rtdb_value::coord::Version(position))?;\n        Ok(())",
-             ("Ok(())", "instant_series.rewind(rtdb_value::coord::Version(position))?;\n        self.erasure = Default::default();\n        Ok(())")),
+            ("instant_series.rewind(rtdb_storage_encoding::coord::Version(position))?;\n        Ok(())",
+             ("Ok(())", "instant_series.rewind(rtdb_storage_encoding::coord::Version(position))?;\n        self.erasure = Default::default();\n        Ok(())")),
             ("retention.end_undone_claims(database, position, cap);", ("",)),
-            ("table_versions.advance_all(rtdb_value::coord::Version(at));", ("",)),
+            ("table_versions.advance_all(rtdb_storage_encoding::coord::Version(at));", ("",)),
         ):
             self.check_rejected_replacements(shell, "restore adds its cap and rewinds versioned subfolds", original, mutants)
         self.check_rejected_replacements(
             shell, "restore adds its cap and rewinds versioned subfolds",
-            "owner_counters.rewind(rtdb_value::coord::Version(position));",
+            "owner_counters.rewind(rtdb_storage_encoding::coord::Version(position));",
             ("",),
         )
         self.check_rejected_replacements(

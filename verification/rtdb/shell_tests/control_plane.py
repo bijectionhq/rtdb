@@ -5405,13 +5405,13 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "inherited-restore", law,
-            "row_addresses.rewind(rtdb_value::coord::Version(position));",
+            "row_addresses.rewind(rtdb_storage_encoding::coord::Version(position));",
             ("",),
         )
         self.check_rejected_replacements(
             "inherited-restore", law,
-            ".restore(restore)?;\n        definitions.restore(position, changed);\n        global_generations.rewind(rtdb_value::coord::Version(position));\n        owner_counters.rewind(rtdb_value::coord::Version(position));",
-            (".restore(restore)?;\n        definitions.restore(position, changed);\n        global_generations.rewind(rtdb_value::coord::Version(position));\n        owner_counters.rewind(rtdb_value::coord::Version(at));",),
+            ".restore(restore)?;\n        definitions.restore(position, changed);\n        global_generations.rewind(rtdb_storage_encoding::coord::Version(position));\n        owner_counters.rewind(rtdb_storage_encoding::coord::Version(position));",
+            (".restore(restore)?;\n        definitions.restore(position, changed);\n        global_generations.rewind(rtdb_storage_encoding::coord::Version(position));\n        owner_counters.rewind(rtdb_storage_encoding::coord::Version(at));",),
         )
 
     def test_r79_restore_proves_the_surviving_cut_and_committed_incarnation(self):
