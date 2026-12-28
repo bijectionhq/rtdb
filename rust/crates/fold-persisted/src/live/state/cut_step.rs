@@ -41,7 +41,10 @@ pub(super) open spec fn joined_spec<K>(older: Option<(K, K)>, newer: Option<(K, 
     }
 }
 
-pub(super) type IdsOf<S> = spec_fn(S) -> Ids;
+/// The span reported by the projection used by the live index.
+pub(super) open spec fn spans<S, F: Fn(&S) -> Ids>(ids: F) -> spec_fn(S) -> Ids {
+    |segment: S| choose|pair: Ids| #[trigger] ids.ensures((&segment,), pair)
+}
 
 }
 
@@ -60,26 +63,40 @@ pub(super) enum Unfrozen {
 /// The place of the one segment that a cut at `hi` freezes, none where no live row is at or below it. `head` is the last
 /// applied transaction.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(ids_of): Ghost<IdsOf<S>>
     requires
         forall|segment: &S| #[trigger] ids.requires((segment,)),
-        forall|segment: &S, found: Ids| #[trigger] ids.ensures((segment,), found) ==> found == ids_of(*segment),
-    ensures match out {
-        Ok(found) => {
-            &&& head is Some && hi <= head->0
-            &&& found is Some ==> found->0 < segments@.len() && begun(ids_of(segments@[found->0 as int]), hi)
-            &&& forall|i: int| 0 <= i < segments@.len() && begun(ids_of(#[trigger] segments@[i]), hi) ==>
-                ended(ids_of(segments@[i]), hi) && found == Some(i as usize)
-        },
-        Err(Unfrozen::Split) => exists|i: int| 0 <= i < segments@.len()
-            && begun(ids_of(#[trigger] segments@[i]), hi) && !ended(ids_of(segments@[i]), hi),
-        Err(Unfrozen::Unabsorbed) => exists|i: int, j: int| 0 <= i < j < segments@.len()
-            && begun(ids_of(#[trigger] segments@[i]), hi) && begun(ids_of(#[trigger] segments@[j]), hi),
-        Err(Unfrozen::AboveHead) => head is None || head->0 < hi,
-    },
+        forall|segment: &S, a: Ids, b: Ids| #[trigger] ids.ensures((segment,), a)
+            && #[trigger] ids.ensures((segment,), b) ==> a == b,
+    ensures ({
+        let ids_of = spans(ids);
+        match out {
+            Ok(found) => {
+                &&& head is Some && hi <= head->0
+                &&& forall|i: int| 0 <= i < segments@.len() ==>
+                    ids.ensures((&segments@[i],), ids_of(#[trigger] segments@[i]))
+                &&& found is Some ==> found->0 < segments@.len() && begun(ids_of(segments@[found->0 as int]), hi)
+                &&& forall|i: int| 0 <= i < segments@.len() && begun(ids_of(#[trigger] segments@[i]), hi) ==>
+                    ended(ids_of(segments@[i]), hi) && found == Some(i as usize)
+            },
+            Err(Unfrozen::Split) => exists|i: int| 0 <= i < segments@.len()
+                && begun(ids_of(#[trigger] segments@[i]), hi) && !ended(ids_of(segments@[i]), hi),
+            Err(Unfrozen::Unabsorbed) => exists|i: int, j: int| 0 <= i < j < segments@.len()
+                && begun(ids_of(#[trigger] segments@[i]), hi) && begun(ids_of(#[trigger] segments@[j]), hi),
+            Err(Unfrozen::AboveHead) => head is None || head->0 < hi,
+        }
+    }),
 ))]
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves the sum in range.")]
 pub(super) fn frozen<S, F: Fn(&S) -> Ids>(segments: &[S], ids: F, head: Option<i64>, hi: i64) -> Result<Option<usize>, Unfrozen> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost ids_of = spans(ids); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|segment: &S, found: Ids| #[trigger] ids.ensures((segment,), found) implies found == ids_of(*segment) by {
+            assert(ids.ensures((&*segment,), found));
+            assert(ids.ensures((&*segment,), ids_of(*segment)));
+        }
+    }
     let mut found: Option<usize> = None;
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -87,6 +104,7 @@ pub(super) fn frozen<S, F: Fn(&S) -> Ids>(segments: &[S], ids: F, head: Option<i
             i <= segments@.len(),
             forall|segment: &S| #[trigger] ids.requires((segment,)),
             forall|segment: &S, found: Ids| #[trigger] ids.ensures((segment,), found) ==> found == ids_of(*segment),
+            forall|k: int| 0 <= k < i ==> ids.ensures((&segments@[k],), ids_of(#[trigger] segments@[k])),
             found is Some ==> found->0 < i && begun(ids_of(segments@[found->0 as int]), hi),
             forall|k: int| 0 <= k < i && begun(ids_of(#[trigger] segments@[k]), hi) ==>
                 ended(ids_of(segments@[k]), hi) && found == Some(k as usize),
@@ -201,6 +219,8 @@ mod tests {
 
     #[test]
     fn a_cut_freezes_the_one_segment_that_ends_at_or_below_it() {
+        let ranges = [(0, None), (1, Some((3, 5))), (2, Some((6, 9)))];
+        assert_eq!(frozen(&ranges, |segment| segment.1, Some(9), 5), Ok(Some(1)));
         assert_eq!(at(&[Some((3, 5)), Some((6, 9)), None], 9, 5), Ok(Some(0)));
         assert_eq!(at(&[Some((6, 9)), None], 9, 5), Ok(None));
         assert_eq!(at(&[Some((3, 5)), None], 5, 4), Err(Unfrozen::Split));

@@ -5,7 +5,7 @@
 
 use crate::coord::DatabaseId;
 use crate::coverage::Leaving;
-use crate::cut_step::{Ids, Leave, Unfrozen, _VERUS_VERIFIED_frozen, begun, ended, ended_by, first_row, frozen, joined, leaves};
+use crate::cut_step::{Ids, Leave, Unfrozen, begun, ended, ended_by, first_row, frozen, joined, leaves};
 use crate::time_step::{filed, guards, known, newest_first, predecessors};
 use vstd::prelude::*;
 
@@ -50,14 +50,17 @@ fn a_freeze_takes_every_row_through_the_cut(pieces: &Vec<Piece>, head: Option<i6
             &&& out.1 == (found == Some(at))
         },
 {
-    let ghost ids_of = |piece: Piece| piece.ids;
-    let found = #[verus_spec(with Ghost(ids_of))]
-        frozen(pieces.as_slice(), |piece: &Piece| -> (ids: Ids) ensures ids == piece.ids { piece.ids }, head, hi);
+    let project = |piece: &Piece| -> (ids: Ids) ensures ids == piece.ids { piece.ids };
+    let ghost ids_of = crate::cut_step::spans(project);
+    let found = frozen(pieces.as_slice(), project, head, hi);
     let _len = pieces.len();
     let same = ended_by(pieces[at].ids, hi);
     proof {
         assert(within(pieces@[at as int]) && ordered(pieces@[at as int].ids));
         if found is Ok {
+            assert forall|i: int| 0 <= i < pieces@.len() implies ids_of(#[trigger] pieces@[i]) == pieces@[i].ids by {
+                assert(project.ensures((&pieces@[i],), ids_of(pieces@[i])));
+            }
             let place = found->Ok_0;
             assert forall|i: int, p: int| 0 <= i < pieces@.len() && #[trigger] pieces@[i].rows.contains(p) implies
                 (p <= hi) == (place == Some(i as usize)) by {
