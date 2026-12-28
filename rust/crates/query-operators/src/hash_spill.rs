@@ -129,7 +129,6 @@ async fn write_out(
     writer.finish(work).await
 }
 
-#[derive(Default)]
 struct Inventory {
     offsets: Vec<SpillPosition>,
     estimate: usize,
@@ -167,7 +166,8 @@ impl HashWriter {
         let writer = spill.create(memory).await?;
         let buffer_limit = step::held_limit(hash_memory(memory));
         let pages = std::array::from_fn(|_| FundedVec::new_in(Credit::with_chunk(memory, 0).allocator()));
-        Ok(Self { writer, layout, split, manifest: Manifest { partitions: Default::default(), reservation },
+        let partitions = std::array::from_fn(|_| Inventory { offsets: Vec::new(), estimate: 0, hashes: Hashes::none() });
+        Ok(Self { writer, layout, split, manifest: Manifest { partitions, reservation },
             pages, fills: [Fill::empty(); PARTITIONS], buffer_limit })
     }
 
@@ -409,6 +409,11 @@ mod tests {
         }]).unwrap());
         let spill = work.spill_access();
         let mut writer = HashWriter::new(HashLayout::set(schema, BatchShape::Native), &spill, work.memory()).await.unwrap();
+        for part in &writer.manifest.partitions {
+            assert!(part.offsets.is_empty());
+            assert_eq!(part.estimate, 0);
+            assert_eq!(part.hashes, Hashes::none());
+        }
         for _ in 0..17 {
             let batch = ColumnBatch::from_rows(&vec![vec![Value::I64(5)]; 64], work.memory()).unwrap();
             writer.append(batch, &work).await.unwrap();

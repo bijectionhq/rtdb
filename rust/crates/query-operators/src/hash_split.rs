@@ -94,12 +94,6 @@ pub struct Hashes {
     varied: bool,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl Default for Hashes {
-    fn default() -> Self { Self::none() }
-}
-
 /// What a walk over the pairs does next.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

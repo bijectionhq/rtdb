@@ -27233,7 +27233,7 @@ rust/crates/query-operators/src/hash_spill.rs	next	shell	takes its decision from
 rust/crates/query-operators/src/hash_spill.rs	next_batch	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/query-operators/src/hash_spill.rs	open	shell	passes values on without a branch of its own
 rust/crates/query-operators/src/hash_spill.rs	push	shell	selects among cases and passes refusals on; nothing here is proved
-rust/crates/query-operators/src/hash_spill.rs	split_by	shell	takes its decision from the verified `held_limit`, and moves values around it
+rust/crates/query-operators/src/hash_spill.rs	split_by	shell	Reserves the manifest, opens the spill writer and initializes each partition with Hashes::none and Fill::empty under the buffer limit from held_limit.
 rust/crates/query-operators/src/hash_spill.rs	write_out	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/query-operators/src/join_filters.rs	add	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
 rust/crates/query-operators/src/join_filters.rs	add_direct	shell	Binds join keys and manages Arrow, IID and Bloom storage around join_filters_step
