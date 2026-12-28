@@ -52,31 +52,20 @@ pub enum HomeRefusalClass {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum BatchEditGate {
+pub enum BatchEditGate<T> {
     NoEdits,
-    ForeignKeyring,
-    Proceed,
+    ForeignKeyring(T),
+    Proceed(T),
 }
 
-/// Outcome dispatch after a keyring compare-and-swap update (`erase` or `fold`).
+/// A conflict carries the home error until the update supplies its specific cause.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum UpdateFinishAction {
-    Committed,
-    SwapClosed,
-    SuccessorMoved,
-    KeyError,
-}
-
-/// Outcome dispatch after a keyring registration update (`UnitKeyrings::register`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum RegisterFinishAction {
-    Ok,
-    ConflictingObject,
-    KeyringError,
+pub enum Write<T, C, E> {
+    Success(T),
+    Conflict(C),
+    Failed(E),
 }
 
 /// Keyring read mode dispatch.
@@ -164,68 +153,40 @@ pub fn home_refusal_class(tag: HomeErrorTag) -> HomeRefusalClass {
     }
 }
 
-/// Precheck for `UnitKeyrings::fold` and batch keyring mutations.
+/// Preserve the offending edit on refusal and the first edit on admission.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is NoEdits <==> is_empty,
-        out is ForeignKeyring <==> !is_empty && has_foreign,
-        out is Proceed <==> !is_empty && !has_foreign,
+        out is NoEdits <==> first is None,
+        out is ForeignKeyring <==> first is Some && foreign is Some,
+        out matches BatchEditGate::ForeignKeyring(item) ==> foreign == Some(item),
+        out is Proceed <==> first is Some && foreign is None,
+        out matches BatchEditGate::Proceed(item) ==> first == Some(item),
 ))]
-pub fn batch_edit_precheck(is_empty: bool, has_foreign: bool) -> BatchEditGate {
-    if is_empty {
-        BatchEditGate::NoEdits
-    } else if has_foreign {
-        BatchEditGate::ForeignKeyring
-    } else {
-        BatchEditGate::Proceed
+pub fn batch_edit_precheck<T>(first: Option<T>, foreign: Option<T>) -> BatchEditGate<T> {
+    match (first, foreign) {
+        (None, _) => BatchEditGate::NoEdits,
+        (Some(_), Some(stray)) => BatchEditGate::ForeignKeyring(stray),
+        (Some(item), None) => BatchEditGate::Proceed(item),
     }
 }
 
-/// Outcome routing after `Keyrings::update` for keyring fold/edit swaps.
+/// A moved leaf or taken name explains only a conflict, never another refusal or a successful retry.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is SuccessorMoved <==> !is_ok && is_conflict && has_moved,
-        out is KeyError <==> !is_ok && !(is_conflict && has_moved),
-        out is SwapClosed <==> is_ok && is_swap_closed,
-        out is Committed <==> is_ok && !is_swap_closed,
+        reply matches Write::Success(value) ==> out == Write::Success(value),
+        reply matches Write::Failed(error) ==> out == Write::Failed(error),
+        out is Conflict <==> reply is Conflict && detail is Some,
+        out matches Write::Conflict(cause) ==> detail == Some(cause),
+        reply matches Write::Conflict(error) ==> (detail is None ==> out == Write::Failed(error)),
 ))]
-pub fn update_finish_action(
-    is_ok: bool,
-    is_swap_closed: bool,
-    is_conflict: bool,
-    has_moved: bool,
-) -> UpdateFinishAction {
-    if !is_ok {
-        if is_conflict && has_moved {
-            UpdateFinishAction::SuccessorMoved
-        } else {
-            UpdateFinishAction::KeyError
-        }
-    } else if is_swap_closed {
-        UpdateFinishAction::SwapClosed
-    } else {
-        UpdateFinishAction::Committed
-    }
-}
-
-/// Outcome routing after `UnitKeyrings::register`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Ok <==> is_ok,
-        out is ConflictingObject <==> !is_ok && is_conflict && has_conflict_name,
-        out is KeyringError <==> !is_ok && !(is_conflict && has_conflict_name),
-))]
-pub fn register_finish_action(
-    is_ok: bool,
-    is_conflict: bool,
-    has_conflict_name: bool,
-) -> RegisterFinishAction {
-    if is_ok {
-        RegisterFinishAction::Ok
-    } else if is_conflict && has_conflict_name {
-        RegisterFinishAction::ConflictingObject
-    } else {
-        RegisterFinishAction::KeyringError
+pub fn resolve_write<T, D, E>(reply: Write<T, E, E>, detail: Option<D>) -> Write<T, D, E> {
+    match reply {
+        Write::Success(value) => Write::Success(value),
+        Write::Failed(error) => Write::Failed(error),
+        Write::Conflict(error) => match detail {
+            Some(cause) => Write::Conflict(cause),
+            None => Write::Failed(error),
+        },
     }
 }
 
@@ -299,4 +260,22 @@ pub fn leaf_puncture_merge_is_whole(left_whole: bool, right_whole: bool) -> bool
 ))]
 pub fn publication_publish_active(is_created: bool, has_entries_or_created: bool) -> bool {
     is_created && has_entries_or_created
+}
+
+#[cfg(test)]
+#[test]
+fn edit_admission_keeps_the_foreign_object_or_the_first_local_one() {
+    assert_eq!(batch_edit_precheck(None, Some(2)), BatchEditGate::NoEdits);
+    assert_eq!(batch_edit_precheck(Some(1), Some(2)), BatchEditGate::ForeignKeyring(2));
+    assert_eq!(batch_edit_precheck(Some(1), None), BatchEditGate::Proceed(1));
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_conflict_with_evidence_reports_a_moved_leaf_or_taken_name() {
+    let finish = |reply: Write<u8, u8, u8>, detail: Option<u16>| resolve_write(reply, detail);
+    assert_eq!(finish(Write::Success(1), Some(9)), Write::Success(1));
+    assert_eq!(finish(Write::Failed(2), Some(9)), Write::Failed(2));
+    assert_eq!(finish(Write::Conflict(3), None), Write::Failed(3));
+    assert_eq!(finish(Write::Conflict(3), Some(9)), Write::Conflict(9));
 }

@@ -81,6 +81,8 @@ pub use page::PageKey;
 use edit_step::SuccessorStep;
 #[cfg(feature = "key-home")]
 use keyring::{KeyringName, Keyrings, Mutation, Settled, SwapClosure, UpdateOutcome};
+#[cfg(feature = "key-home")]
+use keyrings_step::{BatchEditGate, Write};
 use ordinal_step::Stored;
 #[cfg(feature = "key-home")]
 use ring_step::{Bind, Copies};
@@ -605,10 +607,12 @@ impl UnitKeyrings {
     /// itself; otherwise nothing is written and the swap refuses [`Error::SuccessorMoved`], since the leaf its patch
     /// was read from may no longer be the one its readers end at.
     pub async fn erase(&self, ring: KeyringId, generation: std::num::NonZeroU64, edits: &[KeyringEdit]) -> Result<KeyringCommit> {
-        let Some(first) = edits.first() else { return Ok(KeyringCommit::NoEdits) };
-        if let Some(stray) = edits.iter().find(|edit| (edit.seal.lineage, edit.seal.keyring) != (ring.lineage, ring.keyring)) {
-            return Err(Error::ForeignKeyring { key: stray.object.to_string() });
-        }
+        let stray = edits.iter().find(|edit| edit.seal.ring() != ring);
+        let first = match keyrings_step::batch_edit_precheck(edits.first(), stray) {
+            BatchEditGate::NoEdits => return Ok(KeyringCommit::NoEdits),
+            BatchEditGate::ForeignKeyring(other) => return Err(Error::ForeignKeyring { key: other.object.to_string() }),
+            BatchEditGate::Proceed(first) => first,
+        };
         let slot = self.leases.slot(ring);
         let _guard = slot.lock().await;
         slot.clear();
@@ -647,15 +651,7 @@ impl UnitKeyrings {
                 Ok(())
             })
             .await;
-        let committed = match (updated, moved) {
-            (Err(keyhome::Error::Conflict), Some((object, page))) => return Err(Error::SuccessorMoved { key: object.to_string(), page }),
-            (Err(error), _) => return Err(key_error(&first.object, error)),
-            (Ok(UpdateOutcome::SwapClosed { closed_through }), _) => {
-                return Err(Error::SwapGenerationClosed { key: first.object.to_string(), closed_through });
-            }
-            (Ok(UpdateOutcome::Committed(committed)), _) => committed,
-        };
-        Ok(committed)
+        Self::finish_keyring_update(&first.object, updated, moved)
     }
 
     fn apply_leaf_fold(keyring: &mut Keyring, fold: &LeafFold, moved: &mut Option<(ObjectKey, u32)>) -> keyhome::Result<()> {
@@ -676,19 +672,13 @@ impl UnitKeyrings {
         updated: keyhome::Result<UpdateOutcome>,
         moved: Option<(ObjectKey, u32)>,
     ) -> Result<KeyringCommit> {
-        let is_ok = updated.is_ok();
-        let is_swap_closed = matches!(updated, Ok(UpdateOutcome::SwapClosed { .. }));
-        let is_conflict = matches!(updated, Err(keyhome::Error::Conflict));
-        match (keyrings_step::update_finish_action(is_ok, is_swap_closed, is_conflict, moved.is_some()), updated, moved) {
-            (keyrings_step::UpdateFinishAction::SuccessorMoved, _, Some((object, page))) => {
-                Err(Error::SuccessorMoved { key: object.to_string(), page })
-            }
-            (keyrings_step::UpdateFinishAction::SwapClosed, Ok(UpdateOutcome::SwapClosed { closed_through }), _) => {
+        match Self::finish_write(updated, moved) {
+            Write::Conflict((object, page)) => Err(Error::SuccessorMoved { key: object.to_string(), page }),
+            Write::Success(UpdateOutcome::SwapClosed { closed_through }) => {
                 Err(Error::SwapGenerationClosed { key: first_object.to_string(), closed_through })
             }
-            (keyrings_step::UpdateFinishAction::Committed, Ok(UpdateOutcome::Committed(committed)), _) => Ok(committed),
-            (_, Err(error), _) => Err(key_error(first_object, error)),
-            _ => Err(Error::KeyHomeConflict { key: first_object.to_string() }),
+            Write::Success(UpdateOutcome::Committed(committed)) => Ok(committed),
+            Write::Failed(error) => Err(key_error(first_object, error)),
         }
     }
 
@@ -697,16 +687,11 @@ impl UnitKeyrings {
     /// [`Error::SuccessorMoved`]. One that already landed is kept, so a retry writes nothing new.
     pub async fn fold(&self, ring: KeyringId, folds: &[LeafFold]) -> Result<KeyringCommit> {
         let stray = folds.iter().find(|fold| fold.seal.ring() != ring);
-        match keyrings_step::batch_edit_precheck(folds.is_empty(), stray.is_some()) {
-            keyrings_step::BatchEditGate::NoEdits => return Ok(KeyringCommit::NoEdits),
-            keyrings_step::BatchEditGate::ForeignKeyring => {
-                if let Some(stray) = stray {
-                    return Err(Error::ForeignKeyring { key: stray.object.to_string() });
-                }
-            }
-            keyrings_step::BatchEditGate::Proceed => {}
-        }
-        let Some(first) = folds.first() else { return Ok(KeyringCommit::NoEdits) };
+        let first = match keyrings_step::batch_edit_precheck(folds.first(), stray) {
+            BatchEditGate::NoEdits => return Ok(KeyringCommit::NoEdits),
+            BatchEditGate::ForeignKeyring(other) => return Err(Error::ForeignKeyring { key: other.object.to_string() }),
+            BatchEditGate::Proceed(first) => first,
+        };
         let slot = self.leases.slot(ring);
         let _guard = slot.lock().await;
         slot.clear();
@@ -851,17 +836,20 @@ impl UnitKeyrings {
 
 #[cfg(feature = "key-home")]
 impl UnitKeyrings {
+    fn finish_write<T, D>(result: keyhome::Result<T>, detail: Option<D>) -> Write<T, D, keyhome::Error> {
+        let reply = match result {
+            Ok(value) => Write::Success(value),
+            Err(keyhome::Error::Conflict) => Write::Conflict(keyhome::Error::Conflict),
+            Err(error) => Write::Failed(error),
+        };
+        keyrings_step::resolve_write(reply, detail)
+    }
+
     fn finish_register(ring: KeyringId, result: keyhome::Result<()>, conflict: Option<String>) -> Result<()> {
-        let action = keyrings_step::register_finish_action(
-            result.is_ok(),
-            matches!(result, Err(keyhome::Error::Conflict)),
-            conflict.is_some(),
-        );
-        match (action, result, conflict) {
-            (keyrings_step::RegisterFinishAction::Ok, _, _) => Ok(()),
-            (keyrings_step::RegisterFinishAction::ConflictingObject, _, Some(name)) => Err(Error::ConflictingObject(name)),
-            (_, Err(error), _) => Err(keyring_error(ring, error)),
-            _ => Ok(()),
+        match Self::finish_write(result, conflict) {
+            Write::Success(()) => Ok(()),
+            Write::Conflict(name) => Err(Error::ConflictingObject(name)),
+            Write::Failed(error) => Err(keyring_error(ring, error)),
         }
     }
 }

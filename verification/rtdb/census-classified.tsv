@@ -21532,7 +21532,7 @@ rust/crates/keys/src/database_keys.rs	destroy_series_in	shell	passes service ide
 rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or dr-recovery/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
 rust/crates/keys/src/database_keys.rs	unordered	shell	constructs KEY_OBJECT for a mismatched generation-series reply
 rust/crates/keys/src/keyrings.rs	adopt	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	apply_leaf_fold	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	apply_leaf_fold	shell	Passes the installed and expected successor comparisons to successor_step and applies its keep, replace or conflict answer for this leaf.
 rust/crates/keys/src/keyrings.rs	assign	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	belongs_to	shell	Passes home pointer equality to same_publication_home only when both sources supply a home.
 rust/crates/keys/src/keyrings.rs	close_swaps	shell	passes the answer of the key home to closure_result; open callees: closure_result (this file)
@@ -21546,9 +21546,10 @@ rust/crates/keys/src/keyrings.rs	drop	shell	thin keyring orchestration shell del
 rust/crates/keys/src/keyrings.rs	ensure_keyring	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	entropy	shell	Borrows the entropy port of the live directory or the key home runtime.
 rust/crates/keys/src/keyrings.rs	expired_keyring_read	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	finish_keyring_update	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	finish_register	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
-rust/crates/keys/src/keyrings.rs	fold	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
+rust/crates/keys/src/keyrings.rs	finish_keyring_update	shell	Renders finish_write as the exact commit, closed floor, moved leaf or mapped key home failure.
+rust/crates/keys/src/keyrings.rs	finish_register	shell	Renders finish_write as success, the conflicting object name or the mapped keyring failure.
+rust/crates/keys/src/keyrings.rs	finish_write	shell	Tags the home result as success, conflict or other failure and passes it and the original detail to resolve_write.
+rust/crates/keys/src/keyrings.rs	fold	shell	Supplies the first fold and first foreign seal to batch_edit_precheck, clears the locked slot and forwards the maintenance update to finish_keyring_update.
 rust/crates/keys/src/keyrings.rs	for_compartment	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	fresh	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	fresh_assignment	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step

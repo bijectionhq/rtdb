@@ -86,8 +86,7 @@
     "proof::keyrings_step::home_error_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::home_refusal_class": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::batch_edit_precheck": "rust/crates/keys/src/keyrings/keyrings_step.rs",
-    "proof::keyrings_step::update_finish_action": "rust/crates/keys/src/keyrings/keyrings_step.rs",
-    "proof::keyrings_step::register_finish_action": "rust/crates/keys/src/keyrings/keyrings_step.rs",
+    "proof::keyrings_step::resolve_write": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::initial_lease_needs_refresh": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::keyring_read_mode": "rust/crates/keys/src/keyrings/keyrings_step.rs",
     "proof::keyrings_step::withdraw_unnamed_action": "rust/crates/keys/src/keyrings/keyrings_step.rs",
@@ -755,12 +754,12 @@
       ]
     },
     "batch_edit_precheck_ignores_foreign": {
-      "defect": "Batch edit precheck admits foreign keyring.",
+      "defect": "Batch admission accepts a foreign edit.",
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
-          "find": "} else if has_foreign {\n        BatchEditGate::ForeignKeyring",
-          "replace": "} else if has_foreign {\n        BatchEditGate::Proceed"
+          "find": "(Some(_), Some(stray)) => BatchEditGate::ForeignKeyring(stray),",
+          "replace": "(Some(_), Some(stray)) => BatchEditGate::Proceed(stray),"
         }
       ],
       "expect": [
@@ -771,36 +770,36 @@
         }
       ]
     },
-    "update_finish_action_conflict_without_moved": {
-      "defect": "Conflict without moved leaf reports SuccessorMoved.",
+    "resolve_write_discards_conflict": {
+      "defect": "A moved leaf or taken name is lost on conflict.",
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
-          "find": "if is_conflict && has_moved {\n            UpdateFinishAction::SuccessorMoved",
-          "replace": "if is_conflict {\n            UpdateFinishAction::SuccessorMoved"
+          "find": "Some(cause) => Write::Conflict(cause),",
+          "replace": "Some(_) => Write::Failed(error),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
-          "function": "update_finish_action",
+          "function": "resolve_write",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "register_finish_action_ignores_conflict": {
-      "defect": "Register finish ignores conflict name.",
+    "resolve_write_masks_failure": {
+      "defect": "A stale conflict detail masks a different key home failure.",
       "mutate": [
         {
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
-          "find": "} else if is_conflict && has_conflict_name {\n        RegisterFinishAction::ConflictingObject",
-          "replace": "} else if is_conflict && has_conflict_name {\n        RegisterFinishAction::KeyringError"
+          "find": "Write::Failed(error) => Write::Failed(error),",
+          "replace": "Write::Failed(error) => match detail { Some(cause) => Write::Conflict(cause), None => Write::Failed(error) },"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/keys/src/keyrings/keyrings_step.rs",
-          "function": "register_finish_action",
+          "function": "resolve_write",
           "category": "postcondition not satisfied"
         }
       ]
