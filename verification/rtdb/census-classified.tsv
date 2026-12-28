@@ -41313,7 +41313,6 @@ rust/crates/value/src/diagnostics.rs	write_type	shell	takes the child depth from
 rust/crates/value/src/diagnostics.rs	write_type_map	shell	diagnostic-forms checks that key and value writers receive the child depth
 rust/crates/value/src/diagnostics.rs	write_type_sequence	shell	diagnostic-forms checks framing and depth across the whole sequence
 rust/crates/value/src/error.rs	capacity_exceeded	shell	raises the kind under its own code
-rust/crates/value/src/error.rs	class	shell	Passes the stored detail and kind to classify for the caller action.
 rust/crates/value/src/error.rs	code	shell	Names each route refusal and forwards overload dimensions to overload_code.
 rust/crates/value/src/error.rs	cut_undone	shell	names the code and words of an undone cut
 rust/crates/value/src/error.rs	deserialize	shell	reads the context in the form that context_as_text names
