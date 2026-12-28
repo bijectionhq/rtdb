@@ -1,8 +1,9 @@
 {
-  "summary": "History schema and proof payload admission, bounded commit path links and evidence.",
+  "summary": "History schema admission, protobuf field framing, proof payload admission, bounded commit path links and evidence.",
   "caller_sources": [
     "rust/crates/history/src/admission.rs",
-    "rust/crates/history/src/proof.rs"
+    "rust/crates/history/src/proof.rs",
+    "rust/crates/history/src/proto.rs"
   ],
   "flags": [
     "--edition",
@@ -19,7 +20,13 @@
     "proof::admission_step::family_step": "rust/crates/history/src/admission/admission_step.rs",
     "proof::proof_w45_step::payload_matches": "rust/crates/history/src/proof_w45_step.rs",
     "proof::proof_w45_step::link_step": "rust/crates/history/src/proof_w45_step.rs",
-    "proof::proof_w45_step::has_evidence": "rust/crates/history/src/proof_w45_step.rs"
+    "proof::proof_w45_step::has_evidence": "rust/crates/history/src/proof_w45_step.rs",
+    "proof::wire::Field::bytes": "rust/crates/history/src/proto/wire.rs",
+    "proof::wire::Field::number": "rust/crates/history/src/proto/wire.rs",
+    "proof::wire::digit": "rust/crates/history/src/proto/wire.rs",
+    "proof::wire::field_key": "rust/crates/history/src/proto/wire.rs",
+    "proof::wire::wire_type": "rust/crates/history/src/proto/wire.rs",
+    "proof::wire::closes_group": "rust/crates/history/src/proto/wire.rs"
   },
   "controls": {
     "envelope_explicit_zero": {
@@ -137,6 +144,125 @@
         {
           "file": "rust/crates/history/src/proof_w45_step.rs",
           "function": "has_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_bytes_refuse_payload": {
+      "defect": "Refuses even a length-delimited field.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "Self::Bytes(b) => Ok(b),",
+          "replace": "Self::Bytes(_) => Err(\"Expected a length-delimited field\"),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_number_zero": {
+      "defect": "Loses a nonzero varint.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "Self::Number(n) => Ok(n),",
+          "replace": "Self::Number(_) => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "function": "number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_varint_high_bit": {
+      "defect": "Rejects the high bit of a full-width varint.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "index == 9 && byte > 1) {",
+          "replace": "index == 9 && byte > 0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "function": "digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_varint_payload": {
+      "defect": "Drops the low bit of each digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "u64::from(byte & 127)",
+          "replace": "u64::from(byte & 126)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "function": "digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_key_first_tag": {
+      "defect": "Refuses the first numbered varint.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "if key < 8 { None }",
+          "replace": "if key <= 8 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "function": "field_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_group_depth": {
+      "defect": "Allows unbounded nesting.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "Wire::Group(depth - 1),",
+          "replace": "Wire::Group(depth),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "function": "wire_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "history_group_tag": {
+      "defect": "Allows a different group to end this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "    kind == 4 && child == tag",
+          "replace": "    kind == 4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "function": "closes_group",
           "category": "postcondition not satisfied"
         }
       ]

@@ -6,42 +6,32 @@ type Read<T> = Result<T, &'static str>;
 
 pub(crate) struct Fields<'a>(pub &'a [u8]);
 
-pub(crate) enum Field<'a> {
-    Number(u64),
-    Bytes(&'a [u8]),
-    Other,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod wire;
+use wire::{Digit, Field, Wire};
 
 impl<'a> Field<'a> {
-    pub fn bytes(self) -> Read<&'a [u8]> {
-        match self { Self::Bytes(b) => Ok(b), _ => Err("Expected a length-delimited field") }
-    }
-
     pub fn text(self) -> Read<String> {
         std::str::from_utf8(self.bytes()?).map(str::to_owned).map_err(|_| "Invalid UTF-8 field")
     }
 
-    fn number(self) -> Read<u64> {
-        match self { Self::Number(n) => Ok(n), _ => Err("Expected a varint field") }
-    }
-
     fn signed(self) -> Read<i64> {
-        let n = self.number()?;
-        Ok(((n >> 1) as i64) ^ -((n & 1) as i64))
+        Ok(rtdb_scalar::varint::unzigzag(self.number()?))
     }
 }
 
 impl<'a> Fields<'a> {
     fn varint(&mut self) -> Read<u64> {
-        let mut n = 0;
-        for shift in (0..64).step_by(7) {
+        let (mut held, mut index) = (0, 0);
+        loop {
             let (&byte, rest) = self.0.split_first().ok_or("Truncated varint")?;
             self.0 = rest;
-            if shift == 63 && byte > 1 { return Err("Varint overflow"); }
-            n |= u64::from(byte & 127) << shift;
-            if byte < 128 { return Ok(n); }
+            match wire::digit(held, byte, index) {
+                Digit::More(n, next) => (held, index) = (n, next),
+                Digit::Last(value) => return Ok(value),
+                Digit::Overflow => return Err("Varint overflow"),
+            }
         }
-        Err("Varint overflow")
     }
 
     fn take(&mut self, len: usize) -> Read<&'a [u8]> {
@@ -52,25 +42,23 @@ impl<'a> Fields<'a> {
 
     fn key(&mut self) -> Read<(u32, u32)> {
         let key = u32::try_from(self.varint()?).map_err(|_| "Invalid field key")?;
-        if key < 8 { return Err("Field zero"); }
-        Ok((key >> 3, key & 7))
+        wire::field_key(key).ok_or("Field zero")
     }
 
-    fn value(&mut self, tag: u32, wire: u32, depth: u8) -> Read<Field<'a>> {
-        match wire {
-            0 => return Ok(Field::Number(self.varint()?)),
-            1 => { self.take(8)?; }
-            2 => {
+    fn value(&mut self, tag: u32, kind: u32, depth: u8) -> Read<Field<'a>> {
+        match wire::wire_type(kind, depth) {
+            Wire::Varint => return Ok(Field::Number(self.varint()?)),
+            Wire::Skip(width) => { self.take(width)?; }
+            Wire::Delimited => {
                 let len = usize::try_from(self.varint()?).map_err(|_| "Field length overflow")?;
                 return Ok(Field::Bytes(self.take(len)?));
             }
-            3 if depth > 0 => loop {
+            Wire::Group(remaining) => loop {
                 let (child, kind) = self.key()?;
-                if (child, kind) == (tag, 4) { break; }
-                self.value(child, kind, depth - 1)?;
+                if wire::closes_group(tag, child, kind) { break; }
+                self.value(child, kind, remaining)?;
             },
-            5 => { self.take(4)?; }
-            _ => return Err("Invalid wire type or group nesting"),
+            Wire::Invalid => return Err("Invalid wire type or group nesting"),
         }
         Ok(Field::Other)
     }
@@ -226,5 +214,39 @@ impl RestoreScopeChange {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_payload_bit_fits_in_the_tenth_byte() {
+        let mut bytes = [0xff; 10];
+        bytes[9] = 1;
+        assert_eq!(Fields(&bytes).varint(), Ok(u64::MAX));
+        bytes[9] = 2;
+        assert_eq!(Fields(&bytes).varint(), Err("Varint overflow"));
+        assert_eq!(Fields(&bytes[..9]).varint(), Err("Truncated varint"));
+        let mut input = Fields(&[0x80, 0, 8]);
+        assert_eq!(input.varint(), Ok(0));
+        assert_eq!(input.0, &[8]);
+    }
+
+    #[test]
+    fn a_group_consumes_only_its_matching_end_at_the_right_depth() {
+        let mut input = Fields(&[11, 19, 20, 12, 8, 42]);
+        assert!(matches!(input.next(), Ok(Some((1, Field::Other)))));
+        assert!(matches!(input.next(), Ok(Some((1, Field::Number(42))))));
+        for bytes in [&[11, 20][..], &[12], &[7], &[14], &[15]] {
+            assert!(Fields(bytes).next().is_err());
+        }
+        let mut nested = vec![11; 100];
+        nested.extend([12; 100]);
+        assert!(Fields(&nested).next().is_ok());
+        nested.insert(0, 11);
+        nested.push(12);
+        assert!(Fields(&nested).next().is_err());
     }
 }

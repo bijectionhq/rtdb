@@ -56870,6 +56870,12 @@
     },
     "rust/crates/history": {
       "required": {
+        "rtdb_history::proto::wire::Field::bytes": "rust/crates/history/src/proto/wire.rs",
+        "rtdb_history::proto::wire::Field::number": "rust/crates/history/src/proto/wire.rs",
+        "rtdb_history::proto::wire::digit": "rust/crates/history/src/proto/wire.rs",
+        "rtdb_history::proto::wire::field_key": "rust/crates/history/src/proto/wire.rs",
+        "rtdb_history::proto::wire::wire_type": "rust/crates/history/src/proto/wire.rs",
+        "rtdb_history::proto::wire::closes_group": "rust/crates/history/src/proto/wire.rs",
         "rtdb_history::archive::archive_step::continues": "rust/crates/history/src/archive_step.rs",
         "rtdb_history::archive::archive_step::follows": "rust/crates/history/src/archive_step.rs",
         "rtdb_history::archive::archive_step::is_admitted": "rust/crates/history/src/archive_step.rs",
@@ -57241,6 +57247,55 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_bytes_refuse_payload": {
+          "function": "rtdb_history::proto::wire::Field::bytes",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "Self::Bytes(b) => Ok(b),",
+          "replace": "Self::Bytes(_) => Err(\"Expected a length-delimited field\"),",
+          "defect": "Refuses even a length-delimited field."
+        },
+        "history_number_zero": {
+          "function": "rtdb_history::proto::wire::Field::number",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "Self::Number(n) => Ok(n),",
+          "replace": "Self::Number(_) => Ok(0),",
+          "defect": "Loses a nonzero varint."
+        },
+        "history_varint_high_bit": {
+          "function": "rtdb_history::proto::wire::digit",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "index == 9 && byte > 1) {",
+          "replace": "index == 9 && byte > 0) {",
+          "defect": "Rejects the high bit of a full-width varint."
+        },
+        "history_varint_payload": {
+          "function": "rtdb_history::proto::wire::digit",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "u64::from(byte & 127)",
+          "replace": "u64::from(byte & 126)",
+          "defect": "Drops the low bit of each digit."
+        },
+        "history_key_first_tag": {
+          "function": "rtdb_history::proto::wire::field_key",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "if key < 8 { None }",
+          "replace": "if key <= 8 { None }",
+          "defect": "Refuses the first numbered varint."
+        },
+        "history_group_depth": {
+          "function": "rtdb_history::proto::wire::wire_type",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "Wire::Group(depth - 1),",
+          "replace": "Wire::Group(depth),",
+          "defect": "Allows unbounded nesting."
+        },
+        "history_group_tag": {
+          "function": "rtdb_history::proto::wire::closes_group",
+          "file": "rust/crates/history/src/proto/wire.rs",
+          "find": "    kind == 4 && child == tag",
+          "replace": "    kind == 4",
+          "defect": "Allows a different group to end this one."
+        },
         "a_birth_names_no_database": {
           "function": "rtdb_history::lineage::birth::Birth::database",
           "file": "rust/crates/history/src/identity/birth.rs",
