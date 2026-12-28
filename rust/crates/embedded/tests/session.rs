@@ -459,8 +459,8 @@ fn shared_interests_filter_one_embedded_snapshot_and_unregister_independently() 
     elsewhere.partition_in.insert(b"elsewhere".to_vec());
     feed.register(10, &all);
     feed.register(20, &elsewhere);
-    for id in [10, 20] { assert_eq!(wait(feed.next()), Notice::Registered { id, after: at }); }
     let head = commit(&session, 2, vec![put(1, "a")]);
+    for id in [10, 20] { assert_eq!(wait(feed.next()), Notice::Registered { id, after: at }); }
     let Notice::Page(page) = wait(feed.next()) else { panic!("missing page") };
     assert_eq!(page.through.basis.version(), head);
     assert_eq!(page.commits[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [10]);

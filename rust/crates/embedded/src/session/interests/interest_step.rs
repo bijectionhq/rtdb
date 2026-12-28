@@ -17,9 +17,19 @@ pub(super) enum Contribution<T, E> {
     Drop { id: u64, anomaly: E },
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.pageDue
+pub(super) open spec fn page_due(queued: bool, count: usize) -> bool {
+    !queued && count > 0
+}
+
+}
+
 /// An acknowledgement precedes every page, even after the last selection has left.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Read <==> (queued is None && count > 0),
+    out is Read <==> page_due(queued is Some, count),
     out is Wait <==> (queued is None && count == 0),
     queued matches Some(reply) ==> out == Next::Reply(reply),
 ))]

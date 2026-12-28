@@ -380,6 +380,13 @@ theorem source_intersection (sources : List Nat) (opened p : Nat) :
       split <;> omega
     rw [bound, and_assoc]
 
+/-- An embedded stream serves registration replies before looking for a page. -/
+def pageDue (queued : Bool) (count : Nat) : Prop := queued = false ∧ 0 < count
+
+theorem page_due_iff {α β : Type} (replies : List α) (selections : List β) :
+    pageDue (!replies.isEmpty) selections.length ↔ replies = [] ∧ selections ≠ [] := by
+  cases replies <;> cases selections <;> simp [pageDue]
+
 /-- At a whole-commit cursor the last complete commit is included. -/
 def coveredCommit (commit through : Nat) : Prop := commit ≤ through
 

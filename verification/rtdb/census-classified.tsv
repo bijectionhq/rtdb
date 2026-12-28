@@ -11098,6 +11098,7 @@ rust/crates/embedded/src/session/interests.rs	merge	shell	Uses delivery::shorten
 rust/crates/embedded/src/session/interests.rs	next	shell	Follows interest_step::next_notice, marking the watch before each read and awaiting another turn only without a notice.
 rust/crates/embedded/src/session/interests.rs	open	shell	Subscribes to the database turn signal and starts an empty selection map and reply queue at the supplied cursor.
 rust/crates/embedded/src/session/interests.rs	page	shell	Reads each selection on one snapshot, applies interest_step::contribution and publishes the shared cursor only after every page merges.
+rust/crates/embedded/src/session/interests.rs	register	shell	Stores the selection under its ID and queues Registered at the current cursor. next_notice serves queued replies before reading a page.
 rust/crates/embedded/src/session/interests.rs	unregister	shell	Removes the supplied ID and queues its unregistration acknowledgement.
 rust/crates/embedded/src/upkeep.rs	drop	shell	ends the wakes and joins the worker
 rust/crates/embedded/src/upkeep.rs	is_over	shell	waits for a wake or for the pause to pass

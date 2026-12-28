@@ -146,6 +146,13 @@ theorem link_closed_prefix (through : Nat) (omitted : Option Nat) (last : Nat) :
     closed_prefix through omitted last = FeedPage.Assembly.coverageEnd through omitted last := by
   cases omitted <;> simp [closed_prefix, FeedPage.Assembly.coverageEnd]
 
+theorem link_page_due (queued : Bool) (count : Nat) :
+    page_due queued count ↔ FeedPage.Assembly.pageDue queued count := by
+  cases queued <;> simp [page_due, FeedPage.Assembly.pageDue]
+
+#print axioms link_page_due
+#print axioms FeedPage.Assembly.page_due_iff
+
 theorem link_covered_commit (commit through : Nat) :
     covered_commit commit through ↔ FeedPage.Assembly.coveredCommit commit through := by
   simp [covered_commit, FeedPage.Assembly.coveredCommit]

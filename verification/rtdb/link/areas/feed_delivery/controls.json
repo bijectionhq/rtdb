@@ -1,5 +1,12 @@
 [
   {
+    "name": "embedded_reads_before_registration_reply",
+    "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+    "find": "    !queued && count > 0",
+    "replace": "    count > 0",
+    "theorem": "link_page_due"
+  },
+  {
     "name": "embedded_omits_last_commit",
     "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
     "find": "    commit <= through",

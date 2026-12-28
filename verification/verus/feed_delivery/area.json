@@ -191,6 +191,23 @@
         }
       ]
     },
+    "embedded_single_selection": {
+      "defect": "Makes the only registered selection wait even after the last reply has been served.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "find": "None if count == 0 => Next::Wait,",
+          "replace": "None if count <= 1 => Next::Wait,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/session/interests/interest_step.rs",
+          "function": "next_notice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_contribution": {
       "defect": "Drops a different interest when a selection fails.",
       "mutate": [
