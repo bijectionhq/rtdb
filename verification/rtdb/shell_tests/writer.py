@@ -817,8 +817,8 @@ class WriterShellTests(ShellCase):
         """\u00a72.10-H-h (H.15.1, H.15.10, H.19 U1, U3, U8, U12, G11): the H.19 shells H-h binds to landed code reject their mutants."""
         for shell, law, original, mutants in (
             ('hold-lease-unknown-tail', 'H.15.1 publishing a lease never waits on the stream: it records the sent extent every released ticket raised (\u00a72.10-H.15.1)',
-             'FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: Lsn(self.sent_through().0) }',
-             ('FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: Lsn(*self.settled.borrow()) }',)),
+             'FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: self.sent_through() }',
+             ('FenceLeaseState::Open { fence_seen: view.gating_gen, sent_through: *self.settled.borrow() }',)),
             # lower sent_through without recovery
             ('hold-lease-unknown-tail', 'H.15.1 the sent extent only rises with released tickets; only recovery republishes it at the recovered end (\u00a72.10-H.15.1, H.19 U1)',
              'self.sent_through.fetch_max(last.0, Ordering::AcqRel);',

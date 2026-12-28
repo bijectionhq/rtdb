@@ -1830,6 +1830,10 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
         self.check_rejected_replacements(
+            "reverse-birth", "an incoming reference follows loss lineage to its catalog owner",
+            "|| self.seen.insert(birth.database)", ("|| true", "|| self.seen.insert(self.child)"),
+        )
+        self.check_rejected_replacements(
             "reverse-birth", "an attempt is born only once the register of its child says so after the put",
             "            require_birth_open(store, child, parent).await?;\n            }\n            return Err(refused);",
             ("            require_birth_open(store, child, parent).await?;\n            }",),

@@ -257,6 +257,8 @@ class StorageShellTests(ShellCase):
              'if !release_spent_lease(store, family, stream).await? { return Err(occupied()); }',
              ('return Err(occupied());', 'release_spent_lease(store, family, stream).await?;')),
             ('hold-lease-settle', 'H.19 U1 a ticket raises the sent extent before its guard is released',
+             'last: Some(Lsn(last.0)),', ('last: None,', 'last: Some(Lsn(0)),',)),
+            ('hold-lease-settle', 'H.19 U1 a ticket raises the sent extent before its guard is released',
              'self.sent_through.fetch_max(last.0, Ordering::AcqRel);', ('',)),
             ('hold-lease-settle', 'H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer',
              'let (end, _) = fenced_end(self.verifier.as_ref(), &segment, certificate)?;', ('let end = base.recorded();',)),
