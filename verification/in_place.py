@@ -245,7 +245,7 @@ def record(root: Path, crate: str, entry: dict, source: str, path: Path = VERIFI
         "crates": {}}
     kept["crates"][crate] = {"source": source, "functions": places(root, crate, entry)}
     kept["crates"] = dict(sorted(kept["crates"].items()))
-    path.write_text(json.dumps(kept, indent=2) + "\n")
+    path.write_text(json.dumps(kept, indent=2, ensure_ascii=False) + "\n")
 
 
 def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int]], int]]:

@@ -95925,6 +95925,9 @@
       }
     },
     "rust/crates/read-tiers": {
+      "features": [
+        "peer-server"
+      ],
       "required": {
         "rtdb_read_tiers::cache_step::Erases::another": "rust/crates/read-tiers/src/cache_step.rs",
         "rtdb_read_tiers::cache_step::Erases::count": "rust/crates/read-tiers/src/cache_step.rs",

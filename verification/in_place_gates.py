@@ -253,5 +253,5 @@ def write(root: Path, crate: str, found: list[Gap]) -> list[Gap]:
         registry = json.loads((root / REGISTRY).read_text())
         required = registry["crates"][crate].setdefault("required", {})
         registry["crates"][crate]["required"] = dict(sorted((required | names).items()))
-        (root / REGISTRY).write_text(json.dumps(registry, indent=2) + "\n")
+        (root / REGISTRY).write_text(json.dumps(registry, indent=2, ensure_ascii=False) + "\n")
     return [gap for gap in found if not gap.written]
