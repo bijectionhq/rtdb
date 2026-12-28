@@ -49,16 +49,20 @@ pub struct SeatedWriter {
     #[serde(with = "crate::byte_text")]
     pub key: [u8; 32],
     epoch: u64,
+    /// The last record of the log as this writer found it. What lies above was written under its epoch.
+    opened_at: u64,
     #[serde(with = "crate::byte_text")]
     generation: Vec<u8>,
 }
 
 impl SeatedWriter {
-    pub fn new(node: NodeId, key: [u8; 32], generation: Generation) -> Self {
-        Self { node, key, epoch: generation.epoch().0, generation: generation.bytes().to_vec() }
+    pub fn new(node: NodeId, key: [u8; 32], generation: Generation, opened_at: Lsn) -> Self {
+        Self { node, key, epoch: generation.epoch().0, opened_at: opened_at.0, generation: generation.bytes().to_vec() }
     }
 
     pub fn epoch(&self) -> u64 { self.epoch }
+
+    pub fn opened_at(&self) -> Lsn { Lsn(self.opened_at) }
 
     /// Whether this node opened the writer that the log is on at `generation`.
     pub fn holds(&self, generation: Generation) -> bool {
@@ -268,7 +272,24 @@ impl StandingRecord {
         self.stepped(event)
     }
 
-    /// The record of a log parked at `through` after `order` ended it. A loss ends by its proof.
+    /// The record with `next` in place of the standing. An end has an order or a proof, and takes none of these ways.
+    fn restanding(&self, next: &Standing) -> Result<Self> {
+        if self.loss.is_some() { return Err(pending_loss()); }
+        if let Standing::Ended(decision) = self.standing()? { return Err(StandingRefusal::Ended(decision).into_anomaly()); }
+        if next.is_ended() { return Err(StandingRefusal::InvalidState { expected: "a live successor" }.into_anomaly()); }
+        Ok(Self { revision: self.following()?, body: next.encode()?.to_vec(), ..self.clone() })
+    }
+
+    /// The record after the move `id` was refused for good. Its destination is refused its seat then, also where the log went
+    /// over to it, and acknowledges nothing. The pool that the database stays in takes the log back.
+    fn move_refused(&self, id: Uuid) -> Result<Self> {
+        let recorded = self.moving.as_ref().map(PendingMove::id);
+        if recorded.is_some_and(|held| held != id) { return Err(pending_move::moving(self.database)); }
+        let next = self.standing()?.step(StandingEvent::RetireMove { id, fenced: recorded }).map_err(StandingRefusal::into_anomaly)?;
+        Ok(Self { moving: None, ..self.restanding(&next)? })
+    }
+
+    /// The record of a log that ends at `through` after `order` ended it. A loss ends by its proof.
     fn ended(&self, through: u64, order: EndingOrder) -> Result<Self> {
         if !step::takes(self.loss.is_some(), false) { return Err(pending_loss()); }
         let event = StandingEvent::End(order.decision(through));
@@ -354,8 +375,24 @@ impl ControlRecords {
         self.standings().cas(expected, &next).await
     }
 
-    /// Ends the parked database. The caller read `prior` first and then the log, which was parked at `through`. A writer that opened since has changed the record, or is refused its seat before it acknowledges anything.
-    pub async fn end_parked(
+    /// Puts `next` in place of the standing that `prior` has. The caller judged the step from the one to the other.
+    pub async fn replace_standing(&self, cell: &Cell, prior: &Tagged<StandingRecord>, next: &Standing) -> Result<CasOutcome> {
+        let next = prior.value.restanding(next)?;
+        let key = key(cell, prior.value.database)?;
+        self.standings().cas(Expected::at(&key, Some(&prior.tag))?, &next).await
+    }
+
+    /// Refuses the move `id` for good, whether it is recorded or not.
+    pub async fn refuse_move(&self, cell: &Cell, prior: &Tagged<StandingRecord>, id: Uuid) -> Result<CasOutcome> {
+        let next = prior.value.move_refused(id)?;
+        let key = key(cell, prior.value.database)?;
+        self.standings().cas(Expected::at(&key, Some(&prior.tag))?, &next).await
+    }
+
+    /// Ends the database at `through`. The caller read `prior` first. Then it read that the log is parked there, or it took the
+    /// log over from its writer and read its last record. A writer that opened since has changed the record, or is refused its
+    /// seat before it acknowledges anything.
+    pub async fn end_at(
         &self, cell: &Cell, prior: &Tagged<StandingRecord>, through: u64, order: EndingOrder,
     ) -> Result<CasOutcome> {
         let next = prior.value.ended(through, order)?;
@@ -447,7 +484,7 @@ mod tests {
         assert_eq!(pending.value.loss(), Some(&intent));
         let loss = |end_position| StandingEvent::End(TerminalDecision::Lost { successor: intent.successor.0, end_position });
         assert!(reopened.change_standing(&cell, &pending, loss(9)).await.is_err());
-        assert!(reopened.end_parked(&cell, &pending, 9, dropped()).await.is_err());
+        assert!(reopened.end_at(&cell, &pending, 9, dropped()).await.is_err());
         let proof = |kind, bytes: &'static [u8]| CommitProof { kind, bytes: bytes.into() };
         let of_loss = proof(ProofKind::Loss, b"lost");
         assert!(reopened.end_lost(&cell, &pending, db.0, 8, &of_loss).await.is_err());
@@ -473,8 +510,8 @@ mod tests {
         let first = records.read_standing(&cell, db).await.unwrap().unwrap();
         let unordered = StandingEvent::End(TerminalDecision::Dropped { end_position: 8 });
         assert!(records.change_standing(&cell, &first, unordered).await.is_err());
-        assert!(matches!(records.end_parked(&cell, &first, 8, dropped()).await.unwrap(), CasOutcome::Applied(_)));
-        assert!(matches!(records.end_parked(&cell, &first, 9, dropped()).await.unwrap(), CasOutcome::Conflict));
+        assert!(matches!(records.end_at(&cell, &first, 8, dropped()).await.unwrap(), CasOutcome::Applied(_)));
+        assert!(matches!(records.end_at(&cell, &first, 9, dropped()).await.unwrap(), CasOutcome::Conflict));
         let end = records.read_standing(&cell, db).await.unwrap().unwrap().value;
         assert_eq!((end.revision(), end.end_order()), (2, Some(&dropped())));
         assert_eq!(end.standing().unwrap(), Standing::Ended(TerminalDecision::Dropped { end_position: 8 }));
@@ -494,18 +531,42 @@ mod tests {
         let raised = records.read_standing(&cell, db).await.unwrap().unwrap();
         assert_eq!((raised.value.revision(), raised.value.retained().floor), (2, floor));
         assert_eq!(records.retain(&cell, &raised, raise).await.unwrap(), Recorded::Stands);
-        records.end_parked(&cell, &raised, 9, dropped()).await.unwrap();
+        records.end_at(&cell, &raised, 9, dropped()).await.unwrap();
         let ended = records.read_standing(&cell, db).await.unwrap().unwrap();
         assert_eq!(ended.value.retained().floor, floor);
         let higher = RetentionEdit::Raise { floor: RecordedFloor { position: 5, ..floor }, image_through: None };
         assert!(records.retain(&cell, &ended, higher).await.is_err());
     }
     #[tokio::test]
+    async fn a_refused_move_leaves_no_destination_a_seat() {
+        let records = Registers::in_memory().control_records();
+        let (db, cell) = (Db(Uuid::from_u128(1)), Cell::new("one"));
+        records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
+        let read = || async { records.read_standing(&cell, db).await.unwrap().unwrap() };
+        let authority = crate::records::MoveAuthority::Route(crate::records::RouteMoveAdmission {
+            source: crate::records::RouteStamp { incarnation: Uuid::from_u128(5), generation: crate::records::RouteGeneration::FIRST },
+            destination: Uuid::from_u128(7),
+        });
+        let pool = rtdb_store::register::Pool::new;
+        let moving = PendingMove { source: pool("a"), destination: pool("b"), authority, through: 4 };
+        let id = moving.id();
+        records.begin_move(&cell, &read().await, moving).await.unwrap();
+        let begun = read().await;
+        assert!(records.refuse_move(&cell, &begun, Uuid::from_u128(8)).await.is_err());
+        assert!(records.refuse_move(&cell, &begun, id).await.unwrap().applied().is_some());
+        let refused = read().await;
+        assert_eq!((refused.value.moving(), refused.value.standing().unwrap().retired_move(id)), (None, true));
+        assert!(records.replace_standing(&cell, &begun, &Standing::default()).await.unwrap().applied().is_none());
+        let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 4 });
+        assert!(records.replace_standing(&cell, &refused, &ended).await.is_err());
+    }
+
+    #[tokio::test]
     async fn no_older_writer_takes_the_seat_after_a_later_one_left_it() {
         let records = Registers::in_memory().control_records();
         let (db, cell) = (Db(Uuid::from_u128(1)), Cell::new("one"));
         records.create_standing(&cell, db, None, &Standing::default()).await.unwrap();
-        let seat = |epoch| SeatedWriter { node: NodeId::new("n1"), key: [1; 32], epoch, generation: vec![2; 24] };
+        let seat = |epoch| SeatedWriter { node: NodeId::new("n1"), key: [1; 32], epoch, opened_at: 0, generation: vec![2; 24] };
         let mut record = records.read_standing(&cell, db).await.unwrap().unwrap().value;
         record = record.seated(seat(5)).unwrap().unwrap();
         let end = ParkedEnd { through: 9, version: Version(4), time_micros: Some(7), last_masking: 3 };

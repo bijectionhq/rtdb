@@ -988,17 +988,11 @@ impl ControlRecords {
 
 }
 
-/// The holder and terminal state come from the same observation.
-pub struct RouteHolder {
-    pub pool: Pool,
-    pub life: HeadLife,
-}
-
-/// Where a database that left a pool lives now (round 28 G3): its head says whether it ended, and the cell's route says
-/// where it lives. The head or name of the pool it left names only the next pool of a chain of moves.
+/// Where a database that left a pool lives now (round 28 G3): its standing says whether it ended, and the cell's route says
+/// where it lives. The name in the pool it left names only the next pool of a chain of moves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Departure {
-    /// The route names the pool that holds the head, at its route generation.
+    /// The route names the pool that it went to, at its route generation.
     Moved(RouteRecord),
     /// The database ended after it left.
     Gone,
@@ -1015,14 +1009,13 @@ impl Departure {
 }
 
 impl ControlRecords {
-    /// Where `db` lives now, when its confirmed `head` is not in `here` (`crate::departure`). A move that has not settled
+    /// Where `db` lives now, when the log of `here` does not have it (`crate::departure`). A move that has not settled
     /// is refused `MOVE_IN_FLIGHT`, and a pool that never held the database is refused `DATABASE_NOT_HELD`, without the
     /// pool that does. The route and its departed pools come from one read.
-    pub async fn departure(&self, cell: &Cell, here: &Pool, db: Db, holder: impl FnOnce() -> Result<RouteHolder>) -> Result<Departure> {
+    pub async fn departure(&self, cell: &Cell, here: &Pool, db: Db, life: HeadLife) -> Result<Departure> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?.map(|slot| slot.value);
         let route = slot.as_ref().and_then(|slot| slot.routed());
-        let RouteHolder { pool, life } = holder()?;
-        let routed = classify_departure_route(route.map(|r| (r.pool == *here, r.pool.as_str() == pool.as_str())));
+        let routed = classify_departure_route(route.map(|route| route.pool == *here));
         let left = slot.as_ref().is_some_and(|slot| slot.left(here));
         match (departure_step(life == HeadLife::Ended, routed, left), route) {
             (DepartureStep::Gone, _) => Ok(Departure::Gone),
@@ -1046,14 +1039,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_route_to_a_different_pool_at_the_head_confirms_a_move() {
-        for route in [None, Some((true, true)), Some((true, false)), Some((false, false))] {
+    fn only_a_route_to_a_different_pool_confirms_a_move() {
+        for route in [None, Some(true)] {
             assert_eq!(departure_step(false, classify_departure_route(route), true), DepartureStep::InFlight);
         }
-        let at_head = classify_departure_route(Some((false, true)));
-        assert_eq!(departure_step(false, at_head, true), DepartureStep::Moved);
-        assert_eq!(departure_step(false, at_head, false), DepartureStep::NotHeld);
-        assert_eq!(departure_step(true, at_head, true), DepartureStep::Gone);
+        let elsewhere = classify_departure_route(Some(false));
+        assert_eq!(departure_step(false, elsewhere, true), DepartureStep::Moved);
+        assert_eq!(departure_step(false, elsewhere, false), DepartureStep::NotHeld);
+        assert_eq!(departure_step(true, elsewhere, true), DepartureStep::Gone);
     }
 
     fn records() -> (ControlRecords, Cell, Pool) {

@@ -1,5 +1,5 @@
 {
-  "summary": "Departure: a pool that no longer holds a database says that it is gone only when its head ended, and names another pool only when a published move left this one and the route agrees with the head.",
+  "summary": "Departure: a pool that no longer holds a database says that it is gone only when its standing ended, and names another pool only when a published move left this one and the route names the other.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records/names.rs"
   ],
@@ -16,12 +16,12 @@
   },
   "controls": {
     "departure_accepts_local_route": {
-      "defect": "A route back to the asking pool is taken as evidence of a move to the head pool.",
+      "defect": "A route back to the asking pool is taken as evidence of a move to another pool.",
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/departure.rs",
-          "find": "Some((true, _)) => Routed::Here,",
-          "replace": "Some((true, _)) => Routed::AtHead,"
+          "find": "Some(true) => Routed::Here,",
+          "replace": "Some(true) => Routed::Elsewhere,"
         }
       ],
       "expect": [
@@ -33,7 +33,7 @@
       ]
     },
     "unsettled_move_is_gone": {
-      "defect": "A live database whose route does not agree with its head yet is reported gone.",
+      "defect": "A live database whose route still names the pool it left is reported gone.",
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/departure.rs",
@@ -54,8 +54,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/departure.rs",
-          "find": "        Routed::AtHead if left => DepartureStep::Moved,",
-          "replace": "        Routed::AtHead => DepartureStep::Moved,"
+          "find": "        Routed::Elsewhere if left => DepartureStep::Moved,",
+          "replace": "        Routed::Elsewhere => DepartureStep::Moved,"
         }
       ],
       "expect": [

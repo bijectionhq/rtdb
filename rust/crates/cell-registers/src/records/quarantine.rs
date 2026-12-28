@@ -1,4 +1,4 @@
-//! Equivocation evidence and quarantine state transitions.
+//! The incidents that quarantine a database, and the state of its quarantine.
 
 #[path = "quarantine_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -16,34 +16,28 @@ pub use step::{QuarantineBound, QuarantineRecord, QuarantineStatus};
 
 /// Create-only quarantine evidence referenced by `Standing::Live { quarantine }` (`ControlFamily::QuarantineEvidence`).
 /// Its key and its body name the database, and nothing deletes it: it outlives the Drop and the disposal of that database.
-/// It holds a genesis and signed seals, so no customer data stays in it.
+/// It holds no customer data.
+///
+/// The backend judges its own history and tells nobody which copy of it was honest. So the record names the fault that a writer
+/// met and that writer, and every report of one writer about one fault is the same incident.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuarantineEvidenceRecord {
     pub database: Db,
-    pub genesis: Vec<u8>,
-    pub held: Option<Vec<u8>>,
-    pub sent: Vec<u8>,
+    /// The epoch of the writer that met the fault.
+    pub writer_epoch: u64,
+    /// The code of the fault.
+    pub fault: String,
 }
 
 impl QuarantineEvidenceRecord {
     /// Content digest linking `Standing`'s compact `Quarantine` mark to this evidence record.
     pub fn digest(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
-        hasher.update(b"rtdb/quarantine-evidence/v1\0");
+        hasher.update(b"rtdb/quarantine-evidence/v2\0");
         hasher.update(self.database.0.as_bytes());
-        let (genesis, (tag, held), sent) = quarantine_step::evidence_lengths(
-            self.genesis.len(), self.held.as_ref().map(Vec::len), self.sent.len(),
-        );
-        hasher.update(genesis.to_be_bytes());
-        hasher.update(&self.genesis);
-        hasher.update([tag]);
-        if let Some((length, seal)) = held.zip(self.held.as_ref()) {
-            hasher.update(length.to_be_bytes());
-            hasher.update(seal);
-        }
-        hasher.update(sent.to_be_bytes());
-        hasher.update(&self.sent);
+        hasher.update(self.writer_epoch.to_be_bytes());
+        hasher.update(self.fault.as_bytes());
         hasher.finalize().into()
     }
 }

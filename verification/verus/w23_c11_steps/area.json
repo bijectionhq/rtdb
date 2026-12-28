@@ -23,13 +23,8 @@
     "proof::collection_kind_step::database_width": "rust/crates/unit-store/src/collection_kind_step.rs",
     "proof::collection_kind_step::record_offset": "rust/crates/unit-store/src/collection_kind_step.rs",
     "proof::collection_kind_step::record": "rust/crates/unit-store/src/collection_kind_step.rs",
-    "proof::quarantine_step::length_word": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-    "proof::quarantine_step::held_length": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-    "proof::quarantine_step::held_tag": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-    "proof::quarantine_step::evidence_lengths": "rust/crates/cell-registers/src/records/quarantine_step.rs",
     "proof::quarantine_step::evidence_suffix": "rust/crates/cell-registers/src/records/quarantine_step.rs",
     "proof::quarantine_step::clear": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-    "proof::quarantine_step::held_header": "rust/crates/cell-registers/src/records/quarantine_step.rs",
     "proof::quarantine_step::recorded": "rust/crates/cell-registers/src/records/quarantine_step.rs",
     "proof::derive_step::source_version": "rust/crates/fold-persisted/src/index/derive_step.rs",
     "proof::derive_step::transaction": "rust/crates/fold-persisted/src/index/derive_step.rs",
@@ -210,74 +205,6 @@
         }
       ]
     },
-    "w23_c11_quarantine_length_word": {
-      "defect": "Frames a nonempty seal as empty.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "    size as u32\n",
-          "replace": "    0u32\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "function": "length_word",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c11_quarantine_held_length": {
-      "defect": "Frames an absent seal as a present empty one.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "        Some(n) => Some(length_word(n)),\n        None => None,\n",
-          "replace": "        Some(n) => Some(length_word(n)),\n        None => Some(0),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "function": "held_length",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c11_quarantine_held_tag": {
-      "defect": "Inverts the held seal discriminator.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "    if present { 1 } else { 0 }\n",
-          "replace": "    if !present { 1 } else { 0 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "function": "held_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c11_quarantine_evidence_lengths": {
-      "defect": "Uses the genesis length for the sent seal.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "    (length_word(genesis), held_header(held), length_word(sent))\n",
-          "replace": "    (length_word(genesis), held_header(held), length_word(genesis))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "function": "evidence_lengths",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w23_c11_quarantine_evidence_suffix": {
       "defect": "Reverses the database and digest key components.",
       "mutate": [
@@ -308,23 +235,6 @@
         {
           "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
           "function": "clear",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c11_quarantine_held_header": {
-      "defect": "Marks the held length as absent when supplied.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "    (held_tag(size.is_some()), held_length(size))\n",
-          "replace": "    (held_tag(size.is_none()), held_length(size))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "function": "held_header",
           "category": "postcondition not satisfied"
         }
       ]

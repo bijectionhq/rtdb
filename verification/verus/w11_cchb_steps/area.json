@@ -82,7 +82,6 @@
     "proof::config_step::non_negative_duration_nanos_parts": "rust/crates/host/src/config/config_step.rs",
     "proof::config_step::ratio_bounds_valid": "rust/crates/host/src/config/config_step.rs",
     "proof::standing_step::receipt_key_clamped_millis": "rust/crates/cell-registers/src/standing/standing_step.rs",
-    "proof::standing_step::live_head_is_ended": "rust/crates/cell-registers/src/standing/standing_step.rs",
     "proof::standing_step::live_standing_place_valid": "rust/crates/cell-registers/src/standing/standing_step.rs",
     "proof::standing_step::completed_resume_belongs_to_head": "rust/crates/cell-registers/src/standing/standing_step.rs",
     "proof::standing_step::relied_on_update_needed": "rust/crates/cell-registers/src/standing/standing_step.rs",
@@ -1192,23 +1191,6 @@
         {
           "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "function": "receipt_key_clamped_millis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_std_live_head_ignores_end": {
-      "defect": "Fails to recognize Head::End as ended.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
-          "find": "pub fn live_head_is_ended(is_end_head: bool) -> bool {\n    is_end_head\n}",
-          "replace": "pub fn live_head_is_ended(is_end_head: bool) -> bool {\n    let _ = is_end_head;\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
-          "function": "live_head_is_ended",
           "category": "postcondition not satisfied"
         }
       ]

@@ -25051,12 +25051,7 @@
         "rtdb_cell_registers::records::principal_receipt_births::births_step::routed_here": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::principal_receipt_births::births_step::tries_again": "rust/crates/cell-registers/src/records/principal_receipt_births/births_step.rs",
         "rtdb_cell_registers::records::quarantine::quarantine_step::clear": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-        "rtdb_cell_registers::records::quarantine::quarantine_step::evidence_lengths": "rust/crates/cell-registers/src/records/quarantine_step.rs",
         "rtdb_cell_registers::records::quarantine::quarantine_step::evidence_suffix": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-        "rtdb_cell_registers::records::quarantine::quarantine_step::held_header": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-        "rtdb_cell_registers::records::quarantine::quarantine_step::held_length": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-        "rtdb_cell_registers::records::quarantine::quarantine_step::held_tag": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-        "rtdb_cell_registers::records::quarantine::quarantine_step::length_word": "rust/crates/cell-registers/src/records/quarantine_step.rs",
         "rtdb_cell_registers::records::quarantine::quarantine_step::recorded": "rust/crates/cell-registers/src/records/quarantine_step.rs",
         "rtdb_cell_registers::records::quarantine::step::QuarantineRecord::active": "rust/crates/cell-registers/src/records/quarantine/step.rs",
         "rtdb_cell_registers::records::quarantine::step::recording": "rust/crates/cell-registers/src/records/quarantine/step.rs",
@@ -25240,7 +25235,6 @@
         "rtdb_cell_registers::standing::standing_step::completed_resume_belongs_to_head": "rust/crates/cell-registers/src/standing/standing_step.rs",
         "rtdb_cell_registers::standing::standing_step::decoded_completed_resume_valid": "rust/crates/cell-registers/src/standing/standing_step.rs",
         "rtdb_cell_registers::standing::standing_step::decoded_resuming_valid": "rust/crates/cell-registers/src/standing/standing_step.rs",
-        "rtdb_cell_registers::standing::standing_step::live_head_is_ended": "rust/crates/cell-registers/src/standing/standing_step.rs",
         "rtdb_cell_registers::standing::standing_step::live_standing_place_valid": "rust/crates/cell-registers/src/standing/standing_step.rs",
         "rtdb_cell_registers::standing::standing_step::quarantine_refuses_access": "rust/crates/cell-registers/src/standing/standing_step.rs",
         "rtdb_cell_registers::standing::standing_step::receipt_key_clamped_millis": "rust/crates/cell-registers/src/standing/standing_step.rs",
@@ -26080,8 +26074,8 @@
         "departure_accepts_local_route": {
           "function": "rtdb_cell_registers::departure::classify_departure_route",
           "file": "rust/crates/cell-registers/src/departure.rs",
-          "find": "Some((true, _)) => Routed::Here,",
-          "replace": "Some((true, _)) => Routed::AtHead,"
+          "find": "Some(true) => Routed::Here,",
+          "replace": "Some(true) => Routed::Elsewhere,"
         },
         "unsettled_move_is_gone": {
           "function": "rtdb_cell_registers::departure::departure_step",
@@ -26136,12 +26130,6 @@
           "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
           "find": "pub fn standing_encode_is_empty(is_default: bool) -> bool {\n    is_default\n}",
           "replace": "pub fn standing_encode_is_empty(is_default: bool) -> bool {\n    let _ = is_default;\n    false\n}"
-        },
-        "w11_std_live_head_ignores_end": {
-          "function": "rtdb_cell_registers::standing::standing_step::live_head_is_ended",
-          "file": "rust/crates/cell-registers/src/standing/standing_step.rs",
-          "find": "pub fn live_head_is_ended(is_end_head: bool) -> bool {\n    is_end_head\n}",
-          "replace": "pub fn live_head_is_ended(is_end_head: bool) -> bool {\n    let _ = is_end_head;\n    false\n}"
         },
         "w11_std_live_place_allows_suspending": {
           "function": "rtdb_cell_registers::standing::standing_step::live_standing_place_valid",
@@ -26831,41 +26819,11 @@
           "find": "        Some(is_active) => !is_active,\n",
           "replace": "        Some(is_active) => is_active,\n"
         },
-        "w23_c11_quarantine_evidence_lengths": {
-          "function": "rtdb_cell_registers::records::quarantine::quarantine_step::evidence_lengths",
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "    (length_word(genesis), held_header(held), length_word(sent))\n",
-          "replace": "    (length_word(genesis), held_header(held), length_word(genesis))\n"
-        },
         "w23_c11_quarantine_evidence_suffix": {
           "function": "rtdb_cell_registers::records::quarantine::quarantine_step::evidence_suffix",
           "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
           "find": "    [database, digest]\n",
           "replace": "    [digest, database]\n"
-        },
-        "w23_c11_quarantine_held_header": {
-          "function": "rtdb_cell_registers::records::quarantine::quarantine_step::held_header",
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "    (held_tag(size.is_some()), held_length(size))\n",
-          "replace": "    (held_tag(size.is_none()), held_length(size))\n"
-        },
-        "w23_c11_quarantine_held_length": {
-          "function": "rtdb_cell_registers::records::quarantine::quarantine_step::held_length",
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "        Some(n) => Some(length_word(n)),\n        None => None,\n",
-          "replace": "        Some(n) => Some(length_word(n)),\n        None => Some(0),\n"
-        },
-        "w23_c11_quarantine_held_tag": {
-          "function": "rtdb_cell_registers::records::quarantine::quarantine_step::held_tag",
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "    if present { 1 } else { 0 }\n",
-          "replace": "    if !present { 1 } else { 0 }\n"
-        },
-        "w23_c11_quarantine_length_word": {
-          "function": "rtdb_cell_registers::records::quarantine::quarantine_step::length_word",
-          "file": "rust/crates/cell-registers/src/records/quarantine_step.rs",
-          "find": "    size as u32\n",
-          "replace": "    0u32\n"
         },
         "w23_c11_quarantine_recorded": {
           "function": "rtdb_cell_registers::records::quarantine::quarantine_step::recorded",

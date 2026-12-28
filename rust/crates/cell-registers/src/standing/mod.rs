@@ -903,20 +903,11 @@ impl Standing {
         }
     }
 
-    /// Never ask for a terminal revision's control bytes.
-    /// The reader returns the exact place it checked for movement and the bytes at that place.
-    pub async fn read_live(
-        database: Uuid, life: HeadLife, read: impl std::future::Future<Output = Result<(ExpectedHead, Bytes)>>,
-    ) -> Result<Self> {
-        if standing_step::live_head_is_ended(life == HeadLife::Ended) {
-            return Err(Anomaly::ended());
-        }
-        let (place, control) = read.await?;
-        let standing = Self::decode(&control)?;
-        let here = HeadPlace { version: place.version, position: place.position };
-        standing.check_live_standing_place()?;
-        standing.check_live_standing_covers(database, here)?;
-        Ok(standing)
+    /// Refuses a standing that cannot be the one of `database` at the revision and the log position in `place`.
+    pub fn require_at(&self, database: Uuid, place: ExpectedHead) -> Result<()> {
+        if self.is_ended() { return Ok(()); }
+        self.check_live_standing_place()?;
+        self.check_live_standing_covers(database, HeadPlace { version: place.version, position: place.position })
     }
 
     /// Suspends at `cut`. `fence_sealed` names the stored [`KeptSeal`] of the batch that holds it.
@@ -1188,21 +1179,6 @@ pub fn quarantined(db: Db) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn a_terminal_observation_never_reads_control_bytes() {
-        let database = Uuid::from_u128(1);
-        let refused = Standing::read_live(database, HeadLife::Ended, async {
-            panic!("terminal observation requested a live annex")
-        }).await.unwrap_err();
-        assert_eq!(refused.code, Anomaly::ended().code);
-
-        let standing = Standing::default();
-        let recovered = Standing::read_live(database, HeadLife::Live, async {
-            Ok((ExpectedHead { version: 3, position: 7 }, standing.encode()?))
-        }).await.unwrap();
-        assert_eq!(recovered, standing);
-    }
 
     fn id() -> SuspensionId {
         SuspensionId { database_id: Uuid::from_u128(1), writer_epoch: 5, retry_key: b"suspend-1".to_vec(), began_by: SuspensionParty::caller("owner") }
