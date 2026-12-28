@@ -11584,6 +11584,13 @@ rust/crates/typed-plan/src/algebra.rs	tighter_limit	verus	keep	r-w1-core	The tig
 rust/crates/typed-plan/src/algebra.rs	w17_c03_steps	verus	keep	r-w1-core	W17-C03: Pure decisions for operator properties, read times, recovery barriers, folded successor chains and the shared read cache. (w17_c03_steps)	inferred	active
 rust/crates/changes/src/interest/ordered_key.rs	interest_keys	verus	keep	r-w1-core	Equal held values have the same order in the interest index (interest_keys)	design	active
 rust/crates/changes/src/interest/ordered_key.rs	join_key	verus	keep	r-w1-core	Interest keys have a total and transitive order that agrees with equality (join_key)	design	active
+rust/crates/log/src/adapter_step.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	design	active
+rust/crates/log/src/frame.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/log/src/lib.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/log/src/proof.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/log/src/writer.rs	log_adapter_steps	verus	keep	r-w1-core	Which scope, read, proof, frame, batch, park and append the log adapter admits (log_adapter_steps)	inferred	active
+rust/crates/reclaim-ledger/src/deadline.rs	log_retirement_row	verus	keep	r-w3-reclaim	A retired key and the last owed copy determine unreadability, and later passes preserve retirement (log_retirement_row)	inferred	active
+rust/crates/reclaim-ledger/src/deadline_step.rs	log_retirement_row	verus	keep	r-w3-reclaim	A retired key and the last owed copy determine unreadability, and later passes preserve retirement (log_retirement_row)	design	active
 rust/crates/typed-plan/src/planning.rs	plan_properties	verus	keep	r-w4-query	Section planning preserves admitted properties and hides data-dependent rejection reasons from restricted readers (plan_properties)	inferred	active
 rust/crates/typed-plan/src/planning.rs	w9_typed_mem_steps	verus	keep	r-w1-core	Seek, planning, query witnesses and primary reads. (w9_typed_mem_steps)	inferred	active
 rust/crates/value/src/errors/admission.rs	error_codes	verus	keep	r-w1-core	Admission errors bind each code to its name and kind (error_codes)	design	active
