@@ -2054,7 +2054,7 @@ class ReadShellTests(ShellCase):
 
     def test_an_interval_and_its_text_are_cut_by_one_function(self):
         for law, original, mutant in (
-            ("the text of an interval goes where the interval goes", "normalize(read, qualifier)?", "read"),
+            ("the text of an interval goes where the interval goes", "normalize(read, qualifier)", "Ok(read)"),
             ("the text of an interval goes where the interval goes", "qualifier.validate_source(&source)?;", ""),
             ("the text of an interval goes where the interval goes", "qualifier.result_unit(&source)", "IntervalResultUnit::MonthDayNano"),
             ("the text of an interval goes where the interval goes", "interval_parts(value)", "Some((0, 0, 0))"),

@@ -506,8 +506,8 @@ class ReclamationShellTests(ShellCase):
     def test_reverse_birth_catalogs_gate_collection_and_outside_reads(self):
         for law, original, replacement in (
             ("collection follows both directions only through a sharing birth catalog",
-             "                None => true,\n            };\n            if asked {",
-             "                None => false,\n            };\n            if asked {"),
+             "let Some(root) = probe else { return Ok(true); };",
+             "let Some(root) = probe else { return Ok(false); };"),
             ("outside reach follows the same birth catalog tests for the original and its successors",
              "self.probes.shares(root, wanted).await", "Ok(false)"),
             ("an outside database without a root stops the erase unless nothing can bear it",

@@ -399,8 +399,8 @@ class TrustShellTests(ShellCase):
             self.check_rejected_replacements("authz-deny-by-default", law, original, mutants, occurrences=occurrences)
         self.check_forbidden_replacements(
             "authz-deny-by-default", "the retired global attachment policy is absent from configuration",
-            'let auth = fields.take("authn")',
-            ('let open = fields.boolean("openUnprovisionedAttachments")?; let auth = fields.take("authn")',),
+            'let auth = setting_step::authentication_step(fields.take("authn")',
+            ('let open = fields.boolean("openUnprovisionedAttachments")?; let auth = setting_step::authentication_step(fields.take("authn")',),
         )
 
     def test_embedded_admission_mutants(self):

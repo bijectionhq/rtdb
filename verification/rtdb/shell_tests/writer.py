@@ -57,7 +57,7 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             (exact, "certify(position, time.0,", "certify(at.position.0, at.recorded_time.0,"),
             (exact, "cut_epoch.map(|epoch| epoch.0)", "Some(at.writer_epoch.0)"),
-            (exact, "Verdict::Gap => Err(unreachable_cut(ScanError::Gap))", "Verdict::Gap => Ok(history)"),
+            (exact, "Verdict::Gap => Err(unreachable_cut(ScanError::Gap))", "Verdict::Gap => Ok(self)"),
             (barrier, "position: committed, recorded_time, writer_epoch", "position: committed, recorded_time: publish.t_through, writer_epoch"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
