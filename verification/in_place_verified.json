@@ -998,6 +998,34 @@
         }
       }
     },
+    "rust/crates/cell-ingress": {
+      "source": "12bca646e066d35993798ef1e1f02aa9598064b1628f726dbba68a679f3a552e",
+      "functions": {
+        "rust/crates/cell-ingress/src/front_step.rs": {
+          "37": "rtdb_cell_ingress::front::front_step::names_pool",
+          "45": "rtdb_cell_ingress::front::front_step::required",
+          "54": "rtdb_cell_ingress::front::front_step::admitted"
+        },
+        "rust/crates/cell-ingress/src/ingress_step.rs": {
+          "28": "rtdb_cell_ingress::ingress::ingress_step::released",
+          "35": "rtdb_cell_ingress::ingress::ingress_step::vacant",
+          "42": "rtdb_cell_ingress::ingress::ingress_step::answered",
+          "49": "rtdb_cell_ingress::ingress::ingress_step::node_deadline",
+          "59": "rtdb_cell_ingress::ingress::ingress_step::offer_failure",
+          "70": "rtdb_cell_ingress::ingress::ingress_step::offer_result",
+          "81": "rtdb_cell_ingress::ingress::ingress_step::label_separator",
+          "90": "rtdb_cell_ingress::ingress::ingress_step::label_end"
+        },
+        "rust/crates/cell-ingress/src/opening_step.rs": {
+          "26": "rtdb_cell_ingress::opening_step::select_ingress",
+          "42": "rtdb_cell_ingress::opening_step::admissible_limits",
+          "52": "rtdb_cell_ingress::opening_step::reserve_connection"
+        },
+        "rust/crates/cell-ingress/src/pool_connections_step.rs": {
+          "25": "rtdb_cell_ingress::pool_connections::pool_connections_step::slot_action"
+        }
+      }
+    },
     "rust/crates/cell-records": {
       "source": "bbd05a235349abea72324e1d5c7d4810d74e23ceef28f89bad1570e6062053ae",
       "functions": {
