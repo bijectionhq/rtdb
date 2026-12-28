@@ -7528,10 +7528,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/ranked_window",
-      "status": "unproved"
-    },
-    {
       "id": "verus/read_ahead",
       "status": "unproved"
     },

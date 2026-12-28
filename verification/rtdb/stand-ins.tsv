@@ -140,7 +140,6 @@ verification/verus/ranked_answer/proof.rs	maintained::fused_top_k::FusedTopEntry
 verification/verus/ranked_answer/proof.rs	model::F64	model	crate	The real `F64` holds one `f64`, and here its bits
 verification/verus/ranked_answer/proof.rs	model::Row	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
 verification/verus/ranked_answer/proof.rs	model::TableName	model	crate	The real type has the same shape, with `String` for its bytes
-verification/verus/ranked_window/proof.rs	ranked_plan::RefillReason	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
 verification/verus/read_selection/proof.rs	carried::Followed	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/read_selection/proof.rs	carried::UnopenedHead	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
 verification/verus/rebuildable/proof.rs	Db	model	crate	`Uuid` is a number of 128 bits

@@ -6,7 +6,12 @@ use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use rtdb_scalar::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]
-use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties}, laws_eq::obeys_eq_spec_properties, prelude::*};
+use vstd::{
+    laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},
+    laws_eq::obeys_eq_spec_properties,
+    prelude::*,
+    std_specs::cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec},
+};
 
 #[cfg(verus_keep_ghost)]
 verus! {

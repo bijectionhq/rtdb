@@ -304,7 +304,6 @@ Every section after this one records what became of an earlier law at the commit
 | [`r79-lineage-head`](shells/r79-lineage-head.json) | 2 | 0 | - | `adapter-api`, `cell` |
 | [`r79-restore-certificate`](shells/r79-restore-certificate.json) | 1 | 0 | - | `adapter-services` |
 | [`r97-shard-anchor`](shells/r97-shard-anchor.json) | 5 | 0 | - | `fold-persisted`, `storage-encoding`, `tx` |
-| [`ranked-window`](shells/ranked-window.json) | 6 | 0 | - | `typed-model` |
 | [`read-consistency`](shells/read-consistency.json) | 48 | 0 | - | `adapter-api`, `adapter-server`, `adapter-services`, `cell`, `database`, `history`, `index`, `tx`, `typed-engine`, `typed-model`, `writer` |
 | [`reader-refuses-below-cutover-floor`](shells/reader-refuses-below-cutover-floor.json) | 1 | 0 | - | `cell` |
 | [`receipt-extension`](shells/receipt-extension.json) | 13 | 1 | - | `tx-contract`, `tx` |
