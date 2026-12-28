@@ -5785,6 +5785,7 @@ rust/crates/lang/src/regex_work.rs	regex_work	verus	keep	r-w4-query	Compilation 
 rust/crates/lang/src/regex_work.rs	w20_c15_steps	verus	keep	r-w4-query	Regex patterns, capture indices and replacement capacity use the same checked bounds as the live evaluator (w20_c15_steps)	design	active
 rust/crates/lang/src/row_codes.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 rust/crates/lang/src/row_failure.rs	row_failure	verus	keep	r-w4-query	Only an exact name match anywhere in the list and an eligible kind reach the inner row result. Both paths preserve the entire failure (row_failure).	design	active
+rust/crates/lang/src/scalar_id.rs	plan_access	verus	keep	r-w4-query	A dependent spatial lookup names the operators, functions and join kinds of the plan (plan_access)	design	active
 rust/crates/lang/src/scalar_id.rs	sql_calls	verus	keep	r-w4-query	Session-sensitive comparisons and bitwise operations are exact sets of scalar identities and never include extensions (sql_calls).	design	active
 rust/crates/lang/src/scalar_id.rs	w42_a14_steps	verus	keep	r-w1-core	W42-A14: The binder and constant folder agree on each binary kernel and leave conjunction and disjunction to short-circuit evaluation. (w42_a14_steps)	design	active
 rust/crates/lang/src/scalar_id.rs	w43_a19_steps	verus	keep	r-w1-core	W43-A19: Spatial result nullability, ascending expiry order and the comparison domains of typed values. (w43_a19_steps)	design	active
@@ -6134,6 +6135,7 @@ rust/crates/plan/src/allocation.rs	w23_c17_steps	verus	keep	r-w1-core	W23-C17: P
 rust/crates/plan/src/allocation_step.rs	w23_c17_steps	verus	keep	r-w1-core	W23-C17: Pure decisions for result pages, fence admission, edge offers, custody observations, neutral annexes and plan allocation. (w23_c17_steps)	design	active
 rust/crates/plan/src/apply_push.rs	apply_push	verus	keep	r-w4-query	RTDB.Query.Semantics ApplyKind, applyAnswer (selection_on_apply_input, selection_on_apply_dependent): which selections move beneath an apply (apply_push).	design	active
 rust/crates/plan/src/apply_push.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active
+rust/crates/plan/src/apply_push.rs	plan_access	verus	keep	r-w4-query	A dependent spatial lookup names the operators, functions and join kinds of the plan (plan_access)	design	active
 rust/crates/plan/src/apply_push.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/apply_push.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
 rust/crates/plan/src/apply_shapes.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active
@@ -6148,6 +6150,7 @@ rust/crates/plan/src/backfill_span.rs	w19_c05_steps	verus	keep	r-w4-query	Backfi
 rust/crates/plan/src/backfill_span.rs	w20_c03_steps	verus	keep	r-w4-query	Backfill name and history allocation charges (w20_c03_steps)	design	active
 rust/crates/plan/src/binary_op.rs	filter_carry	verus	keep	r-w4-query	The physical key visitor and equality collector inspect the same plan operator (filter_carry)	design	active
 rust/crates/plan/src/binary_op.rs	number_bound	verus	keep	r-w4-query	The physical row-number limit receives the comparison written in the plan (number_bound)	design	active
+rust/crates/plan/src/binary_op.rs	plan_access	verus	keep	r-w4-query	A dependent spatial lookup names the operators, functions and join kinds of the plan (plan_access)	design	active
 rust/crates/plan/src/binary_op.rs	sql_infix	verus	keep	r-w4-query	The infix binder targets the same binary operator type that a plan expression holds (sql_infix).	design	active
 rust/crates/plan/src/binary_op.rs	tests_beneath	verus	keep	r-w4-query	The scan tests the substitute with a conjunction and combines it with an eligible stored test by disjunction (tests_beneath).	design	active
 rust/crates/plan/src/binary_op.rs	w13_c01_steps	verus	keep	r-w4-query	The selectivity estimate uses the comparison operator from the plan expression.	design	active
@@ -6194,6 +6197,7 @@ rust/crates/plan/src/join_evidence.rs	w13_c01_steps	verus	keep	r-w4-query	The bu
 rust/crates/plan/src/join_order.rs	join_order	verus	keep	r-w4-query	A reordered run of joins has the inputs and the tests of the query, each as often (join_order).	design	active
 rust/crates/plan/src/join_push.rs	apply_shapes	verus	keep	r-w4-query	An apply becomes the join of its kind, and a selection on a mark a semi or anti join on the condition and the comparison (apply_shapes).	design	active
 rust/crates/plan/src/join_push.rs	join_push	verus	keep	r-w4-query	RTDB.Query.OuterJoin nullExtends/pushesInto/conditionPushesInto, JoinKind selectionMoves/conditionMoves (Semantics selection_on_left, condition_on_left), pushes_into_left, select_pushes_into_carried (link join_push)	design	active
+rust/crates/plan/src/join_push.rs	plan_access	verus	keep	r-w4-query	A dependent spatial lookup names the operators, functions and join kinds of the plan (plan_access)	design	active
 rust/crates/plan/src/join_push.rs	row_batch_policy	verus	keep	r-w4-query	Batch fill and limit requirements combine independently across operators (row_batch_policy)	design	active
 rust/crates/plan/src/join_push.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/join_push.rs	test_places	verus	keep	r-w4-query	Each test that moves into an input of a join or an apply is asked in one place, and the columns stay (test_places).	design	active
@@ -6293,6 +6297,8 @@ rust/crates/plan/src/rules/presence.rs	row_need	verus	keep	r-w4-query	RTDB.Query
 rust/crates/plan/src/rules_step.rs	node_walk	verus	keep	r-w4-query	Mapped children retain their pointer reuse decisions and left-to-right order.	design	active
 rust/crates/plan/src/rules_step.rs	w10_plsx_steps	verus	keep	r-w1-core	W10-PLSX-1..8: pure verified decision steps and state machines for plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service) (w10_plsx_steps)	design	active
 rust/crates/plan/src/rules_step.rs	w24_c03_steps	verus	keep	r-w4-query	A rewritten parent preserves both mapped children in order and the largest column ID is independent of traversal order (w24_c03_steps).	design	active
+rust/crates/plan/src/section_access.rs	plan_properties	verus	keep	r-w4-query	The planner of sections chooses one access and tells why the others were not taken (plan_properties)	design	active
+rust/crates/plan/src/sections.rs	plan_properties	verus	keep	r-w4-query	The planner of sections chooses one access and tells why the others were not taken (plan_properties)	inferred	active
 rust/crates/plan/src/selection_step.rs	rule_shapes	verus	keep	r-w4-query	A rule builds the plan of its Lean rule, and only where the conditions of that rule hold (rule_shapes).	design	active
 rust/crates/plan/src/selection_step.rs	selection_step	verus	keep	r-w4-query	A selection beneath an operator gives the rows, number and order that it gave above it, and fails for no query that had an answer (selection_step).	design	active
 rust/crates/plan/src/side_index.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject and BOUND-REACH-1 preserve a page through projection. A nearer sort resets its bound and a filter passes only the ordering.	design	active
@@ -7053,6 +7059,7 @@ rust/crates/scalar/src/big_endian.rs	cut_line	verus	keep	r-w1-core	the order of 
 rust/crates/tx-contract/src/writer_admission.rs	scope_verdict	verus	keep	r-w1-core	A closing standing preserves the writer scope, suspension fence and retirement frontier. (scope_verdict)	inferred	active
 rust/crates/tx-contract/src/writer_admission/scope_step.rs	scope_verdict	verus	keep	r-w1-core	A closing standing preserves the writer scope, suspension fence and retirement frontier. (scope_verdict)	inferred	active
 rust/crates/tx-contract/src/writer_admission/seat_grant.rs	scope_verdict	verus	keep	r-w1-core	A closing standing preserves the writer scope, suspension fence and retirement frontier. (scope_verdict)	inferred	active
+rust/crates/typed-plan/src/planning/planning_step.rs	plan_properties	verus	keep	r-w4-query	The planner of sections chooses one access and tells why the others were not taken (plan_properties)	design	active
 rust/crates/value/src/codec.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/value/src/codec/codec_step.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active
 rust/crates/value/src/framing.rs	embedded_record	verus	keep	r-w1-core	Which byte names the kind of a frame in the log of an embedded database, and what a reader makes of it (embedded_record)	design	active

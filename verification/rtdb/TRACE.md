@@ -1387,10 +1387,10 @@ The table says what is registered. A run record says what passed.
 | [`placement_intervals`](../verus/placement_intervals/area.json) | 30 | 26 | `rust/crates/domain/src/cell/hash_range.rs`, `rust/crates/domain/src/cell/interval.rs`, `rust/crates/domain/src/cell/number.rs`, `rust/crates/domain/src/cell/routing.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/storage-encoding/src/id/row_address.rs` |
 | [`places`](../verus/places/area.json) | 6 | 7 | `rust/crates/lang/src/places.rs` |
 | [`plaintext_hold`](../verus/plaintext_hold/area.json) | 7 | 9 | `rust/crates/domain/src/plaintext_hold.rs` |
-| [`plan_access`](../verus/plan_access/area.json) | 20 | 21 | `rust/crates/plan/src/access_step.rs` |
+| [`plan_access`](../verus/plan_access/area.json) | 32 | 33 | `rust/crates/plan/src/access_step.rs`, `rust/crates/plan/src/side_index/spatial_step.rs` |
 | [`plan_driver`](../verus/plan_driver/area.json) | 6 | 7 | `rust/crates/effects/src/plan/driver.rs`, `rust/crates/effects/src/plan/lent.rs` |
 | [`plan_parameters`](../verus/plan_parameters/area.json) | 9 | 9 | `rust/crates/plan/src/parameter_step.rs`, `rust/crates/plan/src/patch_step.rs` |
-| [`plan_properties`](../verus/plan_properties/area.json) | 31 | 31 | `rust/crates/typed-plan/src/algebra/properties.rs`, `rust/crates/typed-plan/src/planning/checked.rs`, `rust/crates/typed-plan/src/planning/scope_admitted.rs` |
+| [`plan_properties`](../verus/plan_properties/area.json) | 39 | 39 | `rust/crates/plan/src/section_access.rs`, `rust/crates/typed-plan/src/algebra/properties.rs`, `rust/crates/typed-plan/src/planning/checked.rs`, `rust/crates/typed-plan/src/planning/scope_admitted.rs` |
 | [`point_announcement`](../verus/point_announcement/area.json) | 6 | 4 | `rust/crates/gc/src/announcement.rs` |
 | [`point_cell`](../verus/point_cell/area.json) | 9 | 17 | `rust/crates/fold-core/src/temporal/repr/cell_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs` |
 | [`point_evidence`](../verus/point_evidence/area.json) | 14 | 11 | `rust/crates/fold-persisted/src/persisted/point_evidence.rs` |

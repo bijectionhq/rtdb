@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_typed_plan;
+
 #[path = "../../../rust/crates/typed-plan/src/algebra/properties.rs"]
 pub mod properties;
 
@@ -21,5 +23,18 @@ pub mod scope_admitted;
 
 #[path = "../../../rust/crates/typed-plan/src/planning/checked.rs"]
 pub mod checked;
+
+#[path = "../../../rust/crates/typed-plan/src/planning/planning_step.rs"]
+pub mod planning_step;
+
+pub use properties::ExactFallback;
+/// The names that the planner of sections takes from `planning`.
+pub mod planning {
+    pub use crate::planning_step::PhysicalStrategy;
+    pub use crate::scope_admitted::{RejectionReason, SelectionBasis};
+}
+
+#[path = "../../../rust/crates/plan/src/section_access.rs"]
+pub mod section_access;
 
 fn main() {}

@@ -1853,7 +1853,7 @@ It is empty for a caller admitted without a capability and in a pool that has no
 
 ## Bounded physical planning
 
-[Section access](../../rust/crates/plan/src/section_access.rs) selects the scan or rank strategy from eligible inputs.
+[Section access](../../rust/crates/plan/src/section_access.rs) selects the scan or rank strategy and the operator of a page from eligible inputs.
 The [execution receipt](../../rust/crates/plan/src/sections/access.rs) withholds cost information where reader scope requires it.
 
 

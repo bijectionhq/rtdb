@@ -3,6 +3,7 @@
 
 pub mod access;
 
+use crate::section_access::{self, OrderRefusal, PageAccess, PageShape};
 use rtdb_typed_model::{filter::Predicate, query::{Query, Shape, other_shape}, read::{invalid_predicate, read_step}, seek::Posting};
 use rtdb_schema::model::TableName;
 use rtdb_value::error::Result;
@@ -13,47 +14,43 @@ pub fn selected_tables(queries: &[Query]) -> BTreeSet<TableName> {
     queries.iter().flat_map(Query::predicates).flat_map(Predicate::selected_tables).collect()
 }
 
-pub enum PageOperator<'a, Ordered> {
-    Describe,
-    PrimaryRows,
-    SpatialFilter,
-    Units(&'a Posting),
-    Ordered(Ordered),
-    Section,
-    Scalar,
+/// The operator of one page over the postings that its query borrows.
+pub type PageOperator<'a, Ordered> = PageAccess<&'a Posting, Ordered>;
+
+fn page_shape(shape: &Shape) -> PageShape {
+    match shape {
+        Shape::Describe => PageShape::Describe,
+        Shape::Rows { .. } | Shape::PrimaryRows { .. } => PageShape::Rows,
+        Shape::InstantSeries { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }
+            | Shape::Spatial { .. } => PageShape::Section,
+        Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_)
+            | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } => PageShape::Folded,
+        Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. }
+            | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } => PageShape::Joined,
+    }
 }
 
-impl<'a, Ordered> PageOperator<'a, Ordered> {
+impl<'a, Ordered> PageAccess<&'a Posting, Ordered> {
     /// A spatial residual takes precedence over an ordered range.
     /// Resolve the range lazily so an unused access never allocates a seek window.
     pub fn lower(
         query: &Query, unit: Option<&'a Posting>, spatial: bool, ordered: impl FnOnce() -> Option<Ordered>,
     ) -> Result<Self> {
-        if spatial { return Ok(Self::SpatialFilter); }
-        if let Some(plan) = ordered() { return Ok(Self::Ordered(plan)); }
-        Ok(match query.shape {
-            Shape::Describe => Self::Describe,
-            Shape::Rows { .. } | Shape::PrimaryRows { .. } => Self::PrimaryRows,
-            Shape::InstantSeries { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. }
-                | Shape::Spatial { .. } => Self::Section,
-            Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::CountContributors(_)
-                | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } =>
-                unit.map_or(Self::Scalar, Self::Units),
-            Shape::StrictScan { .. } | Shape::Fuse { .. } | Shape::SpatialJoin { .. }
-                | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } => return Err(other_shape()),
-        })
+        section_access::page_access(spatial, ordered, page_shape(&query.shape), unit).ok_or_else(other_shape)
     }
 
     /// Check only after lowering the entire batch so shape errors keep precedence over cursor errors.
     pub fn check_order(&self, query: &Query) -> Result<()> {
         let ordered = matches!(self, Self::Ordered(_));
-        if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered {
-            return Err(invalid_predicate("No admitted ordered index covers the complete groups"));
+        let complete_groups = matches!(query.shape, Shape::CompleteGroups { .. });
+        let cursor_admitted = read_step::admits_ordered_operator(query.section_after.is_some(), ordered);
+        match section_access::order_refusal(ordered, complete_groups, cursor_admitted) {
+            None => Ok(()),
+            Some(OrderRefusal::UncoveredGroups) => {
+                Err(invalid_predicate("No admitted ordered index covers the complete groups"))
+            }
+            Some(OrderRefusal::UnorderedCursor) => Err(invalid_predicate("No ordered plan serves this section cursor")),
         }
-        if !read_step::admits_ordered_operator(query.section_after.is_some(), ordered) {
-            return Err(invalid_predicate("No ordered plan serves this section cursor"));
-        }
-        Ok(())
     }
 }
 

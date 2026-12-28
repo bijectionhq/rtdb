@@ -1,6 +1,7 @@
 {
-  "summary": "Section planning preserves admitted properties, withholds data-dependent reasons from restricted readers and lists fitting alternatives at most once.",
+  "summary": "Section planning preserves admitted properties, withholds data-dependent reasons from restricted readers and lists fitting alternatives at most once, and a section scan, ranking or page runs on the one access that its inputs allow.",
   "caller_sources": [
+    "rust/crates/plan/src/sections.rs",
     "rust/crates/plan/src/sections/access.rs",
     "rust/crates/typed-plan/src/planning.rs"
   ],
@@ -38,7 +39,15 @@
     "proof::properties::ValidTime::join": "rust/crates/typed-plan/src/algebra/properties.rs",
     "proof::properties::Dependency::resting_on": "rust/crates/typed-plan/src/algebra/properties.rs",
     "proof::properties::Basis::join": "rust/crates/typed-plan/src/algebra/properties.rs",
-    "proof::properties::Properties::basis": "rust/crates/typed-plan/src/algebra/properties.rs"
+    "proof::properties::Properties::basis": "rust/crates/typed-plan/src/algebra/properties.rs",
+    "proof::section_access::scan_ordered_verdict": "rust/crates/plan/src/section_access.rs",
+    "proof::section_access::vector_rank_verdict": "rust/crates/plan/src/section_access.rs",
+    "proof::section_access::passed_index": "rust/crates/plan/src/section_access.rs",
+    "proof::section_access::scan_choice": "rust/crates/plan/src/section_access.rs",
+    "proof::section_access::vector_choice": "rust/crates/plan/src/section_access.rs",
+    "proof::section_access::rank_choice": "rust/crates/plan/src/section_access.rs",
+    "proof::section_access::page_access": "rust/crates/plan/src/section_access.rs",
+    "proof::section_access::order_refusal": "rust/crates/plan/src/section_access.rs"
   },
   "controls": {
     "a_join_forgets_a_reader": {
@@ -564,6 +573,142 @@
         {
           "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
           "function": "is_data_dependent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "section_access_staged_uses_ordered": {
+      "defect": "Uses a staged ordered index before it is active.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "    } else if staged {\n        ScanOrderedVerdict::Staged",
+          "replace": "    } else if staged {\n        ScanOrderedVerdict::UseOrdered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "function": "scan_ordered_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "vector_rank_hides_the_empty_places": {
+      "defect": "Blames the router for a section that has no places.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "    } else if empty_places {\n        VectorRankVerdict::EmptyPlaces",
+          "replace": "    } else if empty_places {\n        VectorRankVerdict::NoActiveRouter"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "function": "vector_rank_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiring_read_blames_a_staged_index": {
+      "defect": "A receipt says that staged rows kept a read from its index, where the expiry of rows did.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "ScanOrderedVerdict::ReadsExpiry => RejectionReason::ExpiryProjectionRequired,",
+          "replace": "ScanOrderedVerdict::ReadsExpiry => RejectionReason::StagedOverlayPresent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "function": "passed_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_of_every_place_reads_one_partition": {
+      "defect": "A scan of every place runs as the scan of one partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "(ScanPlan::WholeTableScan, scan, seek)",
+          "replace": "(ScanPlan::PartitionScan, scan, seek)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "function": "scan_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_ranking_blames_its_reader": {
+      "defect": "A ranking of no places says that the scope of its reader made it exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "let fallback = if inputs.empty_places { None } else { Some(ExactFallback::ReaderScope) };",
+          "replace": "let fallback = Some(ExactFallback::ReaderScope);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "function": "vector_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fused_ranking_had_no_alternative": {
+      "defect": "A receipt says that nothing but the fused ranking was legal.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::DeclarativePreference,",
+          "replace": "RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::OnlyLegalCandidate,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "function": "rank_choice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_drops_its_ordered_range": {
+      "defect": "A page that an ordered range serves folds its rows instead.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "if let Some(range) = ordered() { return Some(PageAccess::Ordered(range)); }",
+          "replace": "if let Some(_) = ordered() { return Some(PageAccess::Scalar); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "function": "page_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncovered_groups_pass_without_a_cursor": {
+      "defect": "Complete groups run with no index that covers them.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "if complete_groups && !ordered {",
+          "replace": "if complete_groups && !cursor_admitted {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/section_access.rs",
+          "function": "order_refusal",
           "category": "postcondition not satisfied"
         }
       ]

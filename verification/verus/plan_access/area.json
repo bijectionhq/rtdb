@@ -1,11 +1,10 @@
 {
-  "summary": "A scan can retain its place restriction after its point budget is exhausted. A foreign database invalidates the footprint. A standing row claim requires the cut and excludes ended versions. A side-index declaration must match the table, provider kind, name and generation together. Claims compare by cost, kind, name and generation in that order.",
+  "summary": "A scan can retain its place restriction after its point budget is exhausted. A foreign database invalidates the footprint. A standing row claim requires the cut and excludes ended versions. A side-index declaration must match the table, provider kind, name and generation together. Claims compare by cost, kind, name and generation in that order. A dependent spatial lookup needs a region or a radius that is fixed for one outer row, and keeps the rows that its join keeps.",
   "caller_sources": [
     "rust/crates/plan/src/access.rs",
     "rust/crates/query/src/scan_admission/identity.rs",
     "rust/crates/plan/src/physical.rs",
     "rust/crates/plan/src/side_index.rs",
-    "rust/crates/plan/src/side_index/spatial_step.rs",
     "rust/crates/plan/src/rules/membership.rs"
   ],
   "flags": [
@@ -31,7 +30,19 @@
     "proof::access_step::plain_run": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::identity_read": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::retain_original_step": "rust/crates/plan/src/access_step.rs",
-    "proof::access_step::array_cell_step": "rust/crates/plan/src/access_step.rs"
+    "proof::access_step::array_cell_step": "rust/crates/plan/src/access_step.rs",
+    "proof::spatial_step::cost_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::distance_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::first_slot_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::inverse_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::join_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::key_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::partition_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::probe_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::region_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::reverse_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::scan_step": "rust/crates/plan/src/side_index/spatial_step.rs",
+    "proof::spatial_step::slot_step": "rust/crates/plan/src/side_index/spatial_step.rs"
   },
   "controls": {
     "a_list_forgets_its_polarity": {
@@ -307,6 +318,210 @@
         {
           "file": "rust/crates/plan/src/access_step.rs",
           "function": "array_cell_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_reverse_outer": {
+      "defect": "Reversal puts a left join's preserved rows on the dependent side.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "crate::JoinKind::Inner => probe(),",
+          "replace": "crate::JoinKind::Inner | crate::JoinKind::Left => probe(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "reverse_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_reject_tie": {
+      "defect": "A cost tie incorrectly rejects the dependent lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "        Some(cost) => candidate <= cost,",
+          "replace": "        Some(cost) => candidate < cost,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "cost_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_miss_key": {
+      "defect": "A matching declaration can omit a required equality key.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "same_name && generation == proposed && covers_keys()",
+          "replace": "same_name && generation == proposed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "partition_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_reject_first_slot": {
+      "defect": "The first captured equality key is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "if index < first { None } else { Some(column) }",
+          "replace": "if index <= first { None } else { Some(column) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "key_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_alias_overflow": {
+      "defect": "Slot overflow aliases the final parameter.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "first.checked_add(used)",
+          "replace": "Some(first.saturating_add(used))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "slot_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_overlap_source_slots": {
+      "defect": "An Apply slot aliases a parameter used by the source.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "if predicate >= source { predicate } else { source }",
+          "replace": "if predicate >= source { predicate } else { predicate }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "first_slot_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_ignores_nullness": {
+      "defect": "A scan restricted by nullness is treated as unrestricted.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "    stored && !points && !nullness\n",
+          "replace": "    stored && !points\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "scan_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_drops_outer_rows": {
+      "defect": "A left join loses unmatched outer rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "        crate::JoinKind::Left => Some(crate::ApplyKind::Left),\n        _ => None,\n    }\n}",
+          "replace": "        crate::JoinKind::Left => Some(crate::ApplyKind::Inner),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "join_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_reverse_contains": {
+      "defect": "A reversed contains lookup keeps the original direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "if name == \"contains\" { return Some(\"within\"); }",
+          "replace": "if name == \"contains\" { return Some(\"contains\"); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "inverse_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_constant_constructor": {
+      "defect": "A constant constructor can nominate a repeated scan independent of the outer row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "fixed && captured && matches!((scalar, arity),",
+          "replace": "fixed && matches!((scalar, arity),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "region_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_varying_radius": {
+      "defect": "The probe accepts a radius that varies over stored rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "(false, ScalarId::StDWithin, 1) if fixed_radius => Some(Probe::Direct),",
+          "replace": "(false, ScalarId::StDWithin, 1) => Some(Probe::Direct),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "probe_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_bound_wrong_side": {
+      "defect": "The upper bound is treated as the distance expression.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "find": "BinaryOp::Gt | BinaryOp::GtEq => if fixed_left { Some(DistanceSide::Right) } else { None },",
+          "replace": "BinaryOp::Gt | BinaryOp::GtEq => if fixed_left { Some(DistanceSide::Left) } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/side_index/spatial_step.rs",
+          "function": "distance_step",
           "category": "postcondition not satisfied"
         }
       ]

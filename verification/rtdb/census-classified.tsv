@@ -25787,6 +25787,14 @@ rust/crates/plan/src/rules/presence.rs	presence_columns	shell	Feeds group and ag
 rust/crates/plan/src/rules/presence.rs	projection_sources	shell	Collects presence_source identities except those that presence_serves excludes
 rust/crates/plan/src/rules/presence.rs	scan_nullness	shell	Returns the unchanged input for an empty request and guards recursion into scan_nullness_at
 rust/crates/plan/src/rules/presence.rs	scan_nullness_at	shell	Walks filters and direct copies via presence_serves and presence_source, then retypes the plain scan fields selected by scan_field.
+rust/crates/plan/src/sections.rs	check_order	shell	Renders the refusal of order_refusal over the cursor rule admits_ordered_operator
+rust/crates/plan/src/sections.rs	lower	shell	Hands the page to page_access and refuses the shape that has no operator
+rust/crates/plan/src/sections.rs	page_shape	shell	Copies each query shape to the PageShape tag that page_access reads, without a default arm
+rust/crates/plan/src/sections.rs	selected_tables	shell	Collects the tables that the predicates of every query name
+rust/crates/plan/src/sections/access.rs	plan_rank	shell	Hands the inputs to rank_choice and its answer to told
+rust/crates/plan/src/sections/access.rs	plan_scan	shell	Hands the inputs to scan_choice and its answer to told
+rust/crates/plan/src/sections/access.rs	sanitize_for_scope	shell	Keeps the reasons and the basis that is_shown and shown allow for the answer of is_public_clear
+rust/crates/plan/src/sections/access.rs	told	shell	Copies a choice into its receipt, the passed index before the dearer access, and hands it to sanitize_for_scope
 rust/crates/plan/src/side_index.rs	attach_claims	shell	Requests claim selection over the supplied providers and declarations without additional catalog restrictions.
 rust/crates/plan/src/side_index.rs	attach_claims_inner	shell	Dispatches lexical definitions, references, eligible scans and recursive children on a grown stack.
 rust/crates/plan/src/side_index.rs	attach_claims_where	shell	Starts the traversal with the captured scan eligibility check and no enclosing order or row bound.

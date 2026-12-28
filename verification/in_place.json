@@ -89675,6 +89675,12 @@
         "rtdb_plan::rules_step::split_selection_eligible": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::section_access::scan_ordered_verdict": "rust/crates/plan/src/section_access.rs",
         "rtdb_plan::section_access::vector_rank_verdict": "rust/crates/plan/src/section_access.rs",
+        "rtdb_plan::section_access::passed_index": "rust/crates/plan/src/section_access.rs",
+        "rtdb_plan::section_access::scan_choice": "rust/crates/plan/src/section_access.rs",
+        "rtdb_plan::section_access::vector_choice": "rust/crates/plan/src/section_access.rs",
+        "rtdb_plan::section_access::rank_choice": "rust/crates/plan/src/section_access.rs",
+        "rtdb_plan::section_access::page_access": "rust/crates/plan/src/section_access.rs",
+        "rtdb_plan::section_access::order_refusal": "rust/crates/plan/src/section_access.rs",
         "rtdb_plan::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs",
         "rtdb_plan::side_index::spatial_step::cost_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::side_index::spatial_step::distance_step": "rust/crates/plan/src/side_index/spatial_step.rs",
@@ -92422,6 +92428,48 @@
           "find": "        Some(left)\n    } else if left == candidate",
           "replace": "        Some(right)\n    } else if left == candidate",
           "defect": "Asks the candidate column for its own value."
+        },
+        "an_expiring_read_blames_a_staged_index": {
+          "function": "rtdb_plan::section_access::passed_index",
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "ScanOrderedVerdict::ReadsExpiry => RejectionReason::ExpiryProjectionRequired,",
+          "replace": "ScanOrderedVerdict::ReadsExpiry => RejectionReason::StagedOverlayPresent,",
+          "defect": "A receipt says that staged rows kept a read from its index, where the expiry of rows did."
+        },
+        "a_scan_of_every_place_reads_one_partition": {
+          "function": "rtdb_plan::section_access::scan_choice",
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "(ScanPlan::WholeTableScan, scan, seek)",
+          "replace": "(ScanPlan::PartitionScan, scan, seek)",
+          "defect": "A scan of every place runs as the scan of one partition."
+        },
+        "an_empty_ranking_blames_its_reader": {
+          "function": "rtdb_plan::section_access::vector_choice",
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "let fallback = if inputs.empty_places { None } else { Some(ExactFallback::ReaderScope) };",
+          "replace": "let fallback = Some(ExactFallback::ReaderScope);",
+          "defect": "A ranking of no places says that the scope of its reader made it exact."
+        },
+        "a_fused_ranking_had_no_alternative": {
+          "function": "rtdb_plan::section_access::rank_choice",
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::DeclarativePreference,",
+          "replace": "RankStrategy::FusedComponents, PhysicalStrategy::RankFused, SelectionBasis::OnlyLegalCandidate,",
+          "defect": "A receipt says that nothing but the fused ranking was legal."
+        },
+        "a_page_drops_its_ordered_range": {
+          "function": "rtdb_plan::section_access::page_access",
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "if let Some(range) = ordered() { return Some(PageAccess::Ordered(range)); }",
+          "replace": "if let Some(_) = ordered() { return Some(PageAccess::Scalar); }",
+          "defect": "A page that an ordered range serves folds its rows instead."
+        },
+        "uncovered_groups_pass_without_a_cursor": {
+          "function": "rtdb_plan::section_access::order_refusal",
+          "file": "rust/crates/plan/src/section_access.rs",
+          "find": "if complete_groups && !ordered {",
+          "replace": "if complete_groups && !cursor_admitted {",
+          "defect": "Complete groups run with no index that covers them."
         }
       }
     },
