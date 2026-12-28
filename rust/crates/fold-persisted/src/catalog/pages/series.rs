@@ -280,15 +280,17 @@ impl SeriesPages {
         Ok(next)
     }
 
+    /// Moves each value with a page in `range`. The old and the new names can overlap, so every old page of all these values
+    /// goes before the first new one comes.
     pub(super) fn shifted(&self, range: std::ops::Range<PageRef>, shift: impl Fn(PageRef) -> Result<PageRef>) -> Result<Self> {
         let mut next = self.clone();
-        let mut ids = super::BTreeSet::new();
-        for (page, &(id, _)) in self.parts.range(range) {
-            next.parts.remove(page);
-            ids.insert(id);
+        let mut moved = BTreeMap::new();
+        for (_, &(id, _)) in self.parts.range(range) {
+            let segment = self.entries.get(&id).ok_or_else(|| corrupt("Unowned series page"))?;
+            if moved.insert(id, segment.clone()).is_some() { continue; }
+            for page in segment.pages.iter() { next.parts.remove(page); }
         }
-        for id in ids {
-            let mut segment = self.entries.get(&id).ok_or_else(|| corrupt("Unowned series page"))?.clone();
+        for (id, mut segment) in moved {
             for page in Arc::make_mut(&mut segment.pages) { *page = shift(*page)?; }
             if !self.pending.contains_key(&id) { next.pending.insert(id, Arc::new(Source::Import(self.clone()))); }
             next.insert(id, segment);

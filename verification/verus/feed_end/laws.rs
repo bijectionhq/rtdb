@@ -41,15 +41,17 @@ pub fn each_end_lies_after_the_cursor(whole: bool, after: u64, inside: bool, hea
 }
 
 /// **A page that gives its edits and does not end tells a reader of rows that no erase lies in its window.** `erase` is any erase
-/// in the window that took a sample he may hold, also where a later one is marked above the page.
+/// after the cursor that took a sample he may hold, also where a later one is marked above the page. The head that gave a cursor
+/// `inside` a commit had the erases of that commit, so the page does not ask for them again.
 pub fn a_page_over_an_erase_that_its_reader_may_hold_ends(
     marks: &EraseMarks, after: u64, inside: bool, through: u64, erase: u64, reads: bool, may_read: bool,
 )
     requires
-        marks.sound(), marks.covers(erase as int), is_within(erase, after, through, inside),
+        marks.sound(), marks.covers(erase as int), after < erase <= through,
         after > 0 || inside, reads || may_read,
 {
-    let found = marks.newest_within(after, inside, through);
+    let found = marks.newest_within(after, false, through);
+    assert(is_within(erase, after, through, false));
     assert(found matches Some(at) && erase <= at);
     if let Some(at) = found {
         let starts_empty = after == 0 && !inside;

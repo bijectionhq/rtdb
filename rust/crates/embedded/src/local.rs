@@ -408,7 +408,7 @@ impl Local {
             return Ok(Swept { cut: None, next: self.next_expiry()? });
         };
         let known = whole && deadlines.len() == nominated && self.stuck_expiry.is_none();
-        Ok(Swept { cut, next: if known { next } else { self.next_expiry()? } })
+        Ok(Swept { cut, next: if known { next } else { self.next_after_sweep(now)? } })
     }
 
     /// Submits the entries, or their first half until they fit a record. Without an answer, not even the first one did.
@@ -428,15 +428,29 @@ impl Local {
         Ok(rows.first().map(|entry| Timestamp(entry.at_micros)))
     }
 
+    /// The next expiry after a sweep that ended entries. Where that sweep went on behind a passed entry and left nothing due
+    /// there, the next one starts over.
+    fn next_after_sweep(&mut self, now: Timestamp) -> Result<Option<Timestamp>, Anomaly> {
+        let next = self.next_expiry()?;
+        match self.stuck_expiry.clone() {
+            Some(stuck) if next.is_none_or(|at| !fold_step::due(at.0, now.0)) => self.start_over(&stuck),
+            _ => Ok(next),
+        }
+    }
+
+    /// Lets the next sweep try `stuck` again, and gives the first of the other entries. The passed entry asks for no sweep of its
+    /// own, because it can fail each time, but a row before it does.
+    fn start_over(&mut self, stuck: &ExpiryDeadline) -> Result<Option<Timestamp>, Anomaly> {
+        self.stuck_expiry = None;
+        let rows = inline(self.db.expiries(i64::MAX, None))?;
+        Ok(rows.iter().find(|entry| *entry != stuck).map(|entry| Timestamp(entry.at_micros)))
+    }
+
     /// The due entries behind `stuck`. Without one the next sweep starts over.
-    /// The entry that this one passed asks for none, but a row before it does.
     fn due_after(&mut self, stuck: &ExpiryDeadline, now: Timestamp) -> Result<DuePage, Anomaly> {
         let deadlines = inline(self.db.expiries(now.0, Some(stuck)))?;
         if !deadlines.is_empty() { return Ok(DuePage { deadlines, next: None, whole: false }); }
-        self.stuck_expiry = None;
-        let rows = inline(self.db.expiries(i64::MAX, None))?;
-        let next = rows.iter().find(|entry| *entry != stuck).map(|entry| Timestamp(entry.at_micros));
-        Ok(DuePage { deadlines, next, whole: true })
+        Ok(DuePage { deadlines, next: self.start_over(stuck)?, whole: true })
     }
 
     fn due_first(&self, now: Timestamp) -> Result<DuePage, Anomaly> {

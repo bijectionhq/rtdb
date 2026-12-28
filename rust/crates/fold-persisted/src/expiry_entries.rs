@@ -106,21 +106,24 @@ pub fn named_rows(keys: &[(Vec<u8>, bool)]) -> Result<Vec<(Vec<u8>, i64)>> {
     }).collect()
 }
 
+/// The deadlines of the rows of `table` that expiry keys name, without those outside the window.
+pub fn entries_in_window(
+    table: &TableRef, named: Vec<(Vec<u8>, i64)>, in_window: impl Fn(&ExpiryDeadline) -> bool,
+) -> Vec<ExpiryDeadline> {
+    named.into_iter()
+        .map(|(row_key, at)| ExpiryDeadline::row(RowAddress { table: table.clone(), row_key }, at))
+        .filter(|entry| in_window(entry))
+        .collect()
+}
+
 /// Merge one table's nominated expiry candidates into the earliest `page_size` deadlines across all tables.
 pub fn retain_earliest(
-    earliest: &mut BTreeSet<ExpiryDeadline>,
-    table: &TableRef,
-    entries: impl Iterator<Item = (Vec<u8>, i64)>,
-    page_size: usize,
-    in_window: impl Fn(&ExpiryDeadline) -> bool,
+    earliest: &mut BTreeSet<ExpiryDeadline>, entries: impl IntoIterator<Item = ExpiryDeadline>, page_size: usize,
 ) {
-    for (row_key, at) in entries {
-        let entry = ExpiryDeadline::row(RowAddress { table: table.clone(), row_key }, at);
-        if in_window(&entry) {
-            earliest.insert(entry);
-            if earliest.len() > page_size {
-                earliest.pop_last();
-            }
+    for entry in entries {
+        earliest.insert(entry);
+        if earliest.len() > page_size {
+            earliest.pop_last();
         }
     }
 }
@@ -146,11 +149,14 @@ pub async fn expiry_page_at(
             let keys = expiry_keys(&resident, buffers, memory, table, cut, &from, &[], page_size).await?;
             let Some((last, _)) = keys.last() else { break };
             from = next_from(last.clone());
-            let named = named_rows(&keys)?;
-            let nominated = named.iter().map(|(key, _)| key.clone()).collect();
+            // Only a row in the window is read. Most entries of a table end later.
+            let named = entries_in_window(&rows, named_rows(&keys)?, &in_window);
+            if named.is_empty() { continue; }
+            let nominated = named.iter().map(|entry| entry.row.row_key.clone()).collect();
             let shown = shown_ends(&resident, buffers, memory, &rows, cut, nominated).await?;
-            let entries = named.into_iter().filter(|(key, at)| shown.get(key).is_some_and(|ends| nominates(ends, *at)));
-            retain_earliest(&mut earliest, &rows, entries, page_size, &in_window);
+            let entries = named.into_iter()
+                .filter(|entry| shown.get(&entry.row.row_key).is_some_and(|ends| nominates(ends, entry.at_micros)));
+            retain_earliest(&mut earliest, entries, page_size);
         }
     }
     Ok(earliest.into_iter().collect())
@@ -179,12 +185,14 @@ mod nomination_tests {
     use super::*;
 
     #[test]
-    fn retain_earliest_caps_at_page_size_and_applies_window() {
+    fn the_page_holds_the_earliest_entries_of_the_window() {
         let table = TableRef { schema: "app".into(), table: "events".into() };
         let deadline = |key, at| ExpiryDeadline::row(RowAddress { table: table.clone(), row_key: vec![key] }, at);
         let mut earliest = BTreeSet::new();
-        let entries = [(vec![1], 10), (vec![2], 5), (vec![3], 7), (vec![4], 20)];
-        retain_earliest(&mut earliest, &table, entries.into_iter(), 2, |entry| entry.at_micros <= 10);
+        let named = vec![(vec![1], 10), (vec![2], 5), (vec![3], 7), (vec![4], 20)];
+        let entries = entries_in_window(&table, named, |entry| entry.at_micros <= 10);
+        assert_eq!(entries, [deadline(1, 10), deadline(2, 5), deadline(3, 7)]);
+        retain_earliest(&mut earliest, entries, 2);
         assert_eq!(earliest, BTreeSet::from([deadline(2, 5), deadline(3, 7)]));
     }
 

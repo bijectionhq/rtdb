@@ -558,3 +558,26 @@ fn a_sweep_that_starts_over_still_names_a_due_row_before_the_passed_one() {
     assert!(passed.cut.is_none());
     assert_eq!(passed.next, Some(Timestamp(START + MINUTE)));
 }
+
+/// (Unrun.)
+#[test]
+fn a_sweep_that_ends_the_last_due_row_behind_the_passed_one_starts_over() {
+    for before in [None, Some(Timestamp(START + MINUTE))] {
+        let parent = tempfile::tempdir().unwrap();
+        let dial = Dial::at(START);
+        let mut database = Standalone::open_local(parent.path().join("db"), at(&dial)).unwrap();
+        let mut ops = vec![define(), put_until(2, "passed", START + MINUTE + 1), put_until(3, "behind", START + MINUTE + 2)];
+        if let Some(at) = before { ops.push(put_until(1, "before", at.0)); }
+        decide(&mut database, &request(1, ops));
+        dial.set(START + 2 * MINUTE);
+        database.resumed().unwrap().local.pass_expiry(Timestamp(START + MINUTE + 1)).unwrap();
+
+        let Lifetime::Done(Ok(behind)) = database.sweep().unwrap() else { panic!("the row behind the passed one is due") };
+        assert!(behind.cut.is_some());
+        assert_eq!(behind.next, before, "the passed row asks for no sweep of its own");
+
+        let Lifetime::Done(Ok(again)) = database.sweep().unwrap() else { panic!("the sweep starts over") };
+        assert!(again.cut.is_some(), "the next sweep tries the passed row again");
+        assert_eq!(again.next, None);
+    }
+}

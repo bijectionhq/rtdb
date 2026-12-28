@@ -30,7 +30,7 @@ use rtdb_schema::model::{F64, MAX_DECIMAL_PRECISION, Value};
 use rtdb_budget::admission::Admission;
 use crate::series_axis::{Cut, NoCut};
 #[cfg(feature = "execution")]
-use crate::series_frames::Sample;
+use crate::{pending::Pending, series_frames::Sample};
 use rtdb_storage_encoding::decimal_float::decimal_i128_to_f64;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 #[cfg(feature = "execution")]
@@ -413,6 +413,12 @@ struct Pane {
 }
 
 #[cfg(feature = "execution")]
+impl Pane {
+    /// The bytes charged for the pane and its state.
+    fn held_bytes(&self) -> u64 { PANE_BYTES + state_bytes(&self.state) }
+}
+
+#[cfg(feature = "execution")]
 /// The fold of one range. Push each visible sample once, in strictly ascending instant order.
 pub struct BucketFold<'a> {
     panes: Panes,
@@ -495,9 +501,16 @@ impl<'a> BucketFold<'a> {
     /// The samples folded so far: the work the fold did, whatever the number of windows.
     pub fn samples(&self) -> u64 { self.samples }
 
-    /// The non-empty windows, ascending by start. The fold's own state is released; the answer stays charged.
+    /// The bytes charged for the folded panes.
+    pub(crate) fn held_bytes(&self) -> u64 { self.folded.iter().map(Pane::held_bytes).sum() }
+
+    /// The non-empty windows, ascending by start. The fold's own state is released; the answer stays charged. A refusal
+    /// releases both.
     pub fn finish(self, memory: &mut impl Admission) -> Result<Vec<Bucket>> {
-        if self.panes.span == 1 { self.finish_tumbling(memory) } else { self.finish_rolling(memory) }
+        let mut pending = Pending::adopt(memory, self.held_bytes());
+        let answer = if self.panes.span == 1 { self.finish_tumbling(&mut pending) } else { self.finish_rolling(&mut pending) }?;
+        pending.retain();
+        Ok(answer)
     }
 
     /// The windows of one pane each.
@@ -559,7 +572,7 @@ impl Rolling {
     fn leave(&mut self, start: usize, memory: &mut impl Admission) -> Result<()> {
         while bucket_step::left_behind(self.older.last().or(self.entered.first()).map(|oldest| oldest.index), start) {
             if self.older.is_empty() { self.turn(memory)?; }
-            if let Some(left) = self.older.pop() { memory.release(PANE_BYTES + state_bytes(&left.state)); }
+            if let Some(left) = self.older.pop() { memory.release(left.held_bytes()); }
         }
         Ok(())
     }
@@ -590,7 +603,7 @@ impl Rolling {
 
     /// The bytes still charged for the panes and their states.
     fn held(&self) -> u64 {
-        let panes = self.older.iter().chain(&self.entered).map(|pane| PANE_BYTES + state_bytes(&pane.state)).sum::<u64>();
+        let panes = self.older.iter().chain(&self.entered).map(Pane::held_bytes).sum::<u64>();
         panes + self.newer.as_deref().map_or(0, state_bytes)
     }
 }
@@ -968,6 +981,27 @@ mod tests {
         fold.push(1, &sample(Value::Int64(2)), &mut memory).unwrap();
         memory.limit = Some(memory.charged);
         assert!(fold.finish(&mut memory).is_err());
+        assert_eq!(memory.charged, 0);
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_refused_answer_returns_the_state_of_the_fold_and_nothing_of_the_account() {
+        let measures = [SeriesMeasure::Sum("c".into()), SeriesMeasure::ExactSum("c".into())];
+        for span in [1, 2, 3] {
+            let mut refused = false;
+            for room in (0..).step_by(8) {
+                let mut memory = Ledger { charged: 17, ..Default::default() };
+                let mut fold = BucketFold::new(Panes::every(0, 4, 1, 0).unwrap().rolling(span).unwrap(), &measures);
+                for at in 0..4 { fold.push(at, &sample(float(0.5)), &mut memory).unwrap(); }
+                assert_eq!(memory.charged, 17 + fold.held_bytes());
+                memory.limit = Some(memory.charged + room);
+                if fold.finish(&mut memory).is_ok() { break; }
+                assert_eq!(memory.charged, 17, "span {span}, room {room}");
+                refused = true;
+            }
+            assert!(refused, "span {span}");
+        }
     }
 
     #[test]

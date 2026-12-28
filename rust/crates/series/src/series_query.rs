@@ -27,7 +27,7 @@ use rtdb_schema::model::F64;
 use rtdb_budget::admission::Admission;
 #[cfg(feature = "execution")]
 use crate::{
-    series_buckets::{Bucket, BucketFold}, series_frames::{FrameWalk, Sample}, series_resample::{Basis, Reading},
+    pending::Pending, series_buckets::{Bucket, BucketFold}, series_frames::{FrameWalk, Sample}, series_resample::{Basis, Reading},
 };
 
 mod numeric;
@@ -133,6 +133,7 @@ impl Reduction {
         }
     }
 
+    /// A refusal leaves nothing charged.
     #[cfg(feature = "execution")]
     pub fn begin<'a>(
         &'a self, grid: &'a mut Option<Instants>, support: (i64, i64), memory: &mut impl Admission,
@@ -143,7 +144,8 @@ impl Reduction {
                 (size_of_val(edges.as_slice()) + measures.len() * (size_of::<Option<bool>>() + size_of::<Option<crate::series_buckets::Number>>())) as u64,
             Operator::Resample { instants, .. } => size_of_val(instants.as_slice()) as u64,
         };
-        memory.charge(held)?;
+        let mut pending = Pending::new(memory);
+        pending.charge(held)?;
         let fold = match &self.operator {
             Operator::Buckets { edges, span, measures } =>
                 Fold::Buckets(BucketFold::new(panes(edges, *span)?, measures)),
@@ -156,7 +158,7 @@ impl Reduction {
             records: self.max_records.map(Budget::new),
             bytes: self.max_bytes.map(ByteBudget::new),
             samples: self.max_samples.map(Budget::new),
-            frames, fold, held,
+            frames, fold, held: pending.retain(),
         })
     }
 }
@@ -235,12 +237,16 @@ impl Accumulator<'_> {
         }
     }
 
+    /// The groups, which stay charged. All else that the accumulator holds is released, and a refusal releases the groups too.
     pub fn finish(mut self, memory: &mut impl Admission) -> Result<Vec<SeriesGroup>> {
+        let held = self.held + self.fold.held_bytes() + self.frames.as_ref().map_or(0, FrameWalk::held_bytes);
+        let mut pending = Pending::adopt(memory, held);
         if let Some(walk) = self.frames {
-            walk.finish(memory, |sample, memory| self.fold.sample(sample, memory))?;
+            walk.finish(&mut pending, |sample, memory| self.fold.sample(sample, memory))?;
         }
-        let groups = self.fold.finish(memory)?;
-        memory.release(self.held);
+        let groups = self.fold.finish(&mut pending)?;
+        pending.release(self.held);
+        pending.retain();
         Ok(groups)
     }
 }
@@ -251,12 +257,16 @@ enum Fold<'a> {
     Resample(Resampler<'a>, &'a str, Vec<SeriesGroup>),
 }
 
+/// What one reading is charged.
+#[cfg(feature = "execution")]
+const READING_BYTES: u64 = (size_of::<SeriesGroup>() + 5 * size_of::<Value>()) as u64;
+
 #[cfg(feature = "execution")]
 fn reading(row: Reading, out: &mut Vec<SeriesGroup>, memory: &mut impl Admission) -> Result<()> {
     let basis = match row.basis {
         Basis::Missing => 0, Basis::Observed => 1, Basis::Previous => 2, Basis::Next => 3, Basis::Linear => 4,
     };
-    memory.charge((size_of::<SeriesGroup>() + 5 * size_of::<Value>()) as u64)?;
+    memory.charge(READING_BYTES)?;
     out.push(SeriesGroup {
         key: vec![Value::Timestamp(row.at)],
         measures: vec![row.value, Value::Int64(basis), row.before.map_or(Value::Null, Value::Timestamp),
@@ -267,6 +277,14 @@ fn reading(row: Reading, out: &mut Vec<SeriesGroup>, memory: &mut impl Admission
 
 #[cfg(feature = "execution")]
 impl Fold<'_> {
+    /// The bytes charged for the panes or the readings so far.
+    fn held_bytes(&self) -> u64 {
+        match self {
+            Self::Buckets(fold) => fold.held_bytes(),
+            Self::Resample(_, _, out) => out.len() as u64 * READING_BYTES,
+        }
+    }
+
     fn fields(&mut self, at: i64, fields: &BTreeMap<String, Value>, memory: &mut impl Admission) -> Result<()> {
         match self {
             Self::Buckets(fold) => fold.push(at, fields, memory),
@@ -308,6 +326,35 @@ impl Fold<'_> {
 mod tests {
     use super::*;
     use rtdb_budget::workspace::Workspace;
+
+    /// (Unrun.)
+    #[test]
+    fn a_refused_reduction_returns_all_that_it_charged() {
+        let plan = |operator| Reduction {
+            input: Input::Fields, max_frame_span: None, max_records: None, max_samples: None, max_bytes: None, operator,
+        };
+        let buckets = |span| plan(Operator::Buckets { edges: vec![0, 2, 4], span, measures: vec![SeriesMeasure::Sum("x".into())] });
+        let resample = |max_gap| plan(Operator::Resample {
+            instants: vec![0, 1, 2, 9], field: "x".into(), method: Method::Previous, max_gap,
+        });
+        for broken in [buckets(3), resample(0)] {
+            let mut memory = Workspace::default();
+            memory.charge(17).unwrap();
+            assert!(broken.begin(&mut None, (0, 4), &mut memory).is_err());
+            assert_eq!(memory.charged(), 17);
+        }
+        let value = encode_fields(&[("x".into(), Value::Float64(F64(0.5)))].into()).unwrap();
+        for plan in [buckets(1), buckets(2), resample(3)] {
+            let mut memory = Workspace::default();
+            memory.charge(17).unwrap();
+            let mut grid = None;
+            let mut fold = plan.begin(&mut grid, plan.support().unwrap(), &mut memory).unwrap();
+            for at in 0..3 { fold.push(at, &value, &mut memory).unwrap(); }
+            *memory.ceiling() = Some(memory.charged());
+            assert!(fold.finish(&mut memory).is_err());
+            assert_eq!(memory.charged(), 17);
+        }
+    }
 
     #[test]
     fn bucket_state_is_bounded_by_panes_and_not_by_input_rows() {

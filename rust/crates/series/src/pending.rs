@@ -12,6 +12,8 @@ pub struct Pending<'a, A: Admission> {
 
 impl<'a, A: Admission> Pending<'a, A> {
     pub fn new(parent: &'a mut A) -> Self { Self { parent, held: 0 } }
+    /// Takes over `held` bytes that `parent` charged for this operation before.
+    pub fn adopt(parent: &'a mut A, held: u64) -> Self { Self { parent, held } }
     pub fn retain(mut self) -> u64 { std::mem::take(&mut self.held) }
 }
 
@@ -53,6 +55,18 @@ mod tests {
         operation.charge(3).unwrap();
         drop(operation);
         assert_eq!(account.charged(), 17);
+    }
+
+    #[test]
+    fn an_operation_returns_the_bytes_that_it_took_over() {
+        let mut account = Workspace::default();
+        account.charge(17).unwrap();
+        let mut operation = Pending::adopt(&mut account, 5);
+        operation.charge(3).unwrap();
+        operation.release(2);
+        assert_eq!(operation.charged(), 18);
+        drop(operation);
+        assert_eq!(account.charged(), 12);
     }
 
     #[test]

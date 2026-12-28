@@ -1449,8 +1449,8 @@ class ReadShellTests(ShellCase):
     def test_a_series_feed_does_not_pass_an_erased_sample(self):
         self.check_rejected_replacements(
             "sealed-changes", "the feed of an instant series ends at an erase of a sample the reader may hold",
-            "marks.newest_within(self.after, self.request.after_event.is_some(), self.through)",
-            ("marks.newest_within(self.after, false, self.through)",
+            "marks.newest_within(self.after, false, self.through)",
+            ("marks.newest_within(self.after, self.request.after_event.is_some(), self.through)",
              "Some(marks.newest()).filter(|at| (self.after + 1..=self.through).contains(at))"),
         )
 

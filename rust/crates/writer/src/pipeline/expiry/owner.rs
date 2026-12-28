@@ -210,17 +210,13 @@ fn the_folded_expiry_walk_nominates_only_the_last_end_of_a_live_row() {
 
 #[test]
 fn the_expiry_cursor_excludes_only_visited_rows_at_the_clock_bound() {
-    use std::collections::BTreeSet;
-    use rtdb_fold_persisted::expiry_entries::{RowAddress, retain_earliest};
+    use rtdb_fold_persisted::expiry_entries::{RowAddress, entries_in_window};
     use rtdb_storage_encoding::id::TableRef;
 
     let table = TableRef { schema: "app".into(), table: "events".into() };
     let deadline = |key| ExpiryDeadline::row(RowAddress { table: table.clone(), row_key: vec![key] }, 3);
-    let mut earliest = BTreeSet::new();
-    let entries = [(vec![1], 3), (vec![2], 3), (vec![3], 3), (vec![4], 4)];
+    let named = vec![(vec![1], 3), (vec![2], 3), (vec![3], 3), (vec![4], 4)];
     let after = deadline(2);
-    retain_earliest(&mut earliest, &table, entries.into_iter(), PAGE.get(), |entry| {
-        owner_w46_step::in_window(entry.at_micros, 3, entry > &after)
-    });
-    assert_eq!(earliest, BTreeSet::from([deadline(3)]));
+    let entries = entries_in_window(&table, named, |entry| owner_w46_step::in_window(entry.at_micros, 3, entry > &after));
+    assert_eq!(entries, [deadline(3)]);
 }

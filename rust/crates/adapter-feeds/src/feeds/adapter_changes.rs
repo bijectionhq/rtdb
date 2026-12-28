@@ -1518,9 +1518,10 @@ impl TouchWindow<'_> {
         if !change_policy::series_interest(self.cells.is_some(), self.request.columns.as_ref().map(BTreeSet::len)) {
             return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
         }
-        // A table mark names no sample, so every reader of part of the table may have held it.
+        // A table mark names no sample, so every reader of part of the table may have held it. The head that gave a cursor inside
+        // a commit had the erases of that commit already, and the page that reached it asked for their marks.
         let marks = self.head.fold().meta.instant_series().erased().get(&self.request.table);
-        if let Some(at) = marks.and_then(|marks| marks.newest_within(self.after, self.request.after_event.is_some(), self.through))
+        if let Some(at) = marks.and_then(|marks| marks.newest_within(self.after, false, self.through))
             && self.series_notice(at, false) == EraseNotice::End
         {
             return Err(cursor_expired());
@@ -3651,6 +3652,66 @@ mod tests {
             1, 0, 0, 0, 0, 0, 0, 1, 0, 179, 66, 144, 226, 169, 231, 126,
             161, 203, 65, 43, 225, 228, 178, 1, 151, 169, 154, 211, 167, 81, 202, 74,
         ]);
+    }
+
+    /// (Unrun.)
+    #[tokio::test]
+    async fn a_series_page_goes_on_inside_the_commit_of_an_erase_and_ends_at_a_later_one() {
+        use rtdb_fold_persisted::history::{InstantSeriesDelta, InstantSeriesManifest};
+        use rtdb_schema::model::TableName;
+        use rtdb_storage_encoding::key_id::KeyId;
+
+        /// The receipts of version 2 that a page of `head` from the cursor gives.
+        async fn receipts(head: &CapturedHead, after: u64, after_event: Option<[u8; 32]>) -> Result<Vec<[u8; 32]>> {
+            let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+                1 << 20, rtdb_effects::system::monotonic(),
+            )));
+            let through = head.cut().basis.position();
+            let request = AdapterChangesRequest {
+                columns: None, table: TableRef::new("app", "samples"), ranges: Vec::new(), after, after_event,
+                pinned_rows: Default::default(), scan_events: None, through: Some(through), scope: ScopeFilter::Database,
+            };
+            let touches = collect_touches(head, &storage, &request, &mut storage.read_budget()?, after, Timestamp(10), through,
+                Timestamp(40), &Nomination::default(), &|_| async { Ok(Timestamp(40)) }, head.fold(), None).await?;
+            Ok(touches.iter().filter(|touch| touch.at == 2).map(|touch| touch.event_key).collect())
+        }
+
+        let database = [1; 16];
+        let table = TableRef::new("app", "samples");
+        let put = |id: u8| Edit {
+            table: TableName::new("app", "samples").unwrap(), place: vec![1], series_id: vec![2], key_payload: vec![2], label: vec![id],
+            op: Op::Put(Sample {
+                at_micros: i64::from(id), value: vec![id; 20], label: vec![id], accepted_micros: Some(1),
+                expires_micros: None, expires_after_micros: None, units: [vec![id; 8]].into(),
+            }),
+        };
+        let closed = |id: u8| BTreeSet::from([KeyId::of(&[id; 8])]);
+        let base = CapturedHead::empty_in_memory(database);
+        let head = |series: &InstantSeriesManifest, position: u64| {
+            let cut = rtdb_storage_encoding::coord::TimedCut {
+                basis: Basis::new(database, position), system_time: Timestamp(position as i64 * 10),
+            };
+            CapturedHead::from(base.state().clone().with_meta(Arc::new(
+                base.state().meta.advance(cut).unwrap().with_instant_series(series.clone()),
+            )))
+        };
+        let mut series = InstantSeriesManifest::new();
+        series.apply_delta(&InstantSeriesDelta { version: Version(1), registrations: vec![table.clone()], edits: vec![put(1)] }).unwrap();
+        series.apply_delta(&InstantSeriesDelta { version: Version(2), registrations: vec![], edits: vec![put(2), put(3), put(4)] }).unwrap();
+        // The commit that writes the three samples erases the one before them.
+        let (series, _) = series.close_at(Version(2), &closed(1)).unwrap();
+        let once = head(&series, 2);
+
+        let whole = receipts(&once, 0, None).await.unwrap();
+        assert_eq!(whole.len(), 3);
+        assert_eq!(receipts(&once, 2, Some(whole[1])).await.unwrap(), whole[1..], "the receipt of the cursor is given again");
+        let before = series_change_key(&table, 0);
+        for inside in [None, Some(before)] {
+            assert_eq!(receipts(&once, 1, inside).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
+        }
+
+        let (series, _) = series.close_at(Version(3), &closed(2)).unwrap();
+        assert_eq!(receipts(&head(&series, 3), 2, Some(whole[1])).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
     }
 
     #[test]

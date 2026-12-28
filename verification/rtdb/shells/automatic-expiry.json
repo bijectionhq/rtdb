@@ -50,7 +50,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/expiry_entries.rs"],
       "require": {
-        "an expiry page checks the exact row end before nominating the row": "let shown = shown_ends\\(&resident, buffers, memory, &rows, cut, nominated\\)\\.await\\?;\\s+let entries = named\\.into_iter\\(\\)\\.filter\\(\\|\\(key, at\\)\\| shown\\.get\\(key\\)\\.is_some_and\\(\\|ends\\| nominates\\(ends, \\*at\\)\\)\\);\\s+retain_earliest\\(&mut earliest, &rows, entries, page_size, &in_window\\);"
+        "an expiry page checks the exact row end before nominating the row": "let named = entries_in_window\\(&rows, named_rows\\(&keys\\)\\?, &in_window\\);\\s+if named\\.is_empty\\(\\) \\{ continue; \\}\\s+let nominated = named\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.row\\.row_key\\.clone\\(\\)\\)\\.collect\\(\\);\\s+let shown = shown_ends\\(&resident, buffers, memory, &rows, cut, nominated\\)\\.await\\?;\\s+let entries = named\\.into_iter\\(\\)\\s*\\.filter\\(\\|entry\\| shown\\.get\\(&entry\\.row\\.row_key\\)\\.is_some_and\\(\\|ends\\| nominates\\(ends, entry\\.at_micros\\)\\)\\);\\s+retain_earliest\\(&mut earliest, entries, page_size\\);"
       }
     }
   ]

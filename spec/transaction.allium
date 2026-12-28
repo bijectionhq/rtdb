@@ -1870,7 +1870,7 @@ rule SweepExpiredRows {
     -- A page that fits no record, or no memory that there ever is, is tried again with half of its entries, and the rest stay due.
     -- An entry that does not fit alone is told to the operator and passed over, so the entries behind it still end. It is tried again a minute after the sweep passed the last due entry.
     -- The embedded database enumerates the expiry index at a retained cut through a caller-supplied witnessed cutoff, with an exclusive continuation.
-    -- It keeps no clock of its own for a passed entry: once nothing due is left behind it, the next sweep starts over, and the next expiry told until then leaves out that entry and no other.
+    -- It keeps no clock of its own for a passed entry: a sweep that leaves nothing due behind it lets the next sweep start over, and tells the next expiry without that entry and no other. So a passed entry alone calls for no sweep, and each later sweep tries it again.
     -- Its snapshots record the same expiry entry puts and ends so the sweep can nominate an old expiry on a re-extended row without deleting the live row.
     -- If the assigned commit time T precedes the expiry of any nominated entry, the page waits without a write.
     -- A row whose every visible version has _expires at or before T is deleted over all valid time.

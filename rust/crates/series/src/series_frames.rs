@@ -150,6 +150,9 @@ impl FrameWalk {
         }
     }
 
+    /// The bytes charged for the buffered frame.
+    pub(crate) fn held_bytes(&self) -> u64 { self.held.as_ref().map_or(0, Frame::held_bytes) }
+
     /// Drop any currently buffered frame and release its charged bytes from `memory`.
     pub fn release<A: Admission>(mut self, memory: &mut A) {
         if let Some(held) = self.held.take() {

@@ -383,6 +383,9 @@ mod tests {
         ] {
             assert_eq!(marks.newest_within(after, inside, through), found, "{after} {inside} {through}");
         }
+        // A joined span ends at an erase. It holds none after a cursor at its end, and one after each cursor below that.
+        let joined = EraseMarks::read(vec![EraseSpan { first: 2, last: 6 }]).unwrap();
+        assert_eq!((joined.newest_within(6, false, 9), joined.newest_within(5, false, 9)), (None, Some(6)));
         assert_eq!(marks.kept(5, u64::MAX), Some(marks.clone()));
         assert_eq!(marks.kept(6, u64::MAX), Some(EraseMarks::of(9)));
         assert_eq!(marks.kept(0, 8), Some(EraseMarks::of(5)));

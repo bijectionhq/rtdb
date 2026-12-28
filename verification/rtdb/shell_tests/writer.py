@@ -344,9 +344,11 @@ class WriterShellTests(ShellCase):
             ("the writer installs the expiry deadline and retry pause from one decision",
              "owner_step::arm(self.next, self.retry_at, deadline)", "owner_step::arm(self.next, None, deadline)"),
             ('an expiry page checks the exact row end before nominating the row',
-             '.is_some_and(|ends| nominates(ends, *at))', '.is_some_and(|ends| nominates(ends, 0))'),
+             '.is_some_and(|ends| nominates(ends, entry.at_micros))', '.is_some_and(|ends| nominates(ends, 0))'),
             ('an expiry page checks the exact row end before nominating the row',
-             'let entries = named.into_iter().filter(|(key, at)| shown.get(key)', 'let entries = named.into_iter().filter(|(key, at)| !shown.contains_key(key) || shown.get(key)'),
+             '.filter(|entry| shown.get(&entry.row.row_key)', '.filter(|entry| !shown.contains_key(&entry.row.row_key) || shown.get(&entry.row.row_key)'),
+            ('an expiry page checks the exact row end before nominating the row',
+             'entries_in_window(&rows, named_rows(&keys)?, &in_window)', 'entries_in_window(&rows, named_rows(&keys)?, |_| true)'),
         ):
             self.check_rejected_replacements("automatic-expiry", law, original, (mutant,))
 

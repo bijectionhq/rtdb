@@ -13426,3 +13426,17 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The unit test of `live/install.rs` implemented the trait of another crate for `BTreeMap`, which rustc refuses. It uses `imbl::OrdMap` as production does.
   - [ ] Run `cargo test --locked -p rtdb-storage-encoding keyed` and `cargo test --locked -p rtdb-fold-persisted live::install`.
   - [ ] Run the Verus areas `one_table`, `live_install`, `census_rows` and `read_pieces`.
+
+- **fix(adapter-feeds,fold-persisted,embedded,series): a series feed goes on inside the commit of an erase, and four paths of expiry, page shifts and series memory (2026-12-28, by reading).** A page whose cursor lies inside a commit no longer asks for the mark of that commit, whose erases the head that gave the cursor had. An erase after the commit still ends the feed.
+  An expiry page reads the rows of the entries in its window alone. An embedded sweep that leaves nothing due behind a passed entry lets the next one start over. A shift of series pages removes every old page of the values that it moves before it adds a new one. A refused `Reduction::begin`, `BucketFold::finish` or `Accumulator::finish` returns what it had charged.
+  The law of `sealed-changes` had the old rule, and its planted error was the new one: the two changed places. The law of `automatic-expiry` follows the source and has one planted error more. The law `a_page_over_an_erase_that_its_reader_may_hold_ends` of the area `feed_end` now speaks of an erase after the cursor.
+  Nothing was compiled, tested or proved. The two shell laws and their planted errors were compared with the source by text search.
+  No test moves a series value with pages on both sides of the shifted range. A passed entry that is alone asks for no sweep, so the host has to sweep again on its own.
+  - [ ] Run `cargo test --locked -p rtdb-adapter-feeds --lib a_series_page_goes_on_inside_the_commit_of_an_erase`.
+  - [ ] Run `cargo test --locked -p rtdb-changes --lib erase_marks`.
+  - [ ] Run `cargo test --locked -p rtdb-fold-persisted --lib expiry_entries` and `cargo test --locked -p rtdb-fold-persisted --lib catalog::pages`.
+  - [ ] Run `cargo test --locked -p rtdb-writer --lib expiry`.
+  - [ ] Run `cargo test --locked -p rtdb-embedded --lib a_sweep_that`.
+  - [ ] Run `cargo test --locked -p rtdb-series --features execution`, and `cargo test --locked -p rtdb-typed-model --lib series`.
+  - [ ] Run the Verus area `feed_end` with its controls.
+  - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 verification/rtdb/shell_gate.py` with `--selftest`.
