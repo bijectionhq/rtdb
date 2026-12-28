@@ -17,6 +17,7 @@ verus = [
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-identity/verus",
+    "rtdb-net/verus",
     "rtdb-value/verus",
 ]
 

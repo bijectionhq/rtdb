@@ -13,21 +13,27 @@ verify = true
 [features]
 founder = ["dep:prost", "dep:rtdb-identity", "dep:rustls-pki-types"]
 test-fixtures = ["founder", "rtdb-store/test-support"]
-verus = ["rtdb-identity-records/verus",
-    "rtdb-cell-records/verus",
+verus = [
     "bijection-effects/verus",
     "rtdb-blob/verus",
+    "rtdb-cell-records/verus",
+    "rtdb-crypto/verus",
     "rtdb-domain/verus",
+    "rtdb-effects/verus",
     "rtdb-frame-evidence/verus",
     "rtdb-head-look/verus",
     "rtdb-history/verus",
-    "rtdb-recovery-proof/verus",
+    "rtdb-identity-records/verus",
+    "rtdb-identity?/verus",
+    "rtdb-log/verus",
     "rtdb-pool-feed/verus",
+    "rtdb-recovery-proof/verus",
+    "rtdb-register-schema/verus",
+    "rtdb-scalar/verus",
     "rtdb-served/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-store/verus",
     "rtdb-trust/verus",
-    "rtdb-storage-encoding/verus",
-    "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 

@@ -21,7 +21,6 @@ network = [
 ]
 test-fixtures = []
 verus = [
-    "rtdb-identity-records/verus",
     "bijection-effects/verus",
     "rtdb-budget/verus",
     "rtdb-cell-records/verus",
@@ -29,10 +28,12 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-history/verus",
+    "rtdb-identity-records/verus",
     "rtdb-identity?/verus",
     "rtdb-log/verus",
-    "rtdb-store/verus",
+    "rtdb-net?/verus",
     "rtdb-storage-encoding/verus",
+    "rtdb-store/verus",
     "rtdb-value/verus",
 ]
 
