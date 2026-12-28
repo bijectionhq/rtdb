@@ -131964,6 +131964,9 @@
         "rtdb_typed_model::reservation::reservation_step::valid_payload": "rust/crates/typed-model/src/reservation_step.rs",
         "rtdb_typed_model::reservation::reservation_step::wire_guard": "rust/crates/typed-model/src/reservation_step.rs",
         "rtdb_typed_model::reservation::reservation_step::within_budget": "rust/crates/typed-model/src/reservation_step.rs",
+        "rtdb_typed_model::seek::places_key": "rust/crates/typed-model/src/seek.rs",
+        "rtdb_typed_model::seek::row_point": "rust/crates/typed-model/src/seek.rs",
+        "rtdb_typed_model::seek::split_expires_key": "rust/crates/typed-model/src/seek.rs",
         "rtdb_typed_model::seek::term::expiry_window": "rust/crates/typed-model/src/seek/term.rs",
         "rtdb_typed_model::seek::term::holds": "rust/crates/typed-model/src/seek/term.rs",
         "rtdb_typed_model::seek::term::narrowed": "rust/crates/typed-model/src/seek/term.rs",
@@ -133016,6 +133019,34 @@
           "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "end: WriterCommitEnd::Receipt(receipt)",
           "replace": "end: { let _ = receipt; WriterCommitEnd::Complete }"
+        },
+        "places_key_drops_escaping": {
+          "function": "rtdb_typed_model::seek::places_key",
+          "file": "rust/crates/typed-model/src/seek.rs",
+          "find": "{ ordered_component(place) }",
+          "replace": "{ place.to_vec() }",
+          "defect": "Indexes the raw place without escaping zeros or adding its terminator."
+        },
+        "row_point_includes_no_row": {
+          "function": "rtdb_typed_model::seek::row_point",
+          "file": "rust/crates/typed-model/src/seek.rs",
+          "find": "(key.to_vec(), after_row(key))",
+          "replace": "(key.to_vec(), key.to_vec())",
+          "defect": "Stops the point range at the very key it must include."
+        },
+        "expiry_loses_the_instant": {
+          "function": "rtdb_typed_model::seek::split_expires_key",
+          "file": "rust/crates/typed-model/src/seek.rs",
+          "find": "    Some((place, instant, id))",
+          "replace": "    Some((place, 0, id))",
+          "defect": "Reads every expiry as the epoch."
+        },
+        "expiry_discards_complete_entries": {
+          "function": "rtdb_typed_model::seek::split_expires_key",
+          "file": "rust/crates/typed-model/src/seek.rs",
+          "find": "    Some((place, instant, id))",
+          "replace": "    None",
+          "defect": "Rejects even a complete place and signed instant."
         },
         "an_expiry_window_starts_at_its_end": {
           "function": "rtdb_typed_model::seek::term::expiry_window",

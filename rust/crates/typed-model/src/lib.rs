@@ -38,6 +38,7 @@ pub mod key_walk;
 pub mod primary_order;
 pub mod query;
 pub mod replication;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod seek;
 pub mod text;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

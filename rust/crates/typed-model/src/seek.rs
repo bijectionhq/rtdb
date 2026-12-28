@@ -3,7 +3,14 @@ use std::collections::BTreeSet;
 use rtdb_domain::typed_tables::UNITS_SUFFIX;
 use rtdb_storage_encoding::index_key::{ordered_field, ordered_component, skip_ordered_component, split_ordered_component, successor, KeyRange, KeySpan};
 use rtdb_value::signed_word::split_instant;
-use rtdb_storage_encoding::row_key::row_key;
+use rtdb_storage_encoding::row_key::{row_key, split_key};
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use {
+    rtdb_storage_encoding::{index_key::ordered_spec, row_key::{one_row, row_key_spec}},
+    rtdb_value::{big_endian, signed_word::signed_spec},
+    vstd::prelude::*,
+};
+use serde::{Deserialize, Serialize};
 use rtdb_value::id::TableRef;
 
 use rtdb_storage_encoding::key_id::KeyId;
@@ -14,6 +21,7 @@ use super::{filter::{Column, Compare, Filter}, model::{Row, TableName, Value}};
 
 /// One index a typed table keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Index {
     Places,
     Units,
@@ -58,6 +66,9 @@ impl Index {
 pub const ROW_CELL: &str = "row";
 
 /// The `places` entry of `place`.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+    ensures out@ == ordered_spec(place@),
+))]
 pub fn places_key(place: &[u8]) -> Vec<u8> { ordered_component(place) }
 
 /// The `units` entry of the unit whose digest is `digest` on the row at storage key `key`.
@@ -81,6 +92,7 @@ pub fn unit_row(entry: &[u8]) -> Option<Vec<u8>> { crate::key_walk::entry_row(en
 
 /// A unit that a row carries, whose `units` entries name the row by the unit's digest, at every place at once.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Posting(pub Vec<u8>);
 
 impl Posting {
@@ -113,9 +125,25 @@ pub fn sought_posting(filter: &Filter) -> Option<Posting> {
 pub fn whole_range() -> KeyRange { (Vec::new(), Vec::new()) }
 
 /// The place, the expiry and the row id an `expires` entry names ([`expires_key`]).
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+    ensures
+        out matches Some((place, instant, id)) ==>
+            key@ == row_key_spec(place@, big_endian::bytes(signed_spec(instant)) + id@),
+        out is None ==> forall|place: Seq<u8>, tail: Seq<u8>|
+            key@ == #[trigger] row_key_spec(place, tail) ==> tail.len() < 8,
+))]
 pub fn split_expires_key(key: &[u8]) -> Option<(Vec<u8>, i64, &[u8])> {
-    let (place, rest) = split_ordered_component(key)?;
-    let (instant, id) = split_instant(rest)?;
+    let (place, rest) = split_key(key)?;
+    let Some((instant, id)) = split_instant(rest) else {
+        #[cfg(all(verus_keep_ghost, feature = "verus"))]
+        proof! {
+            assert forall|p: Seq<u8>, tail: Seq<u8>| key@ == #[trigger] row_key_spec(p, tail)
+                implies tail.len() < 8 by {
+                one_row(place@, rest@, p, tail);
+            }
+        }
+        return None;
+    };
     Some((place, instant, id))
 }
 
@@ -161,7 +189,8 @@ pub struct AggregatePrefix<'a> {
     pub id: Option<Vec<u8>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct AggregateFields {
     pub columns: Vec<String>,
     pub id: bool,
@@ -220,6 +249,9 @@ pub fn ordered_tuple_key<'a>(place: &[u8], values: impl IntoIterator<Item = &'a 
 }
 
 /// The storage keys of exactly the row at `key`: a point read as a key range.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+    ensures out.0@ == key@, out.1@ == key@.push(0u8),
+))]
 pub fn row_point(key: &[u8]) -> KeyRange {
     (key.to_vec(), after_row(key))
 }
@@ -231,6 +263,25 @@ mod tests {
     use super::*;
 
     fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
+
+    #[test]
+    fn expiry_preserves_the_escaped_place_signed_instant_and_opaque_id() {
+        let place = b"a\0b";
+        assert_eq!(places_key(place), b"a\0\xffb\0\x01");
+        for at in [i64::MIN, -1, 0, i64::MAX] {
+            let entry = expires_key(place, at, b"\0id");
+            assert_eq!(split_expires_key(&entry), Some((place.to_vec(), at, &b"\0id"[..])));
+            assert_eq!(split_expires_key(&entry[..places_key(place).len() + 7]), None);
+        }
+        assert_eq!(split_expires_key(b"a\0\x02abcdefgh"), None);
+    }
+
+    #[test]
+    fn a_row_point_excludes_the_shortest_extension_of_its_key() {
+        let point = row_point(b"a\0b");
+        assert!(within(&point, b"a\0b"));
+        assert!(!within(&point, b"a\0b\0"));
+    }
 
     #[test]
     fn consumed_returns_the_prefix_before_the_unread_bytes() {
