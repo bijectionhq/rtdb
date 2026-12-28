@@ -54,11 +54,10 @@ impl LogRetirement {
     pub fn is_gone(&self) -> bool { self.whole().is_some() }
 
     pub fn first_retained(&self, now: Observation) -> RetainedFrame {
-        let retired = self.whole().filter(|end| end.until <= now.lower().0);
-        let through = retired.map_or(self.confirmed, |end| end.end);
-        let position = through.saturating_add(1);
-        let held = if self.ending.is_some() || position <= self.requested { Held::Retiring } else { Held::Kept };
-        RetainedFrame { position, held }
+        let whole = self.whole().map(|end| (end.end, end.until));
+        let (position, retiring) =
+            step::first_retained(self.confirmed, self.requested, self.ending.is_some(), whole, now.lower().0);
+        RetainedFrame { position, held: if retiring { Held::Retiring } else { Held::Kept } }
     }
 
     pub(super) fn whole(&self) -> Option<Completion> {
@@ -73,7 +72,7 @@ impl LogRetirement {
     }
 
     fn request(&mut self, through: u64) {
-        if self.ending.is_none() { self.requested = self.requested.max(through); }
+        self.requested = step::trim_intent(self.ending.is_some(), self.requested, through);
     }
 
     fn end_at(&mut self, end: u64) -> Result<()> {

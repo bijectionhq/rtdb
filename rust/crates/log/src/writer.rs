@@ -1,7 +1,7 @@
 //! The backend owns writer takeover, ordering, rotation and the outcome of an append.
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
 
-use crate::{AppendBatch, CommitProof, LogCursor, MutationError, StorageRefusal, proof::portable};
+use crate::{adapter_step::{self, Admission}, AppendBatch, CommitProof, LogCursor, MutationError, StorageRefusal, proof::portable};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Generation {
@@ -108,23 +108,26 @@ impl Writer {
     /// Relinquish this writer at the last acknowledged position.
     /// The caller has persisted the image and must observe its installed root before releasing history.
     pub async fn park(&self, through: Lsn, digest: [u8; 32]) -> Result<(), MutationError> {
-        if digest == [0; 32] || through.0 == u64::MAX {
+        if !adapter_step::parkable(digest == [0; 32], through.0) {
             return Err(MutationError::Refused(StorageRefusal::Invalid));
         }
         let parked = self.0.park(logkeeper::Lsn(through.0), digest, None).await?;
         match parked.phase {
-            logkeeper::Phase::Sealed { through: position, root } if position.0 == through.0 && root == digest => Ok(()),
+            logkeeper::Phase::Sealed { through: position, root } if adapter_step::parked_as_asked(position.0, through.0, root == digest) => Ok(()),
             _ => Err(MutationError::Unknown),
         }
     }
 
     /// A generation-bound decision must be reconsidered by the caller after a roll.
     pub async fn append_on(&self, expected: Generation, batch: AppendBatch) -> AppendOutcome {
-        if batch.database != self.database() { return AppendOutcome::Refused(StorageRefusal::Invalid); }
-        if batch.epoch() != expected.epoch() { return AppendOutcome::Refused(StorageRefusal::Invalid); }
         let held = self.0.generation();
-        if held.bytes() != expected.bytes() { return AppendOutcome::NeedsRoll(RollReason::GenerationChanged); }
-        self.0.append_on(held, logkeeper::Lsn(batch.at.0), batch.payloads).await.into()
+        match adapter_step::admission(
+            batch.database == self.database(), batch.epoch() == expected.epoch(), held.bytes() == expected.bytes(),
+        ) {
+            Admission::Refused => AppendOutcome::Refused(StorageRefusal::Invalid),
+            Admission::Rolled => AppendOutcome::NeedsRoll(RollReason::GenerationChanged),
+            Admission::Sent => self.0.append_on(held, logkeeper::Lsn(batch.at.0), batch.payloads).await.into(),
+        }
     }
 
     /// For frames whose meaning survives a change of generation.

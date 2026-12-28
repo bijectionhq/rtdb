@@ -18,7 +18,8 @@
     "proof::index_step::let_go": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
     "proof::laws::no_other_pack_holds_it": "verification/verus/seal_index/laws.rs",
     "proof::laws::no_position_is_held_twice": "verification/verus/seal_index/laws.rs",
-    "proof::laws::the_mark_passes_no_pack_that_stays": "verification/verus/seal_index/laws.rs"
+    "proof::laws::the_mark_passes_no_pack_that_stays": "verification/verus/seal_index/laws.rs",
+    "proof::index_step::accounts": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs"
   },
   "controls": {
     "an_index_with_a_pack_twice_is_read": {
@@ -311,6 +312,23 @@
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
           "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_accounts_past_its_end": {
+      "defect": "A trim runs past the last position that the archive accounts for.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "    same_database && asked.0 <= through.0\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "accounts",
           "category": "postcondition not satisfied"
         }
       ]

@@ -57122,7 +57122,8 @@
         "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::opens_checkpoint": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
         "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::seal": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
         "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::segment_id": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
-        "rtdb_frame_evidence::writer_evidence::path::admits_replay": "rust/crates/frame-evidence/src/writer_evidence/path.rs"
+        "rtdb_frame_evidence::writer_evidence::path::admits_replay": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::proof_kind": "rust/crates/frame-evidence/src/commit_proof_step.rs"
       },
       "areas_only": [
         "rust/crates/frame-evidence/src/frame_header/opening.rs",
@@ -58175,6 +58176,13 @@
           "find": "*out == self.value()))]\n    pub fn seal",
           "replace": "*out != self.value()))]\n    pub fn seal",
           "defect": "Claims that the seal differs from the one that was verified."
+        },
+        "empty_commit_proof_is_read": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::proof_kind",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "    if empty { return None; }\n    match kind {",
+          "replace": "    match kind {",
+          "defect": "An empty proof is read as a proof of a commit."
         }
       }
     },
@@ -77351,7 +77359,17 @@
     },
     "rust/crates/log": {
       "required": {
-        "rtdb_log::log_address::log_address_w40_step::name_of": "rust/crates/log/src/log_address/log_address_w40_step.rs"
+        "rtdb_log::log_address::log_address_w40_step::name_of": "rust/crates/log/src/log_address/log_address_w40_step.rs",
+        "rtdb_log::adapter_step::serves_scope": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::readable": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::usable_proof": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::frame_held": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::frame_stands": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::joins_batch": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::batch_position": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::parkable": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::parked_as_asked": "rust/crates/log/src/adapter_step.rs",
+        "rtdb_log::adapter_step::admission": "rust/crates/log/src/adapter_step.rs"
       },
       "controls": {
         "w40-c05-log_address-name-of": {
@@ -77360,6 +77378,76 @@
           "find": "        ServicePool::Ingress => \"ingress\",\n",
           "replace": "        ServicePool::Ingress => \"control\",\n",
           "defect": "Puts the ingress logs under the name of the control group."
+        },
+        "log_foreign_owner_served": {
+          "function": "rtdb_log::adapter_step::serves_scope",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    same_cluster && same_owner\n",
+          "replace": "    same_cluster\n",
+          "defect": "A client of one storage domain serves the logs of another."
+        },
+        "log_reads_position_zero": {
+          "function": "rtdb_log::adapter_step::readable",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    first != 0 && first <= through\n",
+          "replace": "    first <= through\n",
+          "defect": "A read names the position before the first."
+        },
+        "log_loss_proves_a_commit": {
+          "function": "rtdb_log::adapter_step::usable_proof",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    expected_kind && !empty\n",
+          "replace": "    !empty\n",
+          "defect": "A loss proof is taken as the proof of a commit."
+        },
+        "log_short_frame_is_read": {
+          "function": "rtdb_log::adapter_step::frame_held",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    length >= header && tagged\n",
+          "replace": "    tagged\n",
+          "defect": "A frame shorter than its header is read past its end."
+        },
+        "log_moved_frame_accepted": {
+          "function": "rtdb_log::adapter_step::frame_stands",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    same_database && named == at\n",
+          "replace": "    same_database\n",
+          "defect": "A frame is accepted at a position that it does not name."
+        },
+        "log_batch_mixes_epochs": {
+          "function": "rtdb_log::adapter_step::joins_batch",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    same_database && same_epoch\n",
+          "replace": "    same_database\n",
+          "defect": "One batch carries frames of two writer epochs."
+        },
+        "log_batch_starts_before_the_log": {
+          "function": "rtdb_log::adapter_step::batch_position",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    if first == 0 { None } else { first.checked_add(index) }\n",
+          "replace": "    first.checked_add(index)\n",
+          "defect": "A batch starts before the first position of a log."
+        },
+        "log_parks_without_an_image": {
+          "function": "rtdb_log::adapter_step::parkable",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    !without_image && through != u64::MAX\n",
+          "replace": "    through != u64::MAX\n",
+          "defect": "A log is parked with no image to resume from."
+        },
+        "log_accepts_another_seal": {
+          "function": "rtdb_log::adapter_step::parked_as_asked",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    sealed == through && same_root\n",
+          "replace": "    sealed == through\n",
+          "defect": "A seal over another image is taken for the one asked for."
+        },
+        "log_stale_decision_is_sent": {
+          "function": "rtdb_log::adapter_step::admission",
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "        Admission::Rolled\n",
+          "replace": "        Admission::Sent\n",
+          "defect": "A decision made under another generation is appended."
         }
       }
     },
@@ -97961,7 +98049,11 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::same_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_in_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
-        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
+        "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+        "rtdb_reclaim_ledger::deadline_step::judged": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::trim_intent": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::first_retained": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::seal_archive::index_step::accounts": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs"
       },
       "controls": {
         "root_ignores_position": {
@@ -99190,6 +99282,34 @@
           "find": "verus_spec(out => ensures *out == self.held())",
           "replace": "verus_spec(out => ensures *out != self.held())",
           "defect": "Promises a register other than the one that the edit made."
+        },
+        "deadline_past_at_the_upper_bound": {
+          "function": "rtdb_reclaim_ledger::deadline_step::judged",
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "find": "    if at <= lower {\n",
+          "replace": "    if at <= upper {\n",
+          "defect": "A reading that straddles the deadline ends the lease."
+        },
+        "log_retirement_intent_shrinks": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::trim_intent",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "    if ending || through <= requested { requested } else { through }\n",
+          "replace": "    if ending { requested } else { through }\n",
+          "defect": "A smaller trim takes back an intent that a pass may already have carried out."
+        },
+        "log_freed_before_its_keys_lapse": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::first_retained",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "        Some((end, until)) => if until <= lower { end } else { confirmed },\n        None => confirmed,\n    };\n    let position",
+          "replace": "        Some((end, _)) => end,\n        None => confirmed,\n    };\n    let position",
+          "defect": "A retired log is called unreadable while its keys still open it."
+        },
+        "archive_accounts_past_its_end": {
+          "function": "rtdb_reclaim_ledger::seal_archive::index_step::accounts",
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "find": "    same_database && asked.0 <= through.0\n",
+          "replace": "    same_database\n",
+          "defect": "A trim runs past the last position that the archive accounts for."
         }
       },
       "areas_only": [
@@ -105850,8 +105970,7 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::substring": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::temporal_axes": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::syntax_walk::syntax_walk_step::trim": "rust/crates/sql/src/syntax_walk_step.rs",
-        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs",
-        "rtdb_sql::sql_step::float_width": "rust/crates/sql/src/sql_step.rs"
+        "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
       },
       "controls": {
         "decimal_defaults_to_whole": {
@@ -120936,7 +121055,8 @@
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::incarnation_admitted": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::reservation::named::named": "rust/crates/tx/src/reservation/named.rs",
         "rtdb_tx::reservation::touch::posting_read": "rust/crates/tx/src/reservation/touch.rs",
-        "rtdb_tx::reservation::touch::row_conflict": "rust/crates/tx/src/reservation/touch.rs"
+        "rtdb_tx::reservation::touch::row_conflict": "rust/crates/tx/src/reservation/touch.rs",
+        "rtdb_tx::derive_step::reads_every_version": "rust/crates/tx/src/derive_step.rs"
       },
       "controls": {
         "candidate_step_column_name_valid_breaks_postcondition": {
@@ -125163,6 +125283,13 @@
           "find": "Lsn(seal.commit.0), MAX_APPEND_RECORDS,\n        ) {",
           "replace": "Lsn(seal.last.0), MAX_APPEND_RECORDS,\n        ) {",
           "defect": "Checks a seal as if it had committed its own batch."
+        },
+        "bound_table_read_from_its_first_version": {
+          "function": "rtdb_tx::derive_step::reads_every_version",
+          "file": "rust/crates/tx/src/derive_step.rs",
+          "find": "    typed && !bound\n",
+          "replace": "    typed\n",
+          "defect": "A bounded table is read from its first version, which its read set does not hold."
         }
       }
     },

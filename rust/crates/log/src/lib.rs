@@ -12,6 +12,8 @@ use rtdb_domain::placement::Scope;
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use rtdb_domain::time::{TimeOracle, TimeWindow};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_step;
 mod admin;
 pub mod errors;
 mod frame;
@@ -72,7 +74,7 @@ impl Adapter {
     pub fn hosted(client: logkeeper::Log, scope: &Scope) -> Result<Self, StorageRefusal> {
         let actual = client.log_ref_of(logkeeper::LogId(0));
         let expected = log_address::group_ref(scope);
-        if actual.cluster != expected.cluster || actual.owner != expected.owner {
+        if !adapter_step::serves_scope(actual.cluster == expected.cluster, actual.owner == expected.owner) {
             return Err(StorageRefusal::Unauthorized);
         }
         Ok(Self::bind(client))
@@ -136,7 +138,7 @@ impl RtdbLog for Adapter {
     }
 
     fn read(&self, database: DatabaseId, first: Lsn, through: Lsn) -> Result<Frames, StorageRefusal> {
-        if first.0 == 0 || first > through { return Err(StorageRefusal::Invalid); }
+        if !adapter_step::readable(first.0, through.0) { return Err(StorageRefusal::Invalid); }
         let end = logkeeper::Lsn(through.0);
         let records = self.backend.reader().read_range(
             &self.address(database), logkeeper::Lsn(first.0)..=end, ReadConsistency::AtLeast(end),

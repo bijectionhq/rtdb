@@ -37467,6 +37467,7 @@ rust/crates/budget/src/workspace.rs	checked_add_bytes	shell	thin workspace-accou
 rust/crates/budget/src/workspace.rs	default	shell	constructs a workspace with the operator byte limit
 rust/crates/budget/src/workspace.rs	exhausted	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/budget/src/workspace.rs	unlimited	shell	Constructs the replay workspace with the maximum byte limit through Workspace::new.
+rust/crates/frame-evidence/src/commit_proof.rs	from_wire	shell	proof_kind of the verified commit_proof_step decides
 rust/crates/identity/src/anchors.rs	parse	shell	hands the PEM to the parser and maps its error
 rust/crates/identity/src/anchors.rs	verifier	shell	has_anchor of the verified trust_step decides; PeerChainVerifier::new builds the verifier
 rust/crates/identity/src/urn.rs	put	shell	named_once of the verified urn_step decides; then stores the value
@@ -37976,7 +37977,9 @@ rust/crates/log/src/errors.rs	no_writer	shell	constructs one anomaly
 rust/crates/log/src/errors.rs	record_changed	shell	constructs one anomaly
 rust/crates/log/src/errors.rs	regressed	shell	constructs one anomaly
 rust/crates/log/src/errors.rs	tip_regressed	shell	constructs one anomaly
+rust/crates/log/src/frame.rs	decode	shell	frame_held and frame_stands of the verified adapter_step decide; reads the fixed fields in order
 rust/crates/log/src/frame.rs	encode	shell	writes the format, database, position, version, epoch and body in their fixed order
+rust/crates/log/src/frame.rs	new	shell	joins_batch and batch_position of the verified adapter_step decide; encodes each frame at its position
 rust/crates/log/src/lib.rs	address	shell	asks the backend for the reference of the database's log
 rust/crates/log/src/lib.rs	admin	shell	hands out the administrative handle of the same backend
 rust/crates/log/src/lib.rs	adopt	shell	one adopt call; wraps the writer
@@ -37985,30 +37988,39 @@ rust/crates/log/src/lib.rs	commits	shell	opens the feed of the source
 rust/crates/log/src/lib.rs	connect	shell	one connection; Adapter::hosted checks the scope
 rust/crates/log/src/lib.rs	connection_error	shell	maps each connection error to one refusal
 rust/crates/log/src/lib.rs	durable_root	shell	one read of the installed root
+rust/crates/log/src/lib.rs	hosted	shell	serves_scope of the verified adapter_step decides from the cluster and owner of both references
 rust/crates/log/src/lib.rs	open_writer	shell	one open call; wraps the writer
 rust/crates/log/src/lib.rs	public_window	shell	TimeWindow::from_bound decides; none is an invalid answer
+rust/crates/log/src/lib.rs	read	shell	readable of the verified adapter_step decides; then one range read whose records Frame::decode judges
 rust/crates/log/src/lib.rs	readiness	shell	one probe; maps each of its three errors
 rust/crates/log/src/lib.rs	sample	shell	one read of the trusted time; public_window converts it
 rust/crates/log/src/lib.rs	settle	shell	one settle call; maps the verdict
+rust/crates/log/src/lib.rs	state	shell	asks whether the answer names the same owner and maps each phase to the state of the same meaning
 rust/crates/log/src/lib.rs	time_window	shell	maps the refusal of sample to its anomaly
 rust/crates/log/src/lib.rs	tip	shell	one read of the tip
 rust/crates/log/src/lib.rs	verify_commit_proof	shell	asks proof::verify for an append proof
 rust/crates/log/src/lib.rs	verify_loss	shell	asks proof::verify for a loss proof and pairs the cursor with it
 rust/crates/log/src/lib.rs	verify_payloads	shell	passes the batch to proof::verify_payloads
 rust/crates/log/src/proof.rs	database	shell	projects the database of the cursor
+rust/crates/log/src/proof.rs	evidence	shell	usable_proof of the verified adapter_step decides; then copies the kind and bytes
+rust/crates/log/src/proof.rs	matches	shell	compares the held digest with that of the image
 rust/crates/log/src/proof.rs	next	shell	the checked successor of the cursor's position
 rust/crates/log/src/proof.rs	portable	shell	copies the proof's kind and bytes
 rust/crates/log/src/proof.rs	root_digest	shell	passes the image to the backend's digest
 rust/crates/log/src/proof.rs	through	shell	projects the position of the cursor
 rust/crates/log/src/proof.rs	verify	shell	evidence decides whether the proof has the expected kind; then the backend verifies it
 rust/crates/log/src/proof.rs	verify_payloads	shell	evidence decides whether the proof is an append proof; then the backend verifies it against the payloads
-rust/crates/log/src/refusal.rs	anomaly	shell	maps each refusal to its one error code
+rust/crates/log/src/stream.rs	continues	shell	compares two cursors
+rust/crates/log/src/stream.rs	is_current	shell	compares two cursors
 rust/crates/log/src/stream.rs	read_commits	shell	reads one page and copies its cursors and hints
+rust/crates/log/src/writer.rs	append_on	shell	admission of the verified adapter_step decides; then one append under the generation it judged
+rust/crates/log/src/writer.rs	append_payloads	shell	refuses a batch of another database; then one append
 rust/crates/log/src/writer.rs	at	shell	projects the claim's first position
 rust/crates/log/src/writer.rs	database	shell	projects the database of the writer's log
 rust/crates/log/src/writer.rs	from	shell	exhaustively maps each backend verdict to the variant of the same meaning
 rust/crates/log/src/writer.rs	generation	shell	copies the held generation
 rust/crates/log/src/writer.rs	leads	shell	asks the backend's writer
+rust/crates/log/src/writer.rs	park	shell	parkable and parked_as_asked of the verified adapter_step decide around one park call
 rust/crates/log/src/writer.rs	settle	shell	one settle call; maps the verdict
 rust/crates/log/src/writer.rs	through	shell	projects the claim's last position
 rust/crates/query/src/scan_admission/identity.rs	array	shell	Reads the Arrow validity bit for array_source and lends the selected list iterator without decoding its cells.
@@ -38019,13 +38031,17 @@ rust/crates/query/src/scan_admission/identity.rs	arrow_uuid	shell	Reads the Arro
 rust/crates/query/src/scan_admission/identity.rs	id	shell	Passes the bound cell and cast request to id_source and invokes the chosen decoder.
 rust/crates/query/src/scan_admission/identity.rs	identity_parameter_cell	shell	Requests a physical cell when access_step::plain_run accepts the metadata
 rust/crates/reclaim-ledger/src/collection.rs	require_independent_child	shell	judge_children decides from what show_successor read; anything but an own root or a disposal is refused
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	first_retained	shell	first_retained of the verified log_retirement_step decides from the fields of the row
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	request	shell	trim_intent of the verified log_retirement_step decides the new intent
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	request_trim	shell	AccountedHistory::covers decides; then one edit of the row that records the intent
 rust/crates/reclaim-ledger/src/collection/staged_payload.rs	regions	shell	exhaustively maps each key home answer to its matching Regions variant
 rust/crates/reclaim-ledger/src/deadline.rs	after	shell	lapse::arm computes from the upper bound; no deadline is the overflow anomaly
 rust/crates/reclaim-ledger/src/deadline.rs	after_key_lease	shell	deadline_with_rate_margin of rtdb_domain::lapse computes from the upper bound; no deadline is the overflow anomaly
 rust/crates/reclaim-ledger/src/deadline.rs	after_late_writes	shell	lapse::arm adds the time a request can be in flight
+rust/crates/reclaim-ledger/src/deadline.rs	judge	shell	judged of the verified deadline_step decides from the two bounds of the reading
 rust/crates/reclaim-ledger/src/deadline.rs	observe	shell	reads one time window and copies its two bounds
 rust/crates/reclaim-ledger/src/deadline.rs	overflow	shell	constructs the one overflow anomaly
+rust/crates/reclaim-ledger/src/seal_archive.rs	covers	shell	accounts of the verified index_step decides
 rust/crates/reclaim-ledger/src/seal_archive.rs	read	shell	reads the manifest; whole_through decides whether it accounts for the interval
 rust/crates/reclaim-ledger/src/seal_archive.rs	read_manifest	shell	reads one object and decodes it; a missing one is the empty manifest
 rust/crates/reclaim-ledger/src/seal_archive.rs	seed_retired_prefix	shell	test support: creates one manifest and refuses a store that has one
@@ -38048,6 +38064,7 @@ rust/crates/tx/src/transact/state.rs	adopt_staged_group_parts	shell	Pass each pr
 rust/crates/tx/src/typed/derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide
 rust/crates/tx/src/typed/derive.rs	counts_held	shell	asks for a checkpoint or a partial of a place
 rust/crates/tx/src/typed/derive.rs	join_erase	shell	puts the changes in the erase of the same place
+rust/crates/tx/src/typed/derive.rs	least_read	shell	reads_every_version of the verified derive_step decides from the kind of the table
 rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)
 rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id
 rust/crates/unit-store/src/allocation.rs	object_allocator	shell	passes the entropy to fresh

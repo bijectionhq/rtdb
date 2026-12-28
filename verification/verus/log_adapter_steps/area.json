@@ -1,0 +1,202 @@
+{
+  "summary": "Which scope, read, proof, frame, batch, park and append the log adapter admits.",
+  "caller_sources": [
+    "rust/crates/log/src/frame.rs",
+    "rust/crates/log/src/lib.rs",
+    "rust/crates/log/src/proof.rs",
+    "rust/crates/log/src/writer.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::laws::a_batch_writes_only_readable_positions": "verification/verus/log_adapter_steps/laws.rs",
+    "proof::laws::a_foreign_batch_never_rolls": "verification/verus/log_adapter_steps/laws.rs",
+    "proof::adapter_step::serves_scope": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::readable": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::usable_proof": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::frame_held": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::frame_stands": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::joins_batch": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::batch_position": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::parkable": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::parked_as_asked": "rust/crates/log/src/adapter_step.rs",
+    "proof::adapter_step::admission": "rust/crates/log/src/adapter_step.rs"
+  },
+  "controls": {
+    "log_foreign_owner_served": {
+      "defect": "A client of one storage domain serves the logs of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    same_cluster && same_owner\n",
+          "replace": "    same_cluster\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "serves_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_reads_position_zero": {
+      "defect": "A read names the position before the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    first != 0 && first <= through\n",
+          "replace": "    first <= through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_loss_proves_a_commit": {
+      "defect": "A loss proof is taken as the proof of a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    expected_kind && !empty\n",
+          "replace": "    !empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "usable_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_short_frame_is_read": {
+      "defect": "A frame shorter than its header is read past its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    length >= header && tagged\n",
+          "replace": "    tagged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "frame_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_moved_frame_accepted": {
+      "defect": "A frame is accepted at a position that it does not name.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    same_database && named == at\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "frame_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_batch_mixes_epochs": {
+      "defect": "One batch carries frames of two writer epochs.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    same_database && same_epoch\n",
+          "replace": "    same_database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "joins_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_batch_starts_before_the_log": {
+      "defect": "A batch starts before the first position of a log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    if first == 0 { None } else { first.checked_add(index) }\n",
+          "replace": "    first.checked_add(index)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "batch_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_parks_without_an_image": {
+      "defect": "A log is parked with no image to resume from.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    !without_image && through != u64::MAX\n",
+          "replace": "    through != u64::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "parkable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_accepts_another_seal": {
+      "defect": "A seal over another image is taken for the one asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "    sealed == through && same_root\n",
+          "replace": "    sealed == through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "parked_as_asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_stale_decision_is_sent": {
+      "defect": "A decision made under another generation is appended.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "find": "        Admission::Rolled\n",
+          "replace": "        Admission::Sent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/adapter_step.rs",
+          "function": "admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

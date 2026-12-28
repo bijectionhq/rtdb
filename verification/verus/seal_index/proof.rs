@@ -1,13 +1,17 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as logkeeper_contract;
+extern crate self as rtdb_storage_encoding;
 
 use vstd::prelude::*;
 
 /// The declaration that both files read. They look into its position alone.
-verus! {
-#[derive(Clone, Copy)]
-pub struct Lsn(pub u64);
+pub mod coord {
+    use vstd::prelude::*;
+
+    verus! {
+    #[derive(Clone, Copy)]
+    pub struct Lsn(pub u64);
+    }
 }
 
 // The area `segment_collection` verifies this one.

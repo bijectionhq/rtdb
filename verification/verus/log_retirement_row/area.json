@@ -9,11 +9,15 @@
   ],
   "caller_sources": [
     "rust/crates/reclaim-ledger/src/collection.rs",
-    "rust/crates/reclaim-ledger/src/collection/log_retirement.rs"
+    "rust/crates/reclaim-ledger/src/collection/log_retirement.rs",
+    "rust/crates/reclaim-ledger/src/deadline.rs"
   ],
   "required_functions": {
     "proof::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
-    "proof::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
+    "proof::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::deadline_step::judged": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+    "proof::log_retirement_step::trim_intent": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::first_retained": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
   },
   "controls": {
     "replace_a_read_row_with_an_empty_one": {
@@ -46,6 +50,57 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
           "function": "finish_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deadline_past_at_the_upper_bound": {
+      "defect": "A reading that straddles the deadline ends the lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "find": "    if at <= lower {\n",
+          "replace": "    if at <= upper {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_retirement_intent_shrinks": {
+      "defect": "A smaller trim takes back an intent that a pass may already have carried out.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "    if ending || through <= requested { requested } else { through }\n",
+          "replace": "    if ending { requested } else { through }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "trim_intent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_freed_before_its_keys_lapse": {
+      "defect": "A retired log is called unreadable while its keys still open it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "        Some((end, until)) => if until <= lower { end } else { confirmed },\n        None => confirmed,\n    };\n    let position",
+          "replace": "        Some((end, _)) => end,\n        None => confirmed,\n    };\n    let position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "first_retained",
           "category": "postcondition not satisfied"
         }
       ]

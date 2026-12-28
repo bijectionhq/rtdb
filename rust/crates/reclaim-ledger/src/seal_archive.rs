@@ -48,7 +48,7 @@ impl AccountedHistory {
     }
 
     pub fn covers(&self, database: Uuid, through: Lsn) -> bool {
-        self.database == database && through <= self.through
+        index_step::accounts(self.database == database, through, self.through)
     }
 }
 

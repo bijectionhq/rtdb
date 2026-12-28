@@ -20,6 +20,16 @@ pub enum CommitRequirement {
     KeeperQuorum,
 }
 
+/// What a proof shows of a log: that a record committed, or that the log was lost.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[repr(u32)]
+pub enum ProofKind {
+    Append = 1,
+    Loss = 2,
+}
+
 /// What stands in the two fields that name the continuing segment.
 pub(super) enum Successor {
     Absent,
@@ -69,6 +79,20 @@ pub(crate) open spec fn grade<T>(shown: Option<bool>, votes: bool, keepers: T, w
             else { Some(signed) },
     }
 }
+}
+
+/// The kind that the wire names. An empty proof has none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(ProofKind::Append) <==> kind == 1 && !empty,
+    out == Some(ProofKind::Loss) <==> kind == 2 && !empty,
+))]
+pub(super) fn proof_kind(kind: u32, empty: bool) -> Option<ProofKind> {
+    if empty { return None; }
+    match kind {
+        1 => Some(ProofKind::Append),
+        2 => Some(ProofKind::Loss),
+        _ => None,
+    }
 }
 
 /// Only absence permits verification without a path. A supplied path still has to decode and verify.

@@ -1,7 +1,7 @@
 use logkeeper::LogBackend;
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 
-use crate::{AppendBatch, CommitProof, ProofKind, StorageRefusal, log_address};
+use crate::{AppendBatch, CommitProof, ProofKind, StorageRefusal, adapter_step, log_address};
 
 /// A capability obtained only from a verified commit, terminal loss, or installed root.
 /// Its numeric position alone cannot authorize a trim.
@@ -54,7 +54,7 @@ pub(crate) fn portable(proof: logkeeper::CommitProof) -> CommitProof {
 }
 
 fn evidence(proof: &CommitProof, expected: ProofKind) -> Result<logkeeper::CommitProof, StorageRefusal> {
-    if proof.kind != expected || proof.bytes.is_empty() { return Err(StorageRefusal::IntegrityFault); }
+    if !adapter_step::usable_proof(proof.kind == expected, proof.bytes.is_empty()) { return Err(StorageRefusal::IntegrityFault); }
     let kind = match expected {
         ProofKind::Append => logkeeper::ProofKind::Append,
         ProofKind::Loss => logkeeper::ProofKind::Loss,

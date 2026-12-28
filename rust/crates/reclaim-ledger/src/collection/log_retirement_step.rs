@@ -36,6 +36,39 @@ pub(super) fn finish_edit<R>(outcome: Edit, next: R) -> Option<R> {
     }
 }
 
+/// A trim intent only grows, and an ended log keeps the intent that its end found.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= requested,
+    ending ==> out == requested,
+    !ending ==> out >= through && (out == requested || out == through),
+))]
+pub(super) fn trim_intent(ending: bool, requested: u64, through: u64) -> u64 {
+    if ending || through <= requested { requested } else { through }
+}
+
+/// The first position that a reader can still ask for, and whether its record is on its way out. `whole` is the end of a
+/// retired log and the time at which its keys lapse, and only a reading whose lower bound reached that time frees the log.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ({
+        let through = match whole {
+            Some((end, until)) => if until <= lower { end } else { confirmed },
+            None => confirmed,
+        };
+        out.0 == if through < u64::MAX { (through + 1) as u64 } else { u64::MAX }
+    }),
+    out.1 <==> ending || out.0 <= requested,
+))]
+pub(super) fn first_retained(
+    confirmed: u64, requested: u64, ending: bool, whole: Option<(u64, i64)>, lower: i64,
+) -> (u64, bool) {
+    let through = match whole {
+        Some((end, until)) => if until <= lower { end } else { confirmed },
+        None => confirmed,
+    };
+    let position = if through < u64::MAX { through + 1 } else { u64::MAX };
+    (position, ending || position <= requested)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

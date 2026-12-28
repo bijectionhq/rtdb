@@ -11,12 +11,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 #[serde(transparent)]
 pub struct Deadline(Timestamp);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Verdict {
-    Past,
-    NotYet,
-    Undetermined,
-}
+pub use crate::deadline_step::Verdict;
 
 #[derive(Clone, Copy)]
 pub struct Observation {
@@ -73,9 +68,7 @@ impl Deadline {
     }
 
     pub fn judge(self, now: Observation) -> Verdict {
-        if self.0 <= now.lower { Verdict::Past }
-        else if now.upper < self.0 { Verdict::NotYet }
-        else { Verdict::Undetermined }
+        crate::deadline_step::judged(self.0.0, now.lower.0, now.upper.0)
     }
 }
 

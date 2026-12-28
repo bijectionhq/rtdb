@@ -32,7 +32,8 @@
     "proof::laws::votes_over_the_limit_prove_nothing": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::votes_answer_as_a_quorum_or_not_at_all": "verification/verus/w29_c11_steps/laws.rs",
     "proof::laws::a_move_needs_two_pools_and_a_segment": "verification/verus/w29_c11_steps/laws.rs",
-    "proof::laws::a_wave_never_overfills_the_pipeline": "verification/verus/w29_c11_steps/laws.rs"
+    "proof::laws::a_wave_never_overfills_the_pipeline": "verification/verus/w29_c11_steps/laws.rs",
+    "proof::commit_proof_step::proof_kind": "rust/crates/frame-evidence/src/commit_proof_step.rs"
   },
   "controls": {
     "w29_c11_foreign_path": {
@@ -337,6 +338,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs",
           "function": "wave_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_commit_proof_is_read": {
+      "defect": "An empty proof is read as a proof of a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "    if empty { return None; }\n    match kind {",
+          "replace": "    match kind {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "function": "proof_kind",
           "category": "postcondition not satisfied"
         }
       ]

@@ -4,7 +4,7 @@
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Lsn, WriterEpoch};
 
-use crate::StorageRefusal;
+use crate::{StorageRefusal, adapter_step};
 
 const FORMAT: &[u8] = b"rtdb/frame/v1\0";
 pub const FRAME_HEADER_BYTES: usize = FORMAT.len() + 16 + 8 + 8 + 8;
@@ -29,13 +29,13 @@ impl Frame {
     }
 
     pub(crate) fn decode(database: DatabaseId, at: Lsn, mut bytes: Bytes) -> Result<Self, StorageRefusal> {
-        if bytes.len() < FRAME_HEADER_BYTES || !bytes.starts_with(FORMAT) {
+        if !adapter_step::frame_held(bytes.len(), FRAME_HEADER_BYTES, bytes.starts_with(FORMAT)) {
             return Err(StorageRefusal::IntegrityFault);
         }
         bytes.advance(FORMAT.len());
         let mut id = [0; 16];
         bytes.copy_to_slice(&mut id);
-        if id != database.0 || bytes.get_u64() != at.0 {
+        if !adapter_step::frame_stands(id == database.0, bytes.get_u64(), at.0) {
             return Err(StorageRefusal::IntegrityFault);
         }
         let cut = Cut::new(id, bytes.get_u64());
@@ -55,15 +55,14 @@ pub struct AppendBatch {
 impl AppendBatch {
     pub fn new(at: Lsn, frames: &[Frame]) -> Result<Self, StorageRefusal> {
         let first = frames.first().ok_or(StorageRefusal::Invalid)?;
-        if at.0 == 0 { return Err(StorageRefusal::Invalid); }
         let database = first.cut.database;
         let mut payloads = Vec::with_capacity(frames.len());
         for (index, frame) in frames.iter().enumerate() {
-            if frame.cut.database != database || frame.epoch != first.epoch {
+            if !adapter_step::joins_batch(frame.cut.database == database, frame.epoch == first.epoch) {
                 return Err(StorageRefusal::Invalid);
             }
             let offset = u64::try_from(index).map_err(|_| StorageRefusal::Invalid)?;
-            let position = at.0.checked_add(offset).ok_or(StorageRefusal::Invalid)?;
+            let position = adapter_step::batch_position(at.0, offset).ok_or(StorageRefusal::Invalid)?;
             payloads.push(frame.encode(Lsn(position)));
         }
         Ok(Self { database, at, epoch: first.epoch, payloads })

@@ -196,3 +196,9 @@ pub(super) fn let_go(packs: &[Entry], retired: Lsn, count: usize) -> Option<Lsn>
     }
     Some(mark)
 }
+
+/// An account covers a position only in its own database and up to its own end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_database && asked.0 <= through.0))]
+pub(super) fn accounts(same_database: bool, asked: Lsn, through: Lsn) -> bool {
+    same_database && asked.0 <= through.0
+}

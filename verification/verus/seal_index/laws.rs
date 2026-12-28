@@ -2,7 +2,7 @@
 
 use super::index_step::{Place, let_go, ordered, place, seek};
 use super::kept::Entry;
-use crate::Lsn;
+use crate::coord::Lsn;
 use vstd::prelude::*;
 
 verus! {

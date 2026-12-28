@@ -84,7 +84,8 @@
     "proof::laws::a_joined_number_has_its_words": "verification/verus/w17_c07_steps/laws.rs",
     "proof::laws::a_window_holds_its_positions": "verification/verus/w17_c07_steps/laws.rs",
     "proof::laws::a_window_reaches_past_its_position": "verification/verus/w17_c07_steps/laws.rs",
-    "proof::frames_step::kept_segment": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs"
+    "proof::frames_step::kept_segment": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
+    "proof::derive_step::reads_every_version": "rust/crates/tx/src/derive_step.rs"
   },
   "controls": {
     "w17_c07_floors_statement_items": {
@@ -1103,6 +1104,23 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
           "function": "kept_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bound_table_read_from_its_first_version": {
+      "defect": "A bounded table is read from its first version, which its read set does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/derive_step.rs",
+          "find": "    typed && !bound\n",
+          "replace": "    typed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/derive_step.rs",
+          "function": "reads_every_version",
           "category": "postcondition not satisfied"
         }
       ]

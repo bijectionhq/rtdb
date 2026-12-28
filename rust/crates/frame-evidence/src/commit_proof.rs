@@ -4,15 +4,8 @@ use bytes::Bytes;
 #[path = "commit_proof_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_proof_step;
-pub use commit_proof_step::CommitRequirement;
+pub use commit_proof_step::{CommitRequirement, ProofKind};
 pub(crate) use commit_proof_step::{admits_envelope, matches_frame};
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u32)]
-pub enum ProofKind {
-    Append = 1,
-    Loss = 2,
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CommitProof {
@@ -22,13 +15,7 @@ pub struct CommitProof {
 
 impl CommitProof {
     pub fn from_wire(kind: u32, bytes: Bytes) -> Option<Self> {
-        if bytes.is_empty() { return None; }
-        let kind = match kind {
-            1 => ProofKind::Append,
-            2 => ProofKind::Loss,
-            _ => return None,
-        };
-        Some(Self { kind, bytes })
+        commit_proof_step::proof_kind(kind, bytes.is_empty()).map(|kind| Self { kind, bytes })
     }
 }
 

@@ -8,6 +8,8 @@
 
 pub mod collection;
 pub mod deadline;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deadline_step;
 pub mod errors;
 pub mod held_answers;
 pub mod receipt_seals;

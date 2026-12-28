@@ -83,6 +83,12 @@ pub(crate) fn is_larger(most: Option<usize>, bytes: usize) -> bool {
     }
 }
 
+/// A typed table is read from its first version. Only a table whose rows are bounded is read from the write's own time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> typed && !bound))]
+pub(crate) fn reads_every_version(typed: bool, bound: bool) -> bool {
+    typed && !bound
+}
+
 /// Whether the held counts of a version stay, because they have as many terms as the new ones.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> match held { Some(count) => terms <= count, None => false },
