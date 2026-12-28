@@ -11126,6 +11126,7 @@ rust/crates/value/src/error/anomaly.rs	error_codes	verus	keep	r-w1-core	Anomalie
 rust/crates/value/src/error/anomaly.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active
 rust/crates/value/src/error/anomaly.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
 rust/crates/value/src/error/carriage_step.rs	w15_c09_steps	verus	keep	r-w1-core	W15-C09: Pure decisions for memory snapshots, router lifecycle rows, vector reads, refusal carriage, row deadline pages and the writer desk. (w15_c09_steps)	design	active
+rust/crates/value/src/error/class.rs	error_codes	verus	keep	r-w1-core	Caller action accounts for the declared public detail and the kind.	design	active
 rust/crates/value/src/error/class.rs	w46_a09_steps	verus	keep	r-w1-core	Public details override the caller action of the underlying refusal kind.	design	active
 rust/crates/value/src/error/code.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 rust/crates/value/src/error/code.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
@@ -11162,6 +11163,10 @@ rust/crates/value/src/error/kind.rs	temporal_fields	verus	keep	r-w1-core	Tempora
 rust/crates/value/src/error/kind.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	design	active
 rust/crates/value/src/error/kind.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
 rust/crates/value/src/error/kind.rs	written_valid_time	verus	keep	r-w1-core	Shared input for the checked interval constructor and its typed temporal refusal.	inferred	active
+rust/crates/value/src/error/names.rs	error_codes	verus	keep	r-w1-core	Refusal identity and caller policy follow the declared code, diagnostics and prior use of the write key.	design	active
+rust/crates/value/src/error/names.rs	receipt_visibility	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
+rust/crates/value/src/error/names.rs	temporal_fields	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
+rust/crates/value/src/error/names.rs	written_valid_time	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
 rust/crates/value/src/error/policy.rs	error_codes	verus	keep	r-w1-core	Refusal identity and caller policy follow the declared code, diagnostics and prior use of the write key.	design	active
 rust/crates/value/src/error/public.rs	analytical_admission	verus	keep	r-w11-adapter	Public refusal codes (analytical_admission)	design	active
 rust/crates/value/src/error/public.rs	error_codes	verus	keep	r-w1-core	Public refusal codes (error_codes)	design	active
@@ -11179,6 +11184,7 @@ rust/crates/value/src/error/reading.rs	written_valid_time	verus	keep	r-w1-core	S
 rust/crates/value/src/error/reason.rs	w46_a09_steps	verus	keep	r-w1-core	A public cause refines the mechanical reason for an unapplied storage request.	design	active
 rust/crates/value/src/error/remedy.rs	w28_c05_steps	verus	keep	r-w1-core	W28-C05: Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads. (w28_c05_steps)	inferred	active
 rust/crates/value/src/error/remedy_step.rs	w28_c05_steps	verus	keep	r-w1-core	W28-C05: Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads. (w28_c05_steps)	design	active
+rust/crates/value/src/error/report.rs	error_codes	verus	keep	r-w1-core	Refusal identity and caller policy follow the declared code, diagnostics and prior use of the write key.	design	active
 rust/crates/value/src/error/same_kind.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 rust/crates/value/src/error/same_kind.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/error/same_kind.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
@@ -11187,8 +11193,16 @@ rust/crates/value/src/error/same_kind.rs	written_valid_time	verus	keep	r-w1-core
 rust/crates/value/src/error/storage.rs	w37_c03_steps	verus	keep	r-w1-core	W37-C03: Pure decisions for the calls, feeds and second copies of a hosted database, the classes of a storage request, and the readable registry, turns and cleanup debt of derived copies. (w37_c03_steps)	inferred	active
 rust/crates/value/src/error/storage/storage_step.rs	w37_c03_steps	verus	keep	r-w1-core	W37-C03: Pure decisions for the calls, feeds and second copies of a hosted database, the classes of a storage request, and the readable registry, turns and cleanup debt of derived copies. (w37_c03_steps)	design	active
 rust/crates/value/src/error/write_end.rs	error_codes	verus	keep	r-w1-core	Anomalies keep their reason and preserve doubt across a chain of writes (error_codes)	design	active
+rust/crates/value/src/error_w43_step.rs	error_codes	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
+rust/crates/value/src/error_w43_step.rs	receipt_visibility	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
+rust/crates/value/src/error_w43_step.rs	temporal_fields	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
 rust/crates/value/src/error_w43_step.rs	w43_a17_steps	verus	keep	r-w1-core	W43-A17: A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names. (w43_a17_steps)	design	active
+rust/crates/value/src/error_w43_step.rs	written_valid_time	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
+rust/crates/value/src/error_w46_step.rs	error_codes	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
+rust/crates/value/src/error_w46_step.rs	receipt_visibility	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
+rust/crates/value/src/error_w46_step.rs	temporal_fields	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
 rust/crates/value/src/error_w46_step.rs	w46_a09_steps	verus	keep	r-w1-core	W46-A09: Public errors retain their declared identity, journal checksums extend the reflected CRC, and retention snapshots keep the same log origin. (w46_a09_steps)	design	active
+rust/crates/value/src/error_w46_step.rs	written_valid_time	verus	keep	r-w1-core	Bind each refusal code to its actual route, overload dimension or fixed wire name.	design	active
 rust/crates/value/src/errors.rs	w24_c16_steps	verus	keep	r-w1-core	W24-C16: Pure decisions for founder authority, domain cells, wall time, owner counters, family erase retries and place selectors. (w24_c16_steps)	design	active
 rust/crates/value/src/errors.rs	w28_c03_steps	verus	keep	r-w1-core	W28-C03: Pure decisions for family manifest records, refusal codes, birth census generations and the valid time of a fork. (w28_c03_steps)	inferred	active
 rust/crates/value/src/errors/temporal.rs	temporal_fields	verus	keep	r-w1-core	Temporal admission checks the calendar, clock fields and UTC offsets against their declared refusal codes (temporal_fields)	design	active

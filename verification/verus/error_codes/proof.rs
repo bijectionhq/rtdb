@@ -4,6 +4,14 @@
 pub mod outcome;
 #[path = "../../../rust/crates/value/src/error/kind.rs"]
 pub mod kind;
+use kind::Overload;
+#[path = "../../../rust/crates/value/src/error_w43_step.rs"]
+mod error_w43_step;
+#[path = "../../../rust/crates/value/src/error_w46_step.rs"]
+mod error_w46_step;
+#[path = "../../../rust/crates/value/src/error/names.rs"]
+mod names;
+use names::ROW_PAGE_UNBOUNDED;
 #[path = "../../../rust/crates/value/src/error/same_kind.rs"]
 mod same_kind;
 #[path = "../../../rust/crates/value/src/error/public.rs"]
@@ -33,6 +41,10 @@ mod diagnostics;
 mod anomaly;
 #[path = "../../../rust/crates/value/src/error/policy.rs"]
 mod policy;
+#[path = "../../../rust/crates/value/src/error/class.rs"]
+mod class;
+#[path = "../../../rust/crates/value/src/error/report.rs"]
+mod report;
 #[path = "../../../rust/crates/value/src/error/after_apply.rs"]
 mod after_apply;
 #[path = "../../../rust/crates/value/src/error/write_end.rs"]

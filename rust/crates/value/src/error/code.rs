@@ -1,5 +1,4 @@
-//! An error code, whether two are the same, and the code that a kind has of its own. Verus area `error_codes`, which
-//! claims nothing of a kind's name.
+//! An error code, its equality and the wire name bound to its kind in Verus area `error_codes`.
 
 #![allow(unexpected_cfgs)]
 
@@ -68,7 +67,7 @@ impl Code {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Kind {
     /// The code an anomaly decoded from its kind alone holds: the kind's own name, bound to the kind.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures one_kind(*self, out.kind), out.detail is None))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures one_kind(*self, out.kind), out.detail is None, out.name@ == self.wire_spelling()))]
     pub fn code(&self) -> Code {
         let kind = self.clone();
         #[cfg(verus_keep_ghost)]

@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt};
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -61,21 +59,12 @@ mod error_w43_step;
 #[path = "error_w46_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod error_w46_step;
-use error_w46_step::{Identity, KindName};
-
-/// The code of the refusal that says the named database or database id no longer exists here: the caller
-/// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
-#[cfg_attr(verus_keep_ghost, verus_spec)]
-pub const GONE: &str = "rtdb/gone";
-
-/// The code of the refusal that says the database left the addressed pool: the typed `Moved` payload names the pool
-/// that holds it now and RTDB's route generation for that placement (round 28 G3). The caller re-pins and retries.
-#[cfg_attr(verus_keep_ghost, verus_spec)]
-pub const MOVED: &str = "rtdb/moved";
-
-/// A valid read exceeded its row storage allowance.
-#[cfg_attr(verus_keep_ghost, verus_spec)]
-pub const ROW_PAGE_UNBOUNDED: &str = "rtdb.read/row-page-unbounded";
+use error_w46_step::Identity;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod names;
+pub use names::{GONE, MOVED, NOT_HELD, ROW_PAGE_UNBOUNDED};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod report;
 
 /// The database's head cut does not match the caller's expected head.
 pub const HEAD_MOVED: &str = "rtdb/head-moved";
@@ -101,10 +90,6 @@ pub const WRITER_QUARANTINED: &str = "rtdb/writer-quarantined";
 /// A terminal decision is waiting for evidence of its cut.
 pub const TERMINAL_UNSEALED: &str = "rtdb/terminal-unsealed";
 
-/// The code a placed node refuses a command with when it no longer holds the command's database.
-#[cfg_attr(verus_keep_ghost, verus_spec)]
-pub const NOT_HELD: &str = "rtdb.node/database-not-held";
-
 /// A read below the history window its database retains.
 pub const HISTORY_WINDOW: &str = "rtdb/history-window";
 
@@ -122,74 +107,6 @@ pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 
 /// A pin's name is held at another time, or a feed pin's id names a different cursor.
 pub const PIN_CONFLICT: &str = "rtdb/pin-conflict";
-
-#[cfg(verus_keep_ghost)]
-verus! {
-impl RouteRefusal {
-    pub closed spec fn route_name(&self) -> Seq<char> {
-        match self {
-            Self::Gone => GONE@,
-            Self::Moved { .. } => MOVED@,
-            Self::NotHere { .. } => NOT_HELD@,
-            Self::WriterClosing => "rtdb.session/writer-closing"@,
-            Self::NoWriter => "rtdb/no-writer"@,
-            Self::NotSeat => "rtdb/not-seat"@,
-        }
-    }
-}
-
-impl Overload {
-    pub closed spec fn dimension_name(self) -> Seq<char> { error_w43_step::dimension_name(self)@ }
-}
-
-impl Kind {
-    pub closed spec fn wire_spelling(&self) -> Seq<char> {
-        match error_w46_step::wire_name(self) {
-            KindName::Fixed(name) => name@,
-            KindName::Overload(dimension) => dimension.dimension_name(),
-            KindName::Route(route) => route.route_name(),
-        }
-    }
-}
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl RouteRefusal {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.route_name()))]
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::Gone => GONE,
-            Self::Moved { .. } => MOVED,
-            Self::NotHere { .. } => NOT_HELD,
-            Self::WriterClosing => "rtdb.session/writer-closing",
-            Self::NoWriter => "rtdb/no-writer",
-            Self::NotSeat => "rtdb/not-seat",
-        }
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Overload {
-    /// The dimension's error code, `rtdb/overloaded-<dimension>`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.dimension_name()))]
-    pub const fn code(self) -> &'static str {
-        error_w43_step::overload_code(self)
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Kind {
-    /// The kind's own code name, `rtdb.error/<family>-<leaf>`: the one code name that crosses a process boundary. A
-    /// route's and an overload dimension's code is its own (`rtdb/gone`, `rtdb/overloaded-<dimension>`, ...).
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire_spelling()))]
-    pub fn name(&self) -> &'static str {
-        match error_w46_step::kind_name(self) {
-            KindName::Fixed(name) => name,
-            KindName::Overload(dimension) => dimension.code(),
-            KindName::Route(route) => route.code(),
-        }
-    }
-}
 
 impl Code {
     pub const fn new(name: &'static str, kind: Kind) -> Self {
@@ -302,81 +219,6 @@ mod context {
         BTreeMap::<String, String>::deserialize(deserializer)?.into_iter()
             .map(|(key, text)| serde_json::from_str(&text).map(|value| (key, value)).map_err(D::Error::custom))
             .collect()
-    }
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-impl Anomaly {
-    pub closed spec fn action(self) -> ErrorClass { class::caller_action(self.code.detail, &self.kind) }
-
-    pub closed spec fn forwarded(self) -> Option<String> { self.diagnostics.busy_code }
-
-    pub closed spec fn producer_name(self) -> Seq<char> {
-        match self.forwarded() { Some(sent) => sent@, None => self.code.name@ }
-    }
-}
-}
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Anomaly {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.action()))]
-    pub fn class(&self) -> ErrorClass { class::classify(self.code.detail, &self.kind) }
-
-    /// The public cause, independent of the name used by its producer.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.code.detail == Some(detail))))]
-    pub fn has_detail(&self, detail: public::Detail) -> bool { error_w46_step::has_detail(self.code.detail, detail) }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        match self.forwarded() {
-            Some(sent) => out matches Some(name) && name@ == sent@,
-            None => out is None,
-        },
-    ))]
-    fn received_code(&self) -> Option<&str> {
-        match &self.diagnostics.busy_code {
-            Some(sent) => Some(sent.as_str()),
-            None => None,
-        }
-    }
-
-    /// The producer's name for a non-overload Busy refusal, including when forwarded by a peer.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Some <==> reading::named_by_producer(self.kind),
-        out matches Some(name) ==> name@ == self.producer_name(),
-    ))]
-    pub fn busy_code(&self) -> Option<&str> {
-        self.kind.busy_name(self.received_code(), self.code.name)
-    }
-
-    /// Retain the diagnostic code received with a Busy kind. It cannot change the kind or its policy.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.kind == self.kind, out.code == self.code, out.message == self.message, out.context == self.context,
-        out.diagnostics.retry_after == self.diagnostics.retry_after,
-        out.forwarded() == if reading::named_by_producer(self.kind) && code@ != self.code.name@
-            && reading::sendable(vstd::utf8::encode_utf8(code@)) {
-            Some(code)
-        } else {
-            self.forwarded()
-        },
-    ))]
-    pub fn with_busy_code(mut self, code: String) -> Self {
-        let held = self.diagnostics.busy_code.take();
-        self.diagnostics.busy_code = self.kind.kept_name(self.code.name, held, code);
-        self
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out@ == if reading::named_by_producer(self.kind) { self.producer_name() } else { self.code.name@ },
-    ))]
-    pub fn diagnostic_code(&self) -> &str { self.name_told(self.code.name) }
-
-    /// The producer's name for a Busy refusal, and `otherwise` for any other.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out@ == if reading::named_by_producer(self.kind) { self.producer_name() } else { otherwise@ },
-    ))]
-    fn name_told<'a>(&'a self, otherwise: &'a str) -> &'a str {
-        self.kind.told_name(self.received_code(), self.code.name, otherwise)
     }
 }
 

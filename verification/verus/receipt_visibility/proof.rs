@@ -28,6 +28,14 @@ mod recorded;
 pub mod outcome;
 #[path = "../../../rust/crates/value/src/error/kind.rs"]
 pub mod kind;
+use kind::Overload;
+#[path = "../../../rust/crates/value/src/error_w43_step.rs"]
+mod error_w43_step;
+#[path = "../../../rust/crates/value/src/error_w46_step.rs"]
+mod error_w46_step;
+#[path = "../../../rust/crates/value/src/error/names.rs"]
+mod names;
+use names::ROW_PAGE_UNBOUNDED;
 #[path = "../../../rust/crates/value/src/error/same_kind.rs"]
 mod same_kind;
 #[path = "../../../rust/crates/value/src/error/code.rs"]
@@ -39,13 +47,6 @@ pub mod error {
     pub use crate::code::*;
     pub use crate::kind::*;
     pub(crate) use crate::same_kind;
-}
-
-/// A kind's name, which every proof here passes over.
-mod named {
-    impl crate::kind::Kind {
-        pub fn name(&self) -> &'static str { "" }
-    }
 }
 
 #[path = "../../../rust/crates/tx/src/transact/refusal_label.rs"]

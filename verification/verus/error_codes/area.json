@@ -1,5 +1,5 @@
 {
-  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. The model groups names by family to exercise collisions between leaves. The wire spelling is outside this proof. A failed write carries its reason through retries, preserving doubt whenever an earlier attempt may have applied.",
+  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. Each kind binds its real wire spelling. Public details determine caller actions and only a non-overload Busy refusal can forward a producer name. A failed write carries its reason through retries, preserving doubt whenever an earlier attempt may have applied.",
   "caller_sources": [
     "rust/crates/value/src/error.rs",
     "rust/crates/database/src/errors.rs"
@@ -8,6 +8,16 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::anomaly::Anomaly::class": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::has_detail": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::received_code": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::busy_code": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::with_busy_code": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::diagnostic_code": "rust/crates/value/src/error/report.rs",
+    "proof::anomaly::Anomaly::name_told": "rust/crates/value/src/error/report.rs",
+    "proof::kind::RouteRefusal::code": "rust/crates/value/src/error/names.rs",
+    "proof::kind::Overload::code": "rust/crates/value/src/error/names.rs",
+    "proof::kind::Kind::name": "rust/crates/value/src/error/names.rs",
     "proof::anomaly::Anomaly::with_retry_after": "rust/crates/value/src/error/policy.rs",
     "proof::anomaly::Anomaly::retry_after": "rust/crates/value/src/error/policy.rs",
     "proof::anomaly::Anomaly::is": "rust/crates/value/src/error/policy.rs",
@@ -51,6 +61,193 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "forwarding_forgets_an_earlier_attempt": {
+      "defect": "Forwarding a diagnostic clears an earlier write's unknown outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "let held = self.diagnostics.busy_code.take();",
+          "replace": "self.diagnostics.prior_use_unknown = false;\n        let held = self.diagnostics.busy_code.take();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "with_busy_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_drops_class": {
+      "defect": "Drops the public detail that refines the caller action.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "class::classify(self.code.detail, &self.kind)",
+          "replace": "class::classify(None, &self.kind)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_drops_has_detail": {
+      "defect": "Ignores an explicitly declared public cause.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "error_w46_step::has_detail(self.code.detail, detail)",
+          "replace": "error_w46_step::has_detail(None, detail)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "has_detail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_drops_received_code": {
+      "defect": "Drops a diagnostic name received from the producer.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "Some(sent) => Some(sent.as_str())",
+          "replace": "Some(sent) => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "received_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_drops_busy_code": {
+      "defect": "Always reports the local busy name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.busy_name(self.received_code(), self.code.name)",
+          "replace": "self.kind.busy_name(None, self.code.name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "busy_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_drops_with_busy_code": {
+      "defect": "Loses the prior name when the proposed one must be refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.kept_name(self.code.name, held, code)",
+          "replace": "self.kind.kept_name(self.code.name, None, code)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "with_busy_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_drops_diagnostic_code": {
+      "defect": "Ignores a forwarded busy name when rendering a diagnostic.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.name_told(self.code.name)",
+          "replace": "self.code.name"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "diagnostic_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "anomaly_drops_name_told": {
+      "defect": "Uses a local producer code where the wire caller supplied a public fallback.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "find": "self.kind.told_name(self.received_code(), self.code.name, otherwise)",
+          "replace": "self.kind.told_name(self.received_code(), self.code.name, self.code.name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/report.rs",
+          "function": "name_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "route_refusal_code": {
+      "defect": "Tells a caller that the database moved when the node only knows it does not hold it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/names.rs",
+          "find": "Self::NotHere { .. } => NOT_HELD,",
+          "replace": "Self::NotHere { .. } => MOVED,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/names.rs",
+          "function": "code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overload_wire_code": {
+      "defect": "Labels every overloaded dimension as a pin limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/names.rs",
+          "find": "error_w43_step::overload_code(self)",
+          "replace": "error_w43_step::overload_code(Overload::Pins)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/names.rs",
+          "function": "code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kind_route_spelling": {
+      "defect": "Reports every routing failure as a gone database.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/names.rs",
+          "find": "KindName::Route(route) => route.code(),",
+          "replace": "KindName::Route(_) => GONE,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/names.rs",
+          "function": "name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "anomaly_with_retry_after_wrong": {
       "defect": "Forgets the supplied delay floor.",
       "mutate": [
@@ -408,19 +605,19 @@
         }
       ]
     },
-    "unavailable_named_as_busy": {
-      "defect": "Maps unavailable errors into the busy family.",
+    "kind_code_loses_wire_name": {
+      "defect": "The code keeps its declared kind but discards the wire name.",
       "mutate": [
         {
-          "file": "verification/verus/error_codes/carried.rs",
-          "find": "Self::Unavailable(_) => \"unavailable\",",
-          "replace": "Self::Unavailable(_) => \"busy\","
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "Code { name: self.name(), kind, detail: None }",
+          "replace": "Code { name: \"\", kind, detail: None }"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/error_codes/carried.rs",
-          "function": "name",
+          "file": "rust/crates/value/src/error/code.rs",
+          "function": "code",
           "category": "postcondition not satisfied"
         }
       ]

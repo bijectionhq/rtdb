@@ -11,6 +11,14 @@ pub mod outcome;
 pub mod ending;
 #[path = "../../../rust/crates/value/src/error/kind.rs"]
 pub mod kind;
+use kind::Overload;
+#[path = "../../../rust/crates/value/src/error_w43_step.rs"]
+mod error_w43_step;
+#[path = "../../../rust/crates/value/src/error_w46_step.rs"]
+mod error_w46_step;
+#[path = "../../../rust/crates/value/src/error/names.rs"]
+mod names;
+use names::ROW_PAGE_UNBOUNDED;
 #[path = "../../../rust/crates/value/src/error/same_kind.rs"]
 pub mod same_kind;
 #[path = "../../../rust/crates/value/src/error/public.rs"]
