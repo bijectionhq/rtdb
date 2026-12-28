@@ -2,7 +2,7 @@
 use prost::Message;
 use rtdb_history::proof;
 use rtdb_client_api::{CommitProof, CommitReceipt, CutRecord, VerifiedCut};
-use crate::admin::{FailoverRegion, RestoredDatabase};
+use crate::admin::FailoverRegion;
 use rtdb_adapter_api::{
     v1::tables as proto,
     evidence::{
@@ -16,7 +16,7 @@ use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version};
 use rtdb_value::error::{Anomaly, public};
 use rtdb_wire::admin::v1::{self as admin, failed_over_database::Outcome as TakenOver};
 
-use super::{CellTrustAnchors, PoolKey, unproven};
+use super::{TrustBundle, PoolKey, unproven};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verifier_w40_step;
@@ -31,11 +31,11 @@ use verifier_w40_step::Takeover;
 /// It reads no clock and asks no server, so it says that a statement was made and not that it still holds.
 #[derive(Clone, Debug)]
 pub struct EvidenceVerifier {
-    anchors: CellTrustAnchors,
+    anchors: TrustBundle,
 }
 
 impl EvidenceVerifier {
-    pub fn new(anchors: CellTrustAnchors) -> Self { Self { anchors } }
+    pub fn new(anchors: TrustBundle) -> Self { Self { anchors } }
 
     /// Checks the exact record and the writer's committed prefix independently of the serving connection.
     pub fn commit_proof(&self, database: DatabaseId, version: Version, proof: &CommitProof) -> Result<VerifiedCut, Anomaly> {
@@ -57,7 +57,7 @@ impl EvidenceVerifier {
     /// Online reads and kept proofs use the same frame and keeper checks.
     /// A signed idle bound cannot authenticate the recorded time of an earlier transaction.
     pub(super) fn read_cut(
-        anchors: &CellTrustAnchors, database: DatabaseId, page: &proto::ReadPage,
+        anchors: &TrustBundle, database: DatabaseId, page: &proto::ReadPage,
     ) -> Result<VerifiedCut, Anomaly> {
         let cut = crate::answers::cut(database, page.cut.as_ref().ok_or_else(malformed)?)?;
         let verifier = anchors.replies(database);
@@ -116,22 +116,14 @@ impl EvidenceVerifier {
         })
     }
 
-    /// Checks a saved regional proof against the original order and the exact inherited cut.
-    /// Control certifies the replacement birth. Only a separate read can certify a later page.
-    pub fn verify_failover(&self, order: &FailoverRegion, cut: Cut, proof: &CommitProof) -> Result<(), Anomaly> {
-        let bytes = proof::open(proof::REGIONAL_RESTORE_V1, proof.as_bytes()).ok_or_else(malformed)?;
-        let certificate: admin::FailoverCertificate = read(&bytes)?;
-        if !verifier_w45_step::canonical(&certificate.encode_to_vec(), &bytes) { return Err(malformed()); }
-        if self.restored_cut(order, &certificate)? != cut { return Err(malformed()); }
-        Ok(())
-    }
-
-    pub(crate) fn restored(
-        &self, order: &FailoverRegion, certificate: &admin::FailoverCertificate,
-    ) -> Result<RestoredDatabase, Anomaly> {
-        let cut = self.restored_cut(order, certificate)?;
-        let proof = CommitProof::from_bytes(proof::wrap(proof::REGIONAL_RESTORE_V1, certificate.encode_to_vec()));
-        Ok(RestoredDatabase { database_id: order.replacement, cut, proof })
+    pub(crate) fn region_cut(
+        &self, order: &FailoverRegion, cut: &admin::CertifiedCut, challenge: &[u8; 16],
+    ) -> Result<([u8; 32], u64), Anomaly> {
+        self.anchors.control_keys.iter().find_map(|key| {
+            rtdb_adapter_api::evidence::failover::verify_cut(
+                cut, self.anchors.cell.as_str(), challenge, &order.lost.0, key,
+            ).ok()
+        }).ok_or_else(|| unproven(Invalid::Identity.anomaly()))
     }
 
     fn check_takeover(&self, certificate: &admin::FailoverCertificate) -> Result<(), Anomaly> {
@@ -146,7 +138,7 @@ impl EvidenceVerifier {
         }
     }
 
-    fn restored_cut(&self, order: &FailoverRegion, certificate: &admin::FailoverCertificate) -> Result<Cut, Anomaly> {
+    pub(crate) fn restored_cut(&self, order: &FailoverRegion, certificate: &admin::FailoverCertificate) -> Result<Cut, Anomaly> {
         self.check_takeover(certificate)?;
         let [database] = certificate.databases.as_slice() else { return Err(malformed()) };
         let loss = verifier_w49_step::same_loss(
@@ -199,7 +191,6 @@ fn read<M: prost::Message + Default>(bytes: &[u8]) -> Result<M, Anomaly> { M::de
 
 #[cfg(test)]
 mod tests {
-    use prost::Message as _;
     use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
     use rtdb_adapter_api::evidence::failover;
     use rtdb_crypto::Signer as _;
@@ -210,11 +201,16 @@ mod tests {
 
     const DATABASE: DatabaseId = DatabaseId([7; 16]);
 
-    fn anchors(cell: &str) -> CellTrustAnchors {
+    fn anchors(cell: &str) -> TrustBundle { bundle(cell, &[]) }
+
+    fn bundle(cell: &str, keys: &[&[u8]]) -> TrustBundle {
         let mut ca = CertificateParams::default();
         ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         let pem = ca.self_signed(&KeyPair::generate().unwrap()).unwrap().pem();
-        CellTrustAnchors::from_pem(CellName::try_from(cell.to_owned()).unwrap(), pem.as_bytes(), pem.as_bytes()).unwrap()
+        let mut out = rtdb_crypto::cbor::Writer::new();
+        out.array(5).str(cell).bytes(pem.as_bytes()).bytes(pem.as_bytes()).array(0).array(keys.len() as u64);
+        for key in keys { out.bytes(key); }
+        TrustBundle::from_bytes(CellName::try_from(cell.to_owned()).unwrap(), &out.finish()).unwrap()
     }
 
     fn key(pool: &str, signer: &PoolSigner) -> PoolKey {
@@ -269,23 +265,16 @@ mod tests {
             lost: DatabaseId([3; 16]), replacement: DatabaseId([4; 16]),
         };
         let under = |cell, signer: &PoolSigner| {
-            EvidenceVerifier::new(anchors(cell).with_control_key(signer.public_key().spki()).unwrap())
+            EvidenceVerifier::new(bundle(cell, &[signer.public_key().spki()]))
         };
         let judge = under("cell", &control);
-        let restored = judge.restored(&order, &signed).unwrap();
-        assert_eq!(restored.database_id, order.replacement);
-        assert_eq!(restored.cut, Cut::new(order.replacement.0, 5));
-        assert!(judge.verify_failover(&order, restored.cut, &restored.proof).is_ok());
-        assert!(judge.verify_failover(&order, Cut::new(order.replacement.0, 7), &restored.proof).is_err());
-        assert!(judge.verify_failover(&order, Cut::new(order.lost.0, 5), &restored.proof).is_err());
-        assert!(judge.commit_proof(order.replacement, Version(5), &restored.proof).is_err());
+        assert_eq!(judge.restored_cut(&order, &signed).unwrap(), Cut::new(order.replacement.0, 5));
         for altered in [
             admin::FailoverCertificate { signature: Vec::new(), ..signed.clone() },
             admin::FailoverCertificate { control_spki: other.spki(), ..signed.clone() },
             admin::FailoverCertificate { manifest_digest: vec![6; 32], ..signed.clone() },
         ] {
-            let altered = CommitProof::from_bytes(proof::wrap(proof::REGIONAL_RESTORE_V1, altered.encode_to_vec()));
-            assert!(judge.verify_failover(&order, restored.cut, &altered).is_err());
+            assert!(judge.restored_cut(&order, &altered).is_err());
         }
         for different in [
             FailoverRegion { loss: [8; 16], ..order.clone() },
@@ -293,16 +282,16 @@ mod tests {
             FailoverRegion { lost: DATABASE, ..order.clone() },
             FailoverRegion { replacement: DATABASE, ..order.clone() },
         ] {
-            assert!(judge.verify_failover(&different, restored.cut, &restored.proof).is_err());
+            assert!(judge.restored_cut(&different, &signed).is_err());
         }
-        assert!(under("cell", &other).restored(&order, &signed).is_err());
-        assert!(under("elsewhere", &control).restored(&order, &signed).is_err());
-        assert!(believing([]).restored(&order, &signed).is_err());
+        assert!(under("cell", &other).restored_cut(&order, &signed).is_err());
+        assert!(under("elsewhere", &control).restored_cut(&order, &signed).is_err());
+        assert!(EvidenceVerifier::new(anchors("cell")).restored_cut(&order, &signed).is_err());
         let spent = ended(3, 4, TakenOver::IdSpent(IdSpent {}));
         for databases in [vec![spent.clone()], vec![spent.clone(), spent]] {
             let other = admin::FailoverCertificate { databases, ..unsigned.clone() };
             let signed = failover::encode_failover(&failover::decode_failover(&other).unwrap().failover.sign(&control).unwrap());
-            assert!(judge.restored(&order, &signed).is_err());
+            assert!(judge.restored_cut(&order, &signed).is_err());
         }
     }
 }

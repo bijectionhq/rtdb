@@ -10,7 +10,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bijection_effects::Skew;
 use rtdb_auth::{AuthConfig, ROOT_USERNAME, Secret};
 use rtdb_client::{
-    AdminClient, CellName, CellTrustAnchors, Connections, Effects, FixedCredentials, HandleEvidence, HostedConfig,
+    AdminClient, CellName, TrustBundle, Connections, Effects, FixedCredentials, HandleEvidence, HostedConfig,
     HostedDatabase, Origin,
     admin::{AdminConfig, CreateDatabase, Login}, api::{Anomaly, DatabaseId},
 };
@@ -137,7 +137,7 @@ impl Drop for Process {
     }
 }
 
-fn anchors(media: &MemoryMedia) -> Result<CellTrustAnchors> {
+fn anchors(media: &MemoryMedia) -> Result<TrustBundle> {
     let encoded = STANDARD.encode(media.client_root().as_ref());
     let mut pem = b"-----BEGIN CERTIFICATE-----\n".to_vec();
     for line in encoded.as_bytes().chunks(64) {
@@ -145,8 +145,7 @@ fn anchors(media: &MemoryMedia) -> Result<CellTrustAnchors> {
         pem.push(b'\n');
     }
     pem.extend_from_slice(b"-----END CERTIFICATE-----\n");
-    Ok(CellTrustAnchors::from_pem(CellName::try_from(MEMORY_CELL.to_owned())?, &pem, &pem)?
-        .with_writers(media.evidence_verifier()))
+    TrustBundle::simulated(CellName::try_from(MEMORY_CELL.to_owned())?, &pem, media.evidence_verifier())
 }
 
 async fn start_control(media: &MemoryMedia, auth: &AuthConfig) -> Result<Process> {
@@ -189,7 +188,7 @@ async fn placeable(control: &Process, process: &Process, effects: &rtdb_effects:
 }
 
 fn endpoint(
-    media: &MemoryMedia, anchors: &CellTrustAnchors, effects: &rtdb_effects::Effects, consultation: &Consultation,
+    media: &MemoryMedia, anchors: &TrustBundle, effects: &rtdb_effects::Effects, consultation: &Consultation,
     address: rtdb_net::NetAddress,
 ) -> Result<Endpoint> {
     let evidence = HandleEvidence::account(anchors.clone(), ROOT_USERNAME, rtdb_auth::AccountIncarnation::ROOT.as_bytes());

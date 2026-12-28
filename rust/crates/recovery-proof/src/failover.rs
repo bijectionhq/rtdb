@@ -14,6 +14,54 @@ use crate::{
 mod failover_w40_step;
 use failover_w40_step::{End, Layout, fields};
 
+/// Control certifies the exact restorable set for one fresh operator observation.
+pub struct CutObservation([u8; 32]);
+
+impl CutObservation {
+    pub fn latest(coverage: &crate::verified::VerifiedCoverage<'_>, replacement: &str, challenge: &[u8; 16]) -> Self {
+        let cut = coverage.cut();
+        Self::new(&cut.manifest().cell, replacement, challenge, &cut.digest(),
+            cut.living().filter(|(entry, _)| entry.open_erase.is_none())
+                .map(|(entry, _)| (*entry.bucket.database.as_bytes(), entry.covered_version)))
+    }
+
+    pub fn new(
+        source: &str, replacement: &str, challenge: &[u8; 16], manifest: &[u8; 32],
+        points: impl Iterator<Item = ([u8; 16], u64)>,
+    ) -> Self {
+        use sha2::{Digest, Sha256};
+        let mut header = Writer::new();
+        header.array(4).str(source).str(replacement).bytes(challenge).bytes(manifest);
+        let mut hash = Sha256::new_with_prefix(header.finish());
+        for (database, version) in points {
+            hash.update(database);
+            hash.update(version.to_be_bytes());
+        }
+        Self(hash.finalize().into())
+    }
+
+    pub fn verify(&self, signature: &[u8], key: &PublicKey) -> Result<()> {
+        Signed::attach(self, signature)?.verify(key).map(drop)
+    }
+}
+
+impl Signable for CutObservation {
+    const DOMAIN: SigningDomain = SigningDomain::RegionCut;
+    const MAX_PAYLOAD_BYTES: usize = 34;
+
+    fn encode_cbor(&self) -> Vec<u8> {
+        let mut out = Writer::new();
+        out.bytes(&self.0);
+        out.finish()
+    }
+
+    fn decode_cbor(bytes: &[u8]) -> Option<Self> {
+        let mut input = Reader::new(bytes);
+        let digest = fixed(&mut input)?;
+        input.finished().then_some(Self(digest))
+    }
+}
+
 /// The most databases that one order names.
 pub const MAX_FAILOVER_DATABASES: usize = 64;
 

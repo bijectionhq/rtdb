@@ -68,6 +68,10 @@
       "note": "SigningDomain::DestroyedRegion, in a COSE Sig_structure."
     },
     {
+      "context": "rtdb/recovery/region-cut/v1",
+      "note": "SigningDomain::RegionCut, in a COSE Sig_structure."
+    },
+    {
       "context": "rtdb/recovery/region-failover/v1",
       "note": "SigningDomain::RegionFailover, in a COSE Sig_structure."
     },

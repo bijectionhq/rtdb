@@ -7,7 +7,7 @@
 use rtdb_value::error::public;
 use rtdb_adapter_api::{
     admin_v1::{self as proto, failover_region_reply::Outcome, failover_region_request::Order},
-    evidence::{failover::{encode_certified_cut, encode_failover}, recovery_certificate::{CellCoverageRead, verify_latest_cell_cut}},
+    evidence::{failover::{encode_certified_cut, encode_failover}, recovery_certificate::verify_latest_cell_cut},
     region_admin_paths as path, status::invalid_request_status,
 };
 use rtdb_cell::lifecycle::region_recovery::{DestroyedRegionRequest, FailoverRequest, TakeOver};
@@ -64,8 +64,10 @@ impl RegionAdminService {
     async fn carry_out(&self, lost_cell: String, order: Order) -> Result<Outcome, WriteStatus> {
         let port = told(|| self.0.recovery.service().map_err(not_applied))?;
         match order {
-            Order::ReadCut(proto::ReadCertifiedCut {}) =>
-                certified_cut(port, &lost_cell).await.map(Outcome::CertifiedCut).map_err(|error| WriteStatus::refused(not_applied(error))),
+            Order::ReadCut(read) => {
+                let challenge = told(|| read.challenge.as_slice().try_into().map_err(|_| invalid_request_status("A cut challenge has 16 bytes")))?;
+                certified_cut(port, &lost_cell, challenge).await.map(Outcome::CertifiedCut).map_err(|error| WriteStatus::refused(not_applied(error)))
+            }
             Order::TakeOver(wire) => {
                 let order = told(|| take_over(lost_cell, &wire))?;
                 port.failover(order).await.map(|signed| Outcome::Certificate(encode_failover(&signed))).map_err(WriteStatus::edited)
@@ -85,11 +87,12 @@ impl RegionAdminService {
 }
 
 /// What the lost cell can be taken over from now.
-async fn certified_cut(port: &dyn CellCoverageRead, lost_cell: &str) -> Result<proto::CertifiedCut, Anomaly> {
+async fn certified_cut(port: &dyn rtdb_cell::lifecycle::region_recovery::RegionalRecovery, lost_cell: &str, challenge: [u8; 16]) -> Result<proto::CertifiedCut, Anomaly> {
     let (certificate, view) = port.latest(lost_cell).await?.ok_or_else(|| Anomaly::from_code(
         public::INCOMPLETE_HISTORY.code(), "The lost cell has no certified recovery cut",
     ))?;
-    Ok(encode_certified_cut(&verify_latest_cell_cut(&certificate, lost_cell, &view)?))
+    let coverage = verify_latest_cell_cut(&certificate, lost_cell, &view)?;
+    Ok(encode_certified_cut(&coverage, port.attest_cut(&coverage, &challenge)?))
 }
 
 fn id(bytes: &[u8], what: &'static str) -> Result<uuid::Uuid, Status> {

@@ -14,7 +14,7 @@ use uuid::Uuid;
 mod failover_w40_step;
 
 /// What a lost Cell can be taken over from. Every other database that its census named is told by its id.
-pub fn encode_certified_cut(coverage: &VerifiedCoverage<'_>) -> wire::CertifiedCut {
+pub fn encode_certified_cut(coverage: &VerifiedCoverage<'_>, attestation: Vec<u8>) -> wire::CertifiedCut {
     let cut = coverage.cut();
     let manifest = cut.manifest();
     let databases: Vec<_> = super::recovery_envelope::restorable(cut).map(|database| wire::CertifiedDatabase {
@@ -35,7 +35,25 @@ pub fn encode_certified_cut(coverage: &VerifiedCoverage<'_>) -> wire::CertifiedC
         witnessed_micros: cut.witnessed_now().0,
         databases,
         lost_database_ids,
+        attestation,
     }
+}
+
+/// Only the requested database and its version are consumed from the signed projection.
+pub fn verify_cut(
+    cut: &wire::CertifiedCut, replacement: &str, challenge: &[u8; 16], source: &[u8; 16], key: &PublicKey,
+) -> Result<([u8; 32], u64)> {
+    let manifest = digest(&cut.manifest_digest)?;
+    let points = cut.databases.iter().map(|entry| {
+        let database = entry.database_id.as_slice().try_into().map_err(|_| malformed())?;
+        Ok((database, entry.covered_version))
+    }).collect::<Result<Vec<([u8; 16], u64)>>>()?;
+    let mut matching = points.iter().filter(|(id, _)| id == source);
+    let version = matching.next().ok_or_else(malformed)?.1;
+    if matching.next().is_some() { return Err(malformed()); }
+    rtdb_recovery_proof::failover::CutObservation::new(&cut.lost_cell, replacement, challenge, &manifest, points.into_iter())
+        .verify(&cut.attestation, key)?;
+    Ok((manifest, version))
 }
 
 pub fn encode_failover(signed: &SignedFailover) -> wire::FailoverCertificate {
@@ -149,7 +167,18 @@ mod tests {
     fn a_certified_cut_tells_what_an_import_accepts_and_names_every_other_database() {
         use crate::evidence::recovery_certificate::{DatabaseCut, tests::{cut, observed_of}, verify_latest_cell_cut};
         let (certificate, view) = observed_of(vec![cut(1), DatabaseCut { open_erase: Some(3), ..cut(2) }]);
-        let told = encode_certified_cut(&verify_latest_cell_cut(&certificate, "source", &view).unwrap());
+        let coverage = verify_latest_cell_cut(&certificate, "source", &view).unwrap();
+        let signer = PoolSigner::new(1, &[19; 32]);
+        let observation = rtdb_recovery_proof::failover::CutObservation::latest(&coverage, "partner", &[1; 16]);
+        let signature = rtdb_crypto::signed::Signed::sign(&observation, &signer).unwrap().into_detached().unwrap();
+        let told = encode_certified_cut(&coverage, signature);
+        let database = Uuid::from_u128(1).into_bytes();
+        let verify = |cut, challenge| verify_cut(cut, "partner", challenge, &database, signer.public_key());
+        assert_eq!(verify(&told, &[1; 16]).unwrap(), (coverage.cut().digest(), 11));
+        assert!(verify(&told, &[2; 16]).is_err());
+        let mut changed = told.clone();
+        changed.databases[0].covered_version += 1;
+        assert!(verify(&changed, &[1; 16]).is_err());
         assert_eq!(told.manifest_digest, certificate.manifest.digest().unwrap());
         assert_eq!((told.partner_region.as_str(), told.witnessed_micros), ("west", view.now.0));
         assert_eq!(told.databases, [wire::CertifiedDatabase {

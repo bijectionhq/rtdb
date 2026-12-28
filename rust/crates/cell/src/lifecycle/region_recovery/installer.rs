@@ -564,6 +564,10 @@ impl RegionalReplacementInstaller {
         Ok(control)
     }
 
+    pub(super) fn sign_cut(&self, cut: &rtdb_recovery_proof::failover::CutObservation) -> Result<Vec<u8>> {
+        rtdb_crypto::signed::Signed::sign(cut, self.signer.as_ref())?.into_detached()
+    }
+
     pub(super) async fn sign_failover(&self, failover: Failover) -> Result<SignedFailover> {
         self.certified().await?;
         failover.sign(self.signer.as_ref())

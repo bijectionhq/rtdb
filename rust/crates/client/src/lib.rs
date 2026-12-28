@@ -4,7 +4,7 @@
 //! a process follows, and [`AdminClient`] gives the orders of `rtdb.admin.v1`. This crate owns everything between the caller and
 //! the cell: the connections, the second copy of a slow read, the order of submissions, the change feed and the retries.
 //! It also answers `rtdb_client_api::AnalyticalReader`, and passes on the Arrow of the cell.
-//! [`evidence`] judges what a cell signed, also long after: a caller names its [`CellTrustAnchors`] and no other crate of RTDB's history.
+//! [`evidence`] judges what a cell signed, also long after: a caller names its [`TrustBundle`] and no other crate of RTDB's history.
 //! `dev/architecture/client.md` states what it promises. It reads no clock of its own: time and randomness come with [`Effects`].
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -52,9 +52,9 @@ pub use credentials::{BearerToken, Credentials, FixedCredentials};
 pub use rtdb_net::{MemoryNetwork, Network, TcpNetwork};
 pub use rtdb_outbound::{ClientIdentity, TransportSecurity};
 pub use rtdb_trust::receipt_namespace::OwnerId;
-pub use admin::{AdminClient, RestoredDatabase};
+pub use admin::{AdminClient, FailoverOutcome, RegionCut};
 pub use database::{HostedConfig, HostedDatabase, SpeculativeCut};
-pub use evidence::{CellTrustAnchors, EvidenceVerifier, HandleEvidence, PoolKey};
+pub use evidence::{TrustBundle, EvidenceVerifier, HandleEvidence};
 pub use interests::{Followed, FollowedPage, Follower, HeadWatch, InterestHub, MultiFollower, Perishable, RowUpdate, RowWatch, Subscription, Touched, ViewSubscription, Wake};
 use session::DatabaseSession;
 use window::FeedWindow;

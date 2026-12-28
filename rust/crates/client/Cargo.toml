@@ -10,6 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
+test-support = []
 verus = [
     "rtdb-adapter-api/verus",
     "rtdb-domain/verus",

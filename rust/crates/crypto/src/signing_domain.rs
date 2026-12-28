@@ -58,6 +58,7 @@ signing_domains! {
         WriterTenure = "rtdb/recovery/writer-tenure/v1",
         DeclaredLossBirth = "rtdb/recovery/declared-loss-birth/v3",
         DestroyedRegion = "rtdb/recovery/destroyed-region/v4",
+        RegionCut = "rtdb/recovery/region-cut/v1",
         RegionFailover = "rtdb/recovery/region-failover/v1",
         #[cfg(test)]
         TestStatement = "rtdb.identity/test-statement/v1",

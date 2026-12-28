@@ -14,7 +14,11 @@ pub(crate) const ACTIONS: &[&str] = &["cut", "take-over", "destroyed"];
 /// Prints the certified cut, the certificate, which is signed only when each named database has its end, or the statement of
 /// destruction that stands, which can be an earlier one.
 pub(crate) async fn failover_region(action: &str, arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let request = FailoverRegionRequest { lost_cell: arguments.required("lost-cell")?.to_owned(), order: Some(order(action, arguments)?) };
+    let mut order = order(action, arguments)?;
+    if let Order::ReadCut(read) = &mut order {
+        effects.entropy().fill_bytes(&mut read.challenge).map_err(|_| Anomaly::from_code(crate::errors::OPERATOR, "No entropy for cut challenge"))?;
+    }
+    let request = FailoverRegionRequest { lost_cell: arguments.required("lost-cell")?.to_owned(), order: Some(order) };
     let reply = operator_dialer(arguments, effects).await?.failover_region(arguments.required("control")?, request).await?;
     crate::print(&match (action, reply.outcome) {
         ("cut", Some(Outcome::CertifiedCut(cut))) => certified_cut(&cut),
@@ -29,7 +33,7 @@ pub(crate) async fn failover_region(action: &str, arguments: &Arguments, effects
 
 fn order(action: &str, arguments: &Arguments) -> Result<Order> {
     Ok(match action {
-        "cut" => Order::ReadCut(proto::ReadCertifiedCut {}),
+        "cut" => Order::ReadCut(proto::ReadCertifiedCut { challenge: vec![0; 16] }),
         "take-over" => Order::TakeOver(proto::TakeOverDatabases {
             operation_id: id(arguments.required("loss")?, "loss")?,
             manifest_digest: parse_hex_bytes::<32>(arguments.required("manifest")?)

@@ -63,17 +63,17 @@ pub(super) fn delete(order: &DeleteDatabase) -> proto::DeleteDatabaseRequest {
     proto::DeleteDatabaseRequest { database_id: order.database_id.0.to_vec(), expected_version: Some(order.expected_version) }
 }
 
-pub(super) fn read_cut(order: &FailoverRegion) -> proto::FailoverRegionRequest {
+pub(super) fn read_cut(order: &FailoverRegion, challenge: [u8; 16]) -> proto::FailoverRegionRequest {
     proto::FailoverRegionRequest {
         lost_cell: order.lost_cell.to_string(),
-        order: Some(proto::failover_region_request::Order::ReadCut(proto::ReadCertifiedCut {})),
+        order: Some(proto::failover_region_request::Order::ReadCut(proto::ReadCertifiedCut { challenge: challenge.to_vec() })),
     }
 }
 
-pub(super) fn certified_cut(order: &FailoverRegion, reply: proto::FailoverRegionReply) -> Result<[u8; 32], Anomaly> {
+pub(super) fn certified_cut(order: &FailoverRegion, reply: proto::FailoverRegionReply) -> Result<proto::CertifiedCut, Anomaly> {
     let Some(proto::failover_region_reply::Outcome::CertifiedCut(cut)) = reply.outcome else { return Err(malformed()) };
     if cut.lost_cell != order.lost_cell.as_str() { return Err(malformed()); }
-    cut.manifest_digest.try_into().map_err(|_| malformed())
+    Ok(cut)
 }
 
 pub(super) fn failover(order: &FailoverRegion, digest: [u8; 32]) -> proto::FailoverRegionRequest {
@@ -234,7 +234,7 @@ mod tests {
             lost_cell: cell.into(), manifest_digest: vec![2; 32], ..Default::default()
         }));
         assert!(certified_cut(&order, cut("elsewhere")).is_err());
-        let digest = certified_cut(&order, cut("lost")).unwrap();
+        let digest = certified_cut(&order, cut("lost")).unwrap().manifest_digest.try_into().unwrap();
         let Some(proto::failover_region_request::Order::TakeOver(sent)) = failover(&order, digest).order else { panic!() };
         assert_eq!(sent.manifest_digest, digest);
         assert_eq!(sent.databases, [proto::TakeOver { lost_database_id: DB.0.to_vec(), replacement_database_id: vec![4; 16] }]);

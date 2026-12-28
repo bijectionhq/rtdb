@@ -498,7 +498,7 @@ async fn a_failover_reaches_control_without_a_writer_and_no_order_of_it_runs_whi
     assert_eq!(client.failover_region(unsaid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     let databases = vec![TakeOver { lost_database_id: vec![1; 16], replacement_database_id: vec![2; 16] }];
     for order in [
-        Order::ReadCut(ReadCertifiedCut {}),
+        Order::ReadCut(ReadCertifiedCut { challenge: vec![1; 16] }),
         Order::TakeOver(TakeOverDatabases { operation_id: vec![3; 16], manifest_digest: vec![4; 32], databases }),
         Order::Destroyed(RecordDestroyed { operation_id: vec![3; 16], replacement_database_id: vec![2; 16], statement: "gone".into() }),
     ] {

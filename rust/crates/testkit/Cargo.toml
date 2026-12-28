@@ -14,7 +14,7 @@ logkeeper-contract.workspace = true
 bijection-effects.workspace = true
 rtdb-auth.workspace = true
 rtdb-cell-registers.workspace = true
-rtdb-client.workspace = true
+rtdb-client = { workspace = true, features = ["test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-host = { path = "../host", default-features = false, features = ["servers", "sim", "test-support"] }
 rtdb-log = { workspace = true, features = ["sim"] }
