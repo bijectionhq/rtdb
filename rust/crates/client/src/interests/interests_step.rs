@@ -50,3 +50,64 @@ pub(super) fn known_through(covered: Option<u64>) -> u64 {
         None => 0,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> count > 0 && !partial,
+))]
+pub(super) fn selections_admitted(count: usize, partial: bool) -> bool {
+    count != 0 && !partial
+}
+
+/// Keep the first cut on a tie, including its timestamp.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if next.0 < held.0 { next } else { held },
+    out.0 <= held.0 && out.0 <= next.0,
+))]
+pub(super) fn earlier_page<T>(held: (u64, T), next: (u64, T)) -> (u64, T) {
+    if held.0 <= next.0 { held } else { next }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at <= through))]
+pub(super) fn complete_commit(at: u64, through: u64) -> bool {
+    at <= through
+}
+
+pub(super) enum Image {
+    Unnamed,
+    Schema,
+    Touched,
+    Row,
+    Range,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (image is Unnamed || image is Schema || image is Touched),
+))]
+pub(super) fn rebuild_rows(image: Image) -> bool {
+    match image {
+        Image::Unnamed | Image::Schema | Image::Touched => true,
+        Image::Row | Image::Range => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> local && same_cut && answers == 1,
+))]
+pub(super) fn snapshot_page(local: bool, same_cut: bool, answers: usize) -> bool {
+    local && same_cut && answers == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_table && !observed,
+))]
+pub(super) fn snapshot_answer(same_table: bool, observed: bool) -> bool {
+    same_table && !observed
+}
+
+/// A repeated cursor cannot advance either a row query or a section.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if repeated { None } else { Some(next) },
+))]
+pub(super) fn snapshot_resume<T>(next: T, repeated: bool) -> Option<T> {
+    if repeated { None } else { Some(next) }
+}

@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for shared change streams, wakes, placements, the maintenance of embedded images, decoded rows and the slices of a schema image.",
   "caller_sources": [
+    "rust/crates/client/src/interests/rows.rs",
     "rust/crates/client/src/interests.rs",
     "rust/crates/client/src/interests/subscription.rs",
     "rust/crates/domain/src/placement.rs",
@@ -16,6 +17,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::interests_step::selections_admitted": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::earlier_page": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::complete_commit": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::rebuild_rows": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::snapshot_page": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::snapshot_answer": "rust/crates/client/src/interests/interests_step.rs",
+    "proof::interests_step::snapshot_resume": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::is_current": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::is_new_outage": "rust/crates/client/src/interests/interests_step.rs",
     "proof::interests_step::known_through": "rust/crates/client/src/interests/interests_step.rs",
@@ -44,6 +52,125 @@
     "proof::laws::the_last_slice_ends_the_image": "verification/verus/w39_c10_steps/laws.rs"
   },
   "controls": {
+    "client_selections_admitted": {
+      "defect": "Allow an empty set of selections to enter the wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    count != 0 && !partial",
+          "replace": "    !partial"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "selections_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_earlier_page": {
+      "defect": "Replace the first timestamp on a tied cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "if held.0 <= next.0 { held } else { next }",
+          "replace": "if held.0 < next.0 { held } else { next }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "earlier_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_complete_commit": {
+      "defect": "Withhold the last complete commit at the common boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    at <= through\n",
+          "replace": "    at < through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "complete_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_rebuild_rows": {
+      "defect": "Treat a schema change as a complete row image.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "Image::Unnamed | Image::Schema | Image::Touched => true,",
+          "replace": "Image::Unnamed | Image::Schema | Image::Touched => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "rebuild_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_snapshot_page": {
+      "defect": "Combine pages from different cuts into one snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    local && same_cut && answers == 1\n",
+          "replace": "    local && answers == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "snapshot_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_snapshot_answer": {
+      "defect": "Allow an unexpected recorded observation in a snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    same_table && !observed\n",
+          "replace": "    same_table\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "snapshot_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "client_snapshot_resume": {
+      "defect": "Repeat a cursor instead of refusing a stalled snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    if repeated { None } else { Some(next) }",
+          "replace": "    if repeated { Some(next) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "function": "snapshot_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w39_c10_interests_is_current": {
       "defect": "Takes the stream of any run for the one of this run.",
       "mutate": [

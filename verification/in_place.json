@@ -20225,6 +20225,13 @@
     },
     "rust/crates/client": {
       "required": {
+        "rtdb_client::interests::interests_step::selections_admitted": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::earlier_page": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::complete_commit": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::rebuild_rows": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::snapshot_page": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::snapshot_answer": "rust/crates/client/src/interests/interests_step.rs",
+        "rtdb_client::interests::interests_step::snapshot_resume": "rust/crates/client/src/interests/interests_step.rs",
         "rtdb_client::database::database_w40_step::pin_receipt": "rust/crates/client/src/database/database_w40_step.rs",
         "rtdb_client::database::database_w40_step::pin_advances": "rust/crates/client/src/database/database_w40_step.rs",
         "rtdb_client::admin::admin_step::account_fits": "rust/crates/client/src/admin/admin_step.rs",
@@ -20359,6 +20366,55 @@
         "rtdb_client::window_step::registration": "rust/crates/client/src/window_step.rs"
       },
       "controls": {
+        "client_selections_admitted": {
+          "function": "rtdb_client::interests::interests_step::selections_admitted",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    count != 0 && !partial",
+          "replace": "    !partial",
+          "defect": "Allow an empty set of selections to enter the wait."
+        },
+        "client_earlier_page": {
+          "function": "rtdb_client::interests::interests_step::earlier_page",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "if held.0 <= next.0 { held } else { next }",
+          "replace": "if held.0 < next.0 { held } else { next }",
+          "defect": "Replace the first timestamp on a tied cut."
+        },
+        "client_complete_commit": {
+          "function": "rtdb_client::interests::interests_step::complete_commit",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    at <= through\n",
+          "replace": "    at < through\n",
+          "defect": "Withhold the last complete commit at the common boundary."
+        },
+        "client_rebuild_rows": {
+          "function": "rtdb_client::interests::interests_step::rebuild_rows",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "Image::Unnamed | Image::Schema | Image::Touched => true,",
+          "replace": "Image::Unnamed | Image::Schema | Image::Touched => false,",
+          "defect": "Treat a schema change as a complete row image."
+        },
+        "client_snapshot_page": {
+          "function": "rtdb_client::interests::interests_step::snapshot_page",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    local && same_cut && answers == 1\n",
+          "replace": "    local && answers == 1\n",
+          "defect": "Combine pages from different cuts into one snapshot."
+        },
+        "client_snapshot_answer": {
+          "function": "rtdb_client::interests::interests_step::snapshot_answer",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    same_table && !observed\n",
+          "replace": "    same_table\n",
+          "defect": "Allow an unexpected recorded observation in a snapshot."
+        },
+        "client_snapshot_resume": {
+          "function": "rtdb_client::interests::interests_step::snapshot_resume",
+          "file": "rust/crates/client/src/interests/interests_step.rs",
+          "find": "    if repeated { None } else { Some(next) }",
+          "replace": "    if repeated { Some(next) } else { None }",
+          "defect": "Repeat a cursor instead of refusing a stalled snapshot."
+        },
         "client_pin_receipt": {
           "function": "rtdb_client::database::database_w40_step::pin_receipt",
           "file": "rust/crates/client/src/database/database_w40_step.rs",

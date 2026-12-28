@@ -8,7 +8,7 @@ use rtdb_client_api::{
     query::{Answer, Projection, Query, Shape},
 };
 
-use super::{Followed, FollowedPage, Follower, InterestHub};
+use super::{Followed, FollowedPage, Follower, InterestHub, interests_step as step};
 use crate::answers::{invalid, malformed};
 
 struct Leg {
@@ -26,13 +26,14 @@ pub struct MultiFollower {
 impl InterestHub {
     pub fn follow_many(&self, selections: impl IntoIterator<Item = Selection>, after: Version) -> Result<MultiFollower, Anomaly> {
         let legs: Vec<_> = selections.into_iter().map(|selection| Leg { reader: self.follow(selection, after), pending: None }).collect();
-        if legs.is_empty() { return Err(invalid("A follower needs at least one selection")); }
+        if !step::selections_admitted(legs.len(), false) { return Err(invalid("A follower needs at least one selection")); }
         Ok(MultiFollower { legs, after })
     }
 
     /// The first answer replaces all rows. Subsequent commits carry full images.
     pub fn watch_rows(&self, selections: Vec<Selection>) -> Result<RowWatch, Anomaly> {
-        if selections.is_empty() || selections.iter().any(|s| s.projection != ChangeProjection::Full) {
+        let partial = selections.iter().any(|s| s.projection != ChangeProjection::Full);
+        if !step::selections_admitted(selections.len(), partial) {
             return Err(invalid("A row watch requires full-image selections"));
         }
         Ok(RowWatch { hub: self.clone(), selections, following: None })
@@ -55,51 +56,69 @@ impl MultiFollower {
         Followed::Ended(end)
     }
 
+    async fn wait_first(&mut self) -> Result<Option<CursorEnd>, Anomaly> {
+        let (answer, index, rest) = select_all(self.legs.iter_mut().map(|leg| leg.reader.next().boxed())).await;
+        drop(rest);
+        match answer? {
+            Followed::Ended(end) => Ok(Some(end)),
+            Followed::Page(page) => {
+                self.legs.get_mut(index).ok_or_else(malformed)?.pending = Some(page);
+                Ok(None)
+            }
+        }
+    }
+
+    fn first_pending(&self) -> Option<(u64, Cut)> {
+        self.legs.iter().filter_map(|leg| leg.pending.as_ref().map(|page| position(page.through)))
+            .reduce(step::earlier_page)
+    }
+
     pub async fn next(&mut self) -> Result<Followed, Anomaly> {
         loop {
-            let first = self.legs.iter().filter_map(|leg| leg.pending.as_ref().map(|page| page.through))
-                .min_by_key(|cut| cut.basis.version());
-            let Some(mut through) = first else {
-                let (answer, index, rest) = select_all(self.legs.iter_mut().map(|leg| leg.reader.next().boxed())).await;
-                drop(rest);
-                match answer? {
-                    Followed::Ended(end) => return Ok(self.end(end)),
-                    Followed::Page(page) => self.legs.get_mut(index).ok_or_else(malformed)?.pending = Some(page),
-                }
+            let Some(mut through) = self.first_pending() else {
+                if let Some(end) = self.wait_first().await? { return Ok(self.end(end)); }
                 continue;
             };
             for leg in &mut self.legs {
                 if leg.pending.is_some() { continue; }
-                match leg.reader.through(through.basis.version()).await? {
+                match leg.reader.through(Version(through.0)).await? {
                     None => {}
                     Some(Followed::Ended(end)) => return Ok(self.end(end)),
                     Some(Followed::Page(page)) => {
-                        if page.through.basis.version() < through.basis.version() { through = page.through; }
+                        through = step::earlier_page(through, position(page.through));
                         leg.pending = Some(page);
                     }
                 }
             }
-            self.after = through.basis.version();
-            let mut commits = BTreeMap::<Version, Vec<_>>::new();
-            for (index, leg) in self.legs.iter_mut().enumerate() {
-                let Some(page) = &mut leg.pending else { continue };
-                let count = page.commits.partition_point(|commit| commit.at <= self.after);
-                for commit in page.commits.drain(..count) {
-                    commits.entry(commit.at).or_default().extend(commit.events.iter().cloned().map(|event| {
-                        let id = match &event {
-                            ChangeEvent::Row { change, .. } => change.id.as_slice(),
-                            ChangeEvent::ErasedRange { id, .. } => id.as_slice(),
-                            ChangeEvent::Unnamed { .. } => &[],
-                        };
-                        (index as u64, rtdb_value::hash::ValueHash::hash_bytes_64(id, 0), event)
-                    }));
-                }
-                if page.commits.is_empty() { leg.pending = None; }
-            }
-            let commits = commits.into_iter().map(|(at, events)| Arc::new(ChangeGroup { at, events: coalesce(events) })).collect();
-            return Ok(Followed::Page(FollowedPage { through, commits }));
+            return Ok(self.drain_through(through.1));
         }
     }
+
+    fn drain_through(&mut self, through: Cut) -> Followed {
+        self.after = through.basis.version();
+        let mut commits = BTreeMap::<Version, Vec<_>>::new();
+        for (index, leg) in self.legs.iter_mut().enumerate() {
+            let Some(page) = &mut leg.pending else { continue };
+            let count = page.commits.partition_point(|commit| step::complete_commit(commit.at.0, self.after.0));
+            for commit in page.commits.drain(..count) {
+                commits.entry(commit.at).or_default().extend(commit.events.iter().cloned().map(|event| {
+                    let id = match &event {
+                        ChangeEvent::Row { change, .. } => change.id.as_slice(),
+                        ChangeEvent::ErasedRange { id, .. } => id.as_slice(),
+                        ChangeEvent::Unnamed { .. } => &[],
+                    };
+                    (index as u64, rtdb_value::hash::ValueHash::hash_bytes_64(id, 0), event)
+                }));
+            }
+            if page.commits.is_empty() { leg.pending = None; }
+        }
+        let commits = commits.into_iter().map(|(at, events)| Arc::new(ChangeGroup { at, events: coalesce(events) })).collect();
+        Followed::Page(FollowedPage { through, commits })
+    }
+}
+
+fn position(cut: Cut) -> (u64, Cut) {
+    (cut.basis.version().0, cut)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,35 +171,52 @@ impl RowWatch {
             let at = cut.as_ref().map_or(ReadAt::Head, |cut| ReadAt::Exact(cut.basis.version()));
             let request = ReadRequest { at, asks: vec![ask.clone()], ..Default::default() };
             let mut page = self.hub.0.source.read(&request).await?;
-            if page.cut.basis.database != self.hub.0.source.id() || *cut.get_or_insert(page.cut) != page.cut || page.answers.len() != 1 {
+            let local = page.cut.basis.database == self.hub.0.source.id();
+            if !step::snapshot_page(local, cut.is_none_or(|at| at == page.cut), page.answers.len()) {
                 return Err(malformed());
             }
+            cut.get_or_insert(page.cut);
             let answer = page.answers.pop().ok_or_else(malformed)?;
-            if answer.def.table != selection.table || answer.observation.is_some() { return Err(malformed()); }
-            match answer.answer {
-                Answer::Rows { rows, resume } => {
-                    result.extend(rows);
-                    let Some(resume) = resume else { return Ok(result) };
-                    let Shape::Rows { after, .. } = &mut ask.query.shape else { return Err(malformed()) };
-                    if after.as_ref() == Some(&resume) { return Err(malformed()); }
-                    *after = Some(resume);
-                    ask.after = None;
-                }
-                Answer::SectionRows { rows, resume } => {
-                    if ask.after.as_ref() == Some(&resume) { return Err(malformed()); }
-                    result.extend(rows);
-                    ask.after = Some(resume);
-                }
-                _ => return Err(malformed()),
+            if !step::snapshot_answer(answer.def.table == selection.table, answer.observation.is_some()) {
+                return Err(malformed());
             }
+            if !append_rows(&mut ask, &mut result, answer.answer)? { return Ok(result); }
         }
     }
 }
 
+fn append_rows(
+    ask: &mut Ask, result: &mut Vec<AdapterRow>, answer: Answer<AdapterRow, rtdb_client_api::Continuation, ()>,
+) -> Result<bool, Anomaly> {
+    match answer {
+        Answer::Rows { rows, resume } => {
+            result.extend(rows);
+            let Some(resume) = resume else { return Ok(false) };
+            let Shape::Rows { after, .. } = &mut ask.query.shape else { return Err(malformed()) };
+            let repeated = after.as_ref() == Some(&resume);
+            *after = Some(step::snapshot_resume(resume, repeated).ok_or_else(malformed)?);
+            ask.after = None;
+        }
+        Answer::SectionRows { rows, resume } => {
+            let repeated = ask.after.as_ref() == Some(&resume);
+            ask.after = Some(step::snapshot_resume(resume, repeated).ok_or_else(malformed)?);
+            result.extend(rows);
+        }
+        _ => return Err(malformed()),
+    }
+    Ok(true)
+}
+
 fn requires_snapshot(page: &FollowedPage) -> bool {
-    page.commits.iter().flat_map(|group| &group.events).any(|event| match event {
-        ChangeEvent::Unnamed { .. } => true,
-        ChangeEvent::Row { change, .. } => matches!(change.action, ChangeAction::Schema | ChangeAction::Touched),
-        ChangeEvent::ErasedRange { .. } => false,
-    })
+    use step::Image;
+    page.commits.iter().flat_map(|group| &group.events).any(|event| step::rebuild_rows(match event {
+        ChangeEvent::Unnamed { .. } => Image::Unnamed,
+        ChangeEvent::Row { change, .. } => match &change.action {
+            ChangeAction::Schema => Image::Schema,
+            ChangeAction::Touched => Image::Touched,
+            ChangeAction::Put(_) | ChangeAction::Delete | ChangeAction::Erased
+            | ChangeAction::ErasedAddress | ChangeAction::InstantSeries(_) => Image::Row,
+        },
+        ChangeEvent::ErasedRange { .. } => Image::Range,
+    }))
 }

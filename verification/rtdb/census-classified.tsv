@@ -8324,6 +8324,17 @@ rust/crates/client/src/interests.rs	recover	shell	stores the pause that Hub::pau
 rust/crates/client/src/interests.rs	resume	shell	calls State::resume under the lock
 rust/crates/client/src/interests.rs	subscribe	shell	follows each selection from one basis
 rust/crates/client/src/interests.rs	through	shell	calls advance with the version
+rust/crates/client/src/interests/rows.rs	append_rows	shell	Unpacks row and section answers, installs the cursor accepted by snapshot_resume and appends the rows.
+rust/crates/client/src/interests/rows.rs	cursor	shell	Projects the shared cursor from the optional follower.
+rust/crates/client/src/interests/rows.rs	drain_through	shell	Partitions each leg with complete_commit and groups its indexed events by version for coalesce.
+rust/crates/client/src/interests/rows.rs	end	shell	Applies the restore marker to every leg and passes the original cursor end to the reader.
+rust/crates/client/src/interests/rows.rs	first_pending	shell	Folds earlier_page over the cuts of the pending pages.
+rust/crates/client/src/interests/rows.rs	follow_many	shell	Builds one follower per selection and passes the count to selections_admitted.
+rust/crates/client/src/interests/rows.rs	next	shell	Fills missing legs to the cut chosen by earlier_page or delivers row updates and refreshes the snapshot on requires_snapshot or cursor end.
+rust/crates/client/src/interests/rows.rs	requires_snapshot	shell	Projects each change into its image kind and asks rebuild_rows whether the watch must refresh.
+rust/crates/client/src/interests/rows.rs	resume	shell	Resets the legs and their pending pages or reopens the row watch at the supplied cut through follow_many.
+rust/crates/client/src/interests/rows.rs	snapshot	shell	Reads the first page at the head and the rest at the bound cut, checking snapshot_page and snapshot_answer before append_rows.
+rust/crates/client/src/interests/rows.rs	watch_rows	shell	Projects non-full selections and the count to selections_admitted before constructing the watch.
 rust/crates/client/src/interests/state.rs	answered	shell	maps each answer of the database to a page or an end
 rust/crates/client/src/interests/state.rs	attend	shell	sets the outages that a seat knows of
 rust/crates/client/src/interests/state.rs	await_version	shell	replaces the version that a seat waits for in the ordered set

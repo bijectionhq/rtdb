@@ -473,7 +473,7 @@ async fn a_cancelled_coalescing_wait_leaves_its_wake_for_an_ordinary_wait() {
 async fn overlapping_selections_deliver_each_fragment_once_in_a_whole_commit() {
     let setup = Setup::new();
     let mut other = selection("notes");
-    other.places.insert(b"one".to_vec());
+    other.partition_in.insert(b"one".to_vec());
     let mut many = setup.hub.follow_many([selection("notes"), other], Version(2)).unwrap();
     assert!(many.next().now_or_never().is_none());
     let ids = setup.registered();
@@ -551,4 +551,31 @@ async fn row_watch_replaces_all_selections_at_one_cut_after_an_unnamed_change() 
     }
     assert_eq!(watch.next().await, Ok(RowUpdate::Snapshot { at: cut(5), rows: vec![vec![], vec![]] }));
     assert_eq!(watch.cursor(), Some(Version(5)));
+}
+
+#[test]
+fn shared_cuts_keep_the_first_tie_and_include_the_boundary_commit() {
+    use super::interests_step as step;
+    assert_eq!(step::earlier_page((5, 1), (5, 2)), (5, 1));
+    assert_eq!(step::earlier_page((5, 1), (4, 2)), (4, 2));
+    assert!(step::complete_commit(5, 5));
+    assert!(!step::complete_commit(6, 5));
+}
+
+#[test]
+fn row_snapshots_require_full_selections_and_matching_progress() {
+    use super::interests_step::{self as step, Image};
+    assert!(!step::selections_admitted(0, false));
+    assert!(!step::selections_admitted(2, true));
+    assert!(step::selections_admitted(2, false));
+    assert!(step::snapshot_page(true, true, 1));
+    assert!(!step::snapshot_page(false, true, 1));
+    assert!(!step::snapshot_page(true, false, 1));
+    assert!(!step::snapshot_page(true, true, 2));
+    assert!(!step::snapshot_answer(true, true));
+    assert!(!step::snapshot_answer(false, false));
+    assert_eq!(step::snapshot_resume(7, true), None);
+    assert_eq!(step::snapshot_resume(7, false), Some(7));
+    assert!([Image::Unnamed, Image::Schema, Image::Touched].into_iter().all(step::rebuild_rows));
+    assert!(![Image::Row, Image::Range].into_iter().any(step::rebuild_rows));
 }
