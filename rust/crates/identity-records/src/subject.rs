@@ -319,7 +319,7 @@ pub fn same_cell(left: &CellName, right: &CellName) -> bool {
 }
 
 pub fn invalid(message: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::INVALID_CERTIFICATE, message.to_owned())
+    Anomaly::from_code(rtdb_domain::errors::INVALID_CERTIFICATE, message.to_owned())
 }
 
 #[cfg(test)]

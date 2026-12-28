@@ -10,7 +10,6 @@ use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use rtdb_schema::model::{Row, Value};
-use rtdb_budget::admission::Admission;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

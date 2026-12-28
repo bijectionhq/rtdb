@@ -12,15 +12,16 @@ verify = true
 [features]
 default = []
 eval = [
+    "dep:bijection-effects",
     "dep:arrow-array", "dep:arrow-schema", "dep:rtdb-columnar", "rtdb-storage-encoding/arrow",
     "dep:regex", "dep:regex-syntax", "dep:bigdecimal", "dep:libm", "dep:num-bigint", "dep:num-traits",
     "dep:rtdb-geometry", "dep:rtdb-sql-ident", "dep:rtdb-text", "dep:sha2", "dep:uuid",
 ]
-verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar?/verus", "rtdb-geometry?/verus", "rtdb-sql-ident?/verus", "rtdb-text?/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["bijection-effects?/verus", "rtdb-budget/verus", "rtdb-columnar?/verus", "rtdb-geometry?/verus", "rtdb-sql-ident?/verus", "rtdb-text?/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-scalar.workspace = true
-bijection-effects.workspace = true
+bijection-effects = { workspace = true, optional = true }
 arrow-array = { workspace = true, optional = true }
 arrow-schema = { workspace = true, optional = true }
 bigdecimal = { workspace = true, optional = true }

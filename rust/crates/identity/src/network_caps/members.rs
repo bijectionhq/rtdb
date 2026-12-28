@@ -18,7 +18,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_util::sync::CancellationToken;
 
 use crate::{NodeIdentity, PeerPolicy, Usage, peer_step};
-use rtdb_identity_records::{Certified, PoolAddress, errors::INVALID_CERTIFICATE, member::NamedMember};
+use rtdb_domain::errors::INVALID_CERTIFICATE;
+use rtdb_identity_records::{Certified, PoolAddress, member::NamedMember};
 
 use super::{Role, sealed};
 

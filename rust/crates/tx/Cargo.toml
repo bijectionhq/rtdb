@@ -28,7 +28,7 @@ rtdb-index-witness.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-text-epochs.workspace = true
 rtdb-query.workspace = true
-rtdb-typed-model.workspace = true
+rtdb-typed-model = { workspace = true, features = ["execution"] }
 rtdb-history.workspace = true
 rtdb-budget.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }

@@ -37,7 +37,7 @@ async-trait.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-net.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-identity-aws.workspace = true
 rtdb-value.workspace = true
 aws-sdk-s3.workspace = true

@@ -30,7 +30,7 @@ parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-identity = { workspace = true, optional = true }
+rtdb-identity = { workspace = true, optional = true, features = ["issuance"] }
 rtdb-net = { workspace = true, optional = true }
 sha2.workspace = true
 tempfile.workspace = true

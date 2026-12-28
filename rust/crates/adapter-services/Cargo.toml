@@ -46,7 +46,7 @@ rtdb-database.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-grpc.workspace = true
 rtdb-history.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-index.workspace = true
 rtdb-index-witness.workspace = true
 rtdb-log.workspace = true

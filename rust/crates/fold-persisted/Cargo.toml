@@ -32,7 +32,7 @@ rtdb-catalog.workspace = true
 rtdb-index.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-text-epochs.workspace = true
-rtdb-typed-model.workspace = true
+rtdb-typed-model = { workspace = true, features = ["execution"] }
 rtdb-text.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true

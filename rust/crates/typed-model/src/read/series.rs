@@ -9,9 +9,7 @@ use rtdb_schema::model::Value;
 use rtdb_storage_encoding::key_span::after_row;
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
-#[path = "series_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod series_step;
+use super::{selects_address, series_step};
 
 pub mod range;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -107,15 +105,6 @@ impl Seek for &IndexedTimeline {
 pub fn selects(query: &Query, place: &[u8], id: &[u8]) -> bool {
     let Shape::InstantSeries { ids, prefix, .. } = &query.shape else { return false };
     selects_address(&query.predicate, ids, prefix.as_deref(), place, id)
-}
-
-pub(crate) fn selects_address(
-    predicate: &crate::filter::Predicate, ids: &std::collections::BTreeSet<Vec<u8>>, prefix: Option<&[u8]>,
-    place: &[u8], id: &[u8],
-) -> bool {
-    let admitted = predicate.admits_place(place);
-    let listed = series_step::asks_ids(admitted, prefix.is_some()) && ids.contains(id);
-    series_step::selected_id(admitted, prefix.map(|p| id.starts_with(p)), listed)
 }
 
 #[derive(Debug, PartialEq, Eq)]

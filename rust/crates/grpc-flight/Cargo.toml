@@ -22,7 +22,7 @@ bytes.workspace = true
 rtdb-arrow-ipc = { workspace = true, features = ["lz4", "zstd"] }
 rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
-rtdb-ipc.workspace = true
+rtdb-ipc = { workspace = true, features = ["lz4", "zstd"] }
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
 tokio.workspace = true

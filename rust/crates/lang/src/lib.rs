@@ -10,7 +10,7 @@
 //! - Single [`CastPlan`] service in [`cast`].
 //! - Single [`AggregateDef`] in [`aggregate`].
 //! - With `eval`, executable kernels and generic lifts over charged columns.
-//! - Non-optional [`EvalContext`] and [`StatementInstant`] in [`context`].
+//! - With `eval`, the evaluation context and statement instant.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
@@ -54,6 +54,7 @@ mod catalog_step;
 mod collection_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod common_type;
+#[cfg(feature = "eval")]
 pub mod context;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod date_shift;
@@ -65,6 +66,7 @@ mod decimal_bytes;
 mod decimal_digits;
 #[cfg(feature = "eval")]
 mod declared_integers;
+#[cfg(feature = "eval")]
 pub mod env;
 pub mod functions;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -146,9 +148,11 @@ pub use catalog::{
 };
 #[cfg(feature = "eval")]
 pub use declared_integers::{has_short_integer, with_declared_integers};
+#[cfg(feature = "eval")]
 pub use context::{
     Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled, SchemaName,
     StatementInstant, };
+#[cfg(feature = "eval")]
 pub use env::{Asker, DeclaredLocale, ServerIdentity, SessionEnv};
 pub use functions::search::analyzer_index;
 #[cfg(feature = "eval")]
@@ -160,7 +164,9 @@ pub use functions::temporal::{
 pub use kernel::{ColumnFn, Kernel, Operand, RowFn, TypedFn};
 #[cfg(feature = "eval")]
 pub use row_codes::{is_of_a_row, of_a_row};
-pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
+#[cfg(feature = "eval")]
+pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup};
+pub use pg_catalog::format_relation_name;
 pub use types::{
     CastTarget, CastTimezone, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
     MALFORMED_XTQL_CAST, SqlInteger, boolean_type,

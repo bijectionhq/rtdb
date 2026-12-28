@@ -9,6 +9,7 @@ use rtdb_budget::allocation::AllocationScope;
 use rtdb_storage_encoding::hash::ValueHash;
 use {rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR}, rtdb_storage_encoding::id::TableRef};
 
+#[cfg(feature = "eval")]
 use crate::{CatalogNamePort, SchemaName};
 
 /// The OID of an owner, a routine or a database, derived from its name by `ValueHash`. A schema has its own
@@ -25,6 +26,7 @@ pub fn table_oid(allocated: Option<i32>, table: &TableRef) -> i32 {
     allocated.unwrap_or_else(|| ValueHash::catalog_oid(&[&table.schema, &table.table]))
 }
 
+#[cfg(feature = "eval")]
 /// Visits relation identities from the captured evaluation catalog.
 /// Reserve enumeration scratch in `allocation` before creating it; borrowed names last only through `visit`.
 pub trait PgCatalogLookup: Send + Sync {
@@ -89,12 +91,14 @@ pub fn format_relation_name(table: &TableRef, allocation: &AllocationScope) -> R
     })
 }
 
+#[cfg(feature = "eval")]
 /// Adapts an optional [`PgCatalogLookup`] + [`AllocationScope`] into [`CatalogNamePort`].
 pub struct CatalogNamesAdapter<'a> {
     pub catalog: Option<&'a dyn PgCatalogLookup>,
     pub scope: &'a AllocationScope,
 }
 
+#[cfg(feature = "eval")]
 impl CatalogNamePort for CatalogNamesAdapter<'_> {
     fn resolve_regclass(&self, name: &str, search_path: &[String]) -> Result<Option<i32>> {
         let Some(catalog) = self.catalog else {

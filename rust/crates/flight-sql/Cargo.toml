@@ -31,7 +31,7 @@ verus = [
 rtdb-grpc-flight.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true
-rtdb-lang.workspace = true
+rtdb-lang = { workspace = true, features = ["eval"] }
 rtdb-database.workspace = true
 rtdb-domain.workspace = true
 rtdb-budget.workspace = true
@@ -65,8 +65,8 @@ async-stream.workspace = true
 rtdb-adapter-feeds = { workspace = true, features = ["writer"] }
 serde_json.workspace = true
 rtdb-auth = { workspace = true, features = ["test-support"] }
-rtdb-outbound.workspace = true
-rtdb-ipc.workspace = true
+rtdb-outbound = { workspace = true, features = ["http"] }
+rtdb-ipc = { workspace = true, features = ["lz4", "zstd"] }
 rtdb-arrow-ipc.workspace = true
 async-trait.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

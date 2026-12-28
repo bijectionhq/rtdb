@@ -1,3 +1,4 @@
+#[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
 use rtdb_value::timestamp::Timestamp;
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc};
@@ -39,9 +40,21 @@ pub mod primary;
 pub mod reader_reach;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod read_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod series_step;
+
+#[cfg(feature = "execution")]
 pub mod series;
 mod work;
 
+pub(crate) fn selects_address(
+    predicate: &crate::filter::Predicate, ids: &std::collections::BTreeSet<Vec<u8>>, prefix: Option<&[u8]>,
+    place: &[u8], id: &[u8],
+) -> bool {
+    let admitted = predicate.admits_place(place);
+    let listed = series_step::asks_ids(admitted, prefix.is_some()) && ids.contains(id);
+    series_step::selected_id(admitted, prefix.map(|p| id.starts_with(p)), listed)
+}
 pub use primary::{primary_order, primary_position};
 #[cfg(feature = "arrow")]
 pub use primary::{
@@ -235,6 +248,7 @@ impl TypedAnswer {
     }
 }
 
+#[cfg(feature = "execution")]
 /// One required section set for a window of the admitted source.
 /// A set may contain no entries. A missing owner cannot supply a set.
 pub trait OwnerSectionSource: Sync {

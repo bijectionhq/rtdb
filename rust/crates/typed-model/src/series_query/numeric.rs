@@ -1,8 +1,11 @@
 //! Numeric sample values in network byte order. Read counts only after
 //! checking the remaining extent, and charge each owned field before copying.
 use super::*;
+#[cfg(feature = "execution")]
 use crate::read::series::Pending;
-use crate::{series_axis::frame_size_valid, series_frames::{Frame, Spacing}, workspace::entry_bytes};
+use crate::{series_axis::frame_size_valid, series_frames::{Frame, Spacing}};
+#[cfg(feature = "execution")]
+use rtdb_value::model::entry_bytes;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod numeric_w40_step;
@@ -51,6 +54,7 @@ fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
     Ok(*word)
 }
 
+#[cfg(feature = "execution")]
 fn name<'a>(bytes: &mut &'a [u8]) -> Result<&'a str> {
     let length = usize::from(u16::from_be_bytes(take(bytes)?));
     let (field, rest) = bytes.split_at_checked(length).ok_or_else(malformed)?;
@@ -103,6 +107,7 @@ pub fn replace_fields_attachment(bytes: &[u8], attachment: &[u8]) -> Result<Vec<
     replace(bytes, FIELDS, attachment)
 }
 
+#[cfg(feature = "execution")]
 fn read_value(bytes: &mut &[u8]) -> Result<Value> {
     let [tag] = take::<1>(bytes)?;
     Ok(match tagged_value(tag).ok_or_else(malformed)? {
@@ -116,6 +121,7 @@ fn read_value(bytes: &mut &[u8]) -> Result<Value> {
     })
 }
 
+#[cfg(feature = "execution")]
 pub(super) fn fields(bytes: &[u8], memory: &mut impl Admission) -> Result<(BTreeMap<String, Value>, u64)> {
     let (mut bytes, _) = split(bytes, FIELDS)?;
     let mut out = BTreeMap::new();
@@ -165,6 +171,7 @@ pub fn replace_frame_attachment(bytes: &[u8], attachment: &[u8]) -> Result<Vec<u
     replace(bytes, FRAME, attachment)
 }
 
+#[cfg(feature = "execution")]
 /// `n` words of eight bytes. The caller has charged them.
 fn words<T>(bytes: &mut &[u8], n: usize, read: fn([u8; 8]) -> T) -> Result<Vec<T>> {
     let mut words = Vec::with_capacity(n);
@@ -172,6 +179,7 @@ fn words<T>(bytes: &mut &[u8], n: usize, read: fn([u8; 8]) -> T) -> Result<Vec<T
     Ok(words)
 }
 
+#[cfg(feature = "execution")]
 fn read_spacing(bytes: &mut &[u8], n: usize, memory: &mut impl Admission) -> Result<Spacing> {
     let [tag] = take::<1>(bytes)?;
     match tagged_spacing(tag).ok_or_else(malformed)? {
@@ -183,6 +191,7 @@ fn read_spacing(bytes: &mut &[u8], n: usize, memory: &mut impl Admission) -> Res
     }
 }
 
+#[cfg(feature = "execution")]
 pub(super) fn frame(at: i64, bytes: &[u8], memory: &mut impl Admission) -> Result<(Frame, u64)> {
     let (mut bytes, _) = split(bytes, FRAME)?;
     let n = usize::from(u16::from_be_bytes(take(&mut bytes)?));

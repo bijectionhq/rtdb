@@ -13,6 +13,7 @@ use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence, witness_enc
 use crate::filter::{ValidSelect, WitnessSelection};
 use crate::{filter::Keyset, query::{Answer, Query, Shape}};
 use rtdb_schema::model::{Row, TableName};
+#[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -139,10 +140,12 @@ impl AnswerErasure {
         self.versions.get(table).is_some_and(|versions| versions.contains(version))
     }
 
+    #[cfg(feature = "execution")]
     pub fn add_units(&mut self, row: &Row, budget: &mut impl Admission) -> Result<()> {
         self.add_unit_refs(&row.units, budget)
     }
 
+    #[cfg(feature = "execution")]
     pub(crate) fn add_unit_refs(&mut self, units: &BTreeSet<Vec<u8>>, budget: &mut impl Admission) -> Result<()> {
         for unit in units {
             self.add_unit_digest(KeyId::of(unit), budget)?;
@@ -150,6 +153,7 @@ impl AnswerErasure {
         Ok(())
     }
 
+    #[cfg(feature = "execution")]
     pub(crate) fn add_unit_digest(&mut self, unit: KeyId, budget: &mut impl Admission) -> Result<()> {
         if !self.units.contains(&unit) {
             budget.charge(std::mem::size_of::<KeyId>() as u64)?;
@@ -158,11 +162,13 @@ impl AnswerErasure {
         Ok(())
     }
 
+    #[cfg(feature = "execution")]
     pub fn add_version(&mut self, table: &TableRef, version: VersionId, units: &BTreeSet<Vec<u8>>, budget: &mut impl Admission) -> Result<()> {
         self.add_version_id(table, version, budget)?;
         self.add_unit_refs(units, budget)
     }
 
+    #[cfg(feature = "execution")]
     /// Record a signed version when its table has no attached units.
     pub fn add_version_id(&mut self, table: &TableRef, version: VersionId, budget: &mut impl Admission) -> Result<()> {
         if self.versions.entry(table.clone()).or_default().insert(version) {

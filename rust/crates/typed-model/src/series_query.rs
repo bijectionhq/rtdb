@@ -2,18 +2,21 @@
 //! window, including the full support of a resampling grid.
 use std::{collections::BTreeMap, mem::{size_of, size_of_val}};
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "execution")]
 use rtdb_storage_encoding::budget::{Budget, ByteBudget};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
 use crate::{
     filter::ValidSelect,
     query::{Group, Query, SeriesDirection, Shape},
     read::invalid_predicate,
-    series_buckets::{Bucket, BucketFold, Panes, SeriesMeasure},
-    series_frames::{FrameWalk, Sample},
+    series_buckets::{Panes, SeriesMeasure},
     series_resample::{Basis, Instants, Method, Reading, Resampler},
 };
 use rtdb_schema::model::{F64, Value};
+#[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
+#[cfg(feature = "execution")]
+use crate::{series_buckets::{Bucket, BucketFold}, series_frames::{FrameWalk, Sample}};
 
 mod numeric;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -115,6 +118,7 @@ impl Reduction {
         }
     }
 
+    #[cfg(feature = "execution")]
     pub(crate) fn begin<'a>(
         &'a self, grid: &'a mut Option<Instants>, support: (i64, i64), memory: &mut impl Admission,
     ) -> Result<Accumulator<'a>> {
@@ -168,9 +172,12 @@ fn admits_reading(at: i64, method: Method, gap: i64, cells: &[Value]) -> bool {
     series_query_w40_step::is_reading(method, at, gap as u64, held(value), *basis, held(before), held(after))
 }
 
+#[cfg(feature = "execution")]
 struct Records;
+#[cfg(feature = "execution")]
 struct Samples;
 
+#[cfg(feature = "execution")]
 pub(crate) struct Accumulator<'a> {
     records: Option<Budget<Records>>,
     bytes: Option<ByteBudget>,
@@ -180,6 +187,7 @@ pub(crate) struct Accumulator<'a> {
     held: u64,
 }
 
+#[cfg(feature = "execution")]
 fn spend<U>(budget: &mut Option<Budget<U>>, amount: u64, kind: LimitKind, detail: &str) -> Result<()> {
     if let Some(budget) = budget && !budget.spend(amount) {
         return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(kind)).code(), detail)
@@ -188,6 +196,7 @@ fn spend<U>(budget: &mut Option<Budget<U>>, amount: u64, kind: LimitKind, detail
     Ok(())
 }
 
+#[cfg(feature = "execution")]
 impl Accumulator<'_> {
     /// Check the full stored extent before hashing or fetching the value.
     pub(crate) fn visit(&mut self, length: u64) -> Result<()> {
@@ -221,11 +230,13 @@ impl Accumulator<'_> {
     }
 }
 
+#[cfg(feature = "execution")]
 enum Fold<'a> {
     Buckets(BucketFold<'a>),
     Resample(Resampler<'a>, &'a str, Vec<Group>),
 }
 
+#[cfg(feature = "execution")]
 fn reading(row: Reading, out: &mut Vec<Group>, memory: &mut impl Admission) -> Result<()> {
     let basis = match row.basis {
         Basis::Missing => 0, Basis::Observed => 1, Basis::Previous => 2, Basis::Next => 3, Basis::Linear => 4,
@@ -239,6 +250,7 @@ fn reading(row: Reading, out: &mut Vec<Group>, memory: &mut impl Admission) -> R
     Ok(())
 }
 
+#[cfg(feature = "execution")]
 impl Fold<'_> {
     fn fields(&mut self, at: i64, fields: &BTreeMap<String, Value>, memory: &mut impl Admission) -> Result<()> {
         match self {

@@ -73,7 +73,7 @@ rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
-rtdb-typed-model = { workspace = true, features = ["arrow"] }
+rtdb-typed-model = { workspace = true, features = ["execution", "arrow"] }
 rtdb-unit-store = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
@@ -91,7 +91,7 @@ rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-writer = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
-rtdb-ipc.workspace = true
+rtdb-ipc = { workspace = true, features = ["lz4", "zstd"] }
 
 [lints]
 workspace = true

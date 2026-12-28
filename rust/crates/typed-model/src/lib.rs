@@ -45,6 +45,7 @@ pub mod submit;
 pub mod summary_witness;
 pub mod interest;
 pub mod instant;
+#[cfg(feature = "execution")]
 pub mod workspace;
 
 pub mod changes;

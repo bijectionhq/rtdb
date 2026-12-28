@@ -185,6 +185,7 @@ The `storage` features of `rtdb-writer-index` and `rtdb-writer-retention` add pe
 The `record-codec` feature of `rtdb-log` adds compressed record framing and replay.
 `rtdb-format` owns the trie encoding and layout, the pages of events in Arrow IPC files and their projection (`ipc`) and the funded framing of a stored batch.
 `rtdb-ipc` owns Arrow IPC messages under RTDB's memory accounts: what a message may make its decoder allocate, and the readers and writers of streams, schemas, files and file blocks.
+Hosted readers opt into `lz4` and `zstd` independently of the storage format.
 It knows no stored object and no protocol.
 A crate that only carries Arrow messages depends on it and not on `rtdb-format`: `rtdb-grpc` holds the decoder of a Flight upload (`flight`), and `rtdb-pg-codec` holds the codecs of `COPY` (`copy_input` and `copy_stream`).
 `rtdb-geometry` owns the pure geometry kernel, coordinate spaces, WKB codec, exact and prepared predicates, envelopes, measures and spatial cover keys.
@@ -231,6 +232,8 @@ It exposes declarative table reads and change selections.
 The crate graph also checks its Rust sources for references to the internal algebra, planning, seek, workspace, and maintenance modules of `rtdb-typed-model`.
 It owns no runtime, clock, transport, storage port or copy custody.
 `rtdb-typed-model` holds predicates, answer contracts and plan receipts.
+Its `execution` feature adds operator workspace, charged folds and series scans.
+The Arrow scan API needs only the batch type and does not enable execution.
 `rtdb-budget` accounts for operator workspace.
 The consumer of Read and Changes owns external-copy custody and publication.
 The history crate owns replication frontiers and the observation of a retained predecessor.
@@ -271,6 +274,8 @@ No crate of Foundation takes one of these.
 The fault decorators of `rtdb-blob`, `rtdb-net` and `rtdb-keys` compile only under `cfg(test)` or their `test-support` feature, `rtdb-log`'s keeper decorators only under `test-fixtures`, and `rtdb-identity`'s only for its own tests, so no fault-injection path is compiled into a release artifact.
 `rtdb-net` owns the member address contract: member traffic is IPv6 only, and an advertised literal names one unicast address, a nonzero port and no zone id.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
+The `http` and `grpc` features share origin validation and dialing.
+AWS enables `http` for metadata exchanges.
 Its feature `grpc` owns the channel of gRPC to one origin (`grpc::GrpcOrigin`): the dial, the TLS, and the windows and pings of HTTP/2 that every client of a service shares.
 Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins, using that same client; EC2 and ECS credentials use typed metadata exchanges owned by `rtdb-identity-aws`.
 `rtdb-identity::network_caps` issues scoped capabilities for membership gossip, the job and cache endpoints, and admitted Cell peer channels.
@@ -280,6 +285,8 @@ Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins
 `rtdb-cell-registers` owns the conditional writes for policy revisions and evidence signer activation.
 It takes the owner of a receipt namespace as an opaque `OwnerId`, which `rtdb-trust` makes from the authenticated principal.
 `rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.
+Clients verify retained evidence with the CA roots alone.
+The `records` feature reads node subjects and `issuance` adds node keys and renewal.
 Its `cell_authority` is what a client uses to verify which writers and keepers a cell's CAs certify, over Logkeeper's own certificate reader.
 It also owns the Logkeeper subject codec.
 `rtdb-identity-records` owns the reserved pool names, process roles, subject vocabulary and issuer records.
@@ -425,6 +432,7 @@ The control plane implements the port in `rtdb-cell`.
 
 **Owns.** `rtdb-sql` owns SQL binding into `rtdb-plan` contracts over `rtdb-sql-syntax`, and reads an operator's role membership script into its edits for `rtdb-host`.
 `rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, the step of EVERY and ANY (`junction`), scalar compute kernels, `Operand`, lifts, `EvalContext`, session environment, pg-catalog lookup, spatial helper contracts, and value-level scalar operations.
+The `eval` feature includes the session environment, evaluation context and effects.
 The default catalog carries overload signatures and lowering properties.
 The `eval` feature supplies executable callbacks, column kernels, pattern matching and cast execution.
 `rtdb-lang::regex` compiles query patterns with Rust `regex` over UTF-8 and owns match replacement and its budget admission.
@@ -680,7 +688,6 @@ Route SQL and native transactions through session, typed data and native feed an
 
 **Allowed dependencies.** Foundation for all protocol crates.
 `rtdb-client` takes `rtdb-client-api` to implement the database interface.
-`rtdb-adapter-api` uses `rtdb-trust` for the injected receipt signer and verification slot.
 `rtdb-adapter-api` uses the passive certificate verifier of `rtdb-recovery-proof` for Cell recovery evidence, so a client links no key custody and no storage.
 `rtdb-adapter-services` uses adapter messages, auth capability bounds, trust, cell and database contracts, standing placement, log evidence, and the transaction contract.
 It asks `rtdb-cell` for the members, the envelope and the change feed of a pool and for the databases whose deadlines a capability may list, and takes the change-feed name of a place from the serving head, so it links no key derivation, membership view or due queue.

@@ -44,7 +44,7 @@ rtdb-history.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-blob.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, features = ["issuance"] }
 uuid.workspace = true
 
 [lints]

@@ -145,7 +145,7 @@ impl<'a> ReplyVerifier<'a> {
     /// the outcome `applied` states.
     ///
     /// Use [`DecisionRequest`] over the original request, including the proof it requires, and as `principal`
-    /// the bytes of the caller's own [`rtdb_trust::actor::OwnerId`]. A decision of another request under the same key, and
+    /// the bytes of the caller's own `OwnerId`. A decision of another request under the same key, and
     /// one of another principal, are refused.
     ///
     /// The certified writer signed the cut, its time and a commitment to the receipt key, the chosen arm, the batch digest,

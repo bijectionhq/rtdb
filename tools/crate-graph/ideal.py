@@ -144,7 +144,6 @@ USES = {
     'cell': 'pool-feed adapter-feeds cell-bridge cell-records cell-registers cell-membership database head-look seal-history',
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
-    'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
     'adapter-server': 'grpc wire',
     'adapter-services': 'plan query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
@@ -606,12 +605,13 @@ def forbidden_edges(packages, meta=None):
     found = {(dep['kind'] or 'normal', src, dep['name'])
              for src, package in packages.items()
              for dep in package['dependencies'] if (src, dep['name']) in FORBIDDEN}
-    # All external bans follow production links through the workspace. Only embedded artifacts
+    # All external bans follow production links through the workspace. Embedded artifacts and the client API
     # also prohibit transitive workspace crates. Direct bans above still cover every dependency kind.
-    roots = set(EMBEDDED_ARTIFACTS) | {src for src, dst in FORBIDDEN if dst not in MAP}
+    transitive = {*EMBEDDED_ARTIFACTS, 'rtdb-client-api'}
+    roots = transitive | {src for src, dst in FORBIDDEN if dst not in MAP}
     linked = {src: production_features.closure(packages, src).reached for src in roots & packages.keys()}
     found |= {('normal', src, dst) for src, reached in linked.items() for dst in reached
-              if (src, dst) in FORBIDDEN and (src in EMBEDDED_ARTIFACTS or dst not in MAP)}
+              if (src, dst) in FORBIDDEN and (src in transitive or dst not in MAP)}
     if not meta or not meta.get('resolve'):
         return found
     workspace_ids = set(meta.get('workspace_members', ()))

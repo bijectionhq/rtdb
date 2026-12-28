@@ -25,37 +25,65 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+mod anchors;
+#[path = "trust/trust_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod trust_step;
 pub mod cell_authority;
+#[cfg(feature = "records")]
 mod certificate;
+#[cfg(feature = "issuance")]
 #[allow(clippy::expect_used, reason = "Only tests call it. A broken promise fails the test.")]
 pub mod contract;
 #[cfg(test)]
 pub mod faulty;
+#[cfg(feature = "records")]
 pub mod ingress;
+#[cfg(feature = "issuance")]
 pub mod issuance;
+#[cfg(feature = "issuance")]
 mod key;
+#[cfg(feature = "issuance")]
 pub mod local;
+#[cfg(feature = "issuance")]
 mod node;
+#[cfg(feature = "issuance")]
 mod operator;
+#[cfg(feature = "records")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod peer_step;
+#[cfg(feature = "issuance")]
 pub use operator::{OperatorSubject, OperatorIdentity, OperatorAdmission, CertifiedOperator};
+#[cfg(feature = "issuance")]
 mod port;
+#[cfg(feature = "issuance")]
 mod renewal;
+#[cfg(feature = "issuance")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod renewal_step;
+#[cfg(feature = "records")]
 mod urn;
+#[cfg(feature = "issuance")]
 mod trust;
 pub mod errors;
+#[cfg(feature = "issuance")]
 pub mod network_caps;
 
+#[cfg(feature = "records")]
 pub use certificate::{Certificate, Leaf};
+#[cfg(feature = "issuance")]
 pub use issuance::T_CERT;
+#[cfg(feature = "issuance")]
 pub use key::NodeKey;
+#[cfg(feature = "issuance")]
 pub use node::{MemberCertificate, NodeIdentity, PeerPolicy};
 #[cfg(feature = "sim")]
 pub use node::simulation_time_provider;
+#[cfg(feature = "issuance")]
 pub use port::IdentityPort;
+#[cfg(feature = "issuance")]
 pub use renewal::{InstallHook, Policy, Renewal, Standing};
+#[cfg(feature = "records")]
 pub use urn::UrnSubjectCodec;
+#[cfg(feature = "issuance")]
 pub use trust::{Trust, Usage, stated_issuer};

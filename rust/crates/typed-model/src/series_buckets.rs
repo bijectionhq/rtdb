@@ -26,6 +26,7 @@
 
 use rtdb_value::error::public;
 use rtdb_schema::model::{F64, MAX_DECIMAL_PRECISION, Value};
+#[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
 use crate::series_axis::{Cut, NoCut};
 use crate::series_frames::Sample;
@@ -218,12 +219,14 @@ impl Number {
     }
 }
 
+#[cfg(feature = "execution")]
 #[derive(Clone, Debug)]
 enum SumTerm {
     Linear(LinearSum),
     Decimal(Box<DecimalSum>),
 }
 
+#[cfg(feature = "execution")]
 impl SumTerm {
     fn push(&mut self, number: Number) {
         match (self, number) {
@@ -265,11 +268,13 @@ impl SumTerm {
     }
 }
 
+#[cfg(feature = "execution")]
 /// Puts `number` in the place of the extremum `best`, where it lies `beyond` it.
 fn improve(best: &mut Option<Number>, number: Option<Number>, beyond: Ordering) {
     if let Some(number) = number && number.takes(*best, beyond) { *best = Some(number); }
 }
 
+#[cfg(feature = "execution")]
 #[derive(Clone, Debug)]
 enum Term {
     Count(u64),
@@ -282,6 +287,7 @@ enum Term {
     Last(Option<Number>),
 }
 
+#[cfg(feature = "execution")]
 impl Term {
     fn empty(measure: &SeriesMeasure) -> Self {
         match measure {
@@ -361,18 +367,22 @@ impl Term {
     }
 }
 
+#[cfg(feature = "execution")]
 /// One measure vector: a pane's, or several consecutive panes' merged.
 type State = Vec<Term>;
 
+#[cfg(feature = "execution")]
 fn state_bytes(state: &[Term]) -> u64 {
     (size_of_val(state) + state.iter().map(Term::held).sum::<usize>()) as u64
 }
 
+#[cfg(feature = "execution")]
 fn copied(state: &[Term], memory: &mut impl Admission) -> Result<State> {
     memory.charge(state_bytes(state))?;
     Ok(state.to_vec())
 }
 
+#[cfg(feature = "execution")]
 /// Merge the `later` part of a window into its `earlier` part.
 fn absorb(earlier: &mut [Term], later: &[Term], memory: &mut impl Admission) -> Result<()> {
     let growth = earlier.iter().zip(later).map(|(earlier, later)| bucket_step::first_bytes(earlier.held(), later.held())).sum::<usize>();
@@ -383,6 +393,7 @@ fn absorb(earlier: &mut [Term], later: &[Term], memory: &mut impl Admission) -> 
     Ok(())
 }
 
+#[cfg(feature = "execution")]
 /// One non-empty window: its start and its measures, in the order they were asked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bucket {
@@ -390,11 +401,13 @@ pub struct Bucket {
     pub measures: Vec<Value>,
 }
 
+#[cfg(feature = "execution")]
 struct Pane {
     index: usize,
     state: State,
 }
 
+#[cfg(feature = "execution")]
 /// The fold of one range. Push each visible sample once, in strictly ascending instant order.
 pub struct BucketFold<'a> {
     panes: Panes,
@@ -407,6 +420,7 @@ pub struct BucketFold<'a> {
     samples: u64,
 }
 
+#[cfg(feature = "execution")]
 impl<'a> BucketFold<'a> {
     pub fn new(panes: Panes, measures: &'a [SeriesMeasure]) -> Self {
         Self { panes, measures, seen_decimal: vec![None; measures.len()], folded: Vec::new(), latest: None, samples: 0 }
@@ -514,6 +528,7 @@ impl<'a> BucketFold<'a> {
     }
 }
 
+#[cfg(feature = "execution")]
 /// The non-empty panes of one rolling window, as a queue of two stacks. `older` holds, oldest pane last, each pane merged with
 /// every later pane of the stack; `newer` is the merge of the panes in `entered`, which came since. A window is the oldest entry
 /// merged with `newer`, so each pane is merged a bounded number of times whatever the span, and none is ever taken back out of a
@@ -524,6 +539,7 @@ struct Rolling {
     newer: Option<State>,
 }
 
+#[cfg(feature = "execution")]
 impl Rolling {
     fn enter(&mut self, pane: Pane, memory: &mut impl Admission) -> Result<()> {
         match &mut self.newer {
@@ -574,8 +590,10 @@ impl Rolling {
     }
 }
 
+#[cfg(feature = "execution")]
 const PANE_BYTES: u64 = size_of::<Pane>() as u64;
 
+#[cfg(feature = "execution")]
 /// Answer one window from its merged state, and release that state.
 fn push_answer(
     answer: &mut Vec<Bucket>, start: i64, state: State, measures: &[SeriesMeasure], memory: &mut impl Admission,

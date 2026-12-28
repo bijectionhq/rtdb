@@ -6,9 +6,45 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     Destination, DestinationScheme, NonZeroTimeout, TransportSecurity, TrustAnchors,
-    connector::transport_error,
+    connector::{dial_resolved, transport_error},
     egress::{EgressPolicy, egress_denied},
 };
+
+#[path = "http_client_w47_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod http_client_w47_step;
+
+/// Each grant has its own pool. A dial resolves exactly once on the injected
+/// network and checks the entire answer before trying the first address.
+pub(crate) fn pool(
+    network: Arc<dyn Network>, destination: &Destination, security: &TransportSecurity, grant: crate::EgressPolicy,
+) -> Result<bijection_outbound::HttpClient> {
+    grant.check_destination(destination)?;
+    let server_name = match security {
+        TransportSecurity::VerifiedTls { server_name, .. } => server_name.as_deref().map(str::as_bytes),
+        TransportSecurity::Plaintext => None,
+    };
+    if !http_client_w47_step::admits_server_name(server_name, destination.host().as_bytes()) {
+        return Err(crate::egress::egress_denied("HTTP TLS identity must match the admitted origin"));
+    }
+    let policy = bijection_outbound::EgressPolicy {
+        hosts: vec![bijection_outbound::HostRule::Exact(destination.host().into())],
+        ports: vec![destination.port()],
+        allow_private: grant.allow_private,
+        allow_loopback: grant.allow_loopback,
+        allow_http: destination.scheme() == DestinationScheme::Http,
+    };
+    let origin = destination.clone();
+    let clock = network.monotonic().clone();
+    bijection_outbound::HttpClient::with_dialer(policy, security.foundation()?, clock, move |within: std::time::Duration| {
+        let (network, origin, grant) = (network.clone(), origin.clone(), grant.clone());
+        async move {
+            let timeout = NonZeroTimeout::new(within).map_err(std::io::Error::other)?;
+            dial_resolved(network.as_ref(), &origin, timeout, |address| grant.admit_socket_addr(address))
+                .await.map_err(std::io::Error::other)
+        }
+    }).map_err(crate::errors::outbound)
+}
 
 /// One exact HTTP origin named by operator configuration.
 #[derive(Clone, Debug)]
@@ -41,7 +77,7 @@ impl InfrastructureEndpoint {
 
     /// One pinned pool for a foundation driver that never changes origin.
     pub fn bind(&self, network: Arc<dyn Network>) -> Result<bijection_outbound::HttpClient> {
-        crate::http_client::pool(network, &self.origin, &self.security, configured(self.origin.host()))
+        pool(network, &self.origin, &self.security, configured(self.origin.host()))
     }
 }
 
@@ -147,6 +183,23 @@ pub(crate) fn check_host(destination: &Destination) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tls_override_matches_only_the_complete_host_under_ascii_case_folding() {
+        use super::http_client_w47_step::admits_server_name;
+
+        let host = b"example.org";
+        assert!(admits_server_name(None, host));
+        assert!(admits_server_name(Some(b"EXAMPLE.Org"), host));
+        assert!(!admits_server_name(Some(b"example.or"), host));
+        assert!(!admits_server_name(Some(b"example.org."), host));
+        assert!(!admits_server_name(Some(b"example-org"), host));
+        for a in 0..=u8::MAX {
+            for b in 0..=u8::MAX {
+                assert_eq!(admits_server_name(Some(&[a]), &[b]), a.eq_ignore_ascii_case(&b));
+            }
+        }
+    }
+
     use std::{num::NonZeroUsize, time::Duration};
 
     use http::{HeaderMap, Method};

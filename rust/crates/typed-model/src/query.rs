@@ -8,7 +8,8 @@ use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use rtdb_storage_encoding::exact_sum::{ExactSum, LinearSum, Total};
 use rtdb_storage_encoding::shown_sum::{self, Exact, Shown};
 use rtdb_storage_encoding::ordered_merge::position::Ties;
-use crate::{summary_witness::SummaryWitness, workspace};
+use crate::summary_witness::SummaryWitness;
+#[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
 
 use rtdb_index::total::TotalFrame;
@@ -168,7 +169,7 @@ impl Projection {
     /// The bytes [`Self::copy`] allocates.
     pub fn held_bytes(&self, row: &Row) -> usize {
         row.columns.iter().filter(|(name, _)| !self.keeps(name))
-            .fold(row.held_bytes(), |bytes, (name, value)| bytes.saturating_sub(workspace::field_bytes(name, value)))
+            .fold(row.held_bytes(), |bytes, (name, value)| bytes.saturating_sub(rtdb_value::model::field_bytes(name, value)))
     }
 }
 
@@ -750,6 +751,7 @@ impl LiveRows {
     }
 }
 
+#[cfg(feature = "execution")]
 /// Group measurements can fold either covered index values or resolved row values. Every group, extremum and floating
 /// sum is charged before it is held, through to the finished [`Group`]. A refused fold answers nothing.
 pub struct AggregateFold<'a> {
@@ -759,6 +761,7 @@ pub struct AggregateFold<'a> {
     pub groups: OpenGroups,
 }
 
+#[cfg(feature = "execution")]
 impl<'a> AggregateFold<'a> {
     pub fn new(keys: &'a [String], measures: &'a [Measure]) -> Self {
         let empty: Vec<_> = measures.iter().map(MeasureFold::start).collect();
@@ -855,14 +858,16 @@ pub(crate) fn fresh_sum(total: Total) -> Value {
 
 pub static NULL: Value = Value::Null;
 
+#[cfg(feature = "execution")]
 /// The bytes of one group beyond its key's values: its map entry, its accumulators, and the finished [`Group`] they
 /// become, so finishing a fold charges nothing.
 fn group_bytes(measures: usize) -> usize {
     query_w35_step::group_size(
-        workspace::entry_bytes::<tuple_expr::GroupKey, OpenGroup>(), size_of::<Group>(), measures, size_of::<MeasureFold>() + size_of::<Value>(),
+        rtdb_value::model::entry_bytes::<tuple_expr::GroupKey, OpenGroup>(), size_of::<Group>(), measures, size_of::<MeasureFold>() + size_of::<Value>(),
     )
 }
 
+#[cfg(feature = "execution")]
 /// A group while its rows are folded.
 pub struct OpenGroup {
     /// The key as it is shown, once a row wrote it before the form that the map holds. Empty until then.
@@ -870,8 +875,10 @@ pub struct OpenGroup {
     pub measures: Vec<MeasureFold>,
 }
 
+#[cfg(feature = "execution")]
 pub type OpenGroups = BTreeMap<tuple_expr::GroupKey, OpenGroup>;
 
+#[cfg(feature = "execution")]
 impl OpenGroup {
     pub fn new(empty: &[MeasureFold]) -> Self { Self { written: Vec::new(), measures: empty.to_vec() } }
 
@@ -882,6 +889,7 @@ impl OpenGroup {
     }
 }
 
+#[cfg(feature = "execution")]
 fn update_occupied_group<'g, 'v>(
     mut entry: std::collections::btree_map::OccupiedEntry<'g, tuple_expr::GroupKey, OpenGroup>,
     key: impl Iterator<Item = &'v Value> + Clone,
@@ -905,6 +913,7 @@ fn update_occupied_group<'g, 'v>(
     &mut entry.into_mut().measures
 }
 
+#[cfg(feature = "execution")]
 /// The group of `key`, admitted if it is new. `None` when a new group would be the `limit + 1`th: the count bound is
 /// tested before the group's state is charged. The key is charged before it is copied, and returned when its group
 /// already holds one, unless the group has to hold a second form of it to show. A refusal leaves the groups and the budget
@@ -939,6 +948,7 @@ pub fn admit_group<'g, 'v>(
     }
 }
 
+#[cfg(feature = "execution")]
 #[derive(Clone)]
 pub enum MeasureFold {
     /// None once a checked addition overflowed.
@@ -958,10 +968,12 @@ pub enum MeasureFold {
     Max(Option<Value>),
 }
 
+#[cfg(feature = "execution")]
 /// One ordered prefix. Reading a peer group's result leaves the same
 /// exact state live for the next group, including sums outside Int64.
 pub struct RunningMeasure(MeasureFold);
 
+#[cfg(feature = "execution")]
 impl RunningMeasure {
     pub fn new(measure: &Measure) -> Self { Self(MeasureFold::start(measure)) }
 
@@ -974,6 +986,7 @@ impl RunningMeasure {
     pub fn current(&self) -> MeasureFragment { self.0.clone().fragment() }
 }
 
+#[cfg(feature = "execution")]
 impl MeasureFold {
     pub fn start(measure: &Measure) -> Self {
         match measure {
@@ -1004,7 +1017,7 @@ impl MeasureFold {
     fn push_distinct(
         seen: &mut BTreeSet<Vec<u8>>, bytes: &mut u64, value: &Value, budget: &mut impl Admission,
     ) -> error::Result<()> {
-        let entry_bytes = (workspace::entry_bytes::<Vec<u8>, ()>() + value.held_bytes()) as u64;
+        let entry_bytes = (rtdb_value::model::entry_bytes::<Vec<u8>, ()>() + value.held_bytes()) as u64;
         budget.charge(entry_bytes)?;
         let Some(name) = tuple_expr::distinct_bytes(value) else {
             budget.release(entry_bytes);
@@ -1101,6 +1114,7 @@ impl MeasureFold {
     }
 }
 
+#[cfg(feature = "execution")]
 /// Keep the canonical form of `value` if it beats the extremum so far. Both are held while the new one is copied.
 fn take_extremum(best: &mut Option<Value>, value: &Value, minimum: bool, budget: &mut impl Admission) -> error::Result<()> {
     if !tuple_expr::takes_over(value, best.as_ref(), minimum).map_err(tuple_expr::NoOrder::into_anomaly)? { return Ok(()); }

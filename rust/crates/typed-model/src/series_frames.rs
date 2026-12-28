@@ -13,9 +13,12 @@
 //! caller selects from the longest frame's length before the range.
 
 use rtdb_value::error::public;
+#[cfg(feature = "execution")]
 use rtdb_budget::admission::Admission;
 use crate::series_axis::{self, Misplaced};
-use crate::workspace::{entry_bytes, exhausted};
+#[cfg(feature = "execution")]
+use crate::workspace::exhausted;
+use rtdb_value::model::entry_bytes;
 use rtdb_value::error::{Anomaly, Kind, Result};
 use std::collections::BTreeMap;
 use std::mem::size_of;
@@ -71,6 +74,7 @@ impl Frame {
         })
     }
 
+    #[cfg(feature = "execution")]
     /// The bytes the frame holds (checked against overflow).
     pub fn checked_held_bytes(&self) -> Result<u64> { self.counted_bytes().ok_or_else(exhausted) }
 
@@ -98,6 +102,7 @@ impl Sample<'_> {
     }
 }
 
+#[cfg(feature = "execution")]
 /// The samples of `[from, to)` across the frames of one series. Push each visible frame once, in strictly ascending
 /// start order, then [`FrameWalk::finish`]. It holds one frame, charged to the caller's [`Admission`], until the next
 /// tells where it ends.
@@ -108,6 +113,7 @@ pub struct FrameWalk {
     held: Option<Frame>,
 }
 
+#[cfg(feature = "execution")]
 impl FrameWalk {
     pub fn new(from: i64, to: i64) -> Self { Self { from, to, held: None } }
 

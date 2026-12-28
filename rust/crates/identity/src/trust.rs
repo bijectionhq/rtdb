@@ -8,14 +8,13 @@ use rtdb_net::tls::validation::{PeerAdmission, PeerChainVerifier};
 use rtdb_value::error::Result;
 use rustls::{
     crypto::CryptoProvider,
-    pki_types::{CertificateDer, UnixTime, pem::PemObject},
+    pki_types::{CertificateDer, UnixTime},
 };
 
 use crate::{PeerPolicy, certificate::{leaf, parse_certificate, parse_leaf, chain_end, valid_from}, peer_step};
 use rtdb_identity_records::{Certified, SubjectCodec, subject::invalid};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod trust_step;
+use crate::{anchors, trust_step};
 pub use trust_step::Usage;
 
 #[derive(Clone)]
@@ -27,18 +26,13 @@ pub struct Trust {
 
 impl Trust {
     pub fn new(roots: &[CertificateDer<'_>], codec: Arc<dyn SubjectCodec>) -> Result<Self> {
-        if !trust_step::has_anchor(roots.len()) {
-            return Err(invalid("No trust anchors"));
-        }
-        let verifier = PeerChainVerifier::new(roots).map_err(|_| invalid("Invalid trust anchor"))?;
+        let verifier = anchors::verifier(roots)?;
         let roots = roots.iter().map(|root| CertificateDer::from(root.as_ref().to_vec())).collect();
         Ok(Self { verifier: Arc::new(verifier), codec, roots })
     }
 
     pub fn from_pem(pem: &[u8], codec: Arc<dyn SubjectCodec>) -> Result<Self> {
-        let roots = CertificateDer::pem_slice_iter(pem)
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|_| invalid("Invalid trust anchor PEM"))?;
+        let roots = anchors::parse(pem)?;
         Self::new(&roots, codec)
     }
 

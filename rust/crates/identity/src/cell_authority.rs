@@ -19,8 +19,7 @@ use sha2::{Digest, Sha256};
 
 pub use logkeeper_contract::{EvidenceVerifier, IdentityVerifier, NoneRetired};
 
-use crate::{Trust, UrnSubjectCodec};
-use rtdb_identity_records::subject::invalid;
+use crate::anchors::{self, invalid};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell_authority_step;
@@ -46,12 +45,12 @@ impl CellAuthority {
     /// Reads both lists from PEM. `ever` contains each certificate of `now`: without today's CA no new segment would be
     /// accepted, so a list that omits it is refused, and so is an empty one.
     pub fn from_pem(now: &[u8], ever: &[u8]) -> Result<Self> {
-        let now = Trust::from_pem(now, Arc::new(UrnSubjectCodec::logkeeper()))?;
-        let ever = Trust::from_pem(ever, Arc::new(UrnSubjectCodec::logkeeper()))?;
-        if !now.anchors().iter().all(|ca| ever.anchors().contains(ca)) {
+        let now = anchors::parse(now)?;
+        let ever = anchors::parse(ever)?;
+        if !now.iter().all(|ca| ever.contains(ca)) {
             return Err(invalid("The CAs of the cell's retained evidence omit a CA of the cell's present trust"));
         }
-        Ok(Self { now: Anchors::new(&now), ever: Anchors::new(&ever) })
+        Ok(Self { now: Anchors::new(&anchors::verifier(&now)?), ever: Anchors::new(&anchors::verifier(&ever)?) })
     }
 }
 
@@ -64,7 +63,7 @@ struct Anchors {
 }
 
 impl Anchors {
-    fn new(trust: &Trust) -> Self {
+    fn new(trust: &rtdb_net::tls::validation::PeerChainVerifier) -> Self {
         Self { verifier: CaIdentityVerifier::new(TrustAnchors::from(&trust.root_store().roots[..])), certified: Mutex::default() }
     }
 
@@ -151,8 +150,9 @@ mod tests {
     use rtdb_domain::names::{DomainName, NodeId};
 
     use super::*;
-    use crate::{NodeKey, issuance::{CertificateAuthority, IssuableSubject}, local::LocalAuthority};
-    use rtdb_identity_records::{NodeSubject, PoolAddress, errors::INVALID_CERTIFICATE};
+    use crate::{NodeKey, UrnSubjectCodec, issuance::{CertificateAuthority, IssuableSubject}, local::LocalAuthority};
+    use rtdb_domain::errors::INVALID_CERTIFICATE;
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
 
     const NODE: uuid::Uuid = uuid::Uuid::from_u128(7);
     const KEEPER: KeeperId = KeeperId(7);

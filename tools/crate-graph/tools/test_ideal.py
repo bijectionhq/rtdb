@@ -686,6 +686,17 @@ class Architecture(unittest.TestCase):
         self.assertTrue(ideal.permits('rtdb-session', 'rtdb-writer', 'dev'),
                         'the layer rules alone admit a session test on the writer; the forbidden edge is what refuses it')
 
+    def test_client_contract_cannot_enable_operator_memory_through_an_optional_feature(self):
+        packages = {
+            'rtdb-client-api': dict(dependencies=[dict(name='rtdb-typed-model', kind=None)],
+                                   features={'arrow': ['rtdb-typed-model/execution']}),
+            'rtdb-typed-model': dict(dependencies=[dict(name='rtdb-budget', kind=None, optional=True)],
+                                    features={'execution': ['dep:rtdb-budget']}),
+        }
+        self.assertEqual(ideal.forbidden_edges(packages), {('normal', 'rtdb-client-api', 'rtdb-budget')})
+        packages['rtdb-client-api']['features']['arrow'] = []
+        self.assertEqual(ideal.forbidden_edges(packages), set())
+
     def test_an_allowlist_entry_cannot_exempt_a_forbidden_edge(self):
         packages = {name: {'dependencies': []} for name in ideal.MAP}
         packages['rtdb-sql-indexes'] = {'dependencies': [dict(name='rtdb-store', kind=None)]}

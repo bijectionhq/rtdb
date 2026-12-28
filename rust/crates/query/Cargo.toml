@@ -88,7 +88,7 @@ arrow-select.workspace = true
 bincode.workspace = true
 rtdb-geometry.workspace = true
 rtdb-index-witness.workspace = true
-rtdb-typed-model = { workspace = true, features = ["arrow"] }
+rtdb-typed-model = { workspace = true, features = ["execution", "arrow"] }
 serde.workspace = true
 sha2.workspace = true
 arrow-array.workspace = true

@@ -56,8 +56,10 @@ DEFAULT_EXCLUSIONS = {
     **{root: {"keyhome", "parquet", "rtdb-query-scan", "rtdb-writer"}
        for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql")},
     **{root: {"rtdb-format", "zstd", "zstd-sys", "prost", "prost-types"} for root in FORMAT_FREE},
-    **{root: CODECS | {"regex", "regex-syntax"} for root in PLANNING},
+    **{root: CODECS | {"regex", "regex-syntax", "bijection-effects"} for root in PLANNING},
     **{root: {"prost", "prost-derive"} for root in (*CLIENT_TYPES, "rtdb-history")},
+    "rtdb-client": {"rtdb-store", "rtdb-blob", "bijection-object-store", "rtdb-identity-records", "rcgen", "hyper", "hyper-util"},
+    "rtdb-ipc": CODECS,
     "rtdb-arrow-ipc": CODECS,
     "rtdb-columnar": CODECS,
     "rtdb-scratch": {"tokio", "libc"},
@@ -68,6 +70,11 @@ DEFAULT_EXCLUSIONS = {
 for root in TLS_OPT_IN:
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(TLS)
 DEFAULT_EXCLUSIONS["rtdb-format-keys"].add("lz4_flex")
+DEFAULT_EXCLUSIONS["rtdb-unit-store"].add("rtdb-dr-recovery")
+for root in CLIENT_TYPES:
+    DEFAULT_EXCLUSIONS[root].add("rtdb-budget")
+for root in ("rtdb-ffi", "rtdb-ffi-sql"):
+    DEFAULT_EXCLUSIONS[root].add("rtdb-trust")
 LIBRARY_ROOTS = frozenset({"rtdb-embedded"})
 SIM_FEATURES = frozenset({
     "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "dst-fast-crypto", "sancov",
@@ -165,9 +172,13 @@ def problems(meta):
         for package in sorted(links.reached):
             if package in excluded or (root in ARROW_OPT_IN and (package.startswith("arrow-") or package == "rtdb-columnar")):
                 found.append(f"{root} links {package} by default")
+        if root in ("rtdb-ffi", "rtdb-ffi-sql", "rtdb-embedded"):
+            for codec in ("lz4", "zstd"):
+                if ("rtdb-arrow-ipc", codec) in links.requests:
+                    found.append(f"{root} enables rtdb-arrow-ipc/{codec} by default")
         if root == "rtdb-deploy" and ("rtdb-host", "servers") in links.requests:
             found.append("rtdb-deploy enables rtdb-host/servers")
-    for package in ("rtdb-host", "rtdb-arrow-ipc", "rtdb-query", "rtdb-fold-persisted", "rtdb-keys"):
+    for package in sorted(packages):
         if packages.get(package, {}).get("features", {}).get("default"):
             found.append(f"{package} has nonempty default features")
     for root in PRODUCTION_ROOTS:

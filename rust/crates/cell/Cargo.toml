@@ -85,7 +85,7 @@ rtdb-erasure.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-store.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-history.workspace = true
 rtdb-log.workspace = true
 async-trait.workspace = true

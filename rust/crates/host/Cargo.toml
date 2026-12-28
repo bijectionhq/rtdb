@@ -149,11 +149,11 @@ chrono.workspace = true
 rtdb-outbound = { workspace = true, features = ["aws"] }
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
-rtdb-typed-model = { workspace = true, optional = true }
+rtdb-typed-model = { workspace = true, optional = true, features = ["execution"] }
 rtdb-auth = { workspace = true, features = ["oidc"] }
 rtdb-session.workspace = true
 rtdb-grpc = { workspace = true, optional = true }
@@ -212,7 +212,7 @@ rtdb-tx = { workspace = true, features = ["test-support"] }
 rtdb-text-epochs.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-embedded = { workspace = true, features = ["test-support"] }
-rtdb-typed-model = { workspace = true, features = ["arrow"] }
+rtdb-typed-model = { workspace = true, features = ["execution", "arrow"] }
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-flight = { workspace = true, features = ["flight-sql"] }
@@ -251,7 +251,7 @@ rtdb-effects = { workspace = true, features = ["deterministic"] }
 tonic = "=0.14.5"
 tower = { version = "=0.5.3", features = ["util"] }
 rtdb-xtql.workspace = true
-rtdb-ipc.workspace = true
+rtdb-ipc = { workspace = true, features = ["lz4", "zstd"] }
 
 [lints]
 workspace = true

@@ -44,7 +44,7 @@ rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-history.workspace = true
-rtdb-identity = { workspace = true, optional = true }
+rtdb-identity = { workspace = true, optional = true, features = ["issuance"] }
 rtdb-log.workspace = true
 rtdb-net = { workspace = true, optional = true }
 rtdb-store.workspace = true

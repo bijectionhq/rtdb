@@ -37068,7 +37068,7 @@ rust/crates/typed-model/src/read/series.rs	seek	shell	Mirror resolved samples in
 rust/crates/typed-model/src/read/series.rs	select	shell	runs select_with over resident samples
 rust/crates/typed-model/src/read/series.rs	select_with	shell	runs one scan under an account that is kept only if the scan succeeds
 rust/crates/typed-model/src/read/series.rs	selects	shell	Project predicate and label inputs for series_step and verdict visibility
-rust/crates/typed-model/src/read/series.rs	selects_address	shell	reads the id set only when asks_ids directs and hands place, prefix and list observations to selected_id
+rust/crates/typed-model/src/read.rs	selects_address	shell	reads the id set only when asks_ids directs and hands place, prefix and list observations to selected_id
 rust/crates/typed-model/src/read/series.rs	series_cursor	shell	Decode the cursor and check its address against the selected series outside replay.
 rust/crates/typed-model/src/read/series.rs	skip	shell	Seek the next permitted id or advance to the next admitted place.
 rust/crates/typed-model/src/read/series.rs	start	shell	Begin at the page cursor or the first selected place and id.

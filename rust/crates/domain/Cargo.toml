@@ -13,10 +13,9 @@ verify = true
 test-support = []
 # A scope reads the label of a row from the values of its cells.
 owned = ["rtdb-storage-encoding/owned"]
-verus = ["bijection-effects/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
+verus = ["rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
-bijection-effects.workspace = true
 rtdb-scalar.workspace = true
 parking_lot.workspace = true
 rtdb-storage-encoding.workspace = true

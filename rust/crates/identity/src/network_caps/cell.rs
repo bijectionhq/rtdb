@@ -18,7 +18,8 @@ use rtdb_domain::names::NodeId;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::{NodeIdentity, Usage, peer_step};
-use rtdb_identity_records::{Certified, errors::INVALID_CERTIFICATE, subject::same_cell};
+use rtdb_domain::errors::INVALID_CERTIFICATE;
+use rtdb_identity_records::{Certified, subject::same_cell};
 
 /// Admits TLS streams of the Cell peer protocols to channels bound to a verified peer of this process's cell.
 #[derive(Clone)]

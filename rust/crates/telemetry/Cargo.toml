@@ -32,7 +32,7 @@ rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-observe.workspace = true
-rtdb-outbound.workspace = true
+rtdb-outbound = { workspace = true, features = ["http"] }
 rtdb-value.workspace = true
 async-trait.workspace = true
 aws-config = { workspace = true, optional = true }

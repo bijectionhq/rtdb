@@ -75,7 +75,7 @@ rtdb-cell-registers.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-host.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-identity-aws.workspace = true
 rtdb-keys = { workspace = true, features = ["aws"] }
 rtdb-keys-fs.workspace = true

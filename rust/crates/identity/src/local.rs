@@ -186,7 +186,7 @@ impl LocalAuthority {
         let request =
             CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr))
                 .map_err(|_| {
-                    Anomaly::from_code(rtdb_identity_records::errors::INVALID_CERTIFICATE, "The CSR is malformed or not signed by its key")
+                    Anomaly::from_code(rtdb_domain::errors::INVALID_CERTIFICATE, "The CSR is malformed or not signed by its key")
                 })?;
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();

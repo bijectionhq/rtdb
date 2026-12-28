@@ -1,7 +1,12 @@
 //! The codes of a refusal that this crate makes.
 
 use rtdb_value::error::public;
-use rtdb_value::error::{Code, IncorrectKind, Kind, NotFoundKind, UnsupportedKind};
+use rtdb_value::error::{Code, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnsupportedKind};
+
+pub const INVALID_CERTIFICATE: Code = Code::new(
+    "rtdb.identity/invalid-certificate",
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
+);
 
 /// A fresh decision or read whose expected versions differ from those in force; nothing was applied.
 pub const TABLE_VERSIONS_MOVED: Code = public::HEAD_MOVED.named("rtdb.versions/moved");

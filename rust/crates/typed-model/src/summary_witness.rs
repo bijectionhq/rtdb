@@ -1,9 +1,12 @@
 //! The typed aggregate inputs observed by a signed-section witness.
 
+#[cfg(feature = "execution")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quiet;
+#[cfg(feature = "execution")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summary_witness_w41_step;
+#[cfg(feature = "execution")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod witness_step;
 
@@ -13,19 +16,24 @@ use rtdb_index::{section::{ContributorDigest, SignedEntry, WideSummary}, total::
 use rtdb_index_witness::{footprint::Effect, witness::{SummaryMatch, TotalWitness}};
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "execution")]
 use quiet::{Extreme, outdone};
+#[cfg(feature = "execution")]
 use summary_witness_w41_step::{Outcome, outcome};
+#[cfg(feature = "execution")]
 use witness_step::{anchors, column_is_quiet, count_stands, net_count};
 
 use crate::{
     filter::Filter,
     count_contributors::shown_columns,
     maintained::{coverage::patch_counts, shown::Shown},
-    query::{AggregateFold, Group, LiveRows, Measure, tuple_expr::{GroupKey, compare_values, group_key}},
-    workspace::Workspace,
+    query::{Measure, tuple_expr::{GroupKey, group_key}},
     seek::AggregateFields,
 };
 use rtdb_schema::model::Value;
+
+#[cfg(feature = "execution")]
+use crate::{query::{AggregateFold, Group, LiveRows, tuple_expr::compare_values}, workspace::Workspace};
 
 pub type Fields = BTreeMap<String, Value>;
 
@@ -39,6 +47,7 @@ pub fn tuple(fields: Fields) -> Option<Tuple> {
     Some(Shown::new(fields, bytes))
 }
 
+#[cfg(feature = "execution")]
 /// What stands before every tuple: it has no bytes, and each tuple has some.
 fn before_tuples() -> Tuple { Shown::new(Fields::new(), Vec::new()) }
 
@@ -82,10 +91,13 @@ impl SummaryWitness {
     }
 }
 
+#[cfg(feature = "execution")]
 type GroupDelta = BTreeMap<Tuple, i128>;
 
+#[cfg(feature = "execution")]
 type Changes = BTreeMap<(GroupKey, Tuple), i128>;
 
+#[cfg(feature = "execution")]
 /// The first tuple of a group stays where no edit reaches it. It then keeps
 /// the group, and excludes strictly worse extrema, even when some other
 /// untouched tuple actually wins. An index entry holds no decimal, so the key
@@ -104,16 +116,19 @@ fn tail_is_quiet(inputs: &GroupInputs, changes: &Changes, group: &GroupKey, meas
     count_stands(count, measures.contains(&Measure::Count))
 }
 
+#[cfg(feature = "execution")]
 /// Whether a changed tuple stands behind `first` and no measure of it beats that of `first`.
 fn tuple_is_quiet(measures: &[Measure], first: &Tuple, changed: &Tuple) -> bool {
     first < changed && measures.iter().all(|measure| measure_is_quiet(measure, first, changed))
 }
 
+#[cfg(feature = "execution")]
 /// The value that a tuple has in a column, if it has one.
 fn valued<'a>(tuple: &'a Tuple, column: &str) -> Option<&'a Value> {
     tuple.held().get(column).filter(|value| !value.is_null())
 }
 
+#[cfg(feature = "execution")]
 /// Whether a changed tuple leaves a measure as it is while `first` keeps the group. The count is judged over all changes.
 fn measure_is_quiet(measure: &Measure, first: &Tuple, changed: &Tuple) -> bool {
     let (column, extreme) = match measure {
@@ -128,6 +143,7 @@ fn measure_is_quiet(measure: &Measure, first: &Tuple, changed: &Tuple) -> bool {
     column_is_quiet(value.is_some(), beaten)
 }
 
+#[cfg(feature = "execution")]
 fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], deltas: Option<GroupDelta>) -> bool {
     let Some(deltas) = deltas else { return false; };
     let changes: Option<Changes> = deltas.into_iter().filter(|(_, rows)| *rows != 0)
@@ -137,6 +153,7 @@ fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measur
     keep_groups(inputs, keys, measures, changes)
 }
 
+#[cfg(feature = "execution")]
 /// Patches the counts if every group that a change reaches keeps its answer.
 fn keep_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], changes: Changes) -> bool {
     let mut affected: BTreeSet<_> = changes.keys().map(|(group, _)| group.clone()).collect();
@@ -148,6 +165,7 @@ fn keep_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], 
     patch_counts(inputs, Some(changes), |next| answer(next).is_some_and(|after| after == before))
 }
 
+#[cfg(feature = "execution")]
 /// The answer of the `affected` groups alone.
 fn groups_answer(inputs: &GroupInputs, keys: &[String], measures: &[Measure], affected: &BTreeSet<GroupKey>) -> Option<Vec<Group>> {
     // The empty field map is the inclusive lower bound even for a global
@@ -163,6 +181,7 @@ fn groups_answer(inputs: &GroupInputs, keys: &[String], measures: &[Measure], af
     Some(aggregate.finish())
 }
 
+#[cfg(feature = "execution")]
 fn effect(changed: bool) -> Effect {
     match outcome(changed) {
         Outcome::Stands => Effect::Stable,
@@ -170,6 +189,7 @@ fn effect(changed: bool) -> Effect {
     }
 }
 
+#[cfg(feature = "execution")]
 fn count_changed<'a>(
     covered: Option<&CoveredInputs>, contributors: ContributorDigest, mut entries: impl Iterator<Item = &'a SignedEntry>,
 ) -> bool {
@@ -186,6 +206,7 @@ fn count_changed<'a>(
     witness_step::count_moved(delta, after == contributors)
 }
 
+#[cfg(feature = "execution")]
 fn group_changes<'a>(
     covered: &CoveredInputs, mut after: ContributorDigest, mut entries: impl Iterator<Item = &'a SignedEntry>,
 ) -> (Option<GroupDelta>, ContributorDigest) {
@@ -201,6 +222,7 @@ fn group_changes<'a>(
     (deltas, after)
 }
 
+#[cfg(feature = "execution")]
 impl SummaryMatch for SummaryWitness {
     fn receives_kept_counts(&self) -> bool { matches!(self, Self::Total(_)) }
 

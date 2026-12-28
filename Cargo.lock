@@ -3716,7 +3716,6 @@ dependencies = [
  "rtdb-recovery-proof",
  "rtdb-schema",
  "rtdb-storage-encoding",
- "rtdb-trust",
  "rtdb-typed-model",
  "rtdb-value",
  "rtdb-wire",
@@ -4561,7 +4560,6 @@ dependencies = [
 name = "rtdb-domain"
 version = "0.1.0"
 dependencies = [
- "bijection-effects",
  "parking_lot",
  "rtdb-scalar",
  "rtdb-storage-encoding",
@@ -5458,6 +5456,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
+ "rtdb-identity",
  "rtdb-identity-records",
  "rtdb-net",
  "rtdb-value",
@@ -5590,6 +5589,7 @@ dependencies = [
  "rtdb-arrow-ipc",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-ipc",
  "rtdb-scalar",
  "rtdb-storage-encoding",
  "rtdb-value",
@@ -6850,6 +6850,7 @@ dependencies = [
  "rtdb-schema",
  "rtdb-storage-encoding",
  "rtdb-text",
+ "rtdb-typed-model",
  "rtdb-value",
  "serde",
  "serde_json",

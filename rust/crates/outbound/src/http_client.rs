@@ -1,7 +1,3 @@
-#[path = "http_client_w47_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod http_client_w47_step;
-
 use std::{num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
@@ -11,13 +7,12 @@ use http::{HeaderMap, HeaderName, HeaderValue, Method, Request};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper_util::rt::TokioIo;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_net::Network;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
 use crate::{
     Destination, DestinationScheme, External, Infrastructure, NonZeroTimeout, TransportSecurity,
-    connector::{dial_resolved, transport_error},
+    connector::transport_error, infrastructure::pool,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,38 +164,6 @@ impl HttpExchange for HttpClient {
     }
 }
 
-/// Each grant has its own pool. A dial resolves exactly once on the injected
-/// network and checks the entire answer before trying the first address.
-pub(crate) fn pool(
-    network: Arc<dyn Network>, destination: &Destination, security: &TransportSecurity, grant: crate::EgressPolicy,
-) -> Result<bijection_outbound::HttpClient> {
-    grant.check_destination(destination)?;
-    let server_name = match security {
-        TransportSecurity::VerifiedTls { server_name, .. } => server_name.as_deref().map(str::as_bytes),
-        TransportSecurity::Plaintext => None,
-    };
-    if !http_client_w47_step::admits_server_name(server_name, destination.host().as_bytes()) {
-        return Err(crate::egress::egress_denied("HTTP TLS identity must match the admitted origin"));
-    }
-    let policy = bijection_outbound::EgressPolicy {
-        hosts: vec![bijection_outbound::HostRule::Exact(destination.host().into())],
-        ports: vec![destination.port()],
-        allow_private: grant.allow_private,
-        allow_loopback: grant.allow_loopback,
-        allow_http: destination.scheme() == DestinationScheme::Http,
-    };
-    let origin = destination.clone();
-    let clock = network.monotonic().clone();
-    bijection_outbound::HttpClient::with_dialer(policy, security.foundation()?, clock, move |within: std::time::Duration| {
-        let (network, origin, grant) = (network.clone(), origin.clone(), grant.clone());
-        async move {
-            let timeout = NonZeroTimeout::new(within).map_err(std::io::Error::other)?;
-            dial_resolved(network.as_ref(), &origin, timeout, |address| grant.admit_socket_addr(address))
-                .await.map_err(std::io::Error::other)
-        }
-    }).map_err(crate::errors::outbound)
-}
-
 impl HttpClient<Infrastructure> {
     pub fn for_origin(&self, url: &str) -> Result<bijection_outbound::HttpClient> {
         self.connector.admit_url(url).map(|(_, client)| client.clone())
@@ -296,23 +259,6 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
-
-    #[test]
-    fn tls_override_matches_only_the_complete_host_under_ascii_case_folding() {
-        use super::http_client_w47_step::admits_server_name;
-
-        let host = b"example.org";
-        assert!(admits_server_name(None, host));
-        assert!(admits_server_name(Some(b"EXAMPLE.Org"), host));
-        assert!(!admits_server_name(Some(b"example.or"), host));
-        assert!(!admits_server_name(Some(b"example.org."), host));
-        assert!(!admits_server_name(Some(b"example-org"), host));
-        for a in 0..=u8::MAX {
-            for b in 0..=u8::MAX {
-                assert_eq!(admits_server_name(Some(&[a]), &[b]), a.eq_ignore_ascii_case(&b));
-            }
-        }
-    }
 
     #[test]
     fn a_retained_slice_keeps_the_full_charge_but_allows_empty_responses() {

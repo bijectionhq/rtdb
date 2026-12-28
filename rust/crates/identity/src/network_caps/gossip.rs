@@ -8,7 +8,8 @@ use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::{NodeIdentity, PeerPolicy, Trust, Usage, peer_step};
-use rtdb_identity_records::{NodeSubject, errors::INVALID_CERTIFICATE};
+use rtdb_domain::errors::INVALID_CERTIFICATE;
+use rtdb_identity_records::NodeSubject;
 
 #[path = "gossip_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -291,7 +291,7 @@ mod tests {
                 .filter(|uri| !uri.starts_with("urn:logkeeper:role:"))
                 .chain(["urn:logkeeper:role:keeper"]);
             let refused = codec.decode(&mut as_keeper).unwrap_err();
-            assert_eq!(refused.code, rtdb_identity_records::errors::INVALID_CERTIFICATE);
+            assert_eq!(refused.code, rtdb_domain::errors::INVALID_CERTIFICATE);
             assert_eq!(refused.message.as_deref(), Some("The RTDB cell CA does not admit keeper certificates"));
         }
     }
@@ -331,7 +331,7 @@ mod tests {
         for prefix in ["urn:logkeeper:node:", "urn:logkeeper:cluster:", "urn:logkeeper:group:"] {
             let mut incomplete = names.iter().map(String::as_str).filter(|uri| !uri.starts_with(prefix));
             let refused = codec.decode(&mut incomplete).unwrap_err();
-            assert_eq!(refused.code, rtdb_identity_records::errors::INVALID_CERTIFICATE);
+            assert_eq!(refused.code, rtdb_domain::errors::INVALID_CERTIFICATE);
             assert_eq!(refused.message.as_deref(), Some("The certificate lacks a node, cluster or group URI"));
         }
     }

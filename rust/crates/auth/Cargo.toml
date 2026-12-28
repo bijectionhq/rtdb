@@ -23,7 +23,7 @@ rtdb-domain.workspace = true
 bytes.workspace = true
 base64.workspace = true
 jsonwebtoken = { optional = true, version = "=11.1.0", default-features = false, features = ["aws_lc_rs"] }
-rtdb-outbound = { workspace = true, optional = true }
+rtdb-outbound = { workspace = true, optional = true, features = ["http"] }
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }

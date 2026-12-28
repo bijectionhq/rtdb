@@ -275,7 +275,7 @@ pub(crate) async fn open_operator(
         ),
     };
     let now = effects.wall().now().to_system_time().ok_or_else(|| {
-        Anomaly::from_code(rtdb_identity_records::errors::INVALID_CERTIFICATE, "The operator clock is outside its supported range")
+        Anomaly::from_code(rtdb_domain::errors::INVALID_CERTIFICATE, "The operator clock is outside its supported range")
     })?;
     rtdb_identity::OperatorIdentity::new(key, certificate, trust, now)
 }
@@ -310,7 +310,7 @@ async fn issued_identity(
     let monotonic = Arc::clone(effects.monotonic());
     let port = issuance_port(&trust, url, ca_certificate, aws, effects)?;
     let now = wall.now().to_system_time().ok_or_else(|| {
-        Anomaly::from_code(rtdb_identity_records::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
+        Anomaly::from_code(rtdb_domain::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
     })?;
     let identity = NodeIdentity::obtain(effects.entropy().as_ref(), port.as_ref(), trust, now).await?;
     let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);
@@ -323,7 +323,7 @@ fn fixed_identity(files: &CertificateFiles, trust: Trust, effects: &Effects) -> 
     let certificate = Certificate::from_pem(&read(&files.certificate)?)?;
     let key = NodeKey::from_pkcs8(&read(&files.private_key)?)?;
     let now = wall.now().to_system_time().ok_or_else(|| {
-        Anomaly::from_code(rtdb_identity_records::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
+        Anomaly::from_code(rtdb_domain::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
     })?;
     let identity = NodeIdentity::new(key, certificate, trust, now)?;
     Ok((identity.clone(), Certification::Fixed(static_standing(identity, wall, monotonic))))

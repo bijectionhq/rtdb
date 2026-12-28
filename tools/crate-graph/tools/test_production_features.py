@@ -72,6 +72,17 @@ class ProductionFeatures(unittest.TestCase):
             for package in ("keyhome", "parquet")
         ])
 
+    def test_embedded_storage_compression_does_not_enable_arrow_compression(self):
+        packages = clean()
+        packages["rtdb-embedded"][0].extend([dep("zstd"), dep("rtdb-ipc")])
+        packages["rtdb-ipc"] = ([dep("rtdb-arrow-ipc")], {})
+        self.assertEqual(production_features.problems(meta(**packages)), [])
+        packages["rtdb-ipc"][0][0]["features"].append("zstd")
+        self.assertCountEqual(production_features.problems(meta(**packages)), [
+            f"{root} enables rtdb-arrow-ipc/zstd by default"
+            for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql")
+        ])
+
     def test_arrow_is_opt_in_across_the_client_and_model(self):
         packages = clean()
         packages["rtdb-client-api"] = ([dep("rtdb-typed-model")], {"arrow": ["rtdb-typed-model/arrow"]})
@@ -91,6 +102,7 @@ class ProductionFeatures(unittest.TestCase):
             "rtdb-typed-model links arrow-buffer by default",
             "rtdb-client-api links arrow-buffer by default",
             "rtdb-client-api links rtdb-columnar by default",
+            "rtdb-client-api has nonempty default features",
         ])
 
     def test_only_evaluators_request_execution_and_protocols(self):
@@ -124,6 +136,7 @@ class ProductionFeatures(unittest.TestCase):
             "rtdb-format-keys links prost by default", "rtdb-unit-store links rtdb-format by default",
             "rtdb-cell-membership links rtdb-identity by default", "rtdb-cell-membership links rustls by default",
             "rtdb-log links zstd by default",
+            "rtdb-unit-store has nonempty default features", "rtdb-cell-membership has nonempty default features",
         ])
 
     def test_weak_features_follow_only_the_declaring_crates_active_edge(self):

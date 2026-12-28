@@ -1,5 +1,6 @@
 //! The typed arguments and bounded progression shared by scalar and table series.
 
+#[cfg(feature = "eval")]
 use std::mem::size_of;
 
 use rtdb_budget::allocation::AllocationScope;
@@ -13,7 +14,9 @@ use {rtdb_storage_encoding::{
 use crate::date_shift::{series_point, series_ticks};
 use crate::series_args_step::{Argument, SeriesRoute, SeriesValue, operands, scratch_total, series_route, typed_operands};
 use crate::series_step;
-use crate::{EvalContext, errors::{self, overflow}, series_members::{
+#[cfg(feature = "eval")]
+use crate::EvalContext;
+use crate::{errors::{self, overflow}, series_members::{
     CalendarCursor, CalendarStep, ClockStep, Uncounted, clock_step, direction,
 }};
 
@@ -317,11 +320,13 @@ fn timestamp(value: &Value, date_unit: TimeUnit) -> Result<Point> {
     Ok(series_point(value, unit))
 }
 
+#[cfg(feature = "eval")]
 fn reserve_slots(values: &mut Vec<Value>, additional: usize, context: &EvalContext<'_>) -> Result<()> {
     context.reserve(series_step::reservation_bytes(additional, size_of::<Value>()).ok_or_else(overflow)?)?;
     values.try_reserve_exact(additional).map_err(|_| overflow())
 }
 
+#[cfg(feature = "eval")]
 fn append_temporal(values: &mut Vec<Value>, series: &mut TemporalSeries, context: &EvalContext<'_>) -> Result<()> {
     while let Some(value) = series.next_value(context.allocation)? {
         let additional = series_step::additional_slots(values.len(), values.capacity());
@@ -334,6 +339,7 @@ fn append_temporal(values: &mut Vec<Value>, series: &mut TemporalSeries, context
     Ok(())
 }
 
+#[cfg(feature = "eval")]
 pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Result<Value> {
     let mut values = Vec::new();
     match prepare(arguments, context.allocation)? {
@@ -354,6 +360,7 @@ pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Res
     Ok(Value::list(values))
 }
 
+#[cfg(feature = "eval")]
 pub(crate) fn cardinality(arguments: &[Value], context: &EvalContext<'_>) -> Result<Value> {
     match prepare(arguments, context.allocation)? {
         Series::Null => Ok(Value::Null),
@@ -362,6 +369,7 @@ pub(crate) fn cardinality(arguments: &[Value], context: &EvalContext<'_>) -> Res
     }
 }
 
+#[cfg(feature = "eval")]
 pub(crate) fn nth(arguments: &[Value], context: &EvalContext<'_>) -> Result<Value> {
     let (index, arguments) = arguments.split_last().ok_or_else(mismatch)?;
     match prepare(arguments, context.allocation)? {

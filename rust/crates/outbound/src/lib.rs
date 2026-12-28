@@ -7,11 +7,13 @@
 
 #[cfg(feature = "aws")]
 mod aws;
+#[cfg(feature = "http")]
 pub mod binding;
 pub mod connector;
 pub mod egress;
 #[cfg(feature = "grpc")]
 pub mod grpc;
+#[cfg(feature = "http")]
 pub mod http_client;
 pub mod infrastructure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -27,6 +29,7 @@ pub use connector::External;
 #[cfg(feature = "aws")]
 pub use aws::{AwsHttpClient, AwsScope};
 pub use egress::{Destination, DestinationScheme, EgressPolicy};
+#[cfg(feature = "http")]
 pub use http_client::{HttpAuth, HttpClient, HttpExchange, HttpMethod, HttpRequest, HttpResponse};
 pub use infrastructure::{Infrastructure, InfrastructureEndpoint, MetadataService};
 pub use security::{ClientIdentity, TransportSecurity, TrustAnchors};

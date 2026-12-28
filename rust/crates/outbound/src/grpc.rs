@@ -9,8 +9,7 @@ use rustls::pki_types::UnixTime;
 use tonic::transport::{Channel, Uri};
 
 use crate::{
-    Destination, DestinationScheme, TransportSecurity, egress::egress_denied, http_client::pool,
-    infrastructure::configured, outbound_step,
+    Destination, DestinationScheme, TransportSecurity, egress::egress_denied, infrastructure::{configured, pool}, outbound_step,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);

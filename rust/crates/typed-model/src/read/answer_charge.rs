@@ -130,7 +130,7 @@ impl AnswerCharge {
     }
 
     fn group_page(&mut self, groups: &[query::Group]) {
-        for group in groups { self.hold(query::group_page::checked_group_bytes(group).ok()); }
+        for group in groups { self.hold(query::group_page::checked_group_bytes(group)); }
     }
 
     fn section_fragment(&mut self, fragment: &AggregateFragment, resume: bool) {
