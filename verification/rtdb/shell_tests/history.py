@@ -3764,8 +3764,8 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",
-            "require_within(deadline, now.witnessed_upper())",
-            ("require_within(deadline, WitnessedUpper::from_widened(now.lower()))",),
+            "WitnessedUpper::from_widened(now.upper())",
+            ("WitnessedUpper::from_widened(now.lower())",),
         )
         self.check_rejected_replacements(
             shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",

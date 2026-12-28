@@ -1199,12 +1199,15 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
-            ("\n"
-             "    async fn pin_feed(\n"
-             "        &self, name: String,"),
-            (("\n"
-              "    pub async fn pin_feed(\n"
-              "        &self, name: String,"),),
+            "\n    async fn raise_floor(&self,", ("\n    pub async fn raise_floor(&self,",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "a current definition, a feed's definition and the keyed history are answers of a confirmed head",
+            "impl ConfirmedHead {", ("impl UnopenedHead {",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "a current definition, a feed's definition and the keyed history are answers of a confirmed head",
+            "if !crate::handle_step::keyed_history(placed, signed) {", ("if false {",),
         )
         self.check_rejected_replacements(
             "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",

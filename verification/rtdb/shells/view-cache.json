@@ -460,7 +460,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private": "pub struct AdapterLifecyclePort<'a>\\(&'a HostedDatabase\\);[\\s\\S]*?\\n    async fn pin_feed\\(\\s*&self,[\\s\\S]*?\\n    async fn release_pin\\(&self,[\\s\\S]*?\\n    async fn erase_status\\(\\s*&self,"
+        "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private": "pub struct AdapterLifecyclePort<'a>\\(&'a HostedDatabase\\);[\\s\\S]*?\\n    async fn raise_floor\\(&self,[\\s\\S]*?\\n    async fn erase_status\\(\\s*&self, "
       }
     },
     {
@@ -533,7 +533,7 @@
       ],
       "require": {
         "only the writer's confirmation makes a confirmed head": "pub struct ConfirmedHead\\(UnopenedHead\\);[\\s\\S]*?pub\\(crate\\) async fn of\\(writes: &WriterHandle\\) -> Result<Self> \\{\\s*writes\\.confirmed_head\\(\\)\\.await\\.map\\(\\|head\\| Self\\(UnopenedHead::from\\(head\\)\\)\\)\\s*\\}",
-        "a definition, the keyed history and a placement are answers of a confirmed head": "impl ConfirmedHead \\{[\\s\\S]*?async fn definition\\(&self,[\\s\\S]*?fn require_keyed_history\\(&self\\)[\\s\\S]*?pub fn place_row\\(&self,"
+        "a current definition, a feed's definition and the keyed history are answers of a confirmed head": "impl ConfirmedHead \\{[\\s\\S]*?async fn definition\\(&self,[\\s\\S]*?async fn feed_definition\\(\\s*&self,[\\s\\S]*?fn require_keyed_history\\(&self\\) -> Result<\\(\\)> \\{\\s*let \\(placed, signed\\) = self\\.0\\.keyed_history\\(\\);\\s*if !crate::handle_step::keyed_history\\(placed, signed\\) \\{\\s*return Err\\("
       }
     },
     {
