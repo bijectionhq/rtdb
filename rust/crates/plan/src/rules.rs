@@ -25,10 +25,9 @@ mod presence;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
-use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, Schema, SortExpr, with_children};
+use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, Schema, SortExpr, conjuncts, with_children};
 use crate::backfill::{beneath_backfill, passes_rows};
 use crate::join_order::{JoinNode, further_tests, run_of};
-use crate::key_sides::{Operand, Side, key_side, side_of};
 use crate::output_sources::{self, Drawn, Output};
 use crate::plan_shape::{Built, BuiltTest, OutputOrder, ScanTest, TestInfo};
 use crate::rule_shapes;
@@ -779,30 +778,6 @@ fn replace(mut expression: Expr, columns: &BTreeMap<ColumnId, (ColumnId, rtdb_st
         _ => {}
     });
     expression
-}
-
-/// The conjuncts of a condition in the order that they are written.
-pub fn conjuncts(predicate: Expr) -> Vec<Expr> {
-    let mut atoms = Vec::new();
-    let mut pending = vec![predicate];
-    while let Some(expr) = pending.pop() {
-        match expr {
-            Expr::Binary { op: BinaryOp::And, left, right } => { pending.push(*right); pending.push(*left); }
-            _ => atoms.push(expr),
-        }
-    }
-    atoms
-}
-
-/// The side of the first operand of `condition` where it is an equality that is a key of a join of `left` with `right`.
-pub fn key_side_of(condition: &Expr, left: &Schema, right: &Schema) -> Option<Side> {
-    let Expr::Binary { op: BinaryOp::Eq, left: first, right: second } = condition else { return None };
-    let side = |expression: &Expr| {
-        let columns = expression.referenced_columns();
-        let of = |schema: &Schema| columns.iter().all(|id| schema.get(*id).is_some());
-        side_of(Operand { volatile: expression.is_volatile(), reads: !columns.is_empty(), of_left: of(left), of_right: of(right) })
-    };
-    key_side(side(first), side(second))
 }
 
 pub(crate) fn has_volatile_input(relation: &Relation) -> bool {

@@ -118,12 +118,7 @@ fn standing_held(head: Option<&Head>, first: RetainedFrame) -> FramesHeld {
     }
 }
 
-/// The databases whose declared loss the history of `issuer` or of one of `members` continues. Their logs hold frames
-/// the erase covers even once no root of theirs is left for a pass to reach.
-pub(crate) async fn lost_databases(store: &UnitStore, issuer: Uuid, members: impl IntoIterator<Item = Uuid>) -> Result<BTreeSet<Uuid>> {
-    let seeds = std::iter::once(issuer).chain(members);
-    Ok(rtdb_unit_store::lineage::recorded_links(store, seeds).await?.into_iter().map(|(lost, _)| lost).collect())
-}
+pub(crate) use crate::settlement::lost_databases;
 
 impl ErasureStorage {
     /// Writes progress facts about erases of `issuer`, each with its position, under the issuer's publication keyring.

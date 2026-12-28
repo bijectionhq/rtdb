@@ -18,7 +18,7 @@ pub enum ExternalComparison { Equal, Less, LessOrEqual, Greater, GreaterOrEqual 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Pull {
+pub(crate) enum Pull {
     /// The batch has rows, so the scan hands it on.
     Give,
     /// The batch is empty, and the partition may hold more.
@@ -46,7 +46,7 @@ pub open spec fn holds(comparison: ExternalComparison, left: int, right: int) ->
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     forall|left: int, right: int| #[trigger] holds(out, left, right) == holds(comparison, right, left),
 ))]
-pub(super) fn mirrored(comparison: ExternalComparison) -> ExternalComparison {
+pub(crate) fn mirrored(comparison: ExternalComparison) -> ExternalComparison {
     match comparison {
         ExternalComparison::Equal => ExternalComparison::Equal,
         ExternalComparison::Less => ExternalComparison::Greater,
@@ -61,13 +61,13 @@ pub(super) fn mirrored(comparison: ExternalComparison) -> ExternalComparison {
     forall|column: int, constant: int| #[trigger] holds(out, column, constant)
         == if constant_first { holds(comparison, constant, column) } else { holds(comparison, column, constant) },
 ))]
-pub(super) fn oriented(comparison: ExternalComparison, constant_first: bool) -> ExternalComparison {
+pub(crate) fn oriented(comparison: ExternalComparison, constant_first: bool) -> ExternalComparison {
     if constant_first { mirrored(comparison) } else { comparison }
 }
 
 /// Whether a source may see the value of a filter. No row meets a comparison with a missing value.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(null || undefined)))]
-pub(super) fn is_offered(null: bool, undefined: bool) -> bool {
+pub(crate) fn is_offered(null: bool, undefined: bool) -> bool {
     !null && !undefined
 }
 
@@ -77,7 +77,7 @@ pub(super) fn is_offered(null: bool, undefined: bool) -> bool {
     out is Again <==> rows == Some(0usize),
     out is Give <==> (rows matches Some(count) && count > 0),
 ))]
-pub(super) fn after_batch(rows: Option<usize>) -> Pull {
+pub(crate) fn after_batch(rows: Option<usize>) -> Pull {
     match rows {
         None => Pull::NextPartition,
         Some(count) => if count == 0 { Pull::Again } else { Pull::Give },
@@ -88,6 +88,6 @@ pub(super) fn after_batch(rows: Option<usize>) -> Pull {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (same_name && same_type && same_metadata && (nulls > 0 ==> nullable)),
 ))]
-pub(super) fn is_declared(same_name: bool, same_type: bool, same_metadata: bool, nullable: bool, nulls: usize) -> bool {
+pub(crate) fn is_declared(same_name: bool, same_type: bool, same_metadata: bool, nullable: bool, nulls: usize) -> bool {
     same_name && same_type && same_metadata && (nullable || nulls == 0)
 }

@@ -17,9 +17,21 @@ fn judge_requirements(
     Ok(())
 }
 
+/// The contracts advertised by the release and negotiated by each Data RPC.
+#[allow(clippy::expect_used, clippy::indexing_slicing, reason = "The release manifest is compiled in, and a bad one must stop the server.")]
+pub(crate) fn data_features() -> &'static [String] {
+    static FEATURES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    FEATURES.get_or_init(|| {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"), "/../../release/capabilities.json"
+        ))).expect("valid release capabilities");
+        serde_json::from_value(manifest["features"].clone()).expect("release capability names")
+    })
+}
+
 /// Whether this release has the feature `name`.
 pub(crate) fn has_feature(name: &str) -> bool {
-    known_feature(crate::verbs::data_features(), name)
+    known_feature(data_features(), name)
 }
 
 /// Judges one required name of a call to `callee` in this process, so no reconnect or pool change can come between this

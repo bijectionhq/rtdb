@@ -789,7 +789,7 @@ impl Prepared {
             return Err(AppendFailed::Unknown(AttemptError::Local(missed_deadline())));
         }
         let Self { cut, frames, tail, restore_opening, records, .. } = self;
-        let batch = super::submitted::bind_settled(
+        let batch = crate::submitted::bind_settled(
             cut, head, frames, tail, records.as_slice(), |(at, record)| (*at, record.plain_commit),
         ).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledgment does not match the prepared writer interval")))

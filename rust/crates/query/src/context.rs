@@ -393,7 +393,7 @@ impl QueryContext {
 
     pub fn deadline(&self) -> Option<bijection_effects::Tick> { self.deadline }
 
-    pub fn scan_admission(&self) -> Option<&Arc<crate::scan_admission::ScanAdmissionBudget>> {
+    pub fn scan_admission(&self) -> Option<&Arc<crate::scan_budget::ScanAdmissionBudget>> {
         self.host.scan_admission.as_ref()
     }
 

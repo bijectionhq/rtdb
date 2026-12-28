@@ -20,6 +20,9 @@ mod parked_floor_tests;
 pub mod policy;
 pub mod root_sizes;
 pub mod runtime;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submitted;
 mod pipeline;
 pub mod speculation;
 

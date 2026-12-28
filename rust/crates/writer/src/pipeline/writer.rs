@@ -1608,16 +1608,13 @@ fn send_boxed_work(slot: mpsc::Permit<'_, Submission>, work: Box<Work>) {
 
 mod append;
 mod router_pass;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod submitted;
 #[cfg(test)]
 mod future_size_tests;
 pub(super) use recovery::space::SpaceWatch;
 use recovery::space::{SpaceAct, act_of};
 pub(super) use recovery::{HeadClaim, LogOpening, RecoveryWatch, Serving, claim_head, opened_from, resolve_claims};
 pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
-pub(crate) use submitted::Append;
+pub(crate) type Append = crate::submitted::Append<crate::speculation::HeadDecision>;
 
 /// The append attempt failure that the deadline port shares with its caller.
 pub type AttemptError = attempt_error::AttemptError<Anomaly, SegmentLogError>;

@@ -9,13 +9,16 @@ mod verifier;
 mod evidence_w40_step;
 
 use std::sync::Arc;
+use bytes::Bytes;
 use prost::Message;
 use rtdb_history::proof;
 
 use rtdb_adapter_api::{
-    v1::{tables as proto, receipt::Outcome},
+    v1::tables as proto,
     evidence::{reply::{Commitment, ReplyVerifier}, request::DecisionRequest},
+    typed,
 };
+use rtdb_adapter_api::v1::receipt::Outcome;
 use rtdb_client_api::{CommitReceipt, VerifiedCut};
 use rtdb_crypto::{PublicKey, cbor::{Reader, Writer}};
 use rtdb_domain::names::{CellName, PoolName};
@@ -24,11 +27,39 @@ use rtdb_outbound::{ClientIdentity, TransportSecurity, TrustAnchors};
 use rtdb_crypto::evidence::PoolSignerSlot;
 use rtdb_trust::{actor::OwnerId};
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
-use rtdb_value::{error::Anomaly, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, FaultKind, IncorrectKind, Kind}, timestamp::Timestamp};
 
-use crate::answers::invalid;
 use evidence_w40_step::KeyStep;
 pub use verifier::EvidenceVerifier;
+
+/// One replacement under a stable declaration of regional loss.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FailoverRegion {
+    /// Use the same identifier for every order about the lost cell.
+    pub loss: [u8; 16],
+    pub lost_cell: CellName,
+    pub lost: DatabaseId,
+    /// A fresh identity in the surviving cell.
+    pub replacement: DatabaseId,
+}
+
+/// A reply that breaks the contract. It settles nothing, whatever it says.
+pub(crate) fn malformed() -> Anomaly {
+    Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "The reply of the server cannot be read").with_prior_use_unknown()
+}
+
+pub(crate) fn from_database(id: DatabaseId, told: &Bytes) -> Result<(), Anomaly> {
+    if told.as_ref() == id.0.as_slice() { Ok(()) } else { Err(malformed()) }
+}
+
+pub(crate) fn cut(id: DatabaseId, cut: &proto::Cut) -> Result<TimedCut, Anomaly> {
+    from_database(id, &cut.database_id)?;
+    typed::table_versions::cut_from_wire(cut).map_err(|_| malformed())
+}
+
+pub(crate) fn invalid(message: &str) -> Anomaly {
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message)
+}
 
 /// Whom a caller believes about one cell. It comes from the installation, and never from a reply.
 ///
@@ -193,7 +224,7 @@ impl HandleEvidence {
             }
             Some(Outcome::AnswerErased(_)) => return verifier.erased(reply).map(|_| None).map_err(unproven),
             Some(Outcome::Then(_) | Outcome::Otherwise(_) | Outcome::HistoryPin(_)) =>
-                return Err(unproven(crate::answers::malformed())),
+                return Err(unproven(malformed())),
             Some(Outcome::Refusal(_) | Outcome::Validated(_)) | None => return Ok(None),
         };
         verified.map(Some).map_err(unproven)

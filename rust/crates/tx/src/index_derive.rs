@@ -24,37 +24,20 @@ use {
     rtdb_domain::scope::ScopeTagColumn,
 };
 
-use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
+use crate::derive_step;
+use crate::typed::derive::{LabelDeltas, PlaceSourceDeltas, RowHistories, TextPublication, add_uncounted, author_forgot, counts_held, forget_name_left_behind, join_erase, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
+pub(crate) use crate::typed::derive::{DueRoom, UncountedRows};
 use crate::record_effect::Effect;
 use crate::text_place_step::{Asked, Edit, Held, PlaceStep, Rows, Written, fits, needs_every_row, rows_to_read, step};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod due_room;
-pub(crate) use due_room::DueRoom;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod derive_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_derive_w41_step;
-pub(crate) use derive_step::{ROW_BYTES, TERM_BYTES};
+pub(crate) use crate::derive_step::{ROW_BYTES, TERM_BYTES};
 
 const HOME: &[u8] = b"";
-type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
-
-/// The counts of rows that no record has counted yet, by index and place.
-pub(crate) type UncountedRows = BTreeMap<SectionKey, PlaceSourceDeltas>;
-
-/// The bytes of a record that an author gives to waiting rows: those that a passed valid-time boundary left to count.
-const DUE_BYTES: usize = 1024 * 1024;
 
 /// How many waiting rows a decision reads first. Each further round reads twice as many.
 const DUE_ROWS: usize = 64;
-
-impl DueRoom {
-    /// An erase leaves every waiting row to later writes. Nothing but its own rows can make it too large.
-    pub(crate) fn beside(effects: &[Effect]) -> Self {
-        if effects.iter().any(Effect::is_erase) { Self::none() } else { Self::of(DUE_BYTES) }
-    }
-}
 
 /// The stored rows from which a record counts one place of a table for its SQL text indexes, beside the rows that it writes.
 pub(crate) enum EpochRows {
@@ -562,15 +545,6 @@ fn keep_largest(
     Ok(())
 }
 
-/// Gives the changes of a place to the erase of the same decision that corrects it.
-pub(crate) fn join_erase(publication: &mut TextPublication<'_>, key: &SectionKey, place: &[u8], changes: SourceDeltas) {
-    if let TextPublication::Author { erases, .. } = publication
-        && let Some(edit) = erases.get_mut(&(key.clone(), place.to_vec()))
-    {
-        edit.changes = changes;
-    }
-}
-
 fn publish_sql_edit(
     meta: &mut DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>, edit: SqlTextWriteEdit,
 ) -> Result<()> {
@@ -649,25 +623,6 @@ fn history_labels(history: &[StoredEvent], visibility: Option<&ScopeTagColumn>, 
 /// The times that a row is counted at: `time`, and each later one that a version of it begins at.
 fn counted_times(history: &[StoredEvent], time: i64) -> BTreeSet<i64> {
     history.iter().map(|event| event.valid_time.lower().0).filter(|from| derive_step::begins_later(*from, time)).chain([time]).collect()
-}
-
-/// Whether `meta` holds counts of `place`, so that no later write counts all its rows.
-pub(crate) fn counts_held(meta: &DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>) -> bool {
-    meta.current_text_checkpoint(key, place, visibility).is_some() || meta.holds_text_partials(key, place)
-}
-
-/// Adds the counts `sources` of one row. Of two counts of one version it keeps the larger.
-pub(crate) fn add_uncounted(
-    uncounted: &mut UncountedRows, key: &SectionKey, place: Vec<u8>, sources: SourceDeltas, room: &mut RecordRoom,
-) -> Result<()> {
-    let held = uncounted.entry(key.clone()).or_default().entry(place).or_default();
-    for (version, counted) in sources {
-        let terms = counted.1.corpus.frequencies.len();
-        if derive_step::keeps_held(held.get(&version).map(|(_, held)| held.corpus.frequencies.len()), terms) { continue; }
-        room.take(derive_step::term_bytes(terms))?;
-        held.insert(version, counted);
-    }
-    Ok(())
 }
 
 fn rebuild_partitions<'a>(

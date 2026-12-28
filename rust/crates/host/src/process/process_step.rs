@@ -31,6 +31,7 @@ pub(super) fn still_serves(current: u128, followed: u128) -> bool {
 }
 
 /// A router lists each eligible endpoint once.
+#[allow(dead_code, reason = "Verus w14_c07_steps target; runtime_step::include_endpoint runs in runtime.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (eligible && !listed),
 ))]

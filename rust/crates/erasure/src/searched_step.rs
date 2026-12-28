@@ -45,7 +45,7 @@ pub(crate) fn read_through(before: Option<u64>, covers: u64, erased_at: u64) -> 
     ensures out == (if passed { read } else { None }),
 ))]
 // lean-link: erase_review = RTDB.Erase.Review.searchCredit
-pub(super) fn search_credit(passed: bool, read: Option<u64>) -> Option<u64> {
+pub(crate) fn search_credit(passed: bool, read: Option<u64>) -> Option<u64> {
     if !passed { return None; }
     read
 }
@@ -83,7 +83,7 @@ pub(crate) enum Relative {
     ensures out == (settled || (ended_roots matches Some(held) && !held)),
 ))]
 // lean-link: erase_review = RTDB.Erase.Review.RelativeGone
-pub(super) fn relative_gone(settled: bool, ended_roots: Option<bool>) -> bool {
+pub(crate) fn relative_gone(settled: bool, ended_roots: Option<bool>) -> bool {
     settled || matches!(ended_roots, Some(false))
 }
 
@@ -92,7 +92,7 @@ pub(super) fn relative_gone(settled: bool, ended_roots: Option<bool>) -> bool {
     ensures out == (if unfinished && missed == 0 { None } else { Some(missed) }),
 ))]
 // lean-link: erase_review = RTDB.Erase.Review.sharedFindings
-pub(super) fn shared_findings(missed: usize, unfinished: bool) -> Option<usize> {
+pub(crate) fn shared_findings(missed: usize, unfinished: bool) -> Option<usize> {
     if missed > 0 || !unfinished { Some(missed) } else { None }
 }
 
@@ -105,7 +105,7 @@ pub(super) fn shared_findings(missed: usize, unfinished: bool) -> Option<usize> 
         (out is Err) == (found matches Some(count) && count > 0),
         out matches Err(count) ==> count > 0 && found == Some(count),
 ))]
-pub(super) fn by_shared_search(found: Option<usize>) -> Result<Relative, usize> {
+pub(crate) fn by_shared_search(found: Option<usize>) -> Result<Relative, usize> {
     match found {
         Some(0) => Ok(Relative::Searched),
         Some(count) => Err(count),
@@ -145,7 +145,7 @@ pub(crate) open spec fn is_judged(judged: Seq<Judged>, database: u128) -> bool {
     ensures out == (live > 0 || pending > 0 || birth || listed > 0),
 ))]
 // lean-link: erase_review = RTDB.Erase.Review.HasRoot
-pub(super) fn roots_remain(live: usize, pending: usize, birth: bool, listed: usize) -> bool {
+pub(crate) fn roots_remain(live: usize, pending: usize, birth: bool, listed: usize) -> bool {
     live != 0 || pending != 0 || birth || listed != 0
 }
 

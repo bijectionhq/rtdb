@@ -20,7 +20,7 @@
     "proof::outside_step::noted": "rust/crates/reclaim/src/outside_step.rs",
     "proof::outside_step::cut": "rust/crates/reclaim/src/outside_step.rs",
     "proof::reading_order::onward": "rust/crates/reclaim/src/reading_order.rs",
-    "proof::joins::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::joins::pass_due": "rust/crates/erasure/src/joins.rs",
     "proof::laws::everyone_on_the_way_is_known": "verification/verus/outside_readers/laws.rs",
     "proof::laws::a_finished_walk_takes_nothing_that_is_read": "verification/verus/outside_readers/laws.rs",
     "proof::laws::a_relative_that_a_pass_settles_holds_nothing": "verification/verus/outside_readers/laws.rs",
@@ -153,12 +153,12 @@
       "defect": "A pass leaves out a relative whose owed root no audit judged.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "        || exists|i: int| 0 <= i < judged@.len() && !#[trigger] judged@[i]),",
           "replace": "        ),"
         },
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "    later || !all_judged(judged)\n",
           "replace": "    later\n"
         }

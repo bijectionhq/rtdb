@@ -70,6 +70,7 @@ pub(crate) fn root_founder(root: bool, founder: u128) -> Option<u128> {
     if root { Some(founder) } else { None }
 }
 
+#[allow(dead_code, reason = "Verus w13_c01_steps target; birth_origin::origin checks database == founder.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (database != root),
 ))]

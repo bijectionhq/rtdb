@@ -320,21 +320,7 @@ pub async fn encode_captured(frame: CapturedFrame, entry: &mut Entry<Record>) ->
     encode_captured_with_hints(frame, entry, None).await
 }
 
-/// Encode a recorded decision. The header states and the body records the one decision given, whatever `entry` held before.
-/// A decision whose body already went into `entry` is read back from it.
-pub async fn encode_decided(
-    frame: CapturedFrame, entry: &mut Entry<Record>, decision: crate::replay::RecordedDecision,
-) -> Result<(PreparedFrame, crate::replay::RecordedDecision)> {
-    let basis = Basis::new(frame.log().database.into_bytes(), frame.coordinates().version(frame.at())?.0);
-    let (decision, sealed) = decision.materialize()?.seal(|tx| tx_continuing_hints(tx, basis))?;
-    let hints = sealed.map(|(hints, body)| {
-        entry.sections = body;
-        hints
-    });
-    Ok((encode_captured_with_hints(frame, entry, hints).await?, decision))
-}
-
-async fn encode_captured_with_hints(
+pub(crate) async fn encode_captured_with_hints(
     frame: CapturedFrame, entry: &mut Entry<Record>, hints: Option<ContinuingHints>,
 ) -> Result<PreparedFrame> {
     let coordinates = frame.coordinates();

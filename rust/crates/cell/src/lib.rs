@@ -50,6 +50,7 @@ mod disposal;
 pub(crate) mod fresh;
 pub mod floor_evidence;
 pub mod seal_history;
+pub mod stored_seal_history;
 pub mod head_access;
 pub mod head_evidence;
 pub mod handoff;

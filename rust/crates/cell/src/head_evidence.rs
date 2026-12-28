@@ -18,7 +18,7 @@ use {
 use crate::floor_evidence::FloorEvidence;
 use crate::floor_evidence::restorable_floor;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
-use crate::seal_history::StoredSealHistory;
+use crate::stored_seal_history::StoredSealHistory;
 use rtdb_head_look::{read_head_end, told_end::{EndRead, LossRead, NameRead, ToldEnd, told_end}};
 
 #[path = "head_evidence_step.rs"]

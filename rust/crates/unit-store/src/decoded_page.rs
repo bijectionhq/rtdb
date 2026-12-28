@@ -5,11 +5,22 @@
 //! Each value carries the lease that its bytes were opened under and what its reader checks before it takes it. A reader names
 //! the form it looks for by its type ([`Decoded`]), and a value of another form under the same key is a miss.
 
-use std::sync::{Arc, atomic::AtomicU64};
+use std::sync::{Arc, Weak, atomic::AtomicU64};
 
+use rtdb_blob::key::ObjectKey;
 use rtdb_index::section::{Section, part::SectionOutline};
 
-use crate::cache::DecodedLease;
+use crate::decoded_cache::PoolId;
+
+#[derive(Clone)]
+pub struct DecodedLease {
+    pub(crate) lease: rtdb_keys::keyrings::RangeLease,
+    pub(crate) generation: u64,
+    pub(crate) pool: PoolId,
+    pub(crate) budget: Weak<dyn std::any::Any + Send + Sync>,
+    pub(crate) unit: ObjectKey,
+    pub(crate) evict: Arc<dyn Fn() + Send + Sync>,
+}
 
 #[cfg(feature = "arrow")]
 mod arrow;

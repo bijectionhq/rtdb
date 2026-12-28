@@ -1931,15 +1931,6 @@ impl TransactState {
 
     pub fn head(&self) -> &HeadState { self.head.get() }
 
-    /// Take one state at the journal's observed version. Capture changes
-    /// only the read basis of that state's own head.
-    pub fn captured(committed: &crate::replay::Committed) -> Result<Self> {
-        let mut state = committed.transactions.clone();
-        let captured = committed.capture_basis(state.head().clone())?;
-        state.replace_head(captured)?;
-        Ok(state)
-    }
-
     /// Carry forward the writer's erasure policy. A replacement with
     /// no successor catalog of its own follows the prior writer's catalog.
     pub fn succeeding_writer(mut self, previous: &Self) -> Self {
@@ -1966,7 +1957,7 @@ impl TransactState {
     }
 
     /// Another image of the prefix this state applied, in its head's place.
-    fn replace_head(&mut self, next: HeadState) -> Result<()> {
+    pub(crate) fn replace_head(&mut self, next: HeadState) -> Result<()> {
         self.head = self.head.replaced(next, head_cut, HeadState::keeping_witness_of).ok_or_else(invalid_record)?;
         Ok(())
     }
@@ -2046,19 +2037,13 @@ impl TransactState {
         })
     }
 
-    /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
-    /// reusing the write the decision staged instead of staging it again.
-    pub fn adopt_staged(&mut self, batch: &crate::replay::StagedBatch, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
-        self.adopt(batch.transaction(), batch.write(), meta, cut)
-    }
-
-    /// [`Self::adopt_staged`] of a decision that no writer has queued.
+    /// Adopts a decision that no writer has queued.
     pub fn adopt_prepared(&mut self, prepared: &PreparedAppend) -> Result<Receipt> {
         let TransactionRecord::Tx(tx) = prepared.record();
         self.adopt(tx, prepared.write(), Arc::clone(prepared.meta()), prepared.cut())
     }
 
-    fn adopt(&mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
+    pub(crate) fn adopt(&mut self, tx: &ResolvedTransact, write: &StagedWrite, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
         let position = cut.basis.position();
         let checked = Checked::after(&self.head, position, tx, &self.reports)?;
         if meta.head() != cut || !db_writer::matches_staged_cut(cut, tx.receipt.timed_cut(), write.tx_key())? {
@@ -2070,26 +2055,25 @@ impl TransactState {
 
     /// Folds a writer-authored group of acknowledged staged decisions in one durable live-index step. Only `rows` reaches
     /// the live tables. Each frame is checked against the head the frame before it left, never against the head before the group.
-    pub(crate) fn adopt_staged_group(
+    pub(crate) fn adopt_staged_group_parts(
         &mut self,
-        frames: &[crate::replay::StagedFrame<'_>],
-        rows: &crate::replay::BoundRows<'_>,
+        frames: &[(&ResolvedTransact, &Arc<DbHead>)],
+        rows: &[&StagedWrite],
         witness_lo: Option<Timestamp>,
     ) -> Result<Vec<Receipt>> {
         let mut left: Option<HeadState> = None;
         let mut receipts = Vec::with_capacity(frames.len());
         let mut group: Option<GroupChange<_, _, _, _, _>> = None;
 
-        for (at, frame) in frames.iter().enumerate() {
-            let tx = frame.batch.transaction();
+        for (at, &(tx, meta)) in frames.iter().enumerate() {
             let cut = tx.receipt.timed_cut();
             let position = cut.basis.position();
             let before = state_step::group_predecessor(left.as_ref(), &self.head);
             let checked = Checked::after(before, position, tx, &self.reports)?;
-            left = if state_step::has_successor(at, frames.len()) { Some(checked.left(before, frame.meta)?) } else { None };
-            let write = *rows.as_slice().get(at).ok_or_else(invalid_record)?;
+            left = if state_step::has_successor(at, frames.len()) { Some(checked.left(before, meta)?) } else { None };
+            let write = *rows.get(at).ok_or_else(invalid_record)?;
             let write = state_step::bound_write(db_writer::tx_key(cut)? == write.tx_key(), write).ok_or_else(invalid_record)?;
-            let change = self.change(checked, write, Arc::clone(frame.meta))?;
+            let change = self.change(checked, write, Arc::clone(meta))?;
             group = Some(match group {
                 Some(earlier) => earlier.then(change, Records::then).ok_or_else(invalid_record)?,
                 None => GroupChange::first(change),

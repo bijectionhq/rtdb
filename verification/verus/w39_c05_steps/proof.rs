@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/query/src/external/external_step.rs"]
+#[path = "../../../rust/crates/query/src/external_step.rs"]
 mod external_step;
 #[path = "../../../rust/crates/query/src/context/snapshot/snapshot_w39_step.rs"]
 mod snapshot_w39_step;

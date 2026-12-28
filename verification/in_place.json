@@ -31413,7 +31413,7 @@
         "rtdb_erasure::passes::erasure::answers::retirement::complete": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
         "rtdb_erasure::passes::erasure::answers::retirement::home": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
         "rtdb_erasure::passes::erasure::answers::retirement::retire": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
-        "rtdb_erasure::passes::erasure::asked_step::asked_at": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+        "rtdb_erasure::asked_step::asked_at": "rust/crates/erasure/src/asked_step.rs",
         "rtdb_erasure::passes::erasure::audit::audit_w50_step::read_sketch": "rust/crates/erasure/src/passes/erasure/audit/audit_w50_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::bears_value": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::joined": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -31530,18 +31530,18 @@
         "rtdb_erasure::passes::erasure::images::images_w34_step::history_left": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
         "rtdb_erasure::passes::erasure::images::images_w34_step::holds_upload": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
         "rtdb_erasure::passes::erasure::images::images_w34_step::newest_root_answers": "rust/crates/erasure/src/passes/erasure/images_w34_step.rs",
-        "rtdb_erasure::passes::erasure::joins::Collected::into_roots": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::ListedRoot::is_readable": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::StagingCheck::finish": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::all_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::audit_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::collect": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::inspect_image": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::needs_listing": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::proves_birth": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
-        "rtdb_erasure::passes::erasure::joins::tells_later": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "rtdb_erasure::joins::Collected::into_roots": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::ListedRoot::is_readable": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::StagingCheck::finish": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::all_judged": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::audit_judged": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::collect": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::inspect_image": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::needs_listing": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::pass_due": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::proves_birth": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::starts_clean": "rust/crates/erasure/src/joins.rs",
+        "rtdb_erasure::joins::tells_later": "rust/crates/erasure/src/joins.rs",
         "rtdb_erasure::passes::erasure::line_step::means_one_commit": "rust/crates/erasure/src/passes/erasure/line_step.rs",
         "rtdb_erasure::passes::erasure::line_step::section_error": "rust/crates/erasure/src/passes/erasure/line_step.rs",
         "rtdb_erasure::passes::erasure::line_step::shared_through": "rust/crates/erasure/src/passes/erasure/line_step.rs",
@@ -31599,19 +31599,19 @@
         "rtdb_erasure::passes::erasure::retained::member_hold": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::retained::needs_writer": "rust/crates/erasure/src/passes/erasure/retained.rs",
         "rtdb_erasure::passes::erasure::retained::retired_after": "rust/crates/erasure/src/passes/erasure/retained.rs",
-        "rtdb_erasure::passes::erasure::searched_step::answers_for_rows": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::by_own_entry": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::by_shared_search": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::is_asked": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::issuer_is_over": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::nothing_left": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::read_through": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::relative_gone": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::roots_remain": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::search_credit": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::search_owed": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::shared_findings": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-        "rtdb_erasure::passes::erasure::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+        "rtdb_erasure::searched_step::answers_for_rows": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::by_own_entry": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::by_shared_search": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::is_asked": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::issuer_is_over": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::nothing_left": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::read_through": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::relative_gone": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::roots_remain": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::search_credit": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::search_owed": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::shared_findings": "rust/crates/erasure/src/searched_step.rs",
+        "rtdb_erasure::searched_step::was_judged": "rust/crates/erasure/src/searched_step.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::lease": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::observe_landed": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
         "rtdb_erasure::passes::erasure::swap::floor::SwapFloor::raise": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
@@ -31779,20 +31779,20 @@
           "replace": "as u64 } else { LATE }"
         },
         "a_failed_staging_read_is_clean": {
-          "function": "rtdb_erasure::passes::erasure::joins::StagingCheck::finish",
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "rtdb_erasure::joins::StagingCheck::finish",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "Err(error) => Err(error),",
           "replace": "Err(_) => Ok(true),"
         },
         "a_final_root_is_ignored": {
-          "function": "rtdb_erasure::passes::erasure::searched_step::relative_gone",
-          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "rtdb_erasure::searched_step::relative_gone",
+          "file": "rust/crates/erasure/src/searched_step.rs",
           "find": "settled || matches!(ended_roots, Some(false))",
           "replace": "settled || ended_roots.is_some()"
         },
         "a_judged_database_counts_as_open": {
-          "function": "rtdb_erasure::passes::erasure::searched_step::was_judged",
-          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "rtdb_erasure::searched_step::was_judged",
+          "file": "rust/crates/erasure/src/searched_step.rs",
           "find": "assert(judged@[next as int].database == database); }\n            return true;",
           "replace": "assert(judged@[next as int].database == database); }\n            return false;"
         },
@@ -31821,8 +31821,8 @@
           "replace": "Ok(whole.end)"
         },
         "a_listing_alone_cannot_keep_a_root": {
-          "function": "rtdb_erasure::passes::erasure::searched_step::roots_remain",
-          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "rtdb_erasure::searched_step::roots_remain",
+          "file": "rust/crates/erasure/src/searched_step.rs",
           "find": "live != 0 || pending != 0 || birth || listed != 0",
           "replace": "live != 0 || pending != 0 || birth"
         },
@@ -31917,14 +31917,14 @@
           "replace": "Some(earliest) => earliest < t_e ||"
         },
         "a_walk_forgets_its_proven_roots": {
-          "function": "rtdb_erasure::passes::erasure::joins::Collected::into_roots",
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "rtdb_erasure::joins::Collected::into_roots",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "(self.newest, self.held)",
           "replace": "(self.newest, Vec::new())"
         },
         "a_walk_lists_unresolved_roots": {
-          "function": "rtdb_erasure::passes::erasure::joins::needs_listing",
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "rtdb_erasure::joins::needs_listing",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "    resolved && published\n}",
           "replace": "    published\n}"
         },
@@ -31942,8 +31942,8 @@
           "defect": "A member with no image can release the postings."
         },
         "an_empty_audit_fabricates_a_search": {
-          "function": "rtdb_erasure::passes::erasure::searched_step::search_credit",
-          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "rtdb_erasure::searched_step::search_credit",
+          "file": "rust/crates/erasure/src/searched_step.rs",
           "find": "    if !passed { return None; }\n    read",
           "replace": "    if !passed { return Some(0); }\n    read"
         },
@@ -32016,8 +32016,8 @@
           "replace": "Some(owner) => issuer == owner, None => true"
         },
         "birth_ignores_an_unknown_debt": {
-          "function": "rtdb_erasure::passes::erasure::joins::proves_birth",
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "rtdb_erasure::joins::proves_birth",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "starts_clean(held || tells_later(owed, at), newest, held, at)",
           "replace": "starts_clean(true, newest, held, at)"
         },
@@ -32220,8 +32220,8 @@
           "replace": "source == erase || (source > erase && named)"
         },
         "judge_a_root_above_the_newest": {
-          "function": "rtdb_erasure::passes::erasure::joins::audit_judged",
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "rtdb_erasure::joins::audit_judged",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "Some(newest) => at <= newest }",
           "replace": "Some(newest) => true }"
         },
@@ -32275,14 +32275,14 @@
           "defect": "Registration hides that a newer publication is owed."
         },
         "nothing_is_ever_told": {
-          "function": "rtdb_erasure::passes::erasure::asked_step::asked_at",
-          "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
+          "function": "rtdb_erasure::asked_step::asked_at",
+          "file": "rust/crates/erasure/src/asked_step.rs",
           "find": "    Some(at)\n}",
           "replace": "    None\n}"
         },
         "one_closed_unit_skips_staging": {
-          "function": "rtdb_erasure::passes::erasure::joins::inspect_image",
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "function": "rtdb_erasure::joins::inspect_image",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "Some(_) if closed == 0 => Inspection::Finished(true),",
           "replace": "Some(_) if closed <= 1 => Inspection::Finished(true),"
         },
@@ -32441,8 +32441,8 @@
           "replace": "if prior.1.due < next.1.due"
         },
         "unfinished_search_forgets_a_miss": {
-          "function": "rtdb_erasure::passes::erasure::searched_step::shared_findings",
-          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "rtdb_erasure::searched_step::shared_findings",
+          "file": "rust/crates/erasure/src/searched_step.rs",
           "find": "if missed > 0 || !unfinished",
           "replace": "if !unfinished"
         },
@@ -32453,8 +32453,8 @@
           "replace": "intersects && held"
         },
         "unknown_relative_passes": {
-          "function": "rtdb_erasure::passes::erasure::searched_step::by_shared_search",
-          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "rtdb_erasure::searched_step::by_shared_search",
+          "file": "rust/crates/erasure/src/searched_step.rs",
           "find": "None => Ok(Relative::Unsearched)",
           "replace": "None => Ok(Relative::Searched)"
         },
@@ -81076,11 +81076,11 @@
         "rtdb_query::execution::execution_step::page_rows": "rust/crates/query/src/execution/execution_step.rs",
         "rtdb_query::execution::execution_step::slot_bytes": "rust/crates/query/src/execution/execution_step.rs",
         "rtdb_query::execution::execution_step::width_with": "rust/crates/query/src/execution/execution_step.rs",
-        "rtdb_query::external::external_step::after_batch": "rust/crates/query/src/external/external_step.rs",
-        "rtdb_query::external::external_step::is_declared": "rust/crates/query/src/external/external_step.rs",
-        "rtdb_query::external::external_step::is_offered": "rust/crates/query/src/external/external_step.rs",
-        "rtdb_query::external::external_step::mirrored": "rust/crates/query/src/external/external_step.rs",
-        "rtdb_query::external::external_step::oriented": "rust/crates/query/src/external/external_step.rs",
+        "rtdb_query::external_step::after_batch": "rust/crates/query/src/external_step.rs",
+        "rtdb_query::external_step::is_declared": "rust/crates/query/src/external_step.rs",
+        "rtdb_query::external_step::is_offered": "rust/crates/query/src/external_step.rs",
+        "rtdb_query::external_step::mirrored": "rust/crates/query/src/external_step.rs",
+        "rtdb_query::external_step::oriented": "rust/crates/query/src/external_step.rs",
         "rtdb_query::index_source::index_source_step::buffer_events": "rust/crates/query/src/index_source_step.rs",
         "rtdb_query::index_source::index_source_step::buffer_rows": "rust/crates/query/src/index_source_step.rs",
         "rtdb_query::index_source::index_source_step::count_matches": "rust/crates/query/src/index_source_step.rs",
@@ -83529,36 +83529,36 @@
           "replace": "Some(empty) => !empty,"
         },
         "w39_c05_external_after_batch": {
-          "function": "rtdb_query::external::external_step::after_batch",
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "rtdb_query::external_step::after_batch",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "if count == 0 { Pull::Again } else { Pull::Give }",
           "replace": "if count == 0 { Pull::NextPartition } else { Pull::Give }",
           "defect": "Leaves the rest of a partition unread after an empty batch."
         },
         "w39_c05_external_is_declared": {
-          "function": "rtdb_query::external::external_step::is_declared",
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "rtdb_query::external_step::is_declared",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "(nullable || nulls == 0)",
           "replace": "(nullable || nulls <= 1)",
           "defect": "Takes a null in a column that was declared without nulls."
         },
         "w39_c05_external_is_offered": {
-          "function": "rtdb_query::external::external_step::is_offered",
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "rtdb_query::external_step::is_offered",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "!null && !undefined",
           "replace": "!null",
           "defect": "Offers a filter on an undefined value."
         },
         "w39_c05_external_mirrored": {
-          "function": "rtdb_query::external::external_step::mirrored",
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "rtdb_query::external_step::mirrored",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "ExternalComparison::Less => ExternalComparison::Greater,",
           "replace": "ExternalComparison::Less => ExternalComparison::GreaterOrEqual,",
           "defect": "Offers a closed bound where the statement wrote a strict one."
         },
         "w39_c05_external_oriented": {
-          "function": "rtdb_query::external::external_step::oriented",
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "function": "rtdb_query::external_step::oriented",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "if constant_first { mirrored(comparison) } else { comparison }",
           "replace": "if constant_first { comparison } else { comparison }",
           "defect": "Reads a constant on the left as if it stood on the right."
@@ -113610,23 +113610,23 @@
         "rtdb_tx::follower::step::permit": "rust/crates/tx/src/follower/step.rs",
         "rtdb_tx::follower::step::progress": "rust/crates/tx/src/follower/step.rs",
         "rtdb_tx::follower::step::recovery": "rust/crates/tx/src/follower/step.rs",
-        "rtdb_tx::index_derive::derive_step::add_bytes": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::begins_later": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::boundary_ahead": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::has_rows": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::is_counted": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::is_larger": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::is_told": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::keeps_held": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::next_round": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::row_bytes": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::derive_step::term_bytes": "rust/crates/tx/src/index_derive/derive_step.rs",
-        "rtdb_tx::index_derive::due_room::DueRoom::counted": "rust/crates/tx/src/index_derive/due_room.rs",
-        "rtdb_tx::index_derive::due_room::DueRoom::is_open": "rust/crates/tx/src/index_derive/due_room.rs",
-        "rtdb_tx::index_derive::due_room::DueRoom::none": "rust/crates/tx/src/index_derive/due_room.rs",
-        "rtdb_tx::index_derive::due_room::DueRoom::of": "rust/crates/tx/src/index_derive/due_room.rs",
-        "rtdb_tx::index_derive::due_room::DueRoom::take": "rust/crates/tx/src/index_derive/due_room.rs",
-        "rtdb_tx::index_derive::due_room::DueRoom::unbounded": "rust/crates/tx/src/index_derive/due_room.rs",
+        "rtdb_tx::derive_step::add_bytes": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::begins_later": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::boundary_ahead": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::has_rows": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::is_counted": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::is_larger": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::is_told": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::keeps_held": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::next_round": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::row_bytes": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::derive_step::term_bytes": "rust/crates/tx/src/derive_step.rs",
+        "rtdb_tx::due_room::DueRoom::counted": "rust/crates/tx/src/due_room.rs",
+        "rtdb_tx::due_room::DueRoom::is_open": "rust/crates/tx/src/due_room.rs",
+        "rtdb_tx::due_room::DueRoom::none": "rust/crates/tx/src/due_room.rs",
+        "rtdb_tx::due_room::DueRoom::of": "rust/crates/tx/src/due_room.rs",
+        "rtdb_tx::due_room::DueRoom::take": "rust/crates/tx/src/due_room.rs",
+        "rtdb_tx::due_room::DueRoom::unbounded": "rust/crates/tx/src/due_room.rs",
         "rtdb_tx::index_derive::index_derive_w41_step::clear_local": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
         "rtdb_tx::index_derive::index_derive_w41_step::is_named": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
         "rtdb_tx::index_derive::index_derive_w41_step::serves": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
@@ -116591,68 +116591,68 @@
           "replace": "else { since }"
         },
         "w17_c07_derive_add_bytes": {
-          "function": "rtdb_tx::index_derive::derive_step::add_bytes",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::add_bytes",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "{ total + more } else { usize::MAX }",
           "replace": "{ total + more } else { total }"
         },
         "w17_c07_derive_begins_later": {
-          "function": "rtdb_tx::index_derive::derive_step::begins_later",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::begins_later",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "    begins > time\n",
           "replace": "    begins >= time\n"
         },
         "w17_c07_derive_boundary_ahead": {
-          "function": "rtdb_tx::index_derive::derive_step::boundary_ahead",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::boundary_ahead",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "if time < at && at < i64::MAX { Some(at) }",
           "replace": "if time < at { Some(at) }"
         },
         "w17_c07_derive_has_rows": {
-          "function": "rtdb_tx::index_derive::derive_step::has_rows",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::has_rows",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "    !dropped && stored\n",
           "replace": "    stored\n"
         },
         "w17_c07_derive_is_counted": {
-          "function": "rtdb_tx::index_derive::derive_step::is_counted",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::is_counted",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "    !begun && held\n",
           "replace": "    held\n"
         },
         "w17_c07_derive_is_larger": {
-          "function": "rtdb_tx::index_derive::derive_step::is_larger",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::is_larger",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "Some(held) => bytes > held,",
           "replace": "Some(held) => bytes >= held,"
         },
         "w17_c07_derive_is_told": {
-          "function": "rtdb_tx::index_derive::derive_step::is_told",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::is_told",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "    !own_name || covered\n",
           "replace": "    covered\n"
         },
         "w17_c07_derive_keeps_held": {
-          "function": "rtdb_tx::index_derive::derive_step::keeps_held",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::keeps_held",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "Some(count) => count >= terms,",
           "replace": "Some(count) => count > terms,"
         },
         "w17_c07_derive_next_round": {
-          "function": "rtdb_tx::index_derive::derive_step::next_round",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::next_round",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "{ rows * 2 }",
           "replace": "{ rows }"
         },
         "w17_c07_derive_row_bytes": {
-          "function": "rtdb_tx::index_derive::derive_step::row_bytes",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::row_bytes",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "{ ROW_BYTES + terms * TERM_BYTES }",
           "replace": "{ terms * TERM_BYTES }"
         },
         "w17_c07_derive_term_bytes": {
-          "function": "rtdb_tx::index_derive::derive_step::term_bytes",
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "function": "rtdb_tx::derive_step::term_bytes",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "{ terms * TERM_BYTES } else",
           "replace": "{ terms } else"
         },
@@ -124320,10 +124320,10 @@
         "rtdb_writer::pipeline::writer::submission_time::submission_time_step::serving_since": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
         "rtdb_writer::pipeline::writer::submission_time::submission_time_step::told_count": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
         "rtdb_writer::pipeline::writer::submission_time::submission_time_step::told_micros": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
-        "rtdb_writer::pipeline::writer::submitted::Append::promotion_entry": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-        "rtdb_writer::pipeline::writer::submitted::Append::stamp": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-        "rtdb_writer::pipeline::writer::submitted::bind_settled": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-        "rtdb_writer::pipeline::writer::submitted::on_line": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "rtdb_writer::submitted::Append::promotion_entry": "rust/crates/writer/src/submitted.rs",
+        "rtdb_writer::submitted::Append::stamp": "rust/crates/writer/src/submitted.rs",
+        "rtdb_writer::submitted::bind_settled": "rust/crates/writer/src/submitted.rs",
+        "rtdb_writer::submitted::on_line": "rust/crates/writer/src/submitted.rs",
         "rtdb_writer::pipeline::writer::turns::CutBar::of": "rust/crates/writer/src/pipeline/writer/turns.rs",
         "rtdb_writer::pipeline::writer::turns::Gates::admit": "rust/crates/writer/src/pipeline/writer/turns.rs",
         "rtdb_writer::pipeline::writer::turns::Turns::posture": "rust/crates/writer/src/pipeline/writer/turns.rs",

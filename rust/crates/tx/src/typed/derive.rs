@@ -73,15 +73,20 @@ pub trait RowHistories {
 
 }
 
-/// A follower's or a replay's prefetch of the reads a record derives its entries from
-/// ([`crate::transact::TransactState::index_reads`]): a history it does not hold refuses `rtdb/read-set-miss`.
+fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
+    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed_model::bound::is_bound_table(&name));
+    if rtdb_typed_model::model::typed_table(&table.schema, &table.table) && !bound { Timestamp::MIN } else { from }
+}
+
+/// A follower's or a replay's prefetch of the reads a record derives its entries from:
+/// a history it does not hold refuses `rtdb/read-set-miss`.
 impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
     fn believed(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
-        self.believed(table, iid, crate::transact::db_writer::least_read(table, from))
+        self.believed(table, iid, least_read(table, from))
     }
 
     fn standing(&self, table: &TableRef, iid: Iid, from: Timestamp) -> Result<&[StoredEvent]> {
-        self.standing(table, iid, crate::transact::db_writer::least_read(table, from))
+        self.standing(table, iid, least_read(table, from))
     }
 
     fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
@@ -445,11 +450,56 @@ pub(crate) fn begun_text_tables(
     }).map(|(_, next)| next).collect())
 }
 
+pub(crate) use crate::due_room::DueRoom;
+
+pub(crate) type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
+
+/// The counts of rows that no record has counted yet, by index and place.
+pub(crate) type UncountedRows = BTreeMap<SectionKey, PlaceSourceDeltas>;
+
+/// The bytes of a record that an author gives to waiting rows: those that a passed valid-time boundary left to count.
+const DUE_BYTES: usize = 1024 * 1024;
+
+impl DueRoom {
+    /// An erase leaves every waiting row to later writes. Nothing but its own rows can make it too large.
+    pub(crate) fn beside(effects: &[crate::record_effect::Effect]) -> Self {
+        if effects.iter().any(crate::record_effect::Effect::is_erase) { Self::none() } else { Self::of(DUE_BYTES) }
+    }
+}
+
+/// Gives the changes of a place to the erase of the same decision that corrects it.
+pub(crate) fn join_erase(publication: &mut TextPublication<'_>, key: &SectionKey, place: &[u8], changes: SourceDeltas) {
+    if let TextPublication::Author { erases, .. } = publication
+        && let Some(edit) = erases.get_mut(&(key.clone(), place.to_vec()))
+    {
+        edit.changes = changes;
+    }
+}
+
+/// Whether `meta` holds counts of `place`, so that no later write counts all its rows.
+pub(crate) fn counts_held(meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>) -> bool {
+    meta.current_text_checkpoint(key, place, visibility).is_some() || meta.holds_text_partials(key, place)
+}
+
+/// Adds the counts `sources` of one row. Of two counts of one version it keeps the larger.
+pub(crate) fn add_uncounted(
+    uncounted: &mut UncountedRows, key: &SectionKey, place: Vec<u8>, sources: SourceDeltas, room: &mut rtdb_log::segment_log::RecordRoom,
+) -> Result<()> {
+    let held = uncounted.entry(key.clone()).or_default().entry(place).or_default();
+    for (version, counted) in sources {
+        let terms = counted.1.corpus.frequencies.len();
+        if crate::derive_step::keeps_held(held.get(&version).map(|(_, held)| held.corpus.frequencies.len()), terms) { continue; }
+        room.take(crate::derive_step::term_bytes(terms))?;
+        held.insert(version, counted);
+    }
+    Ok(())
+}
+
 fn collect_uncounted_history(
     defined: &Defined, table: &TableRef, generation: u64, history: &[StoredEvent],
     targets: &[IndexTarget<'_, ColumnDef>], visibility: Option<&ScopeTagColumn>, snapshot: &Snapshot,
     meta: &rtdb_fold_persisted::history::DbHead, at: TimedCut,
-    uncounted: &mut crate::index_derive::UncountedRows, room: &mut rtdb_log::segment_log::RecordRoom,
+    uncounted: &mut UncountedRows, room: &mut rtdb_log::segment_log::RecordRoom,
 ) -> Result<()> {
     let column = visibility.map(|held| held.column.as_str());
     let position = at.basis.position();
@@ -461,8 +511,8 @@ fn collect_uncounted_history(
             signed(target, (position, at.system_time.0), &version.image, Sign::Plus, &version.remaining, true, &mut entries);
         }
         for (place, sources) in text_source_deltas(position, at.system_time.0, &entries, &labels, snapshot, &target.key)? {
-            if !crate::index_derive::counts_held(meta, &target.key, &place, column) {
-                crate::index_derive::add_uncounted(uncounted, &target.key, place, sources, room)?;
+            if !counts_held(meta, &target.key, &place, column) {
+                add_uncounted(uncounted, &target.key, place, sources, room)?;
             }
         }
         entries.clear();
@@ -471,13 +521,13 @@ fn collect_uncounted_history(
 }
 
 /// The counts that later writes record of the rows that the table of `defined` has now, for each place and text index
-/// without counts ([`crate::index_derive::uncounted_rows`]).
+/// without counts.
 pub(crate) fn uncounted_rows(
     defined: &Defined, histories: &dyn RowHistories, base: &HeadState, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
     room: &mut rtdb_log::segment_log::RecordRoom,
-) -> Result<crate::index_derive::UncountedRows> {
+) -> Result<UncountedRows> {
     let (snapshot, table, at) = (base.snapshot(), defined.def.table.table_ref(), base.cut());
-    let mut uncounted = crate::index_derive::UncountedRows::new();
+    let mut uncounted = UncountedRows::new();
     if !snapshot.contains_table(&table) { return Ok(uncounted); }
     let generation = meta.table(&table).map_or(0, |definition| definition.generation);
     let visibility = meta.visibility(&table).cloned();
@@ -585,7 +635,7 @@ pub(crate) enum TextPublication<'a> {
         sql: &'a mut SqlTextWriteProjections,
         erases: &'a mut TextEraseSources,
         /// What the record gives to waiting rows of SQL tables.
-        due: &'a mut crate::index_derive::DueRoom,
+        due: &'a mut DueRoom,
     },
     Replay(&'a TextWriteUpdates),
     Derived,
@@ -871,7 +921,7 @@ fn author_text_target(
         let written = author_text_written(meta, table, &target.key, &place, visibility_column, text_publication, retiring_places, text_erase);
         let edit = match text_place_step::step(written) {
             PlaceStep::Leave => continue,
-            PlaceStep::Join => { crate::index_derive::join_erase(&mut text_publication, &target.key, &place, changes); continue; }
+            PlaceStep::Join => { join_erase(&mut text_publication, &target.key, &place, changes); continue; }
             step => match author_text_non_join_edit(step, defined, table, target, at, &place, changes, histories, base, meta, visibility)? {
                 Some(edit) => edit,
                 None => continue,
@@ -1905,7 +1955,7 @@ mod tests {
         let mut retiring = TextEraseSources::new();
         let mut decided = base.meta.advance(now)?;
         derive_write(&write, 3, &histories, &base, &mut decided, &[], None, TextPublication::Author {
-            writes: &mut captured, sql: &mut sql, erases: &mut retiring, due: &mut crate::index_derive::DueRoom::beside(&[]),
+            writes: &mut captured, sql: &mut sql, erases: &mut retiring, due: &mut DueRoom::beside(&[]),
         }, None)?;
         let encoded = Framed::encode(&TextWriteUpdates::new(now, captured, sql)?)?;
         let evidence = encoded.decode()?;

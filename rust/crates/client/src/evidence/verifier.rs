@@ -2,7 +2,7 @@
 use prost::Message;
 use rtdb_history::proof;
 use rtdb_client_api::{CommitProof, CommitReceipt, CutRecord, VerifiedCut};
-use crate::admin::FailoverRegion;
+use super::FailoverRegion;
 use rtdb_adapter_api::{
     v1::tables as proto,
     evidence::{
@@ -59,7 +59,7 @@ impl EvidenceVerifier {
     pub(super) fn read_cut(
         anchors: &TrustBundle, database: DatabaseId, page: &proto::ReadPage,
     ) -> Result<VerifiedCut, Anomaly> {
-        let cut = crate::answers::cut(database, page.cut.as_ref().ok_or_else(malformed)?)?;
+        let cut = super::cut(database, page.cut.as_ref().ok_or_else(malformed)?)?;
         let verifier = anchors.replies(database);
         let record = verified_record(verifier.page_record(page).map_err(unproven)?)?;
         let signed = page.signed_cut.as_ref().map(|_| verifier.read_page(page)).transpose().map_err(unproven)?;
@@ -75,7 +75,7 @@ impl EvidenceVerifier {
         let bytes = proof::open(proof::DECISION_V1, proof.as_bytes()).ok_or_else(malformed)?;
         let reply: rtdb_adapter_api::v1::Receipt = read(&bytes)?;
         if !verifier_w45_step::canonical(&reply.encode_to_vec(), &bytes) { return Err(malformed()); }
-        crate::answers::from_database(database, &reply.database_id)?;
+        super::from_database(database, &reply.database_id)?;
         let mut message = rtdb_adapter_api::typed::submit_to_wire(submit, database, "", None, None).map_err(|_| malformed())?;
         message.require_keeper_quorum = require_keeper_quorum;
         let expected = rtdb_adapter_api::evidence::request::DecisionRequest::submit(&message)?;
@@ -153,7 +153,7 @@ impl EvidenceVerifier {
         match database.outcome.as_ref().ok_or_else(malformed)? {
             TakenOver::Serves(serves) => {
                 if !verifier_w45_step::at_version(serves.covered_version, observed.0) {
-                    return Err(crate::answers::malformed().with_prior_use_unknown());
+                    return Err(super::malformed().with_prior_use_unknown());
                 }
                 Ok(Cut::new(order.replacement.0, serves.covered_version))
             }
@@ -274,7 +274,7 @@ mod tests {
         };
         let judge = under("cell", &control);
         assert_eq!(judge.restored_cut(&order, &signed, Version(5)).unwrap(), Cut::new(order.replacement.0, 5));
-        assert_eq!(judge.restored_cut(&order, &signed, Version(4)), Err(crate::answers::malformed().with_prior_use_unknown()));
+        assert_eq!(judge.restored_cut(&order, &signed, Version(4)), Err(super::malformed().with_prior_use_unknown()));
         for altered in [
             admin::FailoverCertificate { signature: Vec::new(), ..signed.clone() },
             admin::FailoverCertificate { control_spki: other.spki(), ..signed.clone() },

@@ -15,11 +15,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::external_step::mirrored": "rust/crates/query/src/external/external_step.rs",
-    "proof::external_step::oriented": "rust/crates/query/src/external/external_step.rs",
-    "proof::external_step::is_offered": "rust/crates/query/src/external/external_step.rs",
-    "proof::external_step::after_batch": "rust/crates/query/src/external/external_step.rs",
-    "proof::external_step::is_declared": "rust/crates/query/src/external/external_step.rs",
+    "proof::external_step::mirrored": "rust/crates/query/src/external_step.rs",
+    "proof::external_step::oriented": "rust/crates/query/src/external_step.rs",
+    "proof::external_step::is_offered": "rust/crates/query/src/external_step.rs",
+    "proof::external_step::after_batch": "rust/crates/query/src/external_step.rs",
+    "proof::external_step::is_declared": "rust/crates/query/src/external_step.rs",
     "proof::snapshot_w39_step::sees_externals": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
     "proof::snapshot_w39_step::names_external": "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs",
     "proof::series_step::source_number": "rust/crates/adapter-api/src/typed/series/series_step.rs",
@@ -50,14 +50,14 @@
       "defect": "Offers a closed bound where the statement wrote a strict one.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "ExternalComparison::Less => ExternalComparison::Greater,",
           "replace": "ExternalComparison::Less => ExternalComparison::GreaterOrEqual,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "function": "mirrored",
           "category": "postcondition not satisfied"
         }
@@ -67,14 +67,14 @@
       "defect": "Reads a constant on the left as if it stood on the right.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "if constant_first { mirrored(comparison) } else { comparison }",
           "replace": "if constant_first { comparison } else { comparison }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "function": "oriented",
           "category": "postcondition not satisfied"
         }
@@ -84,14 +84,14 @@
       "defect": "Offers a filter on an undefined value.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "!null && !undefined",
           "replace": "!null"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "function": "is_offered",
           "category": "postcondition not satisfied"
         }
@@ -101,14 +101,14 @@
       "defect": "Leaves the rest of a partition unread after an empty batch.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "if count == 0 { Pull::Again } else { Pull::Give }",
           "replace": "if count == 0 { Pull::NextPartition } else { Pull::Give }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "function": "after_batch",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +118,14 @@
       "defect": "Takes a null in a column that was declared without nulls.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "find": "(nullable || nulls == 0)",
           "replace": "(nullable || nulls <= 1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/external/external_step.rs",
+          "file": "rust/crates/query/src/external_step.rs",
           "function": "is_declared",
           "category": "postcondition not satisfied"
         }

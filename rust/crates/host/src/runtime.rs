@@ -65,6 +65,29 @@ pub struct HostedOptions {
     pub stateless_analytical: Option<Arc<dyn rtdb_session::StatelessAnalyticalPort>>,
 }
 
+/// Combines live, undrained endpoints from `directory` with statically configured `configured` endpoints.
+#[cfg(any(feature = "flight-sql", test))]
+pub(crate) fn resolved_analytical_endpoints(
+    configured: &[String],
+    directory: Option<&rtdb_cell::analytical_pool::AnalyticalReaderDirectory>,
+) -> Vec<String> {
+    let mut endpoints = Vec::new();
+    if let Some(directory) = directory {
+        let snapshot = directory.snapshot();
+        for endpoint in &snapshot.endpoints {
+            if step::include_endpoint(endpoint.is_eligible(), endpoints.contains(&endpoint.uri)) {
+                endpoints.push(endpoint.uri.clone());
+            }
+        }
+    }
+    for uri in configured {
+        if step::include_static(endpoints.contains(uri)) {
+            endpoints.push(uri.clone());
+        }
+    }
+    endpoints
+}
+
 /// Dynamic [`rtdb_flight_sql::AnalyticalEndpointRouter`] backed by a live
 /// [`rtdb_cell::analytical_pool::AnalyticalReaderDirectory`] plus optional static fallback URIs.
 #[cfg(feature = "flight-sql")]
@@ -522,7 +545,7 @@ impl ListenerSetup<'_> {
         });
         rtdb_adapter_server::AdapterServer {
             rtdb: admission.admit(data),
-            directory: admission.admit(cell.peer_directory()),
+            directory: admission.admit(rtdb_adapter_services::verbs::peer_directory(&cell)),
             admin: admission.admit(admin),
         }.register(router);
     }
@@ -533,7 +556,7 @@ impl ListenerSetup<'_> {
         sessions: &rtdb_session::host::SessionHost, router: &mut rtdb_grpc::router::GrpcPathRouter, listeners: &mut Listeners,
     ) -> Result<()> {
         let config = self.config;
-        let dynamic_endpoints = crate::process::resolved_analytical_endpoints(
+        let dynamic_endpoints = resolved_analytical_endpoints(
             &[],
             placed.analytical_directory.as_deref(),
         );

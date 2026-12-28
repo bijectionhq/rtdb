@@ -50,8 +50,8 @@
     "proof::acknowledged::belongs_to": "rust/crates/writer/src/acknowledged.rs",
     "proof::charge::retained_charge": "rust/crates/log/src/segment_log/charge.rs",
     "proof::publication": "verification/verus/retained_watch_ack/proof.rs",
-    "proof::pipeline::bind_settled": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-    "proof::pipeline::on_line": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+    "proof::pipeline::bind_settled": "rust/crates/writer/src/submitted.rs",
+    "proof::pipeline::on_line": "rust/crates/writer/src/submitted.rs",
     "proof::publish_order::owned": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::promotes": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::publication_kind": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -247,8 +247,8 @@
     "proof::receipt::Receipt::promotion_version": "rust/crates/tx-contract/src/identity.rs",
     "proof::promotion::pair": "rust/crates/writer/src/speculation/promotion.rs",
     "proof::order::Pending::contents": "rust/crates/writer/src/speculation/order.rs",
-    "proof::pipeline::Append::promotion_entry": "rust/crates/writer/src/pipeline/writer/submitted.rs",
-    "proof::pipeline::Append::stamp": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+    "proof::pipeline::Append::promotion_entry": "rust/crates/writer/src/submitted.rs",
+    "proof::pipeline::Append::stamp": "rust/crates/writer/src/submitted.rs",
     "proof::separates": "verification/verus/retained_watch_ack/proof.rs",
     "proof::endpoints": "verification/verus/retained_watch_ack/proof.rs",
     "proof::staged_publication": "verification/verus/retained_watch_ack/proof.rs",
@@ -661,7 +661,7 @@
         "replace": "&& accepted.frame_values() == frames@"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "bind_settled",
         "category": "postcondition not satisfied"
       }, {
@@ -3519,7 +3519,7 @@
     },
     "promotion_alias": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "final(self).opened() == (out.0, out.1, *final(out.2)),",
         "replace": "true,"
       }],
@@ -3531,7 +3531,7 @@
     },
     "promotion_rollback": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "*final(out.2) == *out.2 ==> *final(self) == *old(self),",
         "replace": "true,"
       }],
@@ -3543,7 +3543,7 @@
     },
     "promotion_opaque": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "*final(self) == old(self).replacing(*final(out.2)),",
         "replace": "true,"
       }],
@@ -3555,108 +3555,108 @@
     },
     "promotion_admission": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "(self.at, self.version, &mut self.entry)",
         "replace": "self._admission = None;\n        (self.at, self.version, &mut self.entry)"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "promotion_entry",
         "category": "postcondition not satisfied"
       }]
     },
     "promotion_grant": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "(self.at, self.version, &mut self.entry)",
         "replace": "(self.at, Version(0), &mut self.entry)"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "promotion_entry",
         "category": "postcondition not satisfied"
       }]
     },
     "promotion_offset": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "(self.at, self.version, &mut self.entry)",
         "replace": "(Lsn(0), self.version, &mut self.entry)"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "promotion_entry",
         "category": "postcondition not satisfied"
       }]
     },
     "promotion_deadline": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "(self.at, self.version, &mut self.entry)",
         "replace": "self.admit_before = None;\n        (self.at, self.version, &mut self.entry)"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "promotion_entry",
         "category": "postcondition not satisfied"
       }]
     },
     "stamp_epoch": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "(self.at, self.entry.epoch) }",
         "replace": "(self.at, WriterEpoch(0)) }"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "stamp",
         "category": "postcondition not satisfied"
       }]
     },
     "stamp_physical": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "(self.at, self.entry.epoch) }",
         "replace": "(Lsn(self.version.0), self.entry.epoch) }"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "stamp",
         "category": "postcondition not satisfied"
       }]
     },
     "stamp_through": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "acknowledged::bind(cut, head, frames, tail, Append::stamp)",
         "replace": "acknowledged::bind(cut, Lsn(frames.len() as u64), frames, tail, Append::stamp)"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "bind_settled",
         "category": "postcondition not satisfied"
       }]
     },
     "stamp_epoch_carrier": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "ensures out == (self.opened().0, self.opened().2.epoch),",
         "replace": "ensures out.0 == self.opened().0,"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "bind_settled",
         "category": "precondition not satisfied"
       }]
     },
     "stamp_nonempty": {
       "mutate": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "find": "head == cut.through && 0 < frames@.len() <= cut.through.0",
         "replace": "head == cut.through && frames@.len() <= cut.through.0"
       }],
       "expect": [{
-        "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+        "file": "rust/crates/writer/src/submitted.rs",
         "function": "bind_settled",
         "category": "postcondition not satisfied"
       }]
@@ -4314,14 +4314,14 @@
     "bind_without_the_records": {
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "file": "rust/crates/writer/src/submitted.rs",
           "find": "    if !same { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "file": "rust/crates/writer/src/submitted.rs",
           "function": "bind_settled",
           "category": "postcondition not satisfied"
         }
@@ -4779,14 +4779,14 @@
       "defect": "A frame whose granted version is not the one at its position is acknowledged, so a receipt names a neighbour's entry.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "file": "rust/crates/writer/src/submitted.rs",
           "find": "    if !on_line(frames.as_slice(), cut.offset) { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "file": "rust/crates/writer/src/submitted.rs",
           "function": "bind_settled",
           "category": "postcondition not satisfied"
         }
@@ -5302,14 +5302,14 @@
       "defect": "`on_line` omits the check `write.at.0 as i128 + offset as i128 != write.version.0 as i128`.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "file": "rust/crates/writer/src/submitted.rs",
           "find": "if write.at.0 as i128 + offset as i128 != write.version.0 as i128 {",
           "replace": "if false && write.at.0 as i128 + offset as i128 != write.version.0 as i128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/submitted.rs",
+          "file": "rust/crates/writer/src/submitted.rs",
           "function": "on_line",
           "category": "invariant not satisfied at end of loop body"
         }

@@ -673,6 +673,13 @@ impl MemberLog {
     }
 }
 
+/// The databases whose declared loss the history of `issuer` or of one of `members` continues. Their logs hold frames
+/// the erase covers even once no root of theirs is left for a pass to reach.
+pub(crate) async fn lost_databases(store: &UnitStore, issuer: Uuid, members: impl IntoIterator<Item = Uuid>) -> Result<BTreeSet<Uuid>> {
+    let seeds = std::iter::once(issuer).chain(members);
+    Ok(rtdb_unit_store::lineage::recorded_links(store, seeds).await?.into_iter().map(|(lost, _)| lost).collect())
+}
+
 impl MemberPurge {
     async fn read(records: &ErasureRecords<'_>, position: u64, progress: EraseEvidence) -> Result<Self> {
         let mut logs = BTreeMap::new();
@@ -681,7 +688,7 @@ impl MemberPurge {
             logs.insert(database, MemberLog::read(&progress, database, left == PunctureLeft::Nothing));
         }
         let covered = progress.covered.keys().copied();
-        for database in crate::passes::erasure::frames::lost_databases(records.store, records.issuer, covered).await? {
+        for database in lost_databases(records.store, records.issuer, covered).await? {
             // A lost log takes no further record, so only the destruction of its frames and its stored state is owed.
             logs.entry(database).and_modify(|log: &mut MemberLog| log.facts.logged = true)
                 .or_insert_with(|| MemberLog::read(&progress, database, true));
@@ -737,7 +744,7 @@ pub struct ProgressCoverage;
 /// back until another one answers it, and so does a root that owes the erase a job. The date is that of the last audit it rests on.
 /// `evidence` was read after the root whose files are asked about was published.
 fn coverage_proof(evidence: &EraseEvidence, database: Uuid) -> Option<Timestamp> {
-    crate::passes::erasure::asked_step::asked_at(
+    crate::asked_step::asked_at(
         evidence.audits.passed_at(), evidence.covered.contains_key(&database), evidence.audit_owed(),
         &evidence.judged_at(database, &evidence.owed_of(database)),
     ).map(Timestamp)

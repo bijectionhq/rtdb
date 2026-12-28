@@ -1434,6 +1434,12 @@ fn percentile_kind(name: &str) -> Option<PercentileKind> {
     call_step::percentile_named(&name.to_lowercase())
 }
 
+impl crate::planning_diagnostic::PlanningReport {
+    pub(crate) fn aggregate_notices(&mut self, expr: &ast::Expr) {
+        aggregate_notices(expr, self.notices_mut());
+    }
+}
+
 pub(crate) fn aggregate_notices(expr: &ast::Expr, output: &mut Vec<SqlNotice>) {
     if let ast::ExprKind::Call { name, within_group, .. } = &expr.kind {
         let raw = object_name_str(name);

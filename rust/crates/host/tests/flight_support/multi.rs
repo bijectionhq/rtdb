@@ -272,7 +272,7 @@ impl Running {
                 } else { service })
             } else { None };
             let observations = grpc.cell.map(Observations::new);
-            let directory = observations.as_ref().map(|calls| admission.admit(calls.peer_directory()));
+            let directory = observations.as_ref().map(|calls| admission.admit(rtdb_adapter_services::verbs::peer_directory(calls)));
             let admin = grpc.admin.or_else(|| (data.is_some() || observations.is_some()).then(Default::default)).map(|mut routes| {
                 routes.retention = data.clone();
                 let admin = rtdb_adapter_services::admin::AdminService::new(routes);

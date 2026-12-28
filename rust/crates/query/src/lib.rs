@@ -33,6 +33,11 @@ mod side_indexes;
 #[cfg(feature = "persisted")]
 mod external;
 #[cfg(feature = "persisted")]
+mod external_catalog;
+#[cfg(feature = "persisted")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod external_step;
+#[cfg(feature = "persisted")]
 mod text_score_admission;
 #[cfg(feature = "persisted")]
 mod text_scores;
@@ -87,6 +92,8 @@ mod scan;
 #[cfg(feature = "persisted")]
 pub mod scan_admission;
 #[cfg(feature = "persisted")]
+mod scan_budget;
+#[cfg(feature = "persisted")]
 pub mod catalog_relation;
 #[cfg(feature = "persisted")]
 mod trace;
@@ -100,9 +107,11 @@ mod query_cpu;
 #[cfg(feature = "persisted")]
 pub use side_indexes::SideIndexes;
 #[cfg(feature = "persisted")]
-pub use external::{ExternalComparison, ExternalCatalogs, ExternalFilter, ExternalPartition, ExternalScan, ExternalTableName, ExternalTableSource, ExternalTables};
+pub use external_catalog::{ExternalCatalogs, ExternalFilter, ExternalPartition, ExternalScan, ExternalTableName, ExternalTableSource, ExternalTables};
 #[cfg(feature = "persisted")]
-pub use scan_admission::{LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot, LanePermit, ScanAdmissionBudget, TrafficLane};
+pub use external_step::ExternalComparison;
+#[cfg(feature = "persisted")]
+pub use scan_budget::{LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot, LanePermit, ScanAdmissionBudget, TrafficLane};
 #[cfg(feature = "persisted")]
 pub use context::{CatalogSnapshot, DatabaseSnapshot, DeliveryGuard, HeldJudgement, LostFile, MaterializedDelivery, Observation, QueryAdmission, QueryBinding, QueryContext, QueryDeliveryGuard, QueryHost, QueryOptions, ReadSettings, StatementSettings, Unguarded};
 #[cfg(all(feature = "persisted", any(test, feature = "test-support")))]

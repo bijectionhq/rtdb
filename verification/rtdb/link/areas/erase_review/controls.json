@@ -169,7 +169,7 @@
   },
   {
     "name": "a_resolved_birth_requires_a_listing",
-    "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "file": "rust/crates/erasure/src/joins.rs",
     "find": "ensures out == (resolved && published),",
     "replace": "ensures out == resolved,",
     "theorem": "link_needs_listing"
@@ -246,7 +246,7 @@
   },
   {
     "name": "a_later_root_hides_a_known_miss",
-    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "file": "rust/crates/erasure/src/searched_step.rs",
     "find": "if unfinished && missed == 0 { None } else { Some(missed) }",
     "replace": "if unfinished { None } else { Some(missed) }",
     "theorem": "link_shared_findings"
@@ -288,35 +288,35 @@
   },
   {
     "name": "a_deferred_entry_answers_for_rows",
-    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "file": "rust/crates/erasure/src/searched_step.rs",
     "find": "ensures out == (units > 0 && !rows_owed)",
     "replace": "ensures out == (units > 0)",
     "theorem": "link_answers_for_rows"
   },
   {
     "name": "the_first_covering_root_is_skipped",
-    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "file": "rust/crates/erasure/src/searched_step.rs",
     "find": "ensures out == (covers >= erased_at)",
     "replace": "ensures out == (covers > erased_at)",
     "theorem": "link_is_asked"
   },
   {
     "name": "an_unfinished_audit_gets_credit",
-    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "file": "rust/crates/erasure/src/searched_step.rs",
     "find": "ensures out == (if passed { read } else { None })",
     "replace": "ensures out == read",
     "theorem": "link_search_credit"
   },
   {
     "name": "a_root_before_the_erase_is_enough",
-    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "file": "rust/crates/erasure/src/searched_step.rs",
     "find": "searched matches Some(through) && through >= erased_at",
     "replace": "searched matches Some(through) && through <= erased_at",
     "theorem": "link_search_owed"
   },
   {
     "name": "a_pending_registration_cannot_hold_a_root",
-    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "file": "rust/crates/erasure/src/searched_step.rs",
     "find": "live > 0 || pending > 0 || birth || listed > 0",
     "replace": "live > 0 || birth || listed > 0",
     "theorem": "link_roots_remain"
@@ -330,14 +330,14 @@
   },
   {
     "name": "a_held_relative_is_excused_from_search",
-    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "file": "rust/crates/erasure/src/searched_step.rs",
     "find": "ended_roots matches Some(held) && !held",
     "replace": "ended_roots matches Some(held) && held",
     "theorem": "link_relative_gone"
   },
   {
     "name": "issuer_finishes_without_a_fence",
-    "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "file": "rust/crates/erasure/src/searched_step.rs",
     "find": "ensures out == (ended && claims_closed && !open_upload && !roots)",
     "replace": "ensures out == (ended && !open_upload && !roots)",
     "theorem": "link_issuer_is_over"
@@ -393,7 +393,7 @@
   },
   {
     "name": "unopened_root_beyond_publication",
-    "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "file": "rust/crates/erasure/src/joins.rs",
     "find": "opened || (newest matches Some(newest) && at <= newest)",
     "replace": "opened || (newest matches Some(newest) && newest <= at)",
     "theorem": "link_audit_judged"
@@ -435,14 +435,14 @@
   },
   {
     "name": "newer_roots_ignore_missed_debts",
-    "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "file": "rust/crates/erasure/src/joins.rs",
     "find": "held || (knew && match newest { None => true, Some(top) => top < at })",
     "replace": "held || (match newest { None => true, Some(top) => top < at })",
     "theorem": "link_proves_birth_spec"
   },
   {
     "name": "starts_at_the_newest",
-    "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "file": "rust/crates/erasure/src/joins.rs",
     "find": "Some(newest) => newest < at })),",
     "replace": "Some(newest) => newest <= at })),",
     "theorem": "link_starts_clean"

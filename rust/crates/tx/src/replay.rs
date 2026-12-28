@@ -310,10 +310,61 @@ impl Binding {
     }
 }
 
+/// Encode a recorded decision. The header states and the body records the one decision given, whatever `entry` held before.
+/// A decision whose body already went into `entry` is read back from it.
+pub async fn encode_decided(
+    frame: rtdb_log::segment_log::CapturedFrame,
+    entry: &mut rtdb_log::segment_log::Entry<rtdb_format_keys::log_record::ContinuingRecord>,
+    decision: RecordedDecision,
+) -> Result<(rtdb_log::segment_log::PreparedFrame, RecordedDecision)> {
+    let basis = rtdb_storage_encoding::coord::Cut::new(
+        frame.log().database.into_bytes(),
+        frame.coordinates().version(frame.at())?.0,
+    );
+    let (decision, sealed) = decision.materialize()?.seal(|tx| crate::log_entry::tx_continuing_hints(tx, basis))?;
+    let hints = sealed.map(|(hints, body)| {
+        entry.sections = body;
+        hints
+    });
+    Ok((crate::log_entry::encode_captured_with_hints(frame, entry, hints).await?, decision))
+}
+
+impl TransactState {
+    /// Take one state at the journal's observed version. Capture changes
+    /// only the read basis of that state's own head.
+    pub fn captured(committed: &Committed) -> Result<Self> {
+        let mut state = committed.transactions.clone();
+        let captured = committed.capture_basis(state.head().clone())?;
+        state.replace_head(captured)?;
+        Ok(state)
+    }
+
+    /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
+    /// reusing the write the decision staged instead of staging it again.
+    pub fn adopt_staged(&mut self, batch: &StagedBatch, meta: Arc<DbHead>, cut: Cut) -> Result<Receipt> {
+        self.adopt(batch.transaction(), batch.write(), meta, cut)
+    }
+
+    /// Folds a writer-authored group of acknowledged staged decisions in one durable live-index step. Only `rows` reaches
+    /// the live tables. Each frame is checked against the head the frame before it left, never against the head before the group.
+    pub(crate) fn adopt_staged_group(
+        &mut self,
+        frames: &[StagedFrame<'_>],
+        rows: &BoundRows<'_>,
+        witness_lo: Option<Timestamp>,
+    ) -> Result<Vec<Receipt>> {
+        let parts: Vec<(&ResolvedTransact, &Arc<DbHead>)> = frames
+            .iter()
+            .map(|frame| (frame.batch.transaction(), frame.meta))
+            .collect();
+        self.adopt_staged_group_parts(&parts, rows.as_slice(), witness_lo)
+    }
+}
+
 /// A recorded decision with the body its frame carries, made only where a decision is staged or settled, and only of one
 /// that an opening of its record accepts (`ResolvedTransact::check_opens`).
 ///
-/// [`crate::log_entry::encode_decided`] takes from it both what the header states and what the body records. A `TxBatch`
+/// [`encode_decided`] takes from it both what the header states and what the body records. A `TxBatch`
 /// encoding and its binding digest may be left to that call, which runs off the writer actor.
 pub struct RecordedDecision {
     held: decided::Decided<Arc<ResolvedTransact>, crate::transact::MetadataSections, rtdb_history::Entry>,

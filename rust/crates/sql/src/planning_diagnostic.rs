@@ -60,8 +60,8 @@ impl PlanningReport {
         self.errors.extend(diagnostics);
     }
 
-    pub(crate) fn aggregate_notices(&mut self, expr: &ast::Expr) {
-        crate::expression::aggregate_notices(expr, &mut self.notices);
+    pub(crate) fn notices_mut(&mut self) -> &mut Vec<SqlNotice> {
+        &mut self.notices
     }
 
     pub(crate) fn take_notices(&mut self) -> Vec<SqlNotice> {

@@ -13,24 +13,24 @@
     "proof::retirement::retire": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
     "proof::retirement::complete": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
     "proof::only_a_checked_miss_survives": "verification/verus/erase_joins/proof.rs",
-    "proof::production::inspect_image": "rust/crates/erasure/src/passes/erasure/joins.rs",
-    "proof::production::StagingCheck::finish": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::inspect_image": "rust/crates/erasure/src/joins.rs",
+    "proof::production::StagingCheck::finish": "rust/crates/erasure/src/joins.rs",
     "proof::resolved_images_exclude_closed_staging": "verification/verus/erase_joins/proof.rs",
-    "proof::production::proves_birth": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::proves_birth": "rust/crates/erasure/src/joins.rs",
     "proof::a_missed_debt_requires_direct_evidence": "verification/verus/erase_joins/proof.rs",
-    "proof::production::starts_clean": "rust/crates/erasure/src/passes/erasure/joins.rs",
-    "proof::production::all_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
-    "proof::production::pass_due": "rust/crates/erasure/src/passes/erasure/joins.rs",
-    "proof::production::audit_judged": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::starts_clean": "rust/crates/erasure/src/joins.rs",
+    "proof::production::all_judged": "rust/crates/erasure/src/joins.rs",
+    "proof::production::pass_due": "rust/crates/erasure/src/joins.rs",
+    "proof::production::audit_judged": "rust/crates/erasure/src/joins.rs",
     "proof::a_judged_root_was_opened_or_replaced": "verification/verus/erase_joins/proof.rs",
-    "proof::production::tells_later": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::tells_later": "rust/crates/erasure/src/joins.rs",
     "proof::a_pass_that_is_not_due_judged_every_root": "verification/verus/erase_joins/proof.rs",
     "proof::a_walk_that_tells_knew_the_first_owed_root": "verification/verus/erase_joins/proof.rs",
-    "proof::production::collect": "rust/crates/erasure/src/passes/erasure/joins.rs",
-    "proof::production::needs_listing": "rust/crates/erasure/src/passes/erasure/joins.rs",
-    "proof::production::Collected::into_roots": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::collect": "rust/crates/erasure/src/joins.rs",
+    "proof::production::needs_listing": "rust/crates/erasure/src/joins.rs",
+    "proof::production::Collected::into_roots": "rust/crates/erasure/src/joins.rs",
     "proof::skipping_the_listing_names_no_root": "verification/verus/erase_joins/proof.rs",
-    "proof::production::ListedRoot::is_readable": "rust/crates/erasure/src/passes/erasure/joins.rs",
+    "proof::production::ListedRoot::is_readable": "rust/crates/erasure/src/joins.rs",
     "proof::a_collected_walk_proves_clean_births": "verification/verus/erase_joins/proof.rs",
     "proof::an_accepted_birth_is_clean": "verification/verus/erase_joins/proof.rs",
     "proof::an_unwalked_owner_proves_nothing": "verification/verus/erase_joins/proof.rs"
@@ -38,75 +38,75 @@
   "controls": {
     "skip_the_listing_of_a_published_database": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "file": "rust/crates/erasure/src/joins.rs",
         "find": "    resolved && published\n}",
         "replace": "    resolved && !published\n}"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "needs_listing", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "needs_listing", "category": "postcondition not satisfied"}]
     },
     "forget_the_publication_boundary": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "file": "rust/crates/erasure/src/joins.rs",
         "find": "(self.newest, self.held)",
         "replace": "(None, self.held)"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "into_roots", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "into_roots", "category": "postcondition not satisfied"}]
     },
     "forget_the_proven_digests": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "file": "rust/crates/erasure/src/joins.rs",
         "find": "(self.newest, self.held)",
         "replace": "(self.newest, Vec::new())"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "into_roots", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "into_roots", "category": "postcondition not satisfied"}]
     },
     "a_missing_image_is_clean": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "file": "rust/crates/erasure/src/joins.rs",
         "find": "None => Inspection::Finished(false),",
         "replace": "None => Inspection::Finished(true),"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "inspect_image", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "inspect_image", "category": "postcondition not satisfied"}]
     },
     "skip_staging_for_one_closed_unit": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "file": "rust/crates/erasure/src/joins.rs",
         "find": "Some(_) if closed == 0 => Inspection::Finished(true),",
         "replace": "Some(_) if closed <= 1 => Inspection::Finished(true),"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "inspect_image", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "inspect_image", "category": "postcondition not satisfied"}]
     },
     "ignore_a_staged_unit": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "file": "rust/crates/erasure/src/joins.rs",
         "find": "Ok(found) => Ok(!found),",
         "replace": "Ok(_) => Ok(true),"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "finish", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "finish", "category": "postcondition not satisfied"}]
     },
     "failed_staging_read_is_clean": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "file": "rust/crates/erasure/src/joins.rs",
         "find": "Err(error) => Err(error),",
         "replace": "Err(_) => Ok(true),"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "finish", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "finish", "category": "postcondition not satisfied"}]
     },
     "a_later_birth_ignores_an_unknown_debt": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "file": "rust/crates/erasure/src/joins.rs",
         "find": "starts_clean(held || tells_later(owed, at), newest, held, at)",
         "replace": "starts_clean(true, newest, held, at)"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "proves_birth", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "proves_birth", "category": "postcondition not satisfied"}]
     },
     "a_debt_cancels_the_walk_of_the_named_root": {
       "mutate": [{
-        "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+        "file": "rust/crates/erasure/src/joins.rs",
         "find": "starts_clean(held || tells_later(owed, at), newest, held, at)",
         "replace": "starts_clean(tells_later(owed, at), newest, held, at)"
       }],
-      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/joins.rs", "function": "proves_birth", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/erasure/src/joins.rs", "function": "proves_birth", "category": "postcondition not satisfied"}]
     },
     "skip_a_predecessor_without_disposal": {
       "mutate": [{
@@ -159,14 +159,14 @@
     "judge_a_root_above_the_newest": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "Some(newest) => at <= newest }",
           "replace": "Some(newest) => true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "audit_judged",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
     "skip_an_unjudged_pending_root": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "    later || !all_judged(judged)\n",
           "replace": "    later\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "pass_due",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
     "pass_over_an_unjudged_root": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "        if !judged[read] { return false; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "all_judged",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -207,14 +207,14 @@
     "trust_a_position_above_an_owed_root": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "        if root.at <= at && !root.known { return false; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "tells_later",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -223,14 +223,14 @@
     "name_an_unresolved_root": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "if root.is_readable(opened.at) && root.resolved {",
           "replace": "if root.is_readable(opened.at) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "collect",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -239,14 +239,14 @@
     "drop_a_resolved_root": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "            held.push((root.at, root.digest));\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "collect",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -255,14 +255,14 @@
     "collect_before_the_opened_root_resolves": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "    if !opened.resolved { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "collect",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
     "prove_a_published_database_whole": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "Some(Collected { newest: Some(opened.at), held })",
           "replace": "Some(Collected { newest: None, held })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "collect",
           "category": "postcondition not satisfied"
         }
@@ -287,14 +287,14 @@
     "accept_the_newest_position": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "        Some(newest) => newest < at,\n    }\n}",
           "replace": "        Some(newest) => newest <= at,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "starts_clean",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +303,14 @@
     "accept_an_unwalked_owner": {
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "    if !walked { return false; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "starts_clean",
           "category": "postcondition not satisfied"
         }
@@ -320,14 +320,14 @@
       "defect": "`is_readable` no longer asks for `self.own`.",
       "mutate": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "find": "pub(super) fn is_readable(&self, through: u64) -> bool { self.own && self.settled && self.at <= through }",
           "replace": "pub(super) fn is_readable(&self, through: u64) -> bool { self.settled && self.at <= through }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
+          "file": "rust/crates/erasure/src/joins.rs",
           "function": "is_readable",
           "category": "postcondition not satisfied"
         }

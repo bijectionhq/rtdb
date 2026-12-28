@@ -13,18 +13,14 @@ use rtdb_adapter_api::{
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
 use rtdb_typed_model::{changes::LastRestore, query_witness::QueryWitness, submit::{Evidence, Head, Refusal}};
-use {rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
+use {rtdb_storage_encoding::coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, rtdb_value::{error::{Anomaly, ConflictKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 use tonic::Status;
 
 use crate::evidence::HandleEvidence;
+pub(crate) use crate::evidence::{cut, from_database, invalid, malformed};
 
 use answers_step::{self as step, Asked, Fate, Ruling, Said};
 use answers_w40_step::Versions;
-
-/// A reply that breaks the contract. It settles nothing, whatever it says.
-pub(crate) fn malformed() -> Anomaly {
-    Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "The reply of the server cannot be read").with_prior_use_unknown()
-}
 
 fn unreadable(_: Status) -> Anomaly { malformed() }
 
@@ -100,17 +96,6 @@ pub(crate) fn witnessed(id: DatabaseId, page: &proto::ReadPage) -> Result<Timest
         Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "No keeper round witnessed the time of the call")
     })
 }
-
-pub(crate) fn from_database(id: DatabaseId, told: &Bytes) -> Result<(), Anomaly> {
-    if told.as_ref() == id.0.as_slice() { Ok(()) } else { Err(malformed()) }
-}
-
-pub(crate) fn cut(id: DatabaseId, cut: &proto::Cut) -> Result<TimedCut, Anomaly> {
-    from_database(id, &cut.database_id)?;
-    typed::table_versions::cut_from_wire(cut).map_err(unreadable)
-}
-
-pub(crate) fn invalid(message: &str) -> Anomaly { Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message) }
 
 pub(crate) fn query(ask: &Ask) -> Result<proto::Query, Anomaly> {
     if ask.query.section_after.is_some() { return Err(invalid("A continuation stands beside its query")); }

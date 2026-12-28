@@ -194,16 +194,7 @@ impl ErasureProof {
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 }
 
-/// One replacement under a stable declaration of regional loss.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FailoverRegion {
-    /// Use the same identifier for every order about the lost cell.
-    pub loss: [u8; 16],
-    pub lost_cell: CellName,
-    pub lost: DatabaseId,
-    /// A fresh identity in the surviving cell.
-    pub replacement: DatabaseId,
-}
+pub use crate::evidence::FailoverRegion;
 
 /// The latest verified recovery point for the requested source database.
 #[derive(Clone, Eq, PartialEq)]

@@ -43,4 +43,4 @@ impl Observations {
 }
 
 mod peer;
-pub use peer::PeerDirectory;
+pub use peer::{PeerDirectory, PeerDirectoryVerbs};

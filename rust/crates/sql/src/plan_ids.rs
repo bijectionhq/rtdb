@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_plan::{Binder, Catalog, EmbeddedQuery, EmbeddedScope, Expr, Field, Relation};
 use {rtdb_storage_encoding::logical::LogicalType, rtdb_value::error::Result};
 
-use crate::bind::error;
+use crate::errors::error;
 
 pub(crate) struct PlanIds {
     binder: Binder,

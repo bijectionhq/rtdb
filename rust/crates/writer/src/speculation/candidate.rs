@@ -81,7 +81,7 @@ impl HeadDecision {
         self, frame: CapturedFrame, entry: &mut Entry<ContinuingRecord>,
     ) -> Result<(PreparedFrame, Self)> {
         let (record, fence) = candidate_step::parted(self.fenced);
-        let (frame, record) = rtdb_tx::log_entry::encode_decided(frame, entry, record).await?;
+        let (frame, record) = rtdb_tx::replay::encode_decided(frame, entry, record).await?;
         let (frame, fenced) = candidate_step::sealed(frame, record, fence);
         Ok((frame, Self { fenced }))
     }

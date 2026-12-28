@@ -23,7 +23,6 @@ use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig,
 use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
 use rtdb_cell_registers::records::{ControlRecords, MemberRole};
 use rtdb_cell::maintenance::due_store::DueStore;
-use rtdb_cell::peer::served_claims::ServedByPool;
 use rtdb_cell::peer::node::{AdapterIngress, FollowerHandler, FollowerRelays, PoolNodes};
 use rtdb_identity_records::Certified;
 use rtdb_store::register::{Cell, NodeId, Pool};
@@ -32,7 +31,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::database_runtime;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
-use crate::process::{PoolGrpc, PoolSeat, followed_attachment, follower_opener, staged_session_state_keyring};
+use crate::process::{PoolGrpc, PoolSeat, followed_attachment, follower_opener, served_by_pool, staged_session_state_keyring};
 use crate::providers::FollowerProviders;
 use crate::spec::FollowerSections;
 use crate::{HostedOptions, ServerDriver};
@@ -126,15 +125,6 @@ impl PoolNodes for MemberNodes {
     async fn admits_pool_node(&self, peer: &Certified) -> Result<bool> {
         rtdb_cell_membership::membership::Membership::admits_data_peer(&self.records, &self.cell, &self.pool, self.wall.as_ref(), peer).await
     }
-}
-
-/// The port through which a process that writes nothing asks the nodes of its pool to keep its served claims.
-pub(crate) fn served_by_pool(
-    network: &Arc<dyn rtdb_net::Network>, identity: &rtdb_identity::NodeIdentity, effects: &rtdb_effects::Effects,
-    records: ControlRecords, cell: &Cell, pool: &Pool,
-) -> Result<Arc<ServedByPool>> {
-    let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity.clone(), SERVED_CLAIM_DIAL, Arc::clone(effects.wall()))?;
-    Ok(ServedByPool::new(dialer, records, cell.clone(), pool.clone()))
 }
 
 /// Assembles a read follower under one [`HostDriver`]: its log tier, its serving engine with the pool data service,
@@ -314,8 +304,6 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     Ok((HostHandle::new(commands, lifecycle, None), driver))
 }
-
-const SERVED_CLAIM_DIAL: Duration = Duration::from_secs(2);
 
 /// How long a displaced follower may take to stop admitting reads before it exits.
 const MEMBER_DISPLACED_PARK: Duration = Duration::from_secs(5);

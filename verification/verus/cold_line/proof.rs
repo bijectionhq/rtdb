@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/erasure/src/passes/erasure/asked_step.rs"]
+#[path = "../../../rust/crates/erasure/src/asked_step.rs"]
 mod asked_step;
 
 mod laws;

@@ -35,7 +35,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_adapter_feeds::read_capture::analytical_read_only_refusal;
 use rtdb_adapter_feeds::read_progress::{FeedActivity, FeedTouch, FeedWatch};
-use crate::{AttachmentHealth, DatabaseHandle, MinCut, Source, delivery::cleared::Cleared, confirmed_head::ConfirmedHead, read_progress::{AppliedProgress, FeedAdvance, FeedFamilyBasis,
+use crate::{AttachmentHealth, DatabaseHandle, MinCut, Source, delivery::{SpeculativeReadRelease, cleared::Cleared, interrupted}, confirmed_head::ConfirmedHead, read_progress::{AppliedProgress, FeedAdvance, FeedFamilyBasis,
     InflightBasis, ReadCutProgress, READ_CUT_WAIT, read_past_erase}, transaction::OrderedTransaction};
 use rtdb_adapter_feeds::{read::ReadAdmission, feeds::{ChangePage,
     ChangeSource, Changes, change_page}, read_capture::{CapturedHead, UnopenedHead}, read_files::DatabaseFiles, read_tokens::ReadTokens};
@@ -90,27 +90,6 @@ fn withheld(why: delivery_step::Withheld<Anomaly>) -> Anomaly {
         delivery_step::Withheld::Refused(error) => error,
         delivery_step::Withheld::Interrupted => interrupted(),
         delivery_step::Withheld::Replaced => Anomaly::from_code(crate::errors::UNAVAILABLE, "Database attachment changed during the request"),
-    }
-}
-
-/// Rechecks the speculative answer's admitted generation, floor and committed mask.
-pub(crate) struct SpeculativeReadRelease {
-    database: Arc<crate::DatabaseHandle>,
-    generation: rtdb_storage_encoding::coord::SpeculativeGeneration,
-    position: u64,
-    epoch: Option<u64>,
-    pool: Option<String>,
-    mask: [u8; 32],
-}
-
-impl SpeculativeReadRelease {
-    pub(crate) async fn require_current(&self) -> Result<rtdb_domain::region_answer::RegionServed> {
-        let (current, region) = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
-        if current.family_closure().read_fingerprint() != self.mask {
-            return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
-                "The speculative read missed a committed erasure; re-open it"));
-        }
-        Ok(region)
     }
 }
 
@@ -1264,10 +1243,6 @@ impl HostedDatabase {
             None => EraseStatusAnswer::IssuedByAncestor(issuer),
         })
     }
-}
-
-pub(crate) fn interrupted() -> Anomaly {
-    Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
 }
 
 fn operation_cancelled() -> Anomaly {

@@ -6,32 +6,15 @@ mod fingerprint_step;
 use fingerprint_step as step;
 
 use prost::Message;
-use rtdb_typed_model::submit::{Commitments, Part, PartBlinding, Refusal, Submit};
-use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Result as Checked, rtdb_domain::retry_identity::RetryIdentity};
+use rtdb_typed_model::submit::{Commitments, Refusal, Submit};
+use {rtdb_storage_encoding::hash::Digest, rtdb_value::error::Result as Checked};
 use sha2::{Digest as _, Sha256};
 
 use rtdb_tx_contract::proto;
+pub(crate) use crate::family::request::recorded::{arm_commitment, commitments};
 use crate::family::{request::RecordedSubmission, typed};
 use crate::model::AdapterSubmission;
 use rtdb_typed_model::submit::DatabaseIncarnation;
-
-pub(crate) fn commitments(submit: &Submit) -> Commitments {
-    let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
-    Commitments {
-        premises: typed::request_premises(submit)
-            .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
-        primary: arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit)),
-    }
-}
-
-/// The commitment to one arm, from a request or from the record that keeps the arm.
-pub(crate) fn arm_commitment(key: &RetryIdentity, blinding: Option<&PartBlinding>, arm: &proto::RequestArm) -> Digest {
-    commitment(Part::Primary, key, blinding, arm)
-}
-
-fn commitment(part: Part, key: &RetryIdentity, blinding: Option<&PartBlinding>, content: &impl Message) -> Digest {
-    part.commit(b"rtdb.data.v2/submit/", key, blinding).chain_update(content.encode_to_vec()).finalize().into()
-}
 
 /// SHA-256 of the submission's `rtdb.tx.SubmitCommitments` message, which has one encoding, under its domain tag.
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {

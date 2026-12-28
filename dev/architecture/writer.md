@@ -516,7 +516,7 @@ The serving writer can promote a contiguous prefix of staged application transac
 Each decision binds its encoded `TxBatch` and optional co-folded `StagingRootEdit` with a SHA-256 digest.
 A staging settlement renews that binding only if the staged receipt remains unchanged.
 Before promotion the writer checks every frame against that binding, the log order, epoch, stream version, receipt, cut and staged predecessor.
-The [pairing pass](../../rust/crates/writer/src/speculation/promotion.rs) borrows each acknowledged [append](../../rust/crates/writer/src/pipeline/writer/submitted.rs) entry with its original charge.
+The [pairing pass](../../rust/crates/writer/src/speculation/promotion.rs) borrows each acknowledged [append](../../rust/crates/writer/src/submitted.rs) entry with its original charge.
 Matching all versions against the ordered pending prefix determines the endpoint from the last frame.
 On the acknowledged interval, checking a common offset at both ends is sufficient.
 Strictly increasing integer versions fill every intervening position because the endpoints are exactly one less than the group size apart.

@@ -127,7 +127,7 @@ pub(super) fn bind_control_expressions(
     memory: &Arc<MemoryBudget>,
 ) -> Result<ControlStatement> {
     let bind = |expression| crate::bind::control_expression(source, &expression, options, memory);
-    syntax.try_map_expressions(bind, |expression| match crate::bind::clock_timestamp_literal(&expression)? {
+    syntax.try_map_expressions(bind, |expression| match crate::parse::clock_timestamp_literal(&expression)? {
         Some(text) => Ok(ControlValue::TimestampLiteral(text)),
         None => bind(expression).map(ControlValue::Expression),
     })
@@ -397,7 +397,7 @@ fn lower_copy(input: &str, copy: ast::CopyStatement) -> Result<ControlStatement<
             Ok(ControlStatement::CopyOut { query: query_text.into() })
         }
         (ast::CopyTarget::Table { name, .. }, ast::CopyDirection::FromStdin) => {
-            let table = crate::bind::identifiers(&name);
+            let table = crate::errors::identifiers(&name);
             let format = copy.formats.first().and_then(|format| copy_format(format));
             Ok(ControlStatement::CopyIn { table, format })
         }

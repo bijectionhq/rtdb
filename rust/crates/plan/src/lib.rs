@@ -99,6 +99,8 @@ mod filter_carry;
 mod group_filter;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod implied_constants;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_evidence;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_order;
@@ -145,9 +147,10 @@ mod test_stages;
 mod tests_beneath;
 pub mod errors;
 
+pub use join_evidence::{JoinBuildReason, JoinPlanEvidence};
 pub use join_push::{condition_moves, extends_side};
 pub use key_sides::Side as KeySide;
-pub use rules::{conjuncts, filtered_left_unnest_source, key_side_of};
+pub use rules::filtered_left_unnest_source;
 pub use constants::{Assuming, prepare_assuming_constants};
-pub use optimize::{JoinBuildReason, JoinPlanEvidence, TableStatistics, decorrelate, order_with_statistics, prepare};
+pub use optimize::{TableStatistics, decorrelate, order_with_statistics, prepare};
 pub use rewrite::{Ids, with_children};

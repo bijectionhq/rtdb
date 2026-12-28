@@ -12,7 +12,7 @@ use crate::rules::{self, EqualityClasses, Rewrite, has_volatile_input, reorderab
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod optimize_step;
 use optimize_step as step;
-pub use optimize_step::{JoinBuildReason, JoinPlanEvidence};
+use crate::join_evidence::{JoinBuildReason, JoinPlanEvidence};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;

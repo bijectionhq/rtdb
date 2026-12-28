@@ -2,7 +2,8 @@ use rtdb_schema_vocab::SystemColumn;
 use crate::catalog_step::{self, LookupVerdict, MatchVerdict, ReachedAction, TableNameArity, ThreePartVerdict};
 use crate::names_once::{reaches, stays_missing};
 use rtdb_storage_encoding::ordered::StructFields;
-use crate::{ColumnId, Expr, PlaceDemand};
+use crate::key_sides::{Operand, Side, key_side, side_of};
+use crate::{BinaryOp, ColumnId, Expr, PlaceDemand};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     id::TableRef,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
@@ -833,6 +834,17 @@ impl Catalog for RecordingCatalog<'_> {
         self.record(Lookup::TransactionScoped(scoped));
         scoped
     }
+}
+
+/// The side of the first operand of `condition` where it is an equality that is a key of a join of `left` with `right`.
+pub fn key_side_of(condition: &Expr, left: &Schema, right: &Schema) -> Option<Side> {
+    let Expr::Binary { op: BinaryOp::Eq, left: first, right: second } = condition else { return None };
+    let side = |expression: &Expr| {
+        let columns = expression.referenced_columns();
+        let of = |schema: &Schema| columns.iter().all(|id| schema.get(*id).is_some());
+        side_of(Operand { volatile: expression.is_volatile(), reads: !columns.is_empty(), of_left: of(left), of_right: of(right) })
+    };
+    key_side(side(first), side(second))
 }
 
 #[cfg(test)]

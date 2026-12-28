@@ -15,7 +15,7 @@ pub mod algebra { pub use crate::members; }
 mod reading_order;
 #[path = "../../../rust/crates/reclaim/src/outside_step.rs"]
 mod outside_step;
-#[path = "../../../rust/crates/erasure/src/passes/erasure/joins.rs"]
+#[path = "../../../rust/crates/erasure/src/joins.rs"]
 mod joins;
 
 #[path = "../../../rust/crates/gc/src/reach_step.rs"]

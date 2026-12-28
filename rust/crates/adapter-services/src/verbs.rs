@@ -51,6 +51,7 @@ use crate::protocol::{
     fields,
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, Target, admission_step::{self, FeedForm, InterestKind, names_authority, registers, subscribes}, interest_kind},
     proto,
+    requirement::data_features,
     status::{
         lost_effect, no_archive,
         RefusalVerbExt as _, WriteRefused, ends_submit_session, internal_status, limit_exceeded_status, settled_refusal, status_after_handoff,
@@ -1110,18 +1111,6 @@ pub async fn feed_position(
     }))
 }
 
-/// The contracts advertised by the release and negotiated by each Data RPC.
-#[allow(clippy::expect_used, clippy::indexing_slicing, reason = "The release manifest is compiled in, and a bad one must stop the server.")]
-pub(crate) fn data_features() -> &'static [String] {
-    static FEATURES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    FEATURES.get_or_init(|| {
-        let manifest: serde_json::Value = serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"), "/../../release/capabilities.json"
-        ))).expect("valid release capabilities");
-        serde_json::from_value(manifest["features"].clone()).expect("release capability names")
-    })
-}
-
 /// The adapter's limits and advertised contracts. What the caller may do is for the service to add, which knows the caller.
 pub fn capabilities() -> rtdb_adapter_api::v1::Capabilities {
     rtdb_adapter_api::v1::Capabilities {
@@ -1220,6 +1209,40 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
         Err(refused) => Answer::Refusal(proto::Refusal::for_order(verb, refused)),
     };
     Ok(proto::ResumeReply { database_id, result: Some(result) })
+}
+
+struct DirectoryVerbs;
+
+#[async_trait::async_trait]
+impl crate::cell::service::PeerDirectoryVerbs for DirectoryVerbs {
+    async fn feed_position(&self, backend: &BoundHeads, request: proto::FeedPositionRequest) -> Result<UnaryAnswer<proto::FeedPositionReply>, Status> {
+        feed_position(backend, request).await
+    }
+
+    async fn pool_watch(&self, backend: &BoundHeads, request: proto::PoolWatchRequest) -> Result<UnaryAnswer<proto::PoolWatchReply>, Status> {
+        pool_watch(backend, request).await
+    }
+
+    async fn database_route(&self, backend: &BoundHeads, request: proto::RouteRequest) -> Result<UnaryAnswer<proto::RouteReply>, Status> {
+        database_route(backend, request).await
+    }
+
+    async fn route_changes(&self, backend: &BoundHeads, request: proto::RouteChangesRequest) -> Result<UnaryAnswer<proto::RouteChangesReply>, Status> {
+        route_changes(backend, request).await
+    }
+
+    async fn route_snapshot(&self, backend: &BoundHeads, request: proto::RouteSnapshotRequest) -> Result<UnaryAnswer<proto::RouteSnapshotReply>, Status> {
+        route_snapshot(backend, request).await
+    }
+
+    async fn pool_envelope(&self, backend: &BoundHeads, request: proto::PoolEnvelopeRequest) -> Result<proto::PoolEnvelopeReply, Status> {
+        pool_envelope(backend, request).await
+    }
+}
+
+/// Binds the cell's authenticated router directory service to the transport-free directory verbs.
+pub fn peer_directory(observations: &crate::cell::service::Observations) -> crate::cell::service::PeerDirectory {
+    observations.peer_directory_with(Arc::new(DirectoryVerbs))
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

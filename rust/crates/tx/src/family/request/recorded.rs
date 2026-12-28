@@ -12,7 +12,7 @@
 use prost::Message as _;
 use rtdb_typed_model::owner_counter::CounterActor;
 use rtdb_typed_model::submit::BatchOutcome;
-use rtdb_typed_model::submit::{Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
+use rtdb_typed_model::submit::{Commitments, Mutation, Part, PartBlinding, SWEEP_PRINCIPAL, Submit};
 use {rtdb_storage_encoding::{hash::Digest, id::Place}, rtdb_value::error::Result, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
@@ -20,7 +20,6 @@ use super::kept_arm::{self, Answered, SubmissionKind};
 use super::{
     CanonicalRequest, bind_place, split_anchor,
 };
-use crate::adapter::{arm_commitment, commitments};
 use crate::errors::invalid_record;
 use rtdb_tx_contract::proto;
 use crate::family::{array, required, typed};
@@ -34,6 +33,24 @@ mod recorded_step;
 use recorded_step as step;
 
 const NATIVE_COMMITMENT: &[u8] = b"rtdb.tx/native-request/v1\0";
+
+pub(crate) fn commitments(submit: &Submit) -> Commitments {
+    let blinding = |part| submit.blinding.map(|blinding| blinding.of_part(part));
+    Commitments {
+        premises: typed::request_premises(submit)
+            .map(|premises| commitment(Part::Premises, &submit.retry_key, blinding(Part::Premises).as_ref(), &premises)),
+        primary: arm_commitment(&submit.retry_key, blinding(Part::Primary).as_ref(), &typed::primary_arm(submit)),
+    }
+}
+
+/// The commitment to one arm, from a request or from the record that keeps the arm.
+pub(crate) fn arm_commitment(key: &RetryIdentity, blinding: Option<&PartBlinding>, arm: &proto::RequestArm) -> Digest {
+    commitment(Part::Primary, key, blinding, arm)
+}
+
+fn commitment(part: Part, key: &RetryIdentity, blinding: Option<&PartBlinding>, content: &impl prost::Message) -> Digest {
+    part.commit(b"rtdb.data.v2/submit/", key, blinding).chain_update(content.encode_to_vec()).finalize().into()
+}
 
 impl Answered {
     pub(crate) fn of(outcome: &BatchOutcome) -> Self {

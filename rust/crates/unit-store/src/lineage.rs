@@ -80,7 +80,7 @@ use lineage_step::{
     register_loss_detected,
 };
 use lineage_w29_step::ChangeEnd;
-use super::birth_records::Origin;
+use crate::birth_origin::Origin;
 use membership::{Bearing, Beginning, Ending, Fate, Founding, Membership, Spending};
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
@@ -857,7 +857,7 @@ pub async fn release_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> 
 /// Whether the birth record of `database` says that it founded its family. The successor of an imported database that
 /// never flushed has the record of an import and reads that database's catalog, so an import is no such answer.
 async fn is_founder(store: &UnitStore, database: Uuid) -> Result<bool> {
-    Ok(super::birth_records::origin(store, database).await? == Some(Origin::Founder))
+    Ok(crate::birth_origin::origin(store, database).await? == Some(Origin::Founder))
 }
 
 async fn delete_birth_root(store: &UnitStore, owner: Uuid, child: Uuid) -> Result<()> {
@@ -1013,7 +1013,7 @@ pub struct IncomingBirth {
 async fn incoming_birth_unrecorded_flags(store: &UnitStore, child: Uuid, told: birth_edge::Recorded<NamedRoot>) -> Result<(bool, bool)> {
     // The first root object follows the register, so a register that is read after the object and names no birth was lost.
     if !birth_is_unrecorded(told.over, told.born) { return Ok((false, false)); }
-    let member = super::birth_records::origin(store, child).await? == Some(Origin::Member);
+    let member = crate::birth_origin::origin(store, child).await? == Some(Origin::Member);
     let rooted = member && has_root(store, child).await? && stands_without_a_birth(store, child).await?;
     Ok((member, rooted))
 }
@@ -1086,9 +1086,9 @@ pub enum LostRecord {
 /// record before its root, and the end of a member spends the register before it takes the others. So the register is read last, and a
 /// record that is missing beside a root is read again.
 pub async fn member_seen(store: &UnitStore, member: Uuid) -> Result<rtdb_reclaim::MemberSeen> {
-    let mut recorded = super::birth_records::has_birth(store, member).await?;
+    let mut recorded = crate::birth_origin::has_birth(store, member).await?;
     let rooted = has_root(store, member).await?;
-    if !recorded && rooted { recorded = super::birth_records::has_birth(store, member).await?; }
+    if !recorded && rooted { recorded = crate::birth_origin::has_birth(store, member).await?; }
     let register = lineage(store, member).await?;
     Ok(rtdb_reclaim::MemberSeen { spent: register.is_spent(), recorded, rooted, begun: register != Lineage::default() })
 }
@@ -1148,7 +1148,7 @@ async fn probe_secondary_lost_record(
     let missing = match probe {
         LostRecordProbe::CheckReference => written_reference(store, parent, child).await?.is_none().then_some(LostRecord::Reference),
         LostRecordProbe::CheckListEntry => (!contains(store, &child_entry(parent, CHILDREN, child)?).await?).then_some(LostRecord::ListEntry),
-        LostRecordProbe::CheckBirthRecord => (!super::birth_records::has_birth(store, child).await?).then_some(LostRecord::BirthRecord),
+        LostRecordProbe::CheckBirthRecord => (!crate::birth_origin::has_birth(store, child).await?).then_some(LostRecord::BirthRecord),
         LostRecordProbe::None => None,
     };
     confirm_lost_record(store, child, missing).await
@@ -1258,7 +1258,10 @@ pub async fn refuse_birth(store: &UnitStore, owner: Uuid, child: Uuid) -> Result
     }).await?;
     release_birth_root(store, owner, child).await?;
     if admitted { return Ok(false); }
-    super::birth_records::forget_birth(store, child).await?;
+    if let Some(birth) = crate::birth_origin::read_birth(store, child).await? && birth.founder() != child {
+        fork_fence::delete_lease(store, birth.founder(), child).await?;
+    }
+    crate::birth_origin::delete_birth_record(store, child).await?;
     Ok(true)
 }
 
@@ -1885,7 +1888,7 @@ impl Descent {
 
     /// Asks the birth record of `database`, whose manifest says for certain neither that it was born nor that it was not.
     async fn require_birth_record(&self, store: &UnitStore, database: Uuid, recorded: bool) -> Result<()> {
-        let origin = super::birth_records::origin(store, database).await?;
+        let origin = crate::birth_origin::origin(store, database).await?;
         let (ancestors, abroad) = (!self.ancestors.is_empty(), origin == Some(Origin::Abroad));
         let born = match self.word {
             Word::Fold { succeeds } => chain::is_born_here(ancestors, succeeds, abroad),

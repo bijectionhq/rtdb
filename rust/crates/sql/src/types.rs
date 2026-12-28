@@ -4,7 +4,7 @@ use {rtdb_value::error::Result, rtdb_storage_encoding::{
     value::Value,
 }};
 
-use crate::bind::{error, grammar_rejected, identifiers, unsupported};
+use crate::errors::{error, grammar_rejected, identifiers, unsupported};
 use crate::sql_step::{self, NumericShape, TemporalSyntax, TemporalTarget, TemporalUnit};
 
 pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> Result<rtdb_plan::CastTarget> {

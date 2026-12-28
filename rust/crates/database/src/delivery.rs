@@ -8,8 +8,9 @@ use rtdb_domain::region_answer::RegionServed;
 use rtdb_domain::relay::relay_witness::RelayWitness;
 use rtdb_unit_store::{HeldView, ReadContext};
 use rtdb_value::error::Result;
-use super::{read_progress::InflightBasis, serving::SpeculativeReadRelease};
+use super::read_progress::InflightBasis;
 use adapter::AdapterReadDelivery;
+use rtdb_value::error::Anomaly;
 
 pub mod adapter;
 pub mod cleared;
@@ -40,6 +41,31 @@ fn relay_time(field: &[u8]) -> Option<i64> {
     field[start..].iter().try_fold(0, |value, &byte| delivery_step::append_digit(value, byte, negative))
 }
 
+/// Rechecks the speculative answer's admitted generation, floor and committed mask.
+pub(crate) struct SpeculativeReadRelease {
+    pub(crate) database: Arc<crate::DatabaseHandle>,
+    pub(crate) generation: rtdb_storage_encoding::coord::SpeculativeGeneration,
+    pub(crate) position: u64,
+    pub(crate) epoch: Option<u64>,
+    pub(crate) pool: Option<String>,
+    pub(crate) mask: [u8; 32],
+}
+
+impl SpeculativeReadRelease {
+    pub(crate) async fn require_current(&self) -> Result<rtdb_domain::region_answer::RegionServed> {
+        let (current, region) = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
+        if current.family_closure().read_fingerprint() != self.mask {
+            return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+                "The speculative read missed a committed erasure; re-open it"));
+        }
+        Ok(region)
+    }
+}
+
+pub(crate) fn interrupted() -> Anomaly {
+    Anomaly::from_code(crate::errors::REQUEST_CANCELLED, "The request was cancelled")
+}
+
 enum ReadBasis {
     Committed {
         database: Arc<super::DatabaseHandle>,
@@ -59,7 +85,7 @@ impl AdapterReadDelivery for ReadBasis {
                 }
                 Self::Speculative(read) => read.require_current().await,
             }
-        }).await.ok_or_else(super::serving::interrupted)?
+        }).await.ok_or_else(interrupted)?
     }
 }
 

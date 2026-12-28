@@ -5,7 +5,7 @@ use rtdb_format::{batch::EventBatch, keyed_page::KeyedPage, metadata::MetadataFi
 use rtdb_format_keys::DataFormat;
 use rtdb_storage_encoding::id::Iid;
 
-use crate::cache::DecodedLease;
+use super::DecodedLease;
 
 /// A decoded event page.
 pub struct CachedEventPage {

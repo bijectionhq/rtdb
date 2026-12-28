@@ -338,27 +338,19 @@ pub(crate) fn sync_analytical_directory(
     }
 }
 
-/// Combines live, undrained endpoints from `directory` with statically configured `configured` endpoints.
-pub(crate) fn resolved_analytical_endpoints(
-    configured: &[String],
-    directory: Option<&rtdb_cell::analytical_pool::AnalyticalReaderDirectory>,
-) -> Vec<String> {
-    let mut endpoints = Vec::new();
-    if let Some(directory) = directory {
-        let snapshot = directory.snapshot();
-        for endpoint in &snapshot.endpoints {
-            if step::endpoint_joins(endpoint.is_eligible(), endpoints.contains(&endpoint.uri)) {
-                endpoints.push(endpoint.uri.clone());
-            }
-        }
-    }
-    for uri in configured {
-        if step::endpoint_joins(true, endpoints.contains(uri)) {
-            endpoints.push(uri.clone());
-        }
-    }
-    endpoints
+/// The port through which a process that writes nothing asks the nodes of its pool to keep its served claims.
+#[cfg(feature = "servers")]
+pub(crate) fn served_by_pool(
+    network: &Arc<dyn rtdb_net::Network>, identity: &rtdb_identity::NodeIdentity, effects: &rtdb_effects::Effects,
+    records: rtdb_cell_registers::records::ControlRecords,
+    cell: &rtdb_store::register::Cell, pool: &rtdb_store::register::Pool,
+) -> Result<Arc<rtdb_cell::peer::served_claims::ServedByPool>> {
+    let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity.clone(), SERVED_CLAIM_DIAL, Arc::clone(effects.wall()))?;
+    Ok(rtdb_cell::peer::served_claims::ServedByPool::new(dialer, records, cell.clone(), pool.clone()))
 }
+
+#[cfg(feature = "servers")]
+const SERVED_CLAIM_DIAL: Duration = Duration::from_secs(2);
 
 /// A storage domain's units opened at its provider leaf, its reclaim registers in the provider's `RegisterSpace` (Pass L
 /// §3.1), never the unit store, which refuses a key outside its families, and the settings its databases open with.
@@ -748,7 +740,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let stateless_analytical = configuration.is_stateless_analytical_reader();
     #[cfg(feature = "servers")]
     let readers = stateless_analytical.then(|| {
-        crate::follower::served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)
+        served_by_pool(&network, &identity, &effects, records.clone(), &cell, &pool)
     }).transpose()?;
     #[cfg(not(feature = "servers"))]
     let readers: Option<Arc<rtdb_cell::peer::served_claims::ServedByPool>> = if stateless_analytical {
@@ -2023,7 +2015,7 @@ mod tests {
                 }
             }
         }).await.unwrap();
-        let live_endpoints = resolved_analytical_endpoints(&[], Some(directory));
+        let live_endpoints = crate::runtime::resolved_analytical_endpoints(&[], Some(directory));
         assert!(!live_endpoints.is_empty());
         let router = coord_server.analytical_router().expect("coordinator live AnalyticalEndpointRouter");
         assert!(router.eligible_count() >= 1);

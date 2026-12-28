@@ -11,8 +11,7 @@
 //! stored, and every page no erase reached reads as stored for all of them.
 
 mod answers;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod asked_step;
+pub(crate) use crate::asked_step;
 pub(crate) mod audit;
 mod content;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -35,9 +34,7 @@ pub(crate) mod expiry_names;
 pub(crate) mod frames;
 pub(crate) mod holders;
 pub(crate) mod images;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod joins;
+pub(crate) use crate::joins;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod line_step;
@@ -55,9 +52,7 @@ mod posting_wait;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retained;
 mod retractions;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod searched_step;
+pub(crate) use crate::searched_step;
 mod swap;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -764,6 +759,67 @@ fn a_claimed_sweep_with_no_work_records_completion_only_if_no_pages_were_lost() 
 /// An erase whose deadline the domain missed (IDEAL §6.2 step 5, §7 Disposal). Each is counted
 /// (`crate::incidents`) and raised as the error of the pass that found it, so the cell's timer
 /// that ran the pass logs it and fires again; the work it reports is already done.
+impl ErasureStorage {
+    /// The active erases of `issuer`, for a decision that takes an erase the ledger does not name as finished. A disposal
+    /// deletes the entries under a mark that stays, so an entry may be missing once its sweep may have begun. Any other
+    /// missing entry is raised as [`ErasureIncident::LedgerShort`] each time it is met, and the caller has to hold.
+    ///
+    /// The ledger is listed first: a sweep that deleted an entry before the listing began before these reads, and what they
+    /// show of it lasts.
+    pub(crate) async fn active_erases(&self, issuer: Uuid) -> Result<rtdb_erase_ledger::erase_ledger::ActiveErases> {
+        let read = rtdb_erase_ledger::erase_ledger::active_erases(
+            self.store().as_ref(), self.domain_name(), self.masking_marks(), issuer,
+        ).await;
+        let mut active = self.told_of_ledger(issuer, read)?;
+        if active.short.is_some() && crate::storage::ledger_sweep_begun(self.store().as_ref(), issuer).await? {
+            active.short = None;
+        }
+        if let Some(refused) = &active.short {
+            ErasureIncident::LedgerShort {
+                issuer, code: refused.code.name.to_owned(), refusal: refused.message.clone().unwrap_or_default(),
+            }.raise(self.incidents());
+        }
+        Ok(active)
+    }
+
+    /// Answers a `read` of the ledger of `issuer`, and raises [`ErasureIncident::LedgerShort`] where it met damage or an object
+    /// that this build does not understand. No retry of this build ends either, and the work that asked waits for it.
+    pub(crate) fn told_of_ledger<T>(&self, issuer: Uuid, read: Result<T>) -> Result<T> {
+        read.inspect_err(|error| {
+            if crate::storage::storage_step::ledger_short(
+                error.code == rtdb_erase_ledger::errors::ERASE_LEDGER,
+                rtdb_erase_ledger::failed_read::FailedRead::of(error) == rtdb_erase_ledger::failed_read::FailedRead::Lost,
+            ) {
+                self.raise_ledger_short(issuer, error, crate::storage::storage_step::refusal(error.message.clone(), String::new()));
+            }
+        })
+    }
+
+    /// Raises [`ErasureIncident::LedgerShort`] for `error`, with what an operator has to know as `refusal`.
+    pub(crate) fn raise_ledger_short(&self, issuer: Uuid, error: &Anomaly, refusal: String) {
+        ErasureIncident::LedgerShort { issuer, code: error.code.name.to_owned(), refusal }.raise(self.incidents());
+    }
+
+    /// Raises [`ErasureIncident::LedgerSilent`] while the loss that a writer of `issuer` stored over a ledger that read as
+    /// empty is not settled, and answers whether it did. An erase that is entered later does not settle it: the descendants
+    /// still miss the older one. The writer that finds the entry again does, and so does a person who removes the record.
+    pub(crate) async fn raise_silent_ledger(&self, issuer: Uuid) -> Result<bool> {
+        let lost = rtdb_unit_store::lineage::lost_mark::LostMark::of(self.store().as_ref(), issuer).await?;
+        let Some(position) = crate::storage::storage_step::silence(lost.map(|lost| lost.unsettled_silence())) else {
+            return Ok(false);
+        };
+        // Neither a sweep nor descendants that cannot be read hide the loss. The largest family has the most readers at risk.
+        let swept = crate::storage::storage_step::sweep_confirmed(crate::storage::ledger_sweep_begun(self.store().as_ref(), issuer).await);
+        let Some(position) = crate::storage::storage_step::silent_incident(position, swept) else {
+            return Ok(false);
+        };
+        let descendants = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store().as_ref())
+            .living_descendants(issuer).await.map_err(|error| error.to_string());
+        ErasureIncident::LedgerSilent { issuer, position, descendants }.raise(self.incidents());
+        Ok(true)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErasureIncident {
     /// The erase job's punctures for the erase at `position` of `issuer` landed at `landed`, after `erase_by − rate-adjusted key lease`.

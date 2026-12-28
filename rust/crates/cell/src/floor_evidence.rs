@@ -8,7 +8,7 @@ use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::runtime::{FloorFrameRead, VerifiedFloorFrames};
 
-use crate::seal_history::StoredSealHistory;
+use crate::stored_seal_history::StoredSealHistory;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor_step;

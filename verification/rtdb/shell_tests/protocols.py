@@ -3176,7 +3176,7 @@ class ProtocolsShellTests(ShellCase):
              "if let Err(status) = require_known_features(request.headers()) {",
              ("if false {",)),
             ("feature matching uses the complete release manifest",
-             "known_feature(crate::verbs::data_features(), name)", ("true",)),
+             "known_feature(data_features(), name)", ("true",)),
             ("every requirement is judged in header order up to the first refusal",
              "headers.get_all(REQUIRE_HEADER)", ("headers.get(REQUIRE_HEADER)",)),
             ("only a met feature admits a call",

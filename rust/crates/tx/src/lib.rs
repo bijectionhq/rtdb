@@ -38,6 +38,10 @@ pub mod unexplained;
 pub mod system_time;
 pub mod time_window;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod derive_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod due_room;
 pub(crate) mod index_derive;
 pub(crate) mod index_settlement;
 

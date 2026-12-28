@@ -238,6 +238,15 @@ struct StoredRows;
 
 struct FindsStoredRows;
 
+/// Whether a table function of this name ranks the stored rows of a table. Every other one computes its rows from its
+/// arguments.
+fn ranks_stored_rows(name: &ast::ObjectName) -> bool {
+    let [ident] = name.parts.as_slice() else {
+        return false;
+    };
+    !ident.quoted && matches!(ident.value.to_ascii_lowercase().as_str(), "rtdb_search" | "rtdb_nearest" | "rtdb_hybrid")
+}
+
 impl SyntaxReader for FindsStoredRows {
     type Stop = StoredRows;
 
@@ -245,7 +254,7 @@ impl SyntaxReader for FindsStoredRows {
     fn table(&mut self, table: &ast::TableFactor) -> std::result::Result<(), StoredRows> {
         match table {
             ast::TableFactor::Table { .. } => Err(StoredRows),
-            ast::TableFactor::TableFunction { name, .. } if crate::bind::ranks_stored_rows(name) => Err(StoredRows),
+            ast::TableFactor::TableFunction { name, .. } if ranks_stored_rows(name) => Err(StoredRows),
             // The walk enters the parts of these, and reports XTQL by itself.
             ast::TableFactor::TableFunction { .. }
             | ast::TableFactor::Derived { .. }
@@ -332,18 +341,8 @@ impl<'input> ParsedStatement<'input> {
         extract_snapshot_selector(settings)
     }
 
-    pub fn bind(self, catalog: &dyn rtdb_plan::Catalog, options: &crate::PrepareOptions) -> Result<rtdb_plan::PreparedStatement> {
-        let memory = Arc::clone(&self.memory);
-        crate::bind::bind(self, catalog, options, &memory)
-    }
-
-    pub fn bind_in(
-        &self,
-        catalog: &dyn rtdb_plan::Catalog,
-        options: &crate::PrepareOptions,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<rtdb_plan::PreparedStatement> {
-        crate::bind::bind(self, catalog, options, memory)
+    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> {
+        &self.memory
     }
 
     pub fn source(&self) -> &'input str {
@@ -429,15 +428,38 @@ impl<'input> ParsedStatement<'input> {
     }
 }
 
+pub(crate) fn clock_timestamp_literal(expression: &ast::Expr) -> Result<Option<String>> {
+    if let ast::ExprKind::Nested(inner)
+    | ast::ExprKind::Unary { op: ast::UnaryOp::Plus, expr: inner } = &expression.kind
+    {
+        return clock_timestamp_literal(inner);
+    }
+    let ast::ExprKind::Literal(ast::Literal::TypedString {
+        data_type: ast::DataType::Timestamp { .. },
+        value,
+        ..
+    }) = &expression.kind
+    else {
+        return Ok(None);
+    };
+    rtdb_storage_encoding::sql_time::parse_sql_timestamp_instant(value, "UTC").map_err(|failure| {
+        crate::errors::error(format!(
+            "Cannot parse timestamp: {value} - failed with message {}",
+            failure.message.as_deref().unwrap_or("null")
+        ))
+    })?;
+    Ok(Some(value.clone()))
+}
+
 fn snapshot_selector_value(value: &ast::Expr) -> Result<SettingValue> {
     match &value.kind {
         ast::ExprKind::Nested(inner) | ast::ExprKind::Unary { op: ast::UnaryOp::Plus, expr: inner } => snapshot_selector_value(inner),
         ast::ExprKind::Parameter { index: Some(idx) } => {
-            let index = parse_step::snapshot_param_index(*idx).ok_or_else(|| crate::bind::error("Invalid snapshot argument"))?;
+            let index = parse_step::snapshot_param_index(*idx).ok_or_else(|| crate::errors::error("Invalid snapshot argument"))?;
             Ok(SettingValue::Parameter { index })
         }
         ast::ExprKind::Literal(lit) => Ok(SettingValue::Literal(crate::types::literal(lit)?)),
-        _ => Err(crate::bind::error("The snapshot token requires a string, parameter or null")),
+        _ => Err(crate::errors::error("The snapshot token requires a string, parameter or null")),
     }
 }
 
@@ -450,7 +472,7 @@ fn last_setting_value<'a>(settings: &'a [ast::Setting], name: &str) -> Option<&'
 
 fn extract_snapshot_selector(settings: &[ast::Setting]) -> Result<QuerySettings> {
     let snapshot_token = last_setting_value(settings, "snapshot_token").map(snapshot_selector_value).transpose()?;
-    let snapshot_time = last_setting_value(settings, "snapshot_time").map(|value| match crate::bind::clock_timestamp_literal(value)? {
+    let snapshot_time = last_setting_value(settings, "snapshot_time").map(|value| match clock_timestamp_literal(value)? {
         Some(text) => Ok(SettingValue::TimestampLiteral(text)),
         None => snapshot_selector_value(value),
     }).transpose()?;
@@ -548,7 +570,7 @@ fn reject_role_edits(statement: &ast::Statement) -> Result<()> {
 }
 
 pub(super) fn role_edits_unsupported() -> Anomaly {
-    crate::bind::unsupported("SQL GRANT and REVOKE are unsupported")
+    crate::errors::unsupported("SQL GRANT and REVOKE are unsupported")
 }
 
 fn is_period_or_archive_column(name: &str) -> bool {

@@ -26,7 +26,7 @@ pub(crate) open spec fn waits(time: i64, at: i64) -> bool { time < at && at < i6
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out as int == capped(32 * terms),
 ))]
-pub(super) fn term_bytes(terms: usize) -> usize {
+pub(crate) fn term_bytes(terms: usize) -> usize {
     if terms <= usize::MAX / TERM_BYTES { terms * TERM_BYTES } else { usize::MAX }
 }
 
@@ -34,14 +34,14 @@ pub(super) fn term_bytes(terms: usize) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out as int == capped(16 + 32 * terms),
 ))]
-pub(super) fn row_bytes(terms: usize) -> usize {
+pub(crate) fn row_bytes(terms: usize) -> usize {
     if terms <= (usize::MAX - ROW_BYTES) / TERM_BYTES { ROW_BYTES + terms * TERM_BYTES } else { usize::MAX }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out as int == capped(total + more),
 ))]
-pub(super) fn add_bytes(total: usize, more: usize) -> usize {
+pub(crate) fn add_bytes(total: usize, more: usize) -> usize {
     if more <= usize::MAX - total { total + more } else { usize::MAX }
 }
 
@@ -49,7 +49,7 @@ pub(super) fn add_bytes(total: usize, more: usize) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out as int == capped(2 * rows), rows > 0 ==> out > 0,
 ))]
-pub(super) fn next_round(rows: usize) -> usize {
+pub(crate) fn next_round(rows: usize) -> usize {
     if rows <= usize::MAX / 2 { rows * 2 } else { usize::MAX }
 }
 
@@ -60,7 +60,7 @@ pub(super) fn next_round(rows: usize) -> usize {
         None => !waits(time, at),
     },
 ))]
-pub(super) fn boundary_ahead(time: i64, at: i64) -> Option<i64> {
+pub(crate) fn boundary_ahead(time: i64, at: i64) -> Option<i64> {
     if time < at && at < i64::MAX { Some(at) } else { None }
 }
 
@@ -68,7 +68,7 @@ pub(super) fn boundary_ahead(time: i64, at: i64) -> Option<i64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> time < begins,
 ))]
-pub(super) fn begins_later(begins: i64, time: i64) -> bool {
+pub(crate) fn begins_later(begins: i64, time: i64) -> bool {
     begins > time
 }
 
@@ -76,7 +76,7 @@ pub(super) fn begins_later(begins: i64, time: i64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> match most { Some(held) => held < bytes, None => true },
 ))]
-pub(super) fn is_larger(most: Option<usize>, bytes: usize) -> bool {
+pub(crate) fn is_larger(most: Option<usize>, bytes: usize) -> bool {
     match most {
         Some(held) => bytes > held,
         None => true,
@@ -87,7 +87,7 @@ pub(super) fn is_larger(most: Option<usize>, bytes: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> match held { Some(count) => terms <= count, None => false },
 ))]
-pub(super) fn keeps_held(held: Option<usize>, terms: usize) -> bool {
+pub(crate) fn keeps_held(held: Option<usize>, terms: usize) -> bool {
     match held {
         Some(count) => count >= terms,
         None => false,
@@ -98,7 +98,7 @@ pub(super) fn keeps_held(held: Option<usize>, terms: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (held && !begun),
 ))]
-pub(super) fn is_counted(begun: bool, held: bool) -> bool {
+pub(crate) fn is_counted(begun: bool, held: bool) -> bool {
     !begun && held
 }
 
@@ -107,7 +107,7 @@ pub(super) fn is_counted(begun: bool, held: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (own_name ==> covered),
 ))]
-pub(super) fn is_told(own_name: bool, covered: bool) -> bool {
+pub(crate) fn is_told(own_name: bool, covered: bool) -> bool {
     !own_name || covered
 }
 
@@ -115,6 +115,6 @@ pub(super) fn is_told(own_name: bool, covered: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (stored && !dropped),
 ))]
-pub(super) fn has_rows(dropped: bool, stored: bool) -> bool {
+pub(crate) fn has_rows(dropped: bool, stored: bool) -> bool {
     !dropped && stored
 }

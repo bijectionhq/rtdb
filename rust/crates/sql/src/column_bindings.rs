@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_plan::{ColumnId, Expr, Field, Identifier, Schema, Unresolved};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::bind::error;
+use crate::errors::error;
 use crate::plan_ids::PlanIds;
 use crate::scoping::{Lookup, ScopeError, Scoping, scoping};
 

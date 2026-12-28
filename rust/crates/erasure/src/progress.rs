@@ -267,7 +267,7 @@ impl EraseEvidence {
     /// Whether the erase at `position` of `issuer` still waits for an audit that reads a root at or past it by unit. An issuer
     /// that ended is searched no more once its disposal settled or nothing is left to search.
     pub(crate) fn owes_search(&self, issuer: Uuid, position: u64, entry: &rtdb_erase_ledger::erase_ledger::Entry) -> bool {
-        crate::passes::erasure::searched_step::search_owed(
+        crate::searched_step::search_owed(
             entry.units.len(), entry.rows_owed, position, self.searched,
             self.nothing_left_to_search || self.disposed.contains_key(issuer.as_bytes()),
         )
@@ -283,7 +283,7 @@ impl EraseEvidence {
     pub(crate) fn database_owes_a_root(&self, database: Uuid) -> bool {
         progress_step::database_owes_root_flag(
             self.disposed.contains_key(database.as_bytes()),
-            crate::passes::erasure::joins::all_judged(&self.judged(database, &self.owed_of(database))),
+            crate::joins::all_judged(&self.judged(database, &self.owed_of(database))),
         )
     }
 

@@ -1052,3 +1052,16 @@ fn arithmetic_type_with(builtins: &BuiltinTypes, op: BinaryOp, left: &LogicalTyp
     }
     LogicalType::join_all(&results)
 }
+
+/// The conjuncts of a condition in the order that they are written.
+pub fn conjuncts(predicate: Expr) -> Vec<Expr> {
+    let mut atoms = Vec::new();
+    let mut pending = vec![predicate];
+    while let Some(expr) = pending.pop() {
+        match expr {
+            Expr::Binary { op: BinaryOp::And, left, right } => { pending.push(*right); pending.push(*left); }
+            _ => atoms.push(expr),
+        }
+    }
+    atoms
+}

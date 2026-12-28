@@ -9,8 +9,10 @@ use rtdb_reclaim_ledger::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_address::names, log_error, segment_continuity::SegmentContinuation};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
-use rtdb_fold_persisted::history::evidence::{archived_birth, archived_frame, live_frame};
+use rtdb_fold_persisted::history::evidence::{archived_frame, live_frame};
 use rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal};
+
+pub use crate::stored_seal_history::StoredSealHistory;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
@@ -20,24 +22,12 @@ mod restore_walk;
 use page_step::{Begin, LiveBatch, Probe, RestoreSource, Source, advance, begin, ends, probe, probe_genesis, probe_page, retained_batch};
 use restore_walk::{Next, RestoreWalk};
 
-pub struct StoredSealHistory {
-    store: Arc<UnitStore>,
-    domain: String,
-}
-
 enum PageAnchor {
     After(WriterSeal),
     Genesis(SegmentGenesis),
 }
 
 impl StoredSealHistory {
-    pub fn new(store: Arc<UnitStore>, domain: String) -> Self {
-        Self { store, domain }
-    }
-
-    /// The unit store the history and the lineage manifests are read from.
-    pub fn store(&self) -> &UnitStore { &self.store }
-
     pub(crate) async fn kept_frame(&self, log: &DatabaseLog, at: Lsn) -> rtdb_value::error::Result<Option<SealedFrame>> {
         let held = archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.now().replication()).await?;
         Ok(page_step::named_frame(held.map(|frame| {
@@ -46,19 +36,11 @@ impl StoredSealHistory {
         })))
     }
 
-    pub fn archive(&self, log: &DatabaseLog) -> Archive<'_> {
-        Archive::new(self.store.as_ref(), &self.domain, log.database(), log.verifier.now().replication())
-    }
-
     pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
         Ok(self.kept_any_birth(log).await?.and_then(|birth| {
             let forked = birth.is_forked();
             page_step::fork_birth(birth, forked)
         }))
-    }
-
-    pub async fn kept_any_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
-        archived_birth(&self.archive(log), |born| born.same_database(&log.db)).await
     }
 
     async fn restore_head(

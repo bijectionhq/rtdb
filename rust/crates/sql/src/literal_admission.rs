@@ -1,7 +1,7 @@
 use rtdb_sql_syntax::{Span, ast};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
 
-use crate::bind::{error, grammar_rejected};
+use crate::errors::{error, grammar_rejected};
 use crate::planning_diagnostic::PlanningDiagnostic;
 use crate::sql_step;
 use crate::syntax_walk::{SyntaxReader, read_expr, read_statement};

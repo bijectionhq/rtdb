@@ -20,7 +20,8 @@ use crate::planning_diagnostic::PlanningDiagnostic;
 mod query;
 
 use self::query::{QueryBinder, QueryBindings, TemporalDefaults};
-pub(crate) use self::query::ranks_stored_rows;
+pub(crate) use crate::errors::{error, grammar_rejected, identifier, identifiers, unsupported};
+pub(crate) use crate::parse::clock_timestamp_literal;
 
 /// What one statement is bound against, fixed for the whole bind.
 #[derive(Clone, Copy)]
@@ -47,27 +48,20 @@ struct StatementBinder<'bind, 'input> {
     expressions: &'bind mut ExpressionState<'input>,
 }
 
-pub(crate) fn clock_timestamp_literal(expression: &ast::Expr) -> Result<Option<String>> {
-    if let ast::ExprKind::Nested(inner)
-    | ast::ExprKind::Unary { op: ast::UnaryOp::Plus, expr: inner } = &expression.kind
-    {
-        return clock_timestamp_literal(inner);
+impl<'input> ParsedStatement<'input> {
+    pub fn bind(self, catalog: &dyn rtdb_plan::Catalog, options: &crate::PrepareOptions) -> Result<rtdb_plan::PreparedStatement> {
+        let memory = Arc::clone(self.memory());
+        bind(self, catalog, options, &memory)
     }
-    let ast::ExprKind::Literal(ast::Literal::TypedString {
-        data_type: ast::DataType::Timestamp { .. },
-        value,
-        ..
-    }) = &expression.kind
-    else {
-        return Ok(None);
-    };
-    rtdb_storage_encoding::sql_time::parse_sql_timestamp_instant(value, "UTC").map_err(|failure| {
-        error(format!(
-            "Cannot parse timestamp: {value} - failed with message {}",
-            failure.message.as_deref().unwrap_or("null")
-        ))
-    })?;
-    Ok(Some(value.clone()))
+
+    pub fn bind_in(
+        &self,
+        catalog: &dyn rtdb_plan::Catalog,
+        options: &crate::PrepareOptions,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<rtdb_plan::PreparedStatement> {
+        bind(self, catalog, options, memory)
+    }
 }
 
 pub(crate) fn control_expression(
@@ -805,29 +799,6 @@ impl<'input> StatementBinder<'_, 'input> {
         };
         Ok(QualifiedTable { database, table })
     }
-}
-
-pub(crate) fn identifier(ident: &ast::Ident) -> Identifier {
-    Identifier { text: ident.value.clone(), quoted: ident.quoted }
-}
-
-pub(crate) fn identifiers(name: &ast::ObjectName) -> Vec<Identifier> {
-    name.parts.iter().map(identifier).collect()
-}
-
-pub(crate) fn error(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, message.to_string())
-}
-
-pub(crate) fn unsupported(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::SQL_UNSUPPORTED, message.to_string())
-}
-
-// Established diagnostic text for clients matching the reference grammar rejection.
-const GRAMMAR_REJECTION: &str = "Errors parsing SQL statement:\n  - ";
-
-pub(crate) fn grammar_rejected(construct: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_plan::errors::SQL_ERROR, format!("{GRAMMAR_REJECTION}{construct} is not part of the XTDB SQL grammar"))
 }
 
 pub(crate) fn grammar_records(records: &[ast::Expr]) -> Result<()> {

@@ -2,36 +2,40 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{Admission, Arc, BTreeMap, Entry, Lsn, Record, Timestamp, Version, WriterEpoch};
+use rtdb_catalog::Admission;
+use rtdb_format_keys::log_record::ContinuingRecord as Record;
+use rtdb_log::segment_log::Entry;
+use rtdb_storage_encoding::coord::{Lsn, Version, WriterEpoch};
+use rtdb_value::timestamp::Timestamp;
 use crate::acknowledged::{self, Frame};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(crate) struct Append {
-    pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
-    pub(super) idle_time: Option<rtdb_log::segment_log::IdleTimeSample>,
+pub(crate) struct Append<D> {
+    pub(crate) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
+    pub(crate) idle_time: Option<rtdb_log::segment_log::IdleTimeSample>,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
-    pub(in crate::pipeline) version: Version,
+    pub(crate) version: Version,
     /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
-    pub(in crate::pipeline) at: Lsn,
-    pub(in crate::pipeline) entry: Entry<Record>,
+    pub(crate) at: Lsn,
+    pub(crate) entry: Entry<Record>,
     /// An earlier automatic deadline armed by the exact acknowledged record.
-    pub(super) armed_expiry_micros: Option<i64>,
-    pub(in crate::pipeline) admit_before: Option<Timestamp>,
+    pub(crate) armed_expiry_micros: Option<i64>,
+    pub(crate) admit_before: Option<Timestamp>,
     /// When a collector may take the objects that the record names. The writer sends no record, and acknowledges none, from
     /// then on.
-    pub(super) claim_end: Option<Timestamp>,
+    pub(crate) claim_end: Option<Timestamp>,
     /// Every chain ledger's mark the decision read, an ancestor absent reading as never published (§2.10-H.19 G8).
-    pub(super) family_mask_read: rtdb_fold_core::erasure::LedgerMark,
+    pub(crate) family_mask_read: rtdb_fold_core::erasure::LedgerMark,
     /// The transaction this append records, with its body until the frame takes it. `entry.sections` is empty until then.
-    pub(in crate::pipeline) decision: Option<crate::speculation::HeadDecision>,
+    pub(crate) decision: Option<D>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
-    pub(in crate::pipeline) _admission: Option<Admission>,
+    pub(crate) _admission: Option<Admission>,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    impl Append {
+    impl<D> Append<D> {
         pub(crate) closed spec fn opened(self) -> (Lsn, Version, Entry<Record>) {
             (self.at, self.version, self.entry)
         }
@@ -42,16 +46,16 @@ verus! {
     }
 
     /// The append's position holds the version its grant gave it, on the line `offset`.
-    pub(crate) open spec fn placed(write: Append, offset: i64) -> bool {
+    pub(crate) open spec fn placed<D>(write: Append<D>, offset: i64) -> bool {
         write.opened().0.0 + offset == write.opened().1.0
     }
 }
 
-impl Append {
+impl<D> Append<D> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (self.opened().0, self.opened().2.epoch),
     ))]
-    pub(super) fn stamp(&self) -> (Lsn, WriterEpoch) { (self.at, self.entry.epoch) }
+    pub(crate) fn stamp(&self) -> (Lsn, WriterEpoch) { (self.at, self.entry.epoch) }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
@@ -70,7 +74,7 @@ impl Append {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (forall|i: int| 0 <= i < frames@.len() ==> placed((#[trigger] frames@[i]).write, offset)),
 ))]
-fn on_line(frames: &[Frame<Append>], offset: i64) -> bool {
+fn on_line<D>(frames: &[Frame<Append<D>>], offset: i64) -> bool {
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -110,9 +114,9 @@ fn on_line(frames: &[Frame<Append>], offset: i64) -> bool {
         out matches Some(batch) ==> batch.cut_value() == cut
             && batch.frame_values() == frames@ && batch.tail_bytes() == tail@,
 ))]
-pub(super) fn bind_settled<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
-    cut: acknowledged::Cut, head: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32], records: &[R], read: Read,
-) -> Option<acknowledged::Acknowledged<Append>> {
+pub(crate) fn bind_settled<D, R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
+    cut: acknowledged::Cut, head: Lsn, frames: Vec<Frame<Append<D>>>, tail: [u8; 32], records: &[R], read: Read,
+) -> Option<acknowledged::Acknowledged<Append<D>>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost stamps = Seq::new(frames@.len(), |i: int|

@@ -12,6 +12,7 @@ use rtdb_blob::ScopedKey;
 use rtdb_read_tiers::cache_step::{Found, serves};
 
 use crate::{cache_budget::CacheBudget, decoded_cache::PoolId, decoded_page::Decoded};
+pub use crate::decoded_page::DecodedLease;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cache_step;
@@ -27,22 +28,13 @@ impl AsRef<[u8]> for CacheLease {
     fn as_ref(&self) -> &[u8] { self.as_slice() }
 }
 
-#[derive(Clone)]
-pub struct DecodedLease {
-    lease: rtdb_keys::keyrings::RangeLease,
-    generation: u64,
-    pool: PoolId,
-    budget: std::sync::Weak<CacheBudget>,
-    unit: ObjectKey,
-    evict: Arc<dyn Fn() + Send + Sync>,
-}
-
 impl DecodedLease {
     pub fn admits(&self, pool: &BufferPool, key: &ObjectKey) -> bool {
+        let expected: std::sync::Weak<dyn std::any::Any + Send + Sync> = Arc::downgrade(&pool.budget);
         let here = cache_step::decoded_lease_here(
             self.pool == pool.id,
             self.unit == *key,
-            self.budget.ptr_eq(&Arc::downgrade(&pool.budget)),
+            self.budget.ptr_eq(&expected),
         );
         serves(Found {
             live: self.lease.live(),
@@ -434,7 +426,8 @@ impl BufferPool {
                     let weak = Arc::downgrade(&budget);
                     let key = unit.clone();
                     DecodedLease {
-                        lease, generation, pool, unit: unit.clone(), budget: weak.clone(),
+                        lease, generation, pool, unit: unit.clone(),
+                        budget: weak.clone() as std::sync::Weak<dyn std::any::Any + Send + Sync>,
                         evict: Arc::new(move || {
                             if let Some(budget) = weak.upgrade() {
                                 budget.invalidate_decoded_unit(&key);

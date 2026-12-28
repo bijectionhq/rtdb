@@ -20,6 +20,8 @@ pub mod logical {
 
 #[path = "../../../rust/crates/plan/src/binary_op.rs"]
 mod binary_op;
+#[path = "../../../rust/crates/plan/src/join_evidence.rs"]
+mod join_evidence;
 #[path = "../../../rust/crates/plan/src/optimize_step.rs"]
 mod optimize_step;
 #[path = "../../../rust/crates/reclaim-ledger/src/seal_archive_step.rs"]

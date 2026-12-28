@@ -69,7 +69,7 @@ fn step(mut expression: &ast::Expr) -> Result<PathStep<&str>> {
     };
     signed_path(signs, literal).map_err(|refusal| match refusal {
         PathRefusal::NonLiteral => nonliteral(),
-        PathRefusal::Overflow => crate::bind::error("Integer literal exceeds signed 64 bits"),
+        PathRefusal::Overflow => crate::errors::error("Integer literal exceeds signed 64 bits"),
     })
 }
 

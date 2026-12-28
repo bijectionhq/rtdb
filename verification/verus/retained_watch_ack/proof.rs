@@ -12,6 +12,8 @@ extern crate self as rtdb_schema_vocab;
 extern crate self as rtdb_fold_core;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_domain;
+extern crate self as rtdb_catalog;
+extern crate self as rtdb_format_keys;
 
 // The native Receipt and Evidence declarations are checked directly.
 // Payloads which no checked function inspects, compares or constructs
@@ -75,7 +77,7 @@ mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 mod coord {
-    pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::WriterEpoch, database::Version};
+    pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::{Lsn, WriterEpoch}, database::Version};
 }
 
 #[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]
@@ -115,7 +117,11 @@ mod charge;
 
 mod segment_log {
     pub use crate::charge::retained_charge;
+    pub use crate::entered::Entry;
     pub type IdleTimeSample = crate::Payload<25>;
+}
+mod log_record {
+    pub type ContinuingRecord = crate::Payload<16>;
 }
 
 #[path = "../../../rust/crates/writer/src/acknowledged.rs"]
@@ -195,9 +201,9 @@ mod cut_action;
 // When the round of a write may begin before the write is ordered (`may_probe`, `receipt_absent`).
 #[path = "../../../rust/crates/writer/src/pipeline/writer/witness_time.rs"]
 mod witness_time;
-#[path = "../../../rust/crates/writer/src/pipeline/writer/submitted.rs"]
+#[path = "../../../rust/crates/writer/src/submitted.rs"]
 mod pipeline;
-use pipeline::Append;
+type Append = pipeline::Append<speculation::HeadDecision>;
 
 type InFlight = order::Pending<StagedBatch, Arc<DbHead>>;
 type PendingQueue = order::Queue<StagedBatch, Arc<DbHead>>;

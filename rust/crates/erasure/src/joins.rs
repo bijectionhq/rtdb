@@ -45,7 +45,7 @@ pub(crate) fn all_judged(judged: &[bool]) -> bool {
     ensures out == ((match covered { None => true, Some(covered) => covered < through })
         || exists|i: int| 0 <= i < judged@.len() && !#[trigger] judged@[i]),
 ))]
-pub(super) fn pass_due(covered: Option<u64>, through: u64, judged: &[bool]) -> bool {
+pub(crate) fn pass_due(covered: Option<u64>, through: u64, judged: &[bool]) -> bool {
     let later = match covered { None => true, Some(covered) => covered < through };
     later || !all_judged(judged)
 }
@@ -61,16 +61,16 @@ pub(super) fn pass_due(covered: Option<u64>, through: u64, judged: &[bool]) -> b
     ensures out == (opened || (newest matches Some(newest) && at <= newest)),
 ))]
 // lean-link: erase_review = RTDB.Erase.ForkScope.auditJudged
-pub(super) fn audit_judged(opened: bool, at: u64, newest: Option<u64>) -> bool {
+pub(crate) fn audit_judged(opened: bool, at: u64, newest: Option<u64>) -> bool {
     opened || match newest { None => false, Some(newest) => at <= newest }
 }
 
 /// An owed root, and whether it was recorded before the walk that is asked began, so that the walk read its files.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
-pub(super) struct OwedRoot {
-    pub(super) at: u64,
-    pub(super) known: bool,
+pub(crate) struct OwedRoot {
+    pub(crate) at: u64,
+    pub(crate) known: bool,
 }
 
 /// Whether a walk tells of the roots its database published later, up to one at `at`: it knew each owed root up to there.
@@ -79,7 +79,7 @@ pub(super) struct OwedRoot {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (forall|i: int| 0 <= i < owed@.len() && (#[trigger] owed@[i]).at <= at ==> owed@[i].known),
 ))]
-pub(super) fn tells_later(owed: &[OwedRoot], at: u64) -> bool {
+pub(crate) fn tells_later(owed: &[OwedRoot], at: u64) -> bool {
     let mut read = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -103,7 +103,7 @@ pub(super) fn tells_later(owed: &[OwedRoot], at: u64) -> bool {
     ensures out == (walked && (held || match newest { None => true, Some(newest) => newest < at })),
 ))]
 // lean-link: erase_review = RTDB.Erase.ForkScope.startsClean
-pub(super) fn starts_clean(walked: bool, newest: Option<u64>, held: bool, at: u64) -> bool {
+pub(crate) fn starts_clean(walked: bool, newest: Option<u64>, held: bool, at: u64) -> bool {
     if !walked { return false; }
     if held { return true; }
     match newest {
@@ -116,7 +116,7 @@ pub(super) fn starts_clean(walked: bool, newest: Option<u64>, held: bool, at: u6
 verus! {
 
 // lean-link: erase_review = RTDB.Erase.ForkScope.provesBirth
-pub(super) open spec fn proves_birth_spec(newest: Option<u64>, held: bool, at: u64, knew: bool) -> bool {
+pub(crate) open spec fn proves_birth_spec(newest: Option<u64>, held: bool, at: u64, knew: bool) -> bool {
     held || (knew && match newest { None => true, Some(top) => top < at })
 }
 
@@ -127,26 +127,26 @@ pub(super) open spec fn proves_birth_spec(newest: Option<u64>, held: bool, at: u
     ensures out == proves_birth_spec(newest, held, at,
         forall|i: int| 0 <= i < owed@.len() && (#[trigger] owed@[i]).at <= at ==> owed@[i].known),
 ))]
-pub(super) fn proves_birth(owed: &[OwedRoot], newest: Option<u64>, held: bool, at: u64) -> bool {
+pub(crate) fn proves_birth(owed: &[OwedRoot], newest: Option<u64>, held: bool, at: u64) -> bool {
     starts_clean(held || tells_later(owed, at), newest, held, at)
 }
 
 /// An image with closed units needs the staging custody index as well as a resolved head.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) enum Inspection {
+pub(crate) enum Inspection {
     Finished(bool),
     Staging(StagingCheck),
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) struct StagingCheck(());
+pub(crate) struct StagingCheck(());
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Staging <==> (resolution is Some && closed > 0),
         out matches Inspection::Finished(clean) ==> clean == (resolution is Some && closed == 0),
 ))]
-pub(super) fn inspect_image(resolution: Option<u64>, closed: usize) -> Inspection {
+pub(crate) fn inspect_image(resolution: Option<u64>, closed: usize) -> Inspection {
     match resolution {
         None => Inspection::Finished(false),
         Some(_) if closed == 0 => Inspection::Finished(true),
@@ -160,7 +160,7 @@ impl StagingCheck {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == match carries { Ok(found) => Ok::<bool, E>(!found), Err(error) => Err::<bool, E>(error) },
     ))]
-    pub(super) fn finish<E>(self, carries: Result<bool, E>) -> Result<bool, E> {
+    pub(crate) fn finish<E>(self, carries: Result<bool, E>) -> Result<bool, E> {
         match carries {
             Ok(found) => Ok(!found),
             Err(error) => Err(error),
@@ -172,11 +172,11 @@ impl StagingCheck {
 /// born on it. `resolved` tells that its image has resolved the erase.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
-pub(super) struct OpenedRoot {
-    pub(super) at: u64,
-    pub(super) digest: [u8; 32],
-    pub(super) published: bool,
-    pub(super) resolved: bool,
+pub(crate) struct OpenedRoot {
+    pub(crate) at: u64,
+    pub(crate) digest: [u8; 32],
+    pub(crate) published: bool,
+    pub(crate) resolved: bool,
 }
 
 /// An unresolved head proves nothing. A resolved birth with no publications has no older roots of its own.
@@ -184,27 +184,27 @@ pub(super) struct OpenedRoot {
     ensures out == (resolved && published),
 ))]
 // lean-link: erase_review = RTDB.Erase.ForkScope.NeedsListing
-pub(super) fn needs_listing(resolved: bool, published: bool) -> bool {
+pub(crate) fn needs_listing(resolved: bool, published: bool) -> bool {
     resolved && published
 }
 
 /// One root the listing of a walk returned.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
-pub(super) struct ListedRoot {
-    pub(super) at: u64,
-    pub(super) digest: [u8; 32],
+pub(crate) struct ListedRoot {
+    pub(crate) at: u64,
+    pub(crate) digest: [u8; 32],
     /// The walked database published it.
-    pub(super) own: bool,
+    pub(crate) own: bool,
     /// It owes no erase its family resolved before it.
-    pub(super) settled: bool,
+    pub(crate) settled: bool,
     /// Its image was read and has resolved the erase.
-    pub(super) resolved: bool,
+    pub(crate) resolved: bool,
 }
 
 /// What one walk proves of its database, as [`crate::progress::Walk`] records it. Only [`collect`] makes one.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) struct Collected {
+pub(crate) struct Collected {
     newest: Option<u64>,
     held: Vec<(u64, [u8; 32])>,
 }
@@ -212,21 +212,21 @@ pub(super) struct Collected {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Collected {
-        pub(super) closed spec fn newest_root(self) -> Option<u64> { self.newest }
+        pub(crate) closed spec fn newest_root(self) -> Option<u64> { self.newest }
 
-        pub(super) closed spec fn proven(self) -> Seq<(u64, [u8; 32])> { self.held@ }
+        pub(crate) closed spec fn proven(self) -> Seq<(u64, [u8; 32])> { self.held@ }
     }
 
-    pub(super) open spec fn readable(root: ListedRoot, through: u64) -> bool {
+    pub(crate) open spec fn readable(root: ListedRoot, through: u64) -> bool {
         root.own && root.settled && root.at <= through
     }
 
-    pub(super) open spec fn proves(root: ListedRoot, through: u64) -> bool { readable(root, through) && root.resolved }
+    pub(crate) open spec fn proves(root: ListedRoot, through: u64) -> bool { readable(root, through) && root.resolved }
 
-    pub(super) open spec fn named(root: ListedRoot) -> (u64, [u8; 32]) { (root.at, root.digest) }
+    pub(crate) open spec fn named(root: ListedRoot) -> (u64, [u8; 32]) { (root.at, root.digest) }
 
     /// `held` names the opened root, each of the first `read` listed roots that proves itself, and no other.
-    pub(super) open spec fn collected(
+    pub(crate) open spec fn collected(
         held: Seq<(u64, [u8; 32])>, opened: OpenedRoot, listed: Seq<ListedRoot>, read: int,
     ) -> bool {
         &&& held.contains((opened.at, opened.digest))
@@ -240,7 +240,7 @@ verus! {
 impl ListedRoot {
     /// Whether the walk has to read this root's image: another root is none the walk may name.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == readable(*self, through)))]
-    pub(super) fn is_readable(&self, through: u64) -> bool { self.own && self.settled && self.at <= through }
+    pub(crate) fn is_readable(&self, through: u64) -> bool { self.own && self.settled && self.at <= through }
 }
 
 /// What a walk that opened `opened` and listed `listed` proves, or `None` while the opened image has not resolved the
@@ -256,7 +256,7 @@ impl ListedRoot {
             &&& opened.published ==> collected(walk.proven(), *opened, listed@, listed@.len() as int)
         },
 ))]
-pub(super) fn collect(opened: &OpenedRoot, listed: &[ListedRoot]) -> Option<Collected> {
+pub(crate) fn collect(opened: &OpenedRoot, listed: &[ListedRoot]) -> Option<Collected> {
     if !opened.resolved { return None; }
     let mut held: Vec<(u64, [u8; 32])> = Vec::new();
     if !opened.published { return Some(Collected { newest: None, held }); }
@@ -291,7 +291,7 @@ impl Collected {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.0 == self.newest_root(), out.1@ == self.proven(),
     ))]
-    pub(super) fn into_roots(self) -> (Option<u64>, Vec<(u64, [u8; 32])>) {
+    pub(crate) fn into_roots(self) -> (Option<u64>, Vec<(u64, [u8; 32])>) {
         (self.newest, self.held)
     }
 }

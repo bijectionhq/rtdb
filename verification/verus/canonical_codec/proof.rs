@@ -24,7 +24,7 @@ pub mod seal_index;
 pub mod edge_page;
 #[path = "../../../rust/crates/unit-store/src/lineage/stored.rs"]
 pub mod birth_root;
-#[path = "../../../rust/crates/unit-store/src/birth_records/stored.rs"]
+#[path = "../../../rust/crates/unit-store/src/birth_origin/stored.rs"]
 pub mod family_birth;
 #[path = "../../../rust/crates/tx-contract/src/reservation/stored.rs"]
 pub mod conflict_header;

@@ -4,7 +4,7 @@
 mod floors_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/frames/frames_step.rs"]
 mod frames_step;
-#[path = "../../../rust/crates/tx/src/index_derive/derive_step.rs"]
+#[path = "../../../rust/crates/tx/src/derive_step.rs"]
 mod derive_step;
 #[path = "../../../rust/crates/value/src/codec/codec_step.rs"]
 mod codec_step;

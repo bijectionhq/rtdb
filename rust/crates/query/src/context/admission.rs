@@ -41,7 +41,7 @@ pub struct QueryHost {
     /// The side-index plug-ins whose claims and read ports scans consult before opening (Pass K §2).
     pub side_indexes: Arc<crate::SideIndexes>,
     /// Lane-isolated scan concurrency budget protecting interactive headroom from bulk/background scans.
-    pub scan_admission: Option<Arc<crate::scan_admission::ScanAdmissionBudget>>,
+    pub scan_admission: Option<Arc<crate::scan_budget::ScanAdmissionBudget>>,
 }
 
 impl QueryHost {
@@ -62,7 +62,7 @@ impl QueryHost {
         Self { entropy: Some(Arc::clone(effects.entropy())), monotonic: Some(Arc::clone(effects.monotonic())), ..Self::detached() }
     }
 
-    pub fn with_scan_admission(mut self, scan_admission: Arc<crate::scan_admission::ScanAdmissionBudget>) -> Self {
+    pub fn with_scan_admission(mut self, scan_admission: Arc<crate::scan_budget::ScanAdmissionBudget>) -> Self {
         self.scan_admission = Some(scan_admission);
         self
     }

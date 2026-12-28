@@ -7,7 +7,7 @@ extern crate self as rtdb_value;
 pub mod members;
 pub mod algebra { pub use crate::members; }
 
-#[path = "../../../rust/crates/erasure/src/passes/erasure/joins.rs"]
+#[path = "../../../rust/crates/erasure/src/joins.rs"]
 mod production;
 
 #[path = "../../../rust/crates/erasure/src/passes/erasure/answers/retirement.rs"]

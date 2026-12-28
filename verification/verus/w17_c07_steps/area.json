@@ -33,17 +33,17 @@
     "proof::frames_step::lost_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
     "proof::frames_step::unbounded_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
     "proof::frames_step::kept_hold": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
-    "proof::derive_step::term_bytes": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::row_bytes": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::add_bytes": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::next_round": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::boundary_ahead": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::begins_later": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::is_larger": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::keeps_held": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::is_counted": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::is_told": "rust/crates/tx/src/index_derive/derive_step.rs",
-    "proof::derive_step::has_rows": "rust/crates/tx/src/index_derive/derive_step.rs",
+    "proof::derive_step::term_bytes": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::row_bytes": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::add_bytes": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::next_round": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::boundary_ahead": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::begins_later": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::is_larger": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::keeps_held": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::is_counted": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::is_told": "rust/crates/tx/src/derive_step.rs",
+    "proof::derive_step::has_rows": "rust/crates/tx/src/derive_step.rs",
     "proof::codec_step::holds": "rust/crates/value/src/codec/codec_step.rs",
     "proof::codec_step::truth_tag": "rust/crates/value/src/codec/codec_step.rs",
     "proof::codec_step::first_byte": "rust/crates/value/src/codec/codec_step.rs",
@@ -380,14 +380,14 @@
       "defect": "Counts one byte for each term.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "{ terms * TERM_BYTES } else",
           "replace": "{ terms } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "term_bytes",
           "category": "postcondition not satisfied"
         }
@@ -397,14 +397,14 @@
       "defect": "Leaves the identity of the row out.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "{ ROW_BYTES + terms * TERM_BYTES }",
           "replace": "{ terms * TERM_BYTES }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "row_bytes",
           "category": "postcondition not satisfied"
         }
@@ -414,14 +414,14 @@
       "defect": "Drops the bytes that leave the range.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "{ total + more } else { usize::MAX }",
           "replace": "{ total + more } else { total }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "add_bytes",
           "category": "postcondition not satisfied"
         }
@@ -431,14 +431,14 @@
       "defect": "Reads as many rows again.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "{ rows * 2 }",
           "replace": "{ rows }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "next_round",
           "category": "postcondition not satisfied"
         }
@@ -448,14 +448,14 @@
       "defect": "Waits for the end of time.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "if time < at && at < i64::MAX { Some(at) }",
           "replace": "if time < at { Some(at) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "boundary_ahead",
           "category": "postcondition not satisfied"
         }
@@ -465,14 +465,14 @@
       "defect": "Takes a row that begins now for a later one.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "    begins > time\n",
           "replace": "    begins >= time\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "begins_later",
           "category": "postcondition not satisfied"
         }
@@ -482,14 +482,14 @@
       "defect": "Replaces the first of two equal counts.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "Some(held) => bytes > held,",
           "replace": "Some(held) => bytes >= held,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "is_larger",
           "category": "postcondition not satisfied"
         }
@@ -499,14 +499,14 @@
       "defect": "Replaces counts with as many terms.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "Some(count) => count >= terms,",
           "replace": "Some(count) => count > terms,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "keeps_held",
           "category": "postcondition not satisfied"
         }
@@ -516,14 +516,14 @@
       "defect": "Takes the counts of an index that begins now for current.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "    !begun && held\n",
           "replace": "    held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "is_counted",
           "category": "postcondition not satisfied"
         }
@@ -533,14 +533,14 @@
       "defect": "Counts rows for a record of another build.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "    !own_name || covered\n",
           "replace": "    covered\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "is_told",
           "category": "postcondition not satisfied"
         }
@@ -550,14 +550,14 @@
       "defect": "Counts the rows of a dropped table.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "find": "    !dropped && stored\n",
           "replace": "    stored\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/index_derive/derive_step.rs",
+          "file": "rust/crates/tx/src/derive_step.rs",
           "function": "has_rows",
           "category": "postcondition not satisfied"
         }

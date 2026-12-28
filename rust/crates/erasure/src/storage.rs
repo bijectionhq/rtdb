@@ -5,14 +5,14 @@
 
 #[path = "storage_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod storage_step;
+pub(crate) mod storage_step;
 
 use std::{sync::Arc, time::Duration};
 
 use rtdb_log::physical::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, domain_reclaim::PassResources, history::DbHead};
-use rtdb_erase_ledger::{erase_ledger::{self, ActiveErases, MaskingMarks}, failed_read::FailedRead};
+use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
@@ -20,13 +20,11 @@ use rtdb_store::register::Db;
 use rtdb_keys::KeyService;
 use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::UnitStore};
-use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_unit_store::lineage;
 use rtdb_unit_store::birth_records::StorageKeys;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
 use uuid::Uuid;
 
-use crate::{passes::erasure::ErasureIncident, pending_retirements::PendingRetirements};
+use crate::pending_retirements::PendingRetirements;
 
 /// What one disposal step reported to the cell's due runner.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -188,53 +186,6 @@ impl ErasureStorage {
             Ok(marks) => marks.purge_positions(self.store.as_ref(), issuer).await,
             Err(domain) => erase_ledger::unmarked_positions(self.store.as_ref(), domain, issuer).await.map(storage_step::unmarked),
         }
-    }
-
-    /// The active erases of `issuer`, for a decision that takes an erase the ledger does not name as finished. A disposal
-    /// deletes the entries under a mark that stays, so an entry may be missing once its sweep may have begun. Any other
-    /// missing entry is raised as [`ErasureIncident::LedgerShort`] each time it is met, and the caller has to hold.
-    ///
-    /// The ledger is listed first: a sweep that deleted an entry before the listing began before these reads, and what they
-    /// show of it lasts.
-    pub(crate) async fn active_erases(&self, issuer: Uuid) -> Result<ActiveErases> {
-        let read = erase_ledger::active_erases(self.store.as_ref(), self.domain_name(), self.masking_marks(), issuer).await;
-        let mut active = self.told_of_ledger(issuer, read)?;
-        if active.short.is_some() && ledger_sweep_begun(self.store.as_ref(), issuer).await? { active.short = None; }
-        if let Some(refused) = &active.short {
-            ErasureIncident::LedgerShort {
-                issuer, code: refused.code.name.to_owned(), refusal: refused.message.clone().unwrap_or_default(),
-            }.raise(self.incidents());
-        }
-        Ok(active)
-    }
-
-    /// Answers a `read` of the ledger of `issuer`, and raises [`ErasureIncident::LedgerShort`] where it met damage or an object
-    /// that this build does not understand. No retry of this build ends either, and the work that asked waits for it.
-    pub(crate) fn told_of_ledger<T>(&self, issuer: Uuid, read: Result<T>) -> Result<T> {
-        read.inspect_err(|error| {
-            if storage_step::ledger_short(error.code == rtdb_erase_ledger::errors::ERASE_LEDGER, FailedRead::of(error) == FailedRead::Lost) {
-                self.raise_ledger_short(issuer, error, storage_step::refusal(error.message.clone(), String::new()));
-            }
-        })
-    }
-
-    /// Raises [`ErasureIncident::LedgerShort`] for `error`, with what an operator has to know as `refusal`.
-    pub(crate) fn raise_ledger_short(&self, issuer: Uuid, error: &Anomaly, refusal: String) {
-        ErasureIncident::LedgerShort { issuer, code: error.code.name.to_owned(), refusal }.raise(self.incidents());
-    }
-
-    /// Raises [`ErasureIncident::LedgerSilent`] while the loss that a writer of `issuer` stored over a ledger that read as
-    /// empty is not settled, and answers whether it did. An erase that is entered later does not settle it: the descendants
-    /// still miss the older one. The writer that finds the entry again does, and so does a person who removes the record.
-    pub(crate) async fn raise_silent_ledger(&self, issuer: Uuid) -> Result<bool> {
-        let lost = lineage::lost_mark::LostMark::of(self.store.as_ref(), issuer).await?;
-        let Some(position) = storage_step::silence(lost.map(|lost| lost.unsettled_silence())) else { return Ok(false) };
-        // Neither a sweep nor descendants that cannot be read hide the loss. The largest family has the most readers at risk.
-        let swept = storage_step::sweep_confirmed(ledger_sweep_begun(self.store.as_ref(), issuer).await);
-        let Some(position) = storage_step::silent_incident(position, swept) else { return Ok(false) };
-        let descendants = CollectionRecords::new(self.store.as_ref()).living_descendants(issuer).await.map_err(|error| error.to_string());
-        ErasureIncident::LedgerSilent { issuer, position, descendants }.raise(self.incidents());
-        Ok(true)
     }
 
     pub fn object_retirement(&self) -> &ObjectRetirement {

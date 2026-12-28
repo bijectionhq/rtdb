@@ -4,25 +4,10 @@
 #![allow(unexpected_cfgs)]
 
 use crate::binary_op::BinaryOp;
+pub use crate::join_evidence::{JoinBuildReason, JoinPlanEvidence};
 use rtdb_storage_encoding::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Why the physical planner chose a join build input.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum JoinBuildReason { SmallerInput, KnownInput, StableTie, UnknownInputs, ExistingOrder }
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct JoinPlanEvidence {
-    pub build_left: bool,
-    pub build_rows: Option<u64>,
-    pub probe_rows: Option<u64>,
-    pub reason: JoinBuildReason,
-}
 
 #[cfg(verus_keep_ghost)]
 verus! {
