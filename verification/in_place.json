@@ -64928,6 +64928,7 @@
         "rtdb_keys::pool_keys::pool_keys_step::pool_directory": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::generation_path": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::wrapping_context": "rust/crates/keys/src/pool_keys_step.rs",
+        "rtdb_keys::pool_keys::pool_keys_step::lookup": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::prepare": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_keys::pool_keys_step::resolve": "rust/crates/keys/src/pool_keys_step.rs",
         "rtdb_keys::pool_lineage::envelope::header": "rust/crates/keys/src/pool_lineage/envelope.rs",
@@ -65479,6 +65480,13 @@
           "file": "rust/crates/keys/src/pool_keys_step.rs",
           "find": "    binding\n}",
           "replace": "    binding.push(0);\n    binding\n}"
+        },
+        "w22_c01_pool_keys_lookup": {
+          "function": "rtdb_keys::pool_keys::pool_keys_step::lookup",
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "find": "Err(error) => Lookup::Failed(error),",
+          "replace": "Err(_) => Lookup::Missing,",
+          "defect": "A failed key home read reports the generation as missing."
         },
         "w22_c01_pool_keys_prepare": {
           "function": "rtdb_keys::pool_keys::pool_keys_step::prepare",

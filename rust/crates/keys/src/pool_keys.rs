@@ -16,7 +16,7 @@ use futures::lock::Mutex;
 use {keyhome::{Change, Error, Held, KeyRuntime, Kms, Result}, logkeeper_primitives::Key32, bijection_object_store::Bucket};
 use rtdb_domain::names::{CellName, DomainName, PoolName};
 use crate::keyrings::PublicationKeyHome;
-use pool_keys_step::{Prepare, Resolution, Slot};
+use pool_keys_step::{Lookup, Prepare, Resolution, Slot};
 
 fn slot(held: Held<'_>) -> Slot<keyhome::StoredKey<'_>> {
     match held {
@@ -120,8 +120,11 @@ impl PoolKeys {
     /// Opens staged generation `version`. It writes nothing.
     pub async fn open(&self, version: u64) -> Result<Key32> {
         let (home, path) = (self.home().await?, self.path(version));
-        let stored = home.storage().read(&path).await?.ok_or_else(|| self.missing())?;
-        self.unwrap(&path, stored.payload()).await
+        match pool_keys_step::lookup(home.storage().read(&path).await) {
+            Lookup::Open(stored) => self.unwrap(&path, stored.payload()).await,
+            Lookup::Missing => Err(self.missing()),
+            Lookup::Failed(error) => Err(error),
+        }
     }
 
     async fn unwrap(&self, path: &str, wrapped: &[u8]) -> Result<Key32> {

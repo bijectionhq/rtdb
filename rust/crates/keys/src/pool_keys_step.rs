@@ -126,6 +126,28 @@ pub(super) fn envelope(format: &[u8], ciphertext: &[u8]) -> Vec<u8> {
     wrapped
 }
 
+/// A read of an existing generation cannot authorize a draw.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Lookup<T, E> {
+    Open(T),
+    Missing,
+    Failed(E),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Missing <==> read == Ok(None),
+        read matches Ok(Some(stored)) ==> out == Lookup::Open(stored),
+        read matches Err(error) ==> out == Lookup::Failed(error),
+))]
+pub(super) fn lookup<T, E>(read: Result<Option<T>, E>) -> Lookup<T, E> {
+    match read {
+        Ok(Some(stored)) => Lookup::Open(stored),
+        Ok(None) => Lookup::Missing,
+        Err(error) => Lookup::Failed(error),
+    }
+}
+
 /// The primary's answer, retaining the exact stored envelope when live.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Slot<T> {
@@ -193,6 +215,14 @@ fn wrapping_binds_the_full_path_and_opening_strips_only_the_format() {
     assert_eq!(ciphertext(&wrapped, b"RDS1"), None);
     assert_eq!(ciphertext(b"RSS1", b"RSS1"), None);
     assert_eq!(ciphertext(b"RSS", b"RSS1"), None);
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_successful_empty_generation_read_is_missing() {
+    assert!(matches!(lookup::<_, u8>(Ok(Some(7))), Lookup::Open(7)));
+    assert!(matches!(lookup::<u8, u8>(Ok(None)), Lookup::Missing));
+    assert!(matches!(lookup::<u8, _>(Err(9)), Lookup::Failed(9)));
 }
 
 #[cfg(test)]

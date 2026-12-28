@@ -21812,7 +21812,7 @@ rust/crates/keys/src/pool_keys.rs	context	shell	Passes the purpose prefix, domai
 rust/crates/keys/src/pool_keys.rs	home	shell	Shares the first successful key home open under the mutex and propagates an open failure without caching it.
 rust/crates/keys/src/pool_keys.rs	missing	shell	Constructs the unavailable error for a missing key using the purpose name.
 rust/crates/keys/src/pool_keys.rs	new	shell	Stores the clients, domain, purpose and pool directory with an empty key home cache.
-rust/crates/keys/src/pool_keys.rs	open	shell	Reads one generation without creating it, translates absence to missing and forwards the stored envelope to unwrap.
+rust/crates/keys/src/pool_keys.rs	open	shell	Passes the complete read to lookup, unwraps only its stored envelope under the same path and returns its missing or failed answer.
 rust/crates/keys/src/pool_keys.rs	slot	shell	Translates all three key home states and moves the live stored key unchanged.
 rust/crates/keys/src/pool_keys.rs	stage	shell	Executes prepare and resolve for one path, passing the create result and its exact primary envelope to resolve.
 rust/crates/keys/src/pool_keys.rs	unwrap	shell	Passes only the suffix accepted by ciphertext to the KMS under the supplied path and reports a malformed envelope as corrupt.

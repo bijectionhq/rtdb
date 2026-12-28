@@ -46,6 +46,7 @@
     "proof::pool_keys_step::generation_path": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::wrapping_context": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::envelope": "rust/crates/keys/src/pool_keys_step.rs",
+    "proof::pool_keys_step::lookup": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::prepare": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::resolve": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::seal_pack_step::pack_source_step": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
@@ -576,6 +577,23 @@
         {
           "file": "rust/crates/keys/src/pool_keys_step.rs",
           "function": "envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_pool_keys_lookup": {
+      "defect": "A failed key home read reports the generation as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "find": "Err(error) => Lookup::Failed(error),",
+          "replace": "Err(_) => Lookup::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/pool_keys_step.rs",
+          "function": "lookup",
           "category": "postcondition not satisfied"
         }
       ]
