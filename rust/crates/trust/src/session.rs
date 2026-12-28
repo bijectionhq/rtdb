@@ -12,7 +12,9 @@ use crate::{
     rights::{Right, RightSet},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod name;
 
 /// A listener bounds each use and supplies evidence signing separately from role admission.
