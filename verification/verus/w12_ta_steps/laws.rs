@@ -23,13 +23,11 @@ fn admitted_floor_is_canonical<E, G, B, F>(wire: Option<FloorProof<E, G, B>>, fr
     }
 }
 
-/// A request clears both checks only at or above the answer floor and without either fence requirement.
-fn tx_model_floor_and_guard_sound<C, I>(
-    position: u64, floor: u64, claims: &[C], incarnation: &Option<I>,
-) -> (clear: bool)
-    ensures clear <==> (floor <= position && claims@.len() == 0 && *incarnation is None),
+/// An answer at the floor is still available.
+fn tx_model_answer_floor_sound(position: u64, floor: u64) -> (clear: bool)
+    ensures clear <==> floor <= position,
 {
-    !answer_floor_passed(position, floor) && crate::premises_step::fence_premises_empty(claims, incarnation)
+    !answer_floor_passed(position, floor)
 }
 
 /// Seal evidence validation rejects 31-byte frame digests, refuses LSN arithmetic overflow

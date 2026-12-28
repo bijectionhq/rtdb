@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{attach_end_step, enrollment_step, part_step, pass_step, period_step, ranked_change_step};
+use crate::{attach_end_step, part_step, pass_step, period_step, ranked_change_step};
 use vstd::prelude::*;
 
 verus! {
@@ -91,14 +91,6 @@ proof fn a_larger_limit_keeps_each_identity(len: usize, most: usize, more: usize
 /// A place and a field name no row, so no limit of an identity holds for their keys.
 proof fn only_identities_name_rows(domain: ranked_change_step::Domain)
     ensures ranked_change_step::names_row(domain) <==> !(domain is Place || domain is Field),
-{
-}
-
-/// A lineage that is not held is not known to be the same.
-proof fn what_is_missing_is_not_known(same: Option<bool>)
-    ensures
-        enrollment_step::known_same(same) ==> same is Some,
-        !enrollment_step::known_same(None),
 {
 }
 

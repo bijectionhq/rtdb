@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for ranked state changes, collection passes, period scalars, fence registers, fork attaches and section parts.",
+  "summary": "Pure decisions for ranked state changes, collection passes, period scalars, fork attaches and section parts.",
   "caller_sources": [
     "rust/crates/typed-model/src/operators/maintained/ranked_state.rs",
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/lang/src/functions/period.rs",
-    "rust/crates/writer/src/pipeline/fences.rs",
     "rust/crates/index/src/section/part.rs"
   ],
   "flags": [
@@ -49,16 +48,6 @@
     "proof::period_step::starts_open": "rust/crates/lang/src/functions/period/period_step.rs",
     "proof::period_step::ends_open": "rust/crates/lang/src/functions/period/period_step.rs",
     "proof::period_step::bound_passes": "rust/crates/lang/src/functions/period/period_step.rs",
-    "proof::enrollment_step::opening": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::enrollment_step::is_current": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::enrollment_step::may_observe": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::enrollment_step::drops_read": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::enrollment_step::drains": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::enrollment_step::approval_stands": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::enrollment_step::needs_gate": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::enrollment_step::waits": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::enrollment_step::passes_unasked": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-    "proof::enrollment_step::marks_lineage": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
     "proof::attach_end_step::is_open": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
     "proof::attach_end_step::asks_name": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
     "proof::attach_end_step::is_own": "rust/crates/cell-registers/src/records/fork/attach_end_step.rs",
@@ -93,7 +82,6 @@
     "proof::laws::a_shown_bound_names_the_stored_one": "verification/verus/w18_c03_steps/laws.rs",
     "proof::laws::a_larger_limit_keeps_each_identity": "verification/verus/w18_c03_steps/laws.rs",
     "proof::laws::only_identities_name_rows": "verification/verus/w18_c03_steps/laws.rs",
-    "proof::laws::what_is_missing_is_not_known": "verification/verus/w18_c03_steps/laws.rs",
     "proof::pass_step::reject_image": "rust/crates/gc/src/pass_step.rs",
     "proof::pass_step::needs_withdrawn_roots": "rust/crates/gc/src/pass_step.rs",
     "proof::pass_step::claim_blocks_sweep": "rust/crates/gc/src/pass_step.rs",
@@ -657,176 +645,6 @@
         {
           "file": "rust/crates/lang/src/functions/period/period_step.rs",
           "function": "bound_passes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_opening": {
-      "defect": "Calls the registers unavailable where the home has them.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "    } else if !registers {\n        Opening::Unavailable\n",
-          "replace": "    } else if registers {\n        Opening::Unavailable\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_is_current": {
-      "defect": "Takes nothing held for what is asked about.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "        Some(same) => same,\n        None => false,\n",
-          "replace": "        Some(same) => same,\n        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "is_current",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_may_observe": {
-      "defect": "Asks the registers while a rebuild closes the lineage.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "    !parking && !enrolled && registers && !draining\n",
-          "replace": "    !parking && !enrolled && registers\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "may_observe",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_drops_read": {
-      "defect": "Drops the read that answers the present question.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "        Some(same) => !same,\n        None => false,\n",
-          "replace": "        Some(same) => same,\n        None => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "drops_read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_drains": {
-      "defect": "Counts a rebuild before the first one.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "        None => 0,\n",
-          "replace": "        None => 1,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "drains",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_approval_stands": {
-      "defect": "Trusts an approval from before a rebuild.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "    now == then\n",
-          "replace": "    now >= then\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "approval_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_needs_gate": {
-      "defect": "Lets a write with one claim past the gate.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "    claims > 0\n",
-          "replace": "    claims > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "needs_gate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_waits": {
-      "defect": "Lets a claim through before this open confirmed its ledger.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "        Some(same) => !enrolled || !same,\n",
-          "replace": "        Some(same) => !enrolled && !same,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "waits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_passes_unasked": {
-      "defect": "Asks the registers for a write that has no fence operation.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "    operations == 0 || validates\n",
-          "replace": "    operations == 0 && validates\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "passes_unasked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c03_fence_marks_lineage": {
-      "defect": "Marks the lineage of another database in this log.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "find": "    ledger && current && own\n",
-          "replace": "    ledger && current\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/fences/enrollment_step.rs",
-          "function": "marks_lineage",
           "category": "postcondition not satisfied"
         }
       ]

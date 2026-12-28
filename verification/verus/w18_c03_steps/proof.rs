@@ -6,8 +6,6 @@ mod ranked_change_step;
 mod pass_step;
 #[path = "../../../rust/crates/lang/src/functions/period/period_step.rs"]
 mod period_step;
-#[path = "../../../rust/crates/writer/src/pipeline/fences/enrollment_step.rs"]
-mod enrollment_step;
 #[path = "../../../rust/crates/cell-registers/src/records/fork/attach_end_step.rs"]
 mod attach_end_step;
 #[path = "../../../rust/crates/index/src/section/part/part_step.rs"]

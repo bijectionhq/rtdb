@@ -1,8 +1,7 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of tx (model) and adapter-services (cell/service, protocol/seal_evidence).",
+  "summary": "Pure Verus-verified state machines and decision steps carved out of tx (model) and adapter-services (protocol/seal_evidence).",
   "caller_sources": [
     "rust/crates/tx/src/model.rs",
-    "rust/crates/tx-contract/src/premises.rs",
     "rust/crates/tx-contract/src/reservation.rs",
     "rust/crates/adapter-services/src/cell/service.rs",
     "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
@@ -17,12 +16,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::premises_step::fence_premises_empty": "rust/crates/tx-contract/src/premises/premises_step.rs",
     "proof::model_step::answer_floor_passed": "rust/crates/tx/src/model/model_step.rs",
     "proof::reservation_step::reservation_refusal_form": "rust/crates/tx-contract/src/reservation/reservation_step.rs",
     "proof::model_step::should_bind_fingerprint": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::retain_fence_actor": "rust/crates/tx/src/model/model_step.rs",
-    "proof::model_step::fence_writes_admitted": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::adapter_reads_for_decision": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::write_reads_for_decision": "rust/crates/tx/src/model/model_step.rs",
     "proof::model_step::ungranted_is_uncovered": "rust/crates/tx/src/model/model_step.rs",
@@ -41,8 +37,7 @@
     "proof::seal_evidence_step::genesis_floor_chain_valid": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::fork_floor_matches": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::frame_fact_is_unsupported_extension": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
-    "proof::laws::tx_model_floor_and_guard_sound": "verification/verus/w12_ta_steps/laws.rs",
-    "proof::laws::cell_service_dispatch_and_limits_sound": "verification/verus/w12_ta_steps/laws.rs",
+    "proof::laws::tx_model_answer_floor_sound": "verification/verus/w12_ta_steps/laws.rs",
     "proof::laws::seal_evidence_bounds_and_birth_sound": "verification/verus/w12_ta_steps/laws.rs",
     "proof::seal_evidence_step::write_floor": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::seal_evidence_step::read_floor": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
@@ -50,53 +45,19 @@
     "proof::laws::admitted_floor_is_canonical": "verification/verus/w12_ta_steps/laws.rs"
   },
   "controls": {
-    "tx_floor_drops_incarnation": {
-      "defect": "A request with an expected incarnation but no claims is treated as unconstrained at the answer floor.",
+    "tx_floor_swaps_positions": {
+      "defect": "The caller reverses the answer position and its floor.",
       "mutate": [
         {
           "file": "verification/verus/w12_ta_steps/laws.rs",
-          "find": "crate::premises_step::fence_premises_empty(claims, incarnation)",
-          "replace": "claims.is_empty()"
+          "find": "!answer_floor_passed(position, floor)",
+          "replace": "!answer_floor_passed(floor, position)"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/w12_ta_steps/laws.rs",
-          "function": "tx_model_floor_and_guard_sound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_model_step_fence_premises_empty_ignores_claims": {
-      "defect": "A request with outstanding fence claims appears empty when it names no incarnation.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
-          "find": "claims.is_empty() && expected_incarnation.is_none()",
-          "replace": "expected_incarnation.is_none()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
-          "function": "fence_premises_empty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_model_step_fence_premises_empty_ignores_incarnation": {
-      "defect": "fence_premises_empty ignores expected_incarnation.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
-          "find": "claims.is_empty() && expected_incarnation.is_none()",
-          "replace": "claims.is_empty()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx-contract/src/premises/premises_step.rs",
-          "function": "fence_premises_empty",
+          "function": "tx_model_answer_floor_sound",
           "category": "postcondition not satisfied"
         }
       ]
@@ -148,40 +109,6 @@
         {
           "file": "rust/crates/tx/src/model/model_step.rs",
           "function": "should_bind_fingerprint",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_model_step_retain_fence_actor_ignores_needs_actor": {
-      "defect": "retain_fence_actor keeps actor even when submission does not need one.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "pub fn retain_fence_actor(has_actor: bool, needs_actor: bool) -> bool {\n    has_actor && needs_actor\n}",
-          "replace": "pub fn retain_fence_actor(has_actor: bool, needs_actor: bool) -> bool {\n    has_actor\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "function": "retain_fence_actor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_model_step_fence_writes_admitted_requires_adapter": {
-      "defect": "fence_writes_admitted refuses writes without an adapter.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "find": "pub fn fence_writes_admitted(has_adapter: bool, adapter_admits: bool) -> bool {\n    !has_adapter || adapter_admits\n}",
-          "replace": "pub fn fence_writes_admitted(has_adapter: bool, adapter_admits: bool) -> bool {\n    has_adapter && adapter_admits\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/model_step.rs",
-          "function": "fence_writes_admitted",
           "category": "postcondition not satisfied"
         }
       ]

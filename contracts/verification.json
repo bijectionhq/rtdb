@@ -6000,18 +6000,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/fence_drain",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/fence_gate",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/fence_premise",
-      "status": "unproved"
-    },
-    {
       "id": "verus/field_shape",
       "status": "unproved"
     },

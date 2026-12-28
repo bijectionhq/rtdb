@@ -55,7 +55,7 @@ pub mod v1 {
             #[derive(Clone, Copy)]
             pub enum Until { Through(u64), Terminal(Empty) }
         }
-        pub struct AdvanceRetentionFloorRequest { pub database_id: u8, pub database: u8, pub writer_epoch: Option<u64>, pub floor: Option<u64> }
+        pub struct AdvanceRetentionFloorRequest { pub database_id: u8, pub database: u8, pub floor: Option<u64> }
         pub mod index_def {
             pub struct Total {
                 pub group_by: u8, pub sums: u8, pub keeps_erased: Option<bool>, pub overflow: Option<i32>, pub on_expire: Option<i32>,

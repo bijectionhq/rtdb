@@ -8686,8 +8686,6 @@ rust/crates/tx-contract/src/diagnostic.rs	w25_c06_steps	verus	keep	r-w1-core	W25
 rust/crates/tx-contract/src/diagnostic/charges.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds its header, every context key, reserved JSON slots, nested values, retained wire image and codec scratch	design	active
 rust/crates/tx-contract/src/diagnostic/charges.rs	w25_c06_steps	verus	keep	r-w1-core	W25-C06: Pure decisions for interval joins, diagnostic charges, admitted writes, rebuild drains and ordered erase reviews. (w25_c06_steps)	design	active
 rust/crates/tx-contract/src/identity.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed receipt, metadata and predecessor promotion check, exact staged cut, signed write key, original receipt and pending retry identity	design	active
-rust/crates/tx-contract/src/premises.rs	w12_ta_steps	verus	keep	r-w1-core	W12A-TA-1..3: pure Verus state machines for tx (model) and adapter-services (cell/service, protocol/seal_evidence) (w12_ta_steps)	inferred	active
-rust/crates/tx-contract/src/premises/premises_step.rs	w12_ta_steps	verus	keep	r-w1-core	Fence premises are empty exactly when the claim slice is empty and no incarnation is required.	design	active
 rust/crates/tx-contract/src/receipt.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx-contract/src/receipt.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/tx-contract/src/receipt.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome typed original receipt, request-local evidence and idempotent answer projection commuting with replay	design	active
@@ -9115,12 +9113,6 @@ rust/crates/tx/src/transact/entry/entry_step.rs	w10_wte_steps	verus	keep	r-w1-co
 rust/crates/tx/src/transact/erasure_ids.rs	system_time	verus	keep	r-w4-temporal	Canonical erasures of the original operations at the ordered receipt position in replay_erasures [P6]	design	active
 rust/crates/tx/src/transact/failed_guards.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/failed_guards.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
-rust/crates/tx/src/transact/fence_gate.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
-rust/crates/tx/src/transact/fence_premise.rs	fence_premise	verus	keep	r-w1-core	Fence premise (no Lean rule): what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
-rust/crates/tx/src/transact/fences.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
-rust/crates/tx/src/transact/fences.rs	fence_premise	verus	keep	r-w1-core	Fence premise (no Lean rule): what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	inferred	active
-rust/crates/tx/src/transact/fences.rs	w23_c17_steps	verus	keep	r-w1-core	W23-C17: Pure decisions for result pages, fence admission, edge offers, custody observations, neutral annexes and plan allocation. (w23_c17_steps)	inferred	active
-rust/crates/tx/src/transact/fences_step.rs	w23_c17_steps	verus	keep	r-w1-core	W23-C17: Pure decisions for result pages, fence admission, edge offers, custody observations, neutral annexes and plan allocation. (w23_c17_steps)	design	active
 rust/crates/tx/src/transact/held.rs	decided_once	verus	keep	r-w1-core	RTDB.Core.DecidedOnce Step: production lookup, compaction, replacement, reopen and birth are its steps [spec/transaction.allium RefuseExpiredKeyBeforeReadingItsReceipt]	design	active
 rust/crates/tx/src/transact/index_change.rs	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would; INDEX-EDIT-2: the catalog holds the indexes of a record's last definition	design	active
 rust/crates/tx/src/transact/judged.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome a record and its staged rows are one value, formed only by staging and moved only together (Judged, staged_from)	design	active
@@ -12348,11 +12340,6 @@ rust/crates/writer/src/pipeline/expiry/owner.rs	w19_c08_steps	verus	keep	r-w1-co
 rust/crates/writer/src/pipeline/expiry/owner.rs	w46_a04_steps	verus	keep	r-w1-core	W46-A04: The last readable end nominates a row for expiry and an unread slice still respects the sweep clock and cursor. (w46_a04_steps)	inferred	active
 rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs	w19_c08_steps	verus	keep	r-w1-core	W19-C08: Pure decisions for expiry sweeps, query work and plan receipts, grouped aggregates, ordered claims, arena chunks and refused opens. (w19_c08_steps)	design	active
 rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs	w46_a04_steps	verus	keep	r-w1-core	W46-A04: The last readable end nominates a row for expiry and an unread slice still respects the sweep clock and cursor. (w46_a04_steps)	design	active
-rust/crates/writer/src/pipeline/fences.rs	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
-rust/crates/writer/src/pipeline/fences.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
-rust/crates/writer/src/pipeline/fences.rs	w18_c03_steps	verus	keep	r-w1-core	W18-C03: Pure decisions for ranked state changes, collection passes, period scalars, fence registers, fork attaches and section parts. (w18_c03_steps)	inferred	active
-rust/crates/writer/src/pipeline/fences/drain_step.rs	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
-rust/crates/writer/src/pipeline/fences/enrollment_step.rs	w18_c03_steps	verus	keep	r-w1-core	W18-C03: Pure decisions for ranked state changes, collection passes, period scalars, fence registers, fork attaches and section parts. (w18_c03_steps)	design	active
 rust/crates/writer/src/pipeline/floor_raise.rs	floor_raise_step	verus	keep	r-w1-core	RaiseFloor: a raise ends at or below every hold and is finished only once the head and a root record it (floor_raise_step)	inferred	active
 rust/crates/writer/src/pipeline/floor_raise/raise_step.rs	floor_raise_step	verus	keep	r-w1-core	RaiseFloor: a raise ends at or below every hold and is finished only once the head and a root record it (floor_raise_step)	design	active
 rust/crates/writer/src/pipeline/flow.rs	flow_step	verus	keep	r-w1-core	The flow estimates of the writer: a full window of estimated writes stays inside the unpublished budget (flow_step)	inferred	active
@@ -16150,18 +16137,6 @@ verification/verus/feed_watch/laws.rs	-	verus	keep	r-w1-core	A touched place wak
 verification/verus/feed_watch/laws.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 verification/verus/feed_watch/proof.rs	-	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 verification/verus/feed_watch/proof.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
-verification/verus/fence_drain/area.json	-	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
-verification/verus/fence_drain/area.json	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
-verification/verus/fence_drain/laws.rs	-	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
-verification/verus/fence_drain/laws.rs	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
-verification/verus/fence_drain/proof.rs	-	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
-verification/verus/fence_drain/proof.rs	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
-verification/verus/fence_gate/area.json	-	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
-verification/verus/fence_gate/area.json	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
-verification/verus/fence_gate/laws.rs	-	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
-verification/verus/fence_gate/laws.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
-verification/verus/fence_gate/proof.rs	-	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
-verification/verus/fence_gate/proof.rs	fence_gate	verus	keep	r-w1-core	A claim is judged only by a floor whose lineage the register confirmed (fence_gate)	design	active
 verification/verus/fence_line/area.json	-	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 verification/verus/fence_line/area.json	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 verification/verus/fence_line/laws.rs	-	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
@@ -16174,12 +16149,6 @@ verification/verus/fence_mark/laws.rs	-	verus	retire	r-w1-core	Tenure fence regi
 verification/verus/fence_mark/laws.rs	fence_mark	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
 verification/verus/fence_mark/proof.rs	-	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
 verification/verus/fence_mark/proof.rs	fence_mark	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: How the mark of one fence moves	design	retired
-verification/verus/fence_premise/area.json	-	verus	keep	r-w1-core	Fence premise (no Lean rule): what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
-verification/verus/fence_premise/area.json	fence_premise	verus	keep	r-w1-core	Fence premise (no Lean rule): what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
-verification/verus/fence_premise/laws.rs	-	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
-verification/verus/fence_premise/laws.rs	fence_premise	verus	keep	r-w1-core	What a fence write needs of the cell's register, and that the writer enrolls whatever the decision enrolls (fence_premise)	design	active
-verification/verus/fence_premise/proof.rs	-	verus	keep	r-w1-core	Fence premise (no Lean rule): what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
-verification/verus/fence_premise/proof.rs	fence_premise	verus	keep	r-w1-core	Fence premise (no Lean rule): what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/field_shape/area.json	-	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-services]	design	active
 verification/verus/field_shape/area.json	field_shape	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-services]	design	active
 verification/verus/field_shape/laws.rs	-	verus	keep	r-w1-core	The shapes that the request decoders ask of their fields: a size within its limit, and two fields that need or exclude each other [rtdb-adapter-services]	design	active

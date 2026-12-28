@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/query-operators/src/result/funding.rs"]
 mod funding;
-#[path = "../../../rust/crates/tx/src/transact/fences_step.rs"]
-mod fences_step;
 #[path = "../../../rust/crates/cell-ingress/src/ingress_step.rs"]
 mod ingress_step;
 #[path = "../../../rust/crates/log/src/head_annex_step.rs"]

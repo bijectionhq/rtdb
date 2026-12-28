@@ -3,9 +3,6 @@
 #[path = "../../../rust/crates/tx/src/model/model_step.rs"]
 pub mod model_step;
 
-#[path = "../../../rust/crates/tx-contract/src/premises/premises_step.rs"]
-pub mod premises_step;
-
 #[path = "../../../rust/crates/tx-contract/src/reservation/reservation_step.rs"]
 pub mod reservation_step;
 

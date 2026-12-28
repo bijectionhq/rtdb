@@ -884,13 +884,13 @@
         }
       ]
     },
-    "the_epoch_is_the_floor": {
-      "defect": "A floor is raised to the number of the writer epoch.",
+    "the_floor_is_missing": {
+      "defect": "The retention request loses its stated floor.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "writer_epoch: *writer_epoch, floor: *floor }",
-          "replace": "writer_epoch: *floor, floor: *writer_epoch }"
+          "find": "FloorForm { floor: *floor }",
+          "replace": "FloorForm { floor: None }"
         }
       ],
       "expect": [
@@ -2645,8 +2645,8 @@
       "mutate": [
         {
           "file": "rust/crates/native-api/src/native_fields.rs",
-          "find": "requires, guards, then: ops, otherwise, anchor, conditions }",
-          "replace": "requires, guards, then: otherwise, otherwise: ops, anchor, conditions }"
+          "find": "requires, guards, then: mutations, otherwise, anchor, conditions }",
+          "replace": "requires, guards, then: otherwise, otherwise: mutations, anchor, conditions }"
         }
       ],
       "expect": [
@@ -2662,8 +2662,8 @@
       "mutate": [
         {
           "file": "rust/crates/native-api/src/native_fields.rs",
-          "find": "requires, guards, then: ops, otherwise, anchor, conditions }",
-          "replace": "requires: guards, guards: requires, then: ops, otherwise, anchor, conditions }"
+          "find": "requires, guards, then: mutations, otherwise, anchor, conditions }",
+          "replace": "requires: guards, guards: requires, then: mutations, otherwise, anchor, conditions }"
         }
       ],
       "expect": [
@@ -2679,7 +2679,7 @@
       "mutate": [
         {
           "file": "rust/crates/native-api/src/native_fields.rs",
-          "find": "out.window == window_says(wire.window),\n",
+          "find": "out.window == window_says(wire.within),\n",
           "replace": "\n"
         }
       ],

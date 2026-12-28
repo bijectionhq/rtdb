@@ -1,6 +1,6 @@
 //! Composition of allocation bounds, admission decisions and wire forms.
 
-use crate::{allocation_step, fences_step, funding, head_annex_step, ingress_step};
+use crate::{allocation_step, funding, head_annex_step, ingress_step};
 use vstd::prelude::*;
 
 verus! {
@@ -43,16 +43,6 @@ fn a_relayout_charges_only_the_source_buffers_it_keeps(array: usize, owner: usiz
         let fresh = funding::admission(separate);
         assert(fresh == (None, None, false));
     }
-}
-
-proof fn enrollment_requires_a_matching_register_and_ledger(
-    namespace: bool, actual: (u128, u64), expected: (u128, u64), registered: bool,
-)
-    requires
-        fences_step::authorized(namespace, fences_step::agrees(actual, Some(expected))),
-        fences_step::covered(true, registered),
-    ensures namespace, actual == expected, registered,
-{
 }
 
 proof fn releasing_a_permit_removes_only_the_last_pool_entry(used: int)
