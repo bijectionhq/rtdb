@@ -227,7 +227,7 @@ impl Reclamation<'_> {
         };
         let lost = rtdb_log::lost_end::LostEnd::checked(database, &head)?;
         let lost = self.read_loss(database, log.surviving(&head, lost).await)?;
-        self.retire_lost_log(log, lost).await?;
+        self.lost_retirement_pending(log, lost).await?;
         self.lost_log_unreadable(database).await
     }
 

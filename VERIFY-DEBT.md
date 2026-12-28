@@ -13012,3 +13012,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Qualify the product lockfile, release source checks, deployment and proof targets at Logkeeper 4b1c969c9e2aa056ca4ffcb866c83c17d995bb52, contract 38.
   Check all seven Datum packages at 1db179582bdca45d96302d00c0cc61fe2abb7084 for feature unification across both workspaces.
   Reconcile the independent benchmark lock during benchmark qualification.
+
+## Trim and retirement callers
+- Exercise the hosted session and route recovery cases after a durable trim, parked history with missing birth evidence, and retirement under a replica partition followed by retry.
+- Check lost-log collection pending counts for unreleased, busy, pending and completed records, including last-word passes.
+- Finish replacing the held-trim writer fixture and run the affected writer and cell suites. No executable verification ran in the implementation-only pass.

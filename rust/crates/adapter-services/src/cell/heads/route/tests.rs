@@ -2123,21 +2123,22 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let digest = rtdb_log::segment_log::commitment::frame_digest(&evidence_record(writer.segment().id, &bytes).bytes).unwrap();
     let parked = log.seal_parked(hot.version, rtdb_log::ParkedRoot::assumed(root.clone(), Lsn(1), end.chain(), Lsn(0)),
         RecordedCut::parked(Some(9), digest)).await.unwrap();
-    let checkpoint = parked.value.checkpoint().unwrap();
-    let proven = ProvenRoot::assumed(address.clone(), Lsn(1), end.chain(), &root);
     let kept = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
     fixture.registers.control_records().keep_parked_seal(&Cell::new("cell"), db,
         &rtdb_cell_registers::records::ParkedSeal::Exact {
             writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
         }).await.unwrap();
-    let named = log.name_checkpoint(checkpoint, &proven).await.unwrap();
-    assert!(fixture.log.trim_through(segment.log_ref(), Lsn(1), &named).await.unwrap().retirement.is_complete());
     let record = evidence_record(writer.segment().id, &bytes);
     let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
     let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening], logkeeper_contract::Replication::Standard).unwrap();
     let archive = Archive::new(store.as_ref(), "domain", db.0, logkeeper_contract::Replication::Standard);
     let pack = archive.keep(store.as_ref(), SegmentRange { first: Lsn(1), last: Lsn(1), segment: segment.id.0 }, pack).await.unwrap();
     archive.publish(pack).await.unwrap();
+    let backend = fixture.logs.of(&Pool::new("pool")).await.unwrap().log;
+    let installed = backend.durable_root(DatabaseId::from(db.0)).await.unwrap().unwrap();
+    assert_eq!(installed.cursor().through(), rtdb_storage_encoding::coord::Lsn(1));
+    assert!(installed.matches(&root));
+    assert_eq!(backend.admin().trim(installed.cursor(), installed.digest()).await.unwrap(), installed);
     let observed = log.observe_head().await.unwrap();
     let key = head_key(&log_address::log_ref(&address));
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();

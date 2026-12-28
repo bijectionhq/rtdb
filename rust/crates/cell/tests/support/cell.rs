@@ -12,7 +12,7 @@ pub(crate) use {logkeeper_contract::{
     BatchSeal, Checkpoint, CheckpointEvidence, FenceCertificate, GroupId, GroupRef, HeadVersion, EvidenceVerifier, KeyDigest,
     LogRef, Lsn, Member, NodeId as LogNode, SegmentId,
 }, logkeeper_proto::{
-    BoxFuture, Clock, DurablePoint, EndCause, Fresh, Head, HeadReads, Heads, Maintenance, Next, AcceptedPage, Query, ReadResult,
+    BoxFuture, Clock, DurablePoint, EndCause, Fresh, Head, HeadReads, Heads, Next, AcceptedPage, Query, ReadResult,
     Cause, Sealed, SegmentReads, SegmentRef, Versioned, Witnessed, WriteFailure, WriteResult, Writer as LogWriter,
 }};
 pub(crate) use rtdb_domain::placement::{DbRef, Scope};
@@ -494,39 +494,6 @@ impl SegmentReads for Hooked {
             }
             SegmentReads::quorum_fence(&*self.inner, segment).await
         })
-    }
-}
-
-impl Maintenance for Hooked {
-    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, WriteResult<FenceCertificate>> {
-        Box::pin(async move {
-            if let Some(error) = self.hooks.fault(LogCall::Fence) {
-                return Err(error);
-            }
-            Maintenance::fence(&*self.inner, segment).await
-        })
-    }
-    fn trim_through<'a>(
-        &'a self, log: &'a LogRef, through: Lsn, coverage: &'a logkeeper_proto::NamedCheckpoint,
-    ) -> BoxFuture<'a, WriteResult<logkeeper_proto::Trimmed>> {
-        Maintenance::trim_through(&*self.inner, log, through, coverage)
-    }
-    fn dispose_log<'a>(&'a self, log: &'a LogRef) -> BoxFuture<'a, WriteResult<logkeeper_proto::Disposed>> {
-        Maintenance::dispose_log(&*self.inner, log)
-    }
-    fn attest_store_destroyed<'a>(&'a self, destroyed: &'a logkeeper_proto::StoreDestroyed) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::attest_store_destroyed(&*self.inner, destroyed)
-    }
-    fn shred_through<'a>(&'a self, log: &'a LogRef, through: Lsn) -> BoxFuture<'a, WriteResult<logkeeper_proto::ShredAttestation>> {
-        Maintenance::shred_through(&*self.inner, log, through)
-    }
-    fn shred_ended<'a>(&'a self, log: &'a LogRef) -> BoxFuture<'a, WriteResult<logkeeper_proto::ShredAttestation>> {
-        Maintenance::shred_ended(&*self.inner, log)
-    }
-    fn certify_unreadable<'a>(
-        &'a self, log: &'a LogRef, positions: std::ops::RangeInclusive<Lsn>, destroyed: &'a [logkeeper_proto::StoreDestroyed],
-    ) -> BoxFuture<'a, ReadResult<logkeeper_proto::UnreadableProof>> {
-        Maintenance::certify_unreadable(&*self.inner, log, positions, destroyed)
     }
 }
 

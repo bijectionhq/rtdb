@@ -3784,7 +3784,7 @@ async fn an_adapter_read_reports_only_the_recorded_time_across_restore_and_reope
 }
 
 #[tokio::test]
-async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
+async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_log_trim() {
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact;
     use rtdb_typed_model::submit::Evidence;
     use rtdb_storage_encoding::coord::Version;
@@ -3825,15 +3825,21 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 
     clock.advance_to(1_000);
     driver.adapter_submit(epoch, principal, second, None, DecisionScope::unrestricted(), &cancel).await.unwrap();
-    let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
-    let segment = log.head().await.unwrap().value.segment().unwrap();
-    let cold = seat.maintenance().park_cold().await.unwrap();
-    assert!(log.segments().read(&segment, segment.genesis.base, 1).await.is_ok());
-    let covering = cold.value.checkpoint().unwrap();
-    let root = rtdb_log::ProvenRoot::of_checkpoint(cell.storage().parent_roots().as_ref(), covering).await.unwrap();
-    let named = log.name_checkpoint(covering, &root).await.unwrap();
-    assert!(cell.logs().handle(1).trim_through(segment.log_ref(), covering.through, &named).await.unwrap().retirement.is_complete());
-    assert!(log.segments().read(&segment, segment.genesis.base, 1).await.is_err());
+    use futures::StreamExt;
+    use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
+    let log = cell.logs().observer_log();
+    let database = DatabaseId::from(id);
+    seat.maintenance().park_cold().await.unwrap();
+    let root = log.durable_root(database).await.unwrap().unwrap();
+    let through = root.cursor().through();
+    assert!(through.0 > 0);
+    let mut before = log.read(database, Lsn(1), through).unwrap();
+    assert!(matches!(before.next().await, Some(Ok(_))));
+    drop(before);
+    let installed = log.admin().trim(root.cursor(), root.digest()).await.unwrap();
+    assert_eq!(installed, root);
+    let mut after = log.read(database, Lsn(1), through).unwrap();
+    assert!(!matches!(after.next().await, Some(Ok(_))));
 
     let mut writer = cell.writer(id, 2).await;
     let next_epoch = writer.adapter_writer().await.unwrap().epoch;

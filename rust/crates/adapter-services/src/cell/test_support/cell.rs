@@ -8,10 +8,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bytes::Bytes;
 use {logkeeper_proto::{
-    AcceptedPage, BoxFuture, Clock, Fresh, Head, HeadReads, Heads, Maintenance, Next, Query, ReadResult, Cause, SealEnvelope,
+    AcceptedPage, BoxFuture, Clock, Fresh, Head, HeadReads, Heads, Next, Query, ReadResult, Cause, SealEnvelope,
     Sealed, SegmentReads, SegmentRef, Versioned, Witnessed, WriteFailure, WriteResult, Writer as LogWriter,
 }, logkeeper_contract::{
-    BatchSeal, Checkpoint, EvidenceVerifier, FenceCertificate, GroupRef, HeadVersion, KeyDigest, LogRef, Lsn, Member,
+    BatchSeal, Checkpoint, EvidenceVerifier, GroupRef, HeadVersion, KeyDigest, LogRef, Lsn, Member,
     NodeId as LogNode, SegmentId,
 }};
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
@@ -466,40 +466,6 @@ impl SegmentReads for Hooked {
             }
             SegmentReads::quorum_fence(&*self.inner, segment).await
         })
-    }
-}
-
-impl Maintenance for Hooked {
-    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, WriteResult<FenceCertificate>> {
-        Box::pin(async move {
-            if let Some(error) = self.hooks.fault(LogCall::Fence) {
-                return Err(error);
-            }
-            Maintenance::fence(&*self.inner, segment).await
-        })
-    }
-    fn trim_through<'a>(
-        &'a self, log_ref: &'a LogRef, through: Lsn, coverage: &'a logkeeper_proto::NamedCheckpoint,
-    ) -> BoxFuture<'a, WriteResult<logkeeper_proto::Trimmed>> {
-        Maintenance::trim_through(&*self.inner, log_ref, through, coverage)
-    }
-    fn dispose_log<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, WriteResult<logkeeper_proto::Disposed>> {
-        Maintenance::dispose_log(&*self.inner, log_ref)
-    }
-    fn attest_store_destroyed<'a>(&'a self, word: &'a logkeeper_proto::StoreDestroyed) -> BoxFuture<'a, WriteResult<()>> {
-        Maintenance::attest_store_destroyed(&*self.inner, word)
-    }
-    fn shred_through<'a>(&'a self, log_ref: &'a LogRef, through: Lsn) -> BoxFuture<'a, WriteResult<logkeeper_proto::ShredAttestation>> {
-        Maintenance::shred_through(&*self.inner, log_ref, through)
-    }
-    fn shred_ended<'a>(&'a self, log_ref: &'a LogRef) -> BoxFuture<'a, WriteResult<logkeeper_proto::ShredAttestation>> {
-        Maintenance::shred_ended(&*self.inner, log_ref)
-    }
-    fn certify_unreadable<'a>(
-        &'a self, log_ref: &'a LogRef, range: std::ops::RangeInclusive<Lsn>,
-        loss_attestations: &'a [logkeeper_proto::StoreDestroyed],
-    ) -> BoxFuture<'a, ReadResult<logkeeper_proto::UnreadableProof>> {
-        Maintenance::certify_unreadable(&*self.inner, log_ref, range, loss_attestations)
     }
 }
 

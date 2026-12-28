@@ -494,7 +494,7 @@ impl ByReachability {
             Ok(predecessor) => {
                 collected.deleted += predecessor.deleted;
                 collected.pending += predecessor.pending;
-                collected.pending += usize::from(reclamation.retire_lost_log(&pool.database(lost), ended).await?.is_owed());
+                collected.pending += usize::from(reclamation.lost_retirement_pending(&pool.database(lost), ended).await?);
             }
             Err(LossReleaseRefusal::Await(
                 rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage
@@ -1973,7 +1973,7 @@ impl Reclamation<'_> {
         let lost = self.settled_loss(log, head, lost).await?;
         match self.release_lost(lost).await {
             Ok(mut collected) => {
-                collected.pending += usize::from(self.retire_lost_log(log, lost).await?.is_owed());
+                collected.pending += usize::from(self.lost_retirement_pending(log, lost).await?);
                 Ok(collected)
             }
             Err(LossReleaseRefusal::Await(
@@ -4046,16 +4046,16 @@ impl Reclamation<'_> {
     /// rooted or ended by then. It runs while the successor lives, because an erase the lost log's frames are covered by
     /// is due long before the successor leaves the lineage. It records first which pins ended with the lost database, and ends
     /// them in the lineage only then ([`CollectionRecords::release_lost_pins`]).
-    async fn retire_lost_log(&self, log: &DatabaseLog, lost: rtdb_log::lost_end::LostEnd) -> Result<LostLog> {
+    async fn lost_retirement_pending(&self, log: &DatabaseLog, lost: rtdb_log::lost_end::LostEnd) -> Result<bool> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
-        let Some(released) = records.released_loss(lost).await? else { return Ok(LostLog::Unreleased) };
+        let Some(released) = records.released_loss(lost).await? else { return Ok(false) };
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         if !records.has_lost_cut(lost).await? { records.record_lost_cut(lost, log.loss_line(&head).await?).await?; }
         records.release_lost_pins(lost.db()).await?;
         match records.retire_ended_log(self.time.as_ref(), &released).await {
-            Ok(row) => Ok(LostLog::GivenUp(row)),
-            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Busy => Ok(LostLog::SuccessorReads),
+            Ok(row) => Ok(!row.is_gone()),
+            Err(error) if error.category() == rtdb_value::error::AnomalyCategory::Busy => Ok(true),
             Err(error) => Err(error),
         }
     }
@@ -4937,26 +4937,6 @@ async fn retained_candidate_bytes<'a>(store: &UnitStore, keys: impl Iterator<Ite
         }
     }
     Some(total)
-}
-
-/// How far a pass took the log of a lost database.
-enum LostLog {
-    /// The loss is not released, so nothing of the log may go.
-    Unreleased,
-    /// The successor still needs the log.
-    SuccessorReads,
-    GivenUp(rtdb_reclaim_ledger::collection::LogRetirement),
-}
-
-impl LostLog {
-    /// Whether another pass has to go on with it.
-    fn is_owed(&self) -> bool {
-        match self {
-            Self::Unreleased => false,
-            Self::SuccessorReads => true,
-            Self::GivenUp(row) => !row.is_gone(),
-        }
-    }
 }
 
 /// Orders a disposed `db`'s objects for deletion: its root objects, then what they name.

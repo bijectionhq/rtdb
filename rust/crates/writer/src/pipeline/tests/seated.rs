@@ -1971,15 +1971,19 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let available = child.segments().read(&segment, at, 1).await.unwrap();
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
-    let coverage = cold.value.checkpoint().unwrap();
-    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
-    let above = Lsn(coverage.through.0 + 1);
-    assert!(writer.write_view().puncture_segment_records(&child, &segment, above, &basis).await.is_err(), "nothing above the basis goes");
+    let backend = child.log.as_ref();
+    let db = rtdb_storage_encoding::coord::DatabaseId::from(CHILD);
+    let root = backend.durable_root(db).await.unwrap().unwrap();
+    assert_eq!(root.cursor().through().0, through);
+    let basis = writer.write_view().trim_basis(backend, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(root)).await.unwrap();
+    let accounted = rtdb_reclaim_ledger::seal_archive::AccountedHistory::read(
+        cell.store.as_ref(), "test", CHILD, basis.cursor().through(),
+    ).await.unwrap().unwrap();
+    assert!(!accounted.covers(CHILD, basis.cursor().next().unwrap()));
     assert!(log.holds_key(segment.id));
-    assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
-    writer.write_view().puncture_segment_records(&child, &segment, coverage.through, &basis).await.unwrap();
-    assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_none());
-    assert_eq!(child.frame_batch(&segment, at).await.unwrap().frames(), &[frame.clone()]);
+    let retired = writer.write_view().trim_history(backend, &basis).await.unwrap();
+    assert_eq!(retired.through(), basis.cursor().through());
+    assert!(!retired.is_owed());
 
     let store = cell.store.as_ref();
     let units = cell.units();
@@ -2398,19 +2402,18 @@ async fn prefix_disposal_refuses_a_forked_genesis_segment_without_a_durable_birt
     let (_, born) = fork_parked(&cell, &parent, DATABASE, CHILD).await;
     let child = parent.sibling(CHILD);
     let mut writer = wake(&cell, &child, born).await;
-    let genesis = segment(&child).await;
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-
-    let manifest = rtdb_blob::key::ObjectKey::new(format!("{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix("test", CHILD).unwrap())).unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let backend = child.log.as_ref();
+    let db = rtdb_storage_encoding::coord::DatabaseId::from(CHILD);
+    let root = backend.durable_root(db).await.unwrap().unwrap();
+    let manifest = rtdb_reclaim_ledger::receipt_seals::prefix("test", CHILD).unwrap().object("manifest").unwrap();
     cell.lose(&manifest).await;
-    let coverage = cold.value.checkpoint().unwrap();
-    let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone())).await.unwrap();
-    let refused = writer.write_view()
-        .puncture_segment_records(&child, &genesis, coverage.through, &basis)
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code.name, crate::BIRTH_EVIDENCE_MISSING);
+    let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(cell.store.as_ref());
+    let before = records.log_retirement(CHILD).await.unwrap();
+    let refused = writer.write_view().drop_parked_history(backend, &root).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::PARK_TAIL_RETAINED);
+    assert_eq!(records.log_retirement(CHILD).await.unwrap(), before);
 }
 
 #[tokio::test]
@@ -7477,25 +7480,33 @@ async fn a_rewind_is_finished_from_its_receipt_when_its_segment_lost_every_keepe
     }
 }
 
-/// Unrun. Silence is no proof that a record is lost, neither while one keeper has it nor once every keeper was replaced.
 #[tokio::test]
-async fn records_that_only_silent_keepers_held_are_not_proven_unreadable() {
-    let cell = Cell::new();
-    let (log, mut writer, _) = restorable(&cell).await;
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    drop(writer);
-    let checkpoint = base.value.checkpoint().unwrap();
-    let header = checkpoint.genesis();
-    let now = cell.logs.keepers().interval().1;
-    for member in &header.members[1..] {
-        cell.logs.keepers().replace_keeper(member.keeper, now);
-    }
-    assert!(log.certify_unreadable(header.base, checkpoint.through, &[]).await.is_err());
+async fn losing_contact_with_every_replica_cannot_confirm_retirement() {
+    use logkeeper_testkit::{Node, TestCluster};
+    use rtdb_domain::time::TimeOracle;
+    use rtdb_log::{Adapter, RtdbLog};
+    use rtdb_storage_encoding::coord::DatabaseId;
 
-    cell.logs.keepers().replace_keeper(header.members[0].keeper, now);
-    assert!(log.certify_unreadable(header.base, checkpoint.through, &[]).await.is_err());
-    assert!(!log.segment_key_state(&log.db, header.id()).await.is_tombstoned(), "the question gives nothing up");
+    let cluster = TestCluster::builder().build();
+    let node = Node(0);
+    let backend = Adapter::bind(cluster.log(node));
+    let database = DatabaseId::from(DATABASE);
+    backend.birth(database, rtdb_log::root_digest(b"birth")).await.unwrap();
+    let writer = backend.open_writer(database).await.unwrap();
+    let before = backend.state(database).await.unwrap().unwrap();
+    let admin = Adapter::bind(cluster.log(Node(1))).admin();
+    for replica in cluster.replicas() {
+        cluster.partition(node, replica);
+        cluster.partition(Node(1), replica);
+    }
+    assert!(backend.trusted_time().await.is_err());
+    assert!(admin.retire_log(database).await.is_err());
+    cluster.heal_all();
+    assert_eq!(backend.state(database).await.unwrap(), Some(before));
+    assert!(backend.trusted_time().await.is_ok());
+    drop(writer);
+    admin.retire_log(database).await.unwrap();
+    admin.retire_log(database).await.unwrap();
 }
 
 /// Two nodes finish one rewind at once. One head is shown, and the one that comes second changes nothing.
