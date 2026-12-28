@@ -11,7 +11,7 @@ use futures::StreamExt;
 use rtdb_log::physical::{Head, Versioned};
 use rtdb_log::{ProvenRoot, no_writer, restorable_floor::RestorableFloor};
 use rtdb_store::register::Db;
-use rtdb_writer_retention::retention::{RetentionSnapshot, floor_step::held_time};
+use rtdb_writer_retention::{floor_step::held_time, retention::RetentionSnapshot};
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc, time::Duration};
 
 use rtdb_catalog::PublishRecord;

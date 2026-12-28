@@ -220,7 +220,7 @@ impl ScopedHeadRegisters {
         let digest = parked_cut_digest(log, expected, parked, annex, ticket);
         let (records, _) = self.read_preparations(&preparations_key(log)).await?;
         let body = records.get(expected, digest).ok_or(Cause::Malformed)?;
-        cut::reopen(parked.through.0, body).ok_or_else(malformed)
+        Ok(cut::reopen(parked.through.0, body).ok_or(Cause::Malformed)?)
     }
 
     pub(super) async fn prepare_resume_seal(&self, envelope: &SealEnvelope, control: &Control) -> Result<(), RegisterError> {

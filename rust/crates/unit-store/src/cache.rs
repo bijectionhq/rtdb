@@ -269,6 +269,7 @@ impl BufferPool {
     }
 
     /// A buffer pool backed by the sealed units of a fresh memory leaf ([`crate::memory::units`]).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn in_memory(byte_limit: usize, monotonic: Arc<dyn Monotonic>) -> Self {
         Self::new(Arc::new(crate::memory::units()), byte_limit, monotonic)
     }

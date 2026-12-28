@@ -759,7 +759,7 @@ pub(crate) fn build_zone_map_query(
     use rtdb_typed_model::filter::ValidSelect;
 
     let mut query = ZoneMapQuery::unrestricted();
-    if let Some(places) = predicate.closed_places() {
+    if let Some(places) = predicate.closed_partitions() {
         query = query.with_places(places.iter().cloned());
     }
     if adapter_read_step::zone_map_valid_range_active(defined.def.valid_time(), predicate.valid == ValidSelect::All) {

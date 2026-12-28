@@ -21,7 +21,8 @@ use bytes::Bytes;
 use rtdb_register_schema::register::{RegisterFamily, RegisterKey, RegisterPrefix, WriteDiscipline, check_key_bounds, key_step, valid_component};
 #[cfg(test)]
 use rtdb_register_schema::register::{GrantClass, MAX_REGISTER_KEY_BYTES};
-use rtdb_blob::mutation::{MutationSends, Sent, TaggedSettlement, settle_tagged_mutation};
+pub use rtdb_blob::mutation::TaggedSettlement;
+use rtdb_blob::mutation::{MutationSends, Sent, settle_tagged_mutation};
 use rtdb_storage_encoding::page::{Page, PageSize};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};

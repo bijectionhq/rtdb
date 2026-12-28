@@ -3674,7 +3674,7 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;
         let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;
-        self.tell(receipt).await
+        Ok(self.tell(receipt).await?)
     }
 
     pub(super) fn note_flush_pressure(&mut self) {

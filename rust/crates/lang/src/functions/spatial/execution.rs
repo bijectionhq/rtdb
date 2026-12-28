@@ -527,7 +527,7 @@ impl SpatialAggregate {
         if rows.len() == 0 { return Ok(Value::Null); }
         let _lease = budget.reserve(WORK_BYTES)?;
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-        let result = work.scoped(|work| {
+        let result = work.scoped(|work| -> Result<Option<Geometry>> {
             let Some(members) = self.read_members(rows, work)? else { return Ok(None) };
             let space = GeometrySpace::wgs84_xy();
             let result = match self {

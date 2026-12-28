@@ -424,7 +424,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         pending.complete = true;
         return Ok((Vec::new(), Vec::new()));
     }
-    let first = addressed.keys().next().map_or(through, |position| position.at.0);
+    let first = addressed.first().map_or(through, |position| position.at.0);
     let told = FeedWindow { since: change_policy::window_since(first), through };
     let histories = storage.feed_point_histories(
         head, table, by_row.keys().copied(), Some(told), request.columns.as_ref(), &request.scope, &mut scratch,
@@ -1416,7 +1416,7 @@ impl TouchWindow<'_> {
         let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[end.range]);
         if self.retains(end.at, receipt) {
             if erase_ends_feed(self.head, self.storage, self.request, scratch, &mut page.erase_times,
-                one_place.then_some(lo.as_slice()), end.time, (end.at, line), visible).await?
+                None, end.time, (end.at, line), visible).await?
             {
                 return Err(cursor_expired());
             }
@@ -2570,7 +2570,6 @@ pub fn end_below_floor(home: &CapturedHead, after: u64, floor: u64) -> (FeedEnd,
 #[derive(Clone, Copy)]
 struct EraseBatch {
     time: Timestamp,
-    /// Whether the batch names a label the page's reader reads.
 }
 
 /// Reads the receiving line's time for the positioned cut once per page.
