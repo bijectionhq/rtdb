@@ -20119,6 +20119,7 @@
         "rtdb_client::arrow::refusal::refusal_step::read_envelope": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::read_limit": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::smaller_page": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+        "rtdb_client::arrow::refusal::refusal_step::read_status_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::status": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::status_detail_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::request_step::required_features": "rust/crates/client/src/arrow/request_step.rs",
@@ -20460,6 +20461,13 @@
           "find": "Ok(Err(_)) => Err(ReadError::Protocol(\"invalid RTDB error detail\")),",
           "replace": "Ok(Err(_)) => Err(ReadError::Transient(\"unavailable\")),",
           "defect": "Retry a malformed proxy status as a transient outage."
+        },
+        "read_status_confuses_page_and_message": {
+          "function": "rtdb_client::arrow::refusal::refusal_step::read_status_step",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Status::RowPageUnbounded => ReadStatus::RowPageUnbounded,",
+          "replace": "Status::RowPageUnbounded => ReadStatus::MessageSize,",
+          "defect": "Treats storage work exhaustion as a message size limit."
         },
         "primary_rows_loses_missing_database": {
           "function": "rtdb_client::arrow::refusal::refusal_step::status",

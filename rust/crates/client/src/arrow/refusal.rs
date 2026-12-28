@@ -20,7 +20,7 @@ const _: () = assert!(
         && LimitKind::MessageSize as i32 == refusal_step::MESSAGE_SIZE
 );
 
-pub use refusal_step::ReadError;
+pub use refusal_step::{ReadError, ReadStatus};
 use refusal_step::Cause;
 
 fn limit_cause(error: wire::refusal::LimitExceeded) -> Cause {
@@ -81,16 +81,6 @@ impl From<wire::Refusal> for ReadError {
     }
 }
 
-/// Read-specific meaning of RTDB's binary status detail, on either Flight SQL or Data.Read.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ReadStatus {
-    RowPageUnbounded,
-    MessageSize,
-    SelectionUnavailable,
-    ErasedSinceBasis { message: Option<String> },
-    Other { message: Option<String>, busy_code: Option<String> },
-}
-
 impl ReadStatus {
     /// Forward a storage work refusal across a Flight SQL proxy.
     pub fn encode_row_page_unbounded() -> Vec<u8> {
@@ -108,17 +98,10 @@ impl ReadStatus {
     pub fn decode(bytes: &[u8]) -> Result<Self, ReadError> {
         let detail = fields::check::<Error>(bytes).map(|()| decode_error_bytes(bytes));
         let error = refusal_step::status_detail_step(detail)?;
-        let error = crate::answers::logical(error);
-        let busy_code = error.busy_code();
-        match refusal_step::status(&error.kind, error.code.detail, busy_code.map(str::as_bytes), ERASED_SINCE_BASIS.as_bytes()) {
-            refusal_step::Status::Unavailable => Ok(Self::SelectionUnavailable),
-            refusal_step::Status::RowPageUnbounded => Ok(Self::RowPageUnbounded),
-            refusal_step::Status::MessageSize => Ok(Self::MessageSize),
-            refusal_step::Status::Erased => Ok(Self::ErasedSinceBasis { message: error.message }),
-            refusal_step::Status::Other => {
-                let busy_code = busy_code.map(str::to_owned);
-                Ok(Self::Other { message: error.message, busy_code })
-            }
-        }
+        let mut error = crate::answers::logical(error);
+        let message = error.message.take();
+        Ok(refusal_step::read_status_step(
+            &error.kind, error.code.detail, error.busy_code(), ERASED_SINCE_BASIS.as_bytes(), message,
+        ))
     }
 }

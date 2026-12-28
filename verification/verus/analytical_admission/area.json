@@ -20,6 +20,7 @@
     "proof::laws::resume_reencodes": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::answer": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::reply_step::envelope": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::refusal_step::read_status_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::status": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::laws::busy_transports_agree": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::storage_work_is_not_a_byte_ceiling": "verification/verus/analytical_admission/laws.rs",
@@ -48,6 +49,23 @@
     "proof::refusal_step::status_detail_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
   },
   "controls": {
+    "read_status_confuses_page_and_message": {
+      "defect": "Treats storage work exhaustion as a message size limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Status::RowPageUnbounded => ReadStatus::RowPageUnbounded,",
+          "replace": "Status::RowPageUnbounded => ReadStatus::MessageSize,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "read_status_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "primary_rows_erasure_as_pressure": {
       "defect": "Retry a witnessed erasure as transient pressure.",
       "mutate": [

@@ -294,9 +294,71 @@ pub(super) fn status(kind: &Kind, detail: Option<public::Detail>, code: Option<&
     }
 }
 
+/// Read-specific meaning of RTDB's binary status detail, on either Flight SQL or Data.Read.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ReadStatus {
+    RowPageUnbounded,
+    MessageSize,
+    SelectionUnavailable,
+    ErasedSinceBasis { message: Option<String> },
+    Other { message: Option<String>, busy_code: Option<String> },
+}
+
+/// Only the diagnostic name can signal erasure. The message is carried verbatim on both diagnostic paths.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match status_spec(missing_selection(*kind, detail), unbounded(*kind), oversized(*kind),
+        match code { Some(name) => Some(encode_utf8(name@)), None => None }, erased@) {
+        Status::Unavailable => out is SelectionUnavailable,
+        Status::RowPageUnbounded => out is RowPageUnbounded,
+        Status::MessageSize => out is MessageSize,
+        Status::Erased => out == (ReadStatus::ErasedSinceBasis { message }),
+        Status::Other => out matches ReadStatus::Other { message: original, busy_code }
+            && original == message && match code {
+                None => busy_code is None,
+                Some(name) => busy_code matches Some(copy) && copy@ == name@,
+            },
+    },
+))]
+pub(super) fn read_status_step(
+    kind: &Kind, detail: Option<public::Detail>, code: Option<&str>, erased: &[u8], message: Option<String>,
+) -> ReadStatus {
+    let bytes = match code {
+        Some(name) => Some(name.as_bytes()),
+        None => None,
+    };
+    match status(kind, detail, bytes, erased) {
+        Status::Unavailable => ReadStatus::SelectionUnavailable,
+        Status::RowPageUnbounded => ReadStatus::RowPageUnbounded,
+        Status::MessageSize => ReadStatus::MessageSize,
+        Status::Erased => ReadStatus::ErasedSinceBasis { message },
+        Status::Other => {
+            let busy_code = match code {
+                Some(name) => Some(name.to_string()),
+                None => None,
+            };
+            ReadStatus::Other { message, busy_code }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_work_precedes_erasure_and_only_other_preserves_the_busy_name() {
+        let erased = "erased";
+        let decode = |kind, code| read_status_step(&kind, None, code, erased.as_bytes(), Some("message".into()));
+        assert_eq!(decode(Kind::Incorrect(IncorrectKind::RowPageUnbounded), Some(erased)), ReadStatus::RowPageUnbounded);
+        assert_eq!(decode(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize)), Some(erased)), ReadStatus::MessageSize);
+        assert_eq!(decode(Kind::Incorrect(IncorrectKind::Invalid), Some(erased)),
+            ReadStatus::ErasedSinceBasis { message: Some("message".into()) });
+        assert_eq!(decode(Kind::Incorrect(IncorrectKind::Invalid), Some("other")),
+            ReadStatus::Other { message: Some("message".into()), busy_code: Some("other".into()) });
+        assert_eq!(decode(Kind::Incorrect(IncorrectKind::Invalid), None),
+            ReadStatus::Other { message: Some("message".into()), busy_code: None });
+    }
 
     #[test]
     fn status_detail_keeps_the_first_failed_stage_and_the_decoded_value() {
