@@ -27,7 +27,9 @@
     "proof::offline_w49_step::digest_digit": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
     "proof::offline_w49_step::digest_name": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
     "proof::offline_w49_step::report_clean": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
-    "proof::offline_w49_step::root_check": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs"
+    "proof::offline_w49_step::root_check": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::ScrubFinding::severity": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+    "proof::offline_w49_step::valid_length": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs"
   },
   "controls": {
     "w49-a08-admission-reuse-plan": {
@@ -230,6 +232,45 @@
         {
           "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
           "function": "root_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-finding-severity": {
+      "defect": "Downgrades a missing checkpoint to recoverable work alongside an orphan image.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": " | ScrubIssue::MissingCheckpoint\n",
+          "replace": "\n"
+        },
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "| ScrubIssue::OrphanImage => ScrubSeverity::Recoverable,",
+          "replace": "| ScrubIssue::OrphanImage | ScrubIssue::MissingCheckpoint => ScrubSeverity::Recoverable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "severity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w49-a08-offline-checkpoint-length": {
+      "defect": "Accepts a checkpoint with bytes after the sealed manifest.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "find": "FileKind::Checkpoint => len == ROOT_SIZE as u64,",
+          "replace": "FileKind::Checkpoint => len >= ROOT_SIZE as u64,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/scrub/offline/offline_w49_step.rs",
+          "function": "valid_length",
           "category": "postcondition not satisfied"
         }
       ]

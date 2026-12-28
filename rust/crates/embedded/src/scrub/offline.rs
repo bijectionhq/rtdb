@@ -11,59 +11,18 @@ use sha2::{Digest as _, Sha256};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod offline_w49_step;
-use offline_w49_step::{self as step, Envelope, ImageEntry, Layout, OpaqueEntry, RootCheck};
+use offline_w49_step::{self as step, Envelope, FileKind, ImageEntry, Layout, OpaqueEntry, ROOT_SIZE, RootCheck};
 
 const OBJECT_HEADER: &[u8; 9] = b"LKLOBJT\x01\x01";
-// Public header, directory generation, salt and tag.
-const OBJECT_OVERHEAD: u64 = 9 + 8 + 48;
 const PAYLOAD: &[u8; 9] = b"LKLPAYL\x01\x01";
-// Logkeeper payload header, id, salt and tag.
-const PAYLOAD_OVERHEAD: usize = 9 + 16 + 48;
-// A sealed RTDB root carries the fixed 68-byte manifest.
-const ROOT_SIZE: usize = PAYLOAD_OVERHEAD + 68;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ScrubSeverity {
-    Error,
-    /// Unpublished work. Leave it for the owner to settle.
-    Recoverable,
-}
+pub use step::ScrubSeverity;
 
-/// Structural findings only. An intact envelope can still fail authentication.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ScrubIssue {
-    Io(io::ErrorKind),
-    UnsupportedDirectory,
-    InvalidLayout,
-    UnexpectedEntry,
-    WrongLength,
-    InvalidHeader,
-    RootDigestMismatch,
-    MissingCheckpoint,
-    MissingManifest,
-    InterruptedCreation,
-    StagedWrite,
-    OrphanImage,
-}
+/// Structural findings retain the filesystem error kind without opening the store.
+pub type ScrubIssue = step::ScrubIssue<io::ErrorKind>;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ScrubFinding {
-    /// Relative to the requested directory. A dot denotes the directory itself.
-    pub file: PathBuf,
-    pub issue: ScrubIssue,
-}
-
-impl ScrubFinding {
-    pub fn severity(&self) -> ScrubSeverity {
-        use ScrubIssue as Issue;
-        match self.issue {
-            Issue::InterruptedCreation | Issue::StagedWrite | Issue::OrphanImage => ScrubSeverity::Recoverable,
-            Issue::Io(_) | Issue::UnsupportedDirectory | Issue::InvalidLayout | Issue::UnexpectedEntry
-            | Issue::WrongLength | Issue::InvalidHeader | Issue::RootDigestMismatch | Issue::MissingCheckpoint
-            | Issue::MissingManifest => ScrubSeverity::Error,
-        }
-    }
-}
+/// A structural finding at a relative path in the inspected store.
+pub type ScrubFinding = step::ScrubFinding<PathBuf, io::ErrorKind>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScrubReport {
@@ -173,12 +132,12 @@ impl Scan<'_> {
     }
 
     // Only read a bounded public prefix, even when the file claims an unreasonable size.
-    fn file<const N: usize>(&mut self, file: &Path, size: impl FnOnce(u64) -> bool) -> Option<[u8; N]> {
+    fn file<const N: usize>(&mut self, file: &Path, kind: FileKind) -> Option<[u8; N]> {
         let path = self.root.join(file);
         let read = || {
             let metadata = path.symlink_metadata().map_err(|error| ScrubIssue::Io(error.kind()))?;
             if !metadata.is_file() { return Err(ScrubIssue::UnexpectedEntry); }
-            if !size(metadata.len()) { return Err(ScrubIssue::WrongLength); }
+            if !step::valid_length(kind, metadata.len()) { return Err(ScrubIssue::WrongLength); }
             let mut prefix = [0; N];
             if N != 0 {
                 fs::File::open(path).and_then(|mut input| input.read_exact(&mut prefix))
@@ -192,10 +151,10 @@ impl Scan<'_> {
         }
     }
 
-    fn empty(&mut self, file: &Path) { self.file::<0>(file, |len| len == 0); }
+    fn empty(&mut self, file: &Path) { self.file::<0>(file, FileKind::Marker); }
 
-    fn header<const N: usize>(&mut self, file: &Path, magic: &[u8; N], size: impl FnOnce(u64) -> bool) {
-        if self.file::<N>(file, size).is_some_and(|bytes| &bytes != magic) {
+    fn header<const N: usize>(&mut self, file: &Path, magic: &[u8; N], kind: FileKind) {
+        if self.file::<N>(file, kind).is_some_and(|bytes| &bytes != magic) {
             self.record(file, ScrubIssue::InvalidHeader);
         }
     }
@@ -254,13 +213,13 @@ impl Scan<'_> {
             let Some(mut children) = self.directory(&folder) else { continue };
             if folder == keeper {
                 children.remove("witness");
-                self.header(&folder.join("witness"), b"LKWITN:", |len| len == 36);
+                self.header(&folder.join("witness"), b"LKWITN:", FileKind::Witness);
             } else if folder == register {
                 children.remove("local");
                 pending.push(local.clone());
             } else if folder == local {
                 children.remove("root.obj");
-                self.header(&folder.join("root.obj"), b"LKLROOT\x02\x01", |len| len >= 36 + 80 + 48);
+                self.header(&folder.join("root.obj"), b"LKLROOT\x02\x01", FileKind::RegisterRoot);
             }
             for name in children {
                 self.opaque_entry(folder.join(name), &mut pending);
@@ -280,11 +239,11 @@ impl Scan<'_> {
     }
 
     fn envelope(&mut self, file: &Path, kind: Envelope) {
-        self.header(file, OBJECT_HEADER, |len| step::fits(kind, len, OBJECT_OVERHEAD));
+        self.header(file, OBJECT_HEADER, FileKind::Journal(kind));
     }
 
     fn staged(&mut self, file: &Path) {
-        if self.file::<0>(file, |_| true).is_some() { self.record(file, ScrubIssue::StagedWrite); }
+        if self.file::<0>(file, FileKind::Staged).is_some() { self.record(file, ScrubIssue::StagedWrite); }
     }
 
     fn journal<'a>(&mut self, dir: &Path, objects: impl Iterator<Item = &'a str>) {
@@ -311,9 +270,9 @@ impl Scan<'_> {
         if name.starts_with("key-") {
             self.envelope(file, Envelope::Key);
         } else if name == "rekey" {
-            self.file::<0>(file, |len| len == 80);
+            self.file::<0>(file, FileKind::Rekey);
         } else if name.starts_with("data-") {
-            self.file::<0>(file, |len| len >= 48);
+            self.file::<0>(file, FileKind::Data);
         } else if name.starts_with("receipt-") || name.starts_with("register-")
             || matches!(name, "intent" | "reservations") {
             self.envelope(file, Envelope::Object);
@@ -342,12 +301,12 @@ impl Scan<'_> {
     }
 
     fn image(&mut self, file: &Path, id: &str, names: &BTreeSet<String>) {
-        self.header(file, PAYLOAD, |len| len >= PAYLOAD_OVERHEAD as u64);
+        self.header(file, PAYLOAD, FileKind::Image);
         if !names.contains(&format!("{id}.root")) { self.record(file, ScrubIssue::OrphanImage); }
     }
 
     fn checkpoint(&mut self, dir: &Path, file: &Path, id: &str, names: &BTreeSet<String>) -> bool {
-        let Some(bytes) = self.file::<ROOT_SIZE>(file, |len| len == ROOT_SIZE as u64) else { return false };
+        let Some(bytes) = self.file::<ROOT_SIZE>(file, FileKind::Checkpoint) else { return false };
         match step::root_check(bytes.starts_with(PAYLOAD), id == "birth") {
             RootCheck::InvalidHeader => self.record(file, ScrubIssue::InvalidHeader),
             RootCheck::Birth => {}
@@ -428,6 +387,18 @@ mod tests {
     }
 
     #[test]
+    fn images_can_grow_but_checkpoint_roots_have_a_fixed_size() {
+        use super::{FileKind, step};
+
+        assert!(!step::valid_length(FileKind::Image, 72));
+        assert!(step::valid_length(FileKind::Image, 73));
+        assert!(step::valid_length(FileKind::Image, u64::MAX));
+        assert!(!step::valid_length(FileKind::Checkpoint, 140));
+        assert!(step::valid_length(FileKind::Checkpoint, 141));
+        assert!(!step::valid_length(FileKind::Checkpoint, 142));
+    }
+
+    #[test]
     fn missing_foreign_and_unpublished_directories() -> io::Result<()> {
         let home = tempfile::tempdir()?;
         let path = home.path().join("db");
@@ -500,19 +471,21 @@ mod tests {
         let home = tempfile::tempdir()?;
         let images = home.path().join("images");
         fs::create_dir(&images)?;
-        let mut payload = [0; super::PAYLOAD_OVERHEAD];
+        let mut payload = [0; super::step::PAYLOAD_OVERHEAD];
         payload[..super::PAYLOAD.len()].copy_from_slice(super::PAYLOAD);
         fs::write(images.join("birth.image"), payload)?;
         fs::write(images.join("birth.root.tmp"), [])?;
         fs::write(images.join("invalid.image.tmp"), [])?;
         let mut scan = super::Scan { root: home.path(), findings: Vec::new() };
         scan.images(Path::new("images"));
-        let issues: Vec<_> = scan.findings.iter().map(|finding| (finding.file.as_path(), finding.issue)).collect();
+        let issues: Vec<_> = scan.findings.iter().map(|finding| {
+            (finding.file.as_path(), finding.issue, finding.severity())
+        }).collect();
         assert_eq!(issues, vec![
-            (Path::new("images/birth.image"), ScrubIssue::OrphanImage),
-            (Path::new("images/birth.root.tmp"), ScrubIssue::StagedWrite),
-            (Path::new("images/invalid.image.tmp"), ScrubIssue::UnexpectedEntry),
-            (Path::new("images"), ScrubIssue::MissingCheckpoint),
+            (Path::new("images/birth.image"), ScrubIssue::OrphanImage, ScrubSeverity::Recoverable),
+            (Path::new("images/birth.root.tmp"), ScrubIssue::StagedWrite, ScrubSeverity::Recoverable),
+            (Path::new("images/invalid.image.tmp"), ScrubIssue::UnexpectedEntry, ScrubSeverity::Error),
+            (Path::new("images"), ScrubIssue::MissingCheckpoint, ScrubSeverity::Error),
         ]);
         Ok(())
     }

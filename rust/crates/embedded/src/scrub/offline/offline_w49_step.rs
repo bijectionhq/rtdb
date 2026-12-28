@@ -7,6 +7,54 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum ScrubSeverity {
+    Error,
+    /// Unpublished work. Leave it for the owner to settle.
+    Recoverable,
+}
+
+/// Structural findings only. An intact envelope can still fail authentication.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum ScrubIssue<E> {
+    Io(E),
+    UnsupportedDirectory,
+    InvalidLayout,
+    UnexpectedEntry,
+    WrongLength,
+    InvalidHeader,
+    RootDigestMismatch,
+    MissingCheckpoint,
+    MissingManifest,
+    InterruptedCreation,
+    StagedWrite,
+    OrphanImage,
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+pub struct ScrubFinding<P, E> {
+    /// Relative to the requested directory. A dot denotes the directory itself.
+    pub file: P,
+    pub issue: ScrubIssue<E>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<P, E> ScrubFinding<P, E> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Recoverable) <==> (self.issue is InterruptedCreation || self.issue is StagedWrite || self.issue is OrphanImage),
+    ))]
+    pub fn severity(&self) -> ScrubSeverity {
+        match &self.issue {
+            ScrubIssue::InterruptedCreation | ScrubIssue::StagedWrite | ScrubIssue::OrphanImage => ScrubSeverity::Recoverable,
+            ScrubIssue::Io(_) | ScrubIssue::UnsupportedDirectory | ScrubIssue::InvalidLayout | ScrubIssue::UnexpectedEntry
+            | ScrubIssue::WrongLength | ScrubIssue::InvalidHeader | ScrubIssue::RootDigestMismatch | ScrubIssue::MissingCheckpoint
+            | ScrubIssue::MissingManifest => ScrubSeverity::Error,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum Layout { Log, Journal, Invalid, Unknown }
 
 #[derive(Clone, Copy)]
@@ -16,6 +64,25 @@ pub(super) enum RootCheck { InvalidHeader, Birth, VerifyDigest }
 
 #[derive(Clone, Copy)]
 pub(super) enum Envelope { Key, Manifest, Object }
+
+// Public header, directory generation, salt and tag.
+const OBJECT_OVERHEAD: u64 = 9 + 8 + 48;
+// Logkeeper payload header, id, salt and tag.
+pub(super) const PAYLOAD_OVERHEAD: usize = 9 + 16 + 48;
+// A sealed RTDB root carries the fixed 68-byte manifest.
+pub(super) const ROOT_SIZE: usize = PAYLOAD_OVERHEAD + 68;
+
+pub(super) enum FileKind {
+    Marker,
+    Witness,
+    RegisterRoot,
+    Journal(Envelope),
+    Staged,
+    Rekey,
+    Data,
+    Image,
+    Checkpoint,
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum OpaqueEntry { Directory, File, Unexpected }
@@ -138,6 +205,34 @@ pub(super) fn fits(kind: Envelope, len: u64, overhead: u64) -> bool {
         Envelope::Key => overhead.checked_add(32) == Some(len),
         Envelope::Manifest => len > overhead,
         Envelope::Object => len >= overhead,
+    }
+}
+
+/// Check the public size before reading a prefix. A staged file may still be empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match kind {
+        FileKind::Marker => len == 0,
+        FileKind::Witness => len == 36,
+        FileKind::RegisterRoot => len >= 164,
+        FileKind::Journal(envelope) => envelope_fits(envelope, len, 65),
+        FileKind::Staged => true,
+        FileKind::Rekey => len == 80,
+        FileKind::Data => len >= 48,
+        FileKind::Image => len >= 73,
+        FileKind::Checkpoint => len == 141,
+    },
+))]
+pub(super) fn valid_length(kind: FileKind, len: u64) -> bool {
+    match kind {
+        FileKind::Marker => len == 0,
+        FileKind::Witness => len == 36,
+        FileKind::RegisterRoot => len >= 36 + 80 + 48,
+        FileKind::Journal(envelope) => fits(envelope, len, OBJECT_OVERHEAD),
+        FileKind::Staged => true,
+        FileKind::Rekey => len == 80,
+        FileKind::Data => len >= 48,
+        FileKind::Image => len >= PAYLOAD_OVERHEAD as u64,
+        FileKind::Checkpoint => len == ROOT_SIZE as u64,
     }
 }
 
