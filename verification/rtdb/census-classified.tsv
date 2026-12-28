@@ -23757,8 +23757,6 @@ rust/crates/log/src/refusal.rs	authority_observation	shell	Reads the authority o
 rust/crates/log/src/refusal.rs	availability_observation	shell	Identifies which keeper, key or end observation the log reported.
 rust/crates/log/src/refusal.rs	basis_refused	shell	names the refusal of a basis, and keeps that of another policy
 rust/crates/log/src/refusal.rs	checked_head	shell	checks a head by its evidence before it settles the served tails
-rust/crates/log/src/refusal.rs	detailed_anomaly	shell	Formats the split, fence or judge detail shared by both entry points.
-rust/crates/log/src/refusal.rs	ended_by_split	shell	reads whether a split ended the head
 rust/crates/log/src/refusal.rs	error_row	shell	Formats the definite report selected by refusal_w43_step, retaining the original refusal for diagnostics.
 rust/crates/log/src/refusal.rs	evidence_code	shell	Names each verified evidence classification with its RTDB code.
 rust/crates/log/src/refusal.rs	evidence_read_error	shell	names the refusal of each category, and asks the step about a record that did not open

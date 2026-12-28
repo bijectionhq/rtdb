@@ -27,7 +27,7 @@
         {
           "file": "rust/crates/log/src/refusal/refusal_w43_step.rs",
           "find": "if unborn { Observed::RetiredUnborn }",
-          "replace": "if unborn { Observed::Ended(false) }"
+          "replace": "if unborn { Observed::Ended }"
         }
       ],
       "expect": [

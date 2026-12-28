@@ -5,9 +5,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Logkeeper's causes, with the payload needed to report a denial. `Ended` says whether a split ended the database.
+/// Logkeeper's causes, with the payload needed to report a denial.
 pub(super) enum Observed<D> {
-    Ended(bool), RetiredUnborn, Denied(D),
+    Ended, RetiredUnborn, Denied(D),
     InvalidFence, TailBeyondRoot, RootBeyondTail, HeadMoved, ChainMismatch, EndMismatch,
     NotLost, Exists, Needed, Conflict, Gap, Busy, Full, NoWriter, Scope,
     Trimmed, Punctured, NotFound, UnprovenLoss, TooLarge, Incorrect,
@@ -17,10 +17,10 @@ pub(super) enum Observed<D> {
 
 /// An unborn retirement takes precedence over any reported ending.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if unborn { Observed::<D>::RetiredUnborn } else { Observed::<D>::Ended(split) },
+    out == if unborn { Observed::<D>::RetiredUnborn } else { Observed::<D>::Ended },
 ))]
-pub(super) fn ended_step<D>(unborn: bool, split: bool) -> Observed<D> {
-    if unborn { Observed::RetiredUnborn } else { Observed::Ended(split) }
+pub(super) fn ended_step<D>(unborn: bool) -> Observed<D> {
+    if unborn { Observed::RetiredUnborn } else { Observed::Ended }
 }
 
 pub(super) enum RequestCode {
@@ -31,12 +31,8 @@ pub(super) enum EvidenceCode {
     Malformed, Format, DamagedHead, Replication, Fault, Exhausted, Unavailable,
 }
 
-pub(super) enum Detail {
-    Split, Fence,
-}
-
 pub(super) enum Definite<D> {
-    Detail(Detail), Unsettled, Denied(D), Corrupted, EndUnrecorded,
+    Fence, Unsettled, Denied(D), Corrupted, EndUnrecorded,
     Request(RequestCode), Evidence(EvidenceCode),
 }
 
@@ -53,7 +49,7 @@ pub(super) enum Gone {
 }
 
 pub(super) enum Writer {
-    Log, Detail(Detail), Gone(Gone), NoWriter, Busy, Unavailable,
+    Log, Fence, Gone(Gone), NoWriter, Busy, Unavailable,
     Head(HeadReport), Segment(SegmentReport),
 }
 
@@ -62,8 +58,7 @@ verus! {
 
 pub(super) open spec fn log_report<D>(cause: Observed<D>) -> Definite<D> {
     match cause {
-        Observed::Ended(true) => Definite::Detail(Detail::Split),
-        Observed::InvalidFence => Definite::Detail(Detail::Fence),
+        Observed::InvalidFence => Definite::Fence,
         Observed::TailBeyondRoot | Observed::RootBeyondTail => Definite::Unsettled,
         Observed::Denied(denial) => Definite::Denied(denial),
         Observed::Corrupted => Definite::Corrupted,
@@ -71,7 +66,7 @@ pub(super) open spec fn log_report<D>(cause: Observed<D>) -> Definite<D> {
         Observed::Conflict | Observed::HeadMoved | Observed::Exists | Observed::Gap
         | Observed::Needed | Observed::NotLost | Observed::EndMismatch => Definite::Request(RequestCode::Conflict),
         Observed::Busy | Observed::Full => Definite::Request(RequestCode::Busy),
-        Observed::Ended(false) => Definite::Request(RequestCode::Ended),
+        Observed::Ended => Definite::Request(RequestCode::Ended),
         Observed::RetiredUnborn => Definite::Request(RequestCode::RetiredUnborn),
         Observed::NotFound | Observed::Trimmed | Observed::Punctured => Definite::Request(RequestCode::NotFound),
         Observed::Scope => Definite::Request(RequestCode::Scope),
@@ -93,9 +88,8 @@ pub(super) open spec fn writer_report<D>(cause: Observed<D>) -> Writer {
         | Observed::Scope | Observed::Malformed | Observed::NotFound | Observed::Incorrect | Observed::EndUnrecorded | Observed::Unavailable =>
             Writer::Log,
         Observed::Gap | Observed::Full | Observed::TooLarge | Observed::Unreachable => Writer::Unavailable,
-        Observed::InvalidFence => Writer::Detail(Detail::Fence),
-        Observed::Ended(true) => Writer::Detail(Detail::Split),
-        Observed::Ended(false) => Writer::Gone(Gone::Ended),
+        Observed::InvalidFence => Writer::Fence,
+        Observed::Ended => Writer::Gone(Gone::Ended),
         Observed::RetiredUnborn => Writer::Gone(Gone::RetiredUnborn),
         Observed::NoWriter => Writer::NoWriter,
         Observed::Busy => Writer::Busy,
@@ -123,15 +117,14 @@ pub(super) open spec fn writer_report<D>(cause: Observed<D>) -> Writer {
 pub(super) fn definite<D>(cause: Observed<D>) -> Definite<D> {
     match cause {
         Observed::EndUnrecorded => Definite::EndUnrecorded,
-        Observed::Ended(true) => Definite::Detail(Detail::Split),
-        Observed::InvalidFence => Definite::Detail(Detail::Fence),
+        Observed::InvalidFence => Definite::Fence,
         Observed::TailBeyondRoot | Observed::RootBeyondTail => Definite::Unsettled,
         Observed::Denied(denial) => Definite::Denied(denial),
         Observed::Corrupted => Definite::Corrupted,
         Observed::Conflict | Observed::HeadMoved | Observed::Exists | Observed::Gap
         | Observed::Needed | Observed::NotLost | Observed::EndMismatch => Definite::Request(RequestCode::Conflict),
         Observed::Busy | Observed::Full => Definite::Request(RequestCode::Busy),
-        Observed::Ended(false) => Definite::Request(RequestCode::Ended),
+        Observed::Ended => Definite::Request(RequestCode::Ended),
         Observed::RetiredUnborn => Definite::Request(RequestCode::RetiredUnborn),
         Observed::NotFound | Observed::Trimmed | Observed::Punctured => Definite::Request(RequestCode::NotFound),
         Observed::Scope => Definite::Request(RequestCode::Scope),
@@ -155,9 +148,8 @@ pub(super) fn writer<D>(cause: Observed<D>) -> Writer {
         | Observed::Scope | Observed::Malformed | Observed::NotFound | Observed::Incorrect | Observed::EndUnrecorded | Observed::Unavailable =>
             Writer::Log,
         Observed::Gap | Observed::Full | Observed::TooLarge | Observed::Unreachable => Writer::Unavailable,
-        Observed::InvalidFence => Writer::Detail(Detail::Fence),
-        Observed::Ended(true) => Writer::Detail(Detail::Split),
-        Observed::Ended(false) => Writer::Gone(Gone::Ended),
+        Observed::InvalidFence => Writer::Fence,
+        Observed::Ended => Writer::Gone(Gone::Ended),
         Observed::RetiredUnborn => Writer::Gone(Gone::RetiredUnborn),
         Observed::NoWriter => Writer::NoWriter,
         Observed::Busy => Writer::Busy,

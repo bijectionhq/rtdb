@@ -32,7 +32,7 @@ mod refusal_w35_step;
 mod refusal_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_w43_step;
-use refusal_w43_step::{Definite, Detail, EvidenceCode, Gone, HeadReport, Observed, RequestCode, SegmentReport, Writer};
+use refusal_w43_step::{Definite, EvidenceCode, Gone, HeadReport, Observed, RequestCode, SegmentReport, Writer};
 use refusal_step::{self as step, WriteReply};
 use refusal_w35_step::Ground;
 
@@ -223,8 +223,8 @@ pub fn is_retired_head(head: &Versioned<Head>) -> bool {
     step::retired_before_birth(last.is_some(), held.is_some(), memo.as_ref(), crate::unborn::UNBORN_MEMO)
 }
 
-/// `error`, or why the head that it shows as ended cannot be read. Such a head tells only that it is damaged, because a split
-/// in it would otherwise be told as an end without successors.
+/// Return the refusal from reading the end when the head and its annex disagree.
+/// Preserve a retirement before birth, which has no terminal annex.
 pub(crate) fn read_end(error: Cause) -> Cause {
     match error {
         _ if is_retired_unborn(&error) => error,
@@ -232,9 +232,6 @@ pub(crate) fn read_end(error: Cause) -> Cause {
         other => other,
     }
 }
-
-/// Whether a split ended `head`, whose end was read ([`read_end`]).
-fn ended_by_split(head: &Versioned<Head>) -> bool { false }
 
 /// RTDB refused a seal because its predecessor is quarantined. It is final: the head waits for its resolution. A caller that
 /// knows only Logkeeper's causes sees [`Cause::NotWriter`] there, and that writer can't go on either.
@@ -384,7 +381,7 @@ type Observation<'a> = Observed<(ObjectOperation, &'a str)>;
 /// Each external variant enters one family. Only a denial needs its original text.
 fn observation(error: &Cause) -> Observation<'_> {
     match error {
-        Cause::Ended { current } => refusal_w43_step::ended_step(is_retired_head(current), ended_by_split(current)),
+        Cause::Ended { current } => refusal_w43_step::ended_step(is_retired_head(current)),
         Cause::StorageDenied { access, object } => Observed::Denied((request_for(*access), object)),
         Cause::InvalidFence | Cause::InvalidBasis | Cause::HeadMoved { .. } | Cause::TailBeyondRoot { .. }
         | Cause::RootBeyondTail { .. } | Cause::ChainMismatch { .. } | Cause::EndMismatch { .. }
@@ -461,7 +458,7 @@ fn authority_observation(error: &Cause) -> Observation<'_> {
 
 fn error_row(error: Cause) -> Anomaly {
     match refusal_w43_step::definite(observation(&error)) {
-        Definite::Detail(detail) => detailed_anomaly(detail),
+        Definite::Fence => fence_refused(),
         Definite::Unsettled => Anomaly::from_code(crate::errors::ROOT_UNSETTLED, format!("{error:?}; the park retries")),
         Definite::Denied((operation, object)) => storage_denied(operation, object.to_owned()),
         Definite::Corrupted => Anomaly::from_code(REFUSED_FAULT, unverified("Corrupted: a record of the log or its evidence did not verify")),
@@ -496,13 +493,6 @@ fn evidence_code(code: EvidenceCode) -> Code {
         EvidenceCode::Fault => REFUSED_FAULT,
         EvidenceCode::Exhausted => crate::errors::LOG_EXHAUSTED,
         EvidenceCode::Unavailable => REFUSED_UNAVAILABLE,
-    }
-}
-
-fn detailed_anomaly(detail: Detail) -> Anomaly {
-    match detail {
-        Detail::Split => Anomaly::ended(),
-        Detail::Fence => fence_refused(),
     }
 }
 
@@ -558,7 +548,7 @@ pub fn log_anomaly<E: Into<HeadRefusal>>(error: E) -> Anomaly {
 fn anomaly_row(error: Cause) -> Anomaly {
     match refusal_w43_step::writer(observation(&error)) {
         Writer::Log => crate::log_error(error),
-        Writer::Detail(detail) => detailed_anomaly(detail),
+        Writer::Fence => fence_refused(),
         Writer::Gone(end) => gone_anomaly(end),
         Writer::NoWriter => no_writer(),
         Writer::Busy => Anomaly::from_code(crate::errors::LOG_BUSY, "The log is throttling"),
@@ -717,7 +707,10 @@ mod tests {
         let unborn = Cause::Ended { current: Box::new(crate::unborn::retired_head(&crate::log_address::log_ref(&child)).into()) };
         assert_eq!((proves(&unborn), log_error(unborn.clone()).code), (Word::Ended, crate::errors::RETIRED_UNBORN));
         assert!(is_retired_unborn(&unborn) && log_anomaly(unborn).is_gone());
-        assert!(!is_retired_unborn(&Cause::Ended { current: Box::new(crate::ended::fixtures::split(&[2, 3])) }));
+        let dropped = Cause::Ended { current: Box::new(crate::ended::fixtures::closed(&[])) };
+        assert!(!is_retired_unborn(&dropped));
+        assert_eq!(log_error(dropped.clone()).code, crate::errors::DATABASE_ENDED);
+        assert!(log_anomaly(dropped).is_gone());
     }
 
     #[test]

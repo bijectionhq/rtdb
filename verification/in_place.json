@@ -68331,7 +68331,7 @@
           "function": "rtdb_log::refusal::refusal_w43_step::ended_step",
           "file": "rust/crates/log/src/refusal/refusal_w43_step.rs",
           "find": "if unborn { Observed::RetiredUnborn }",
-          "replace": "if unborn { Observed::Ended(false) }",
+          "replace": "if unborn { Observed::Ended }",
           "defect": "Reports a retired birth as a database that once existed."
         },
         "tail_wrong_chain": {
