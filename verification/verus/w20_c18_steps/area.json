@@ -41,6 +41,10 @@
     "proof::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::spatial_step::polar_arc_step": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::merge_seam_step": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::split_fits_step": "rust/crates/lang/src/functions/spatial_step.rs",
+    "proof::spatial_step::member_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::envelope_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::band_length_step": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -136,6 +140,91 @@
         {
           "file": "rust/crates/grpc/src/login_step.rs",
           "function": "bearer_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arc_both_poles": {
+      "defect": "Loses the interval for a single pole.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    south || north\n}",
+          "replace": "    south && north\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "polar_arc_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merge_full_turn": {
+      "defect": "Drops the closing endpoint of a full turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    negative && positive && !full_turn",
+          "replace": "    negative && positive"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "merge_seam_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "split_omits_shared_end": {
+      "defect": "Rejects a split exactly at the coordinate limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "parts - 1 <= limit - positions",
+          "replace": "parts - 1 < limit - positions"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "split_fits_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extent_keeps_empty": {
+      "defect": "Drops a retained member and keeps an empty extent.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if empty_extent { return Member::Release; }",
+          "replace": "if !empty_extent { return Member::Release; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "member_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "member_zero_growth": {
+      "defect": "Reserves no space for the first member.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Member::Reserve(if count == 0 { 1 } else { count })",
+          "replace": "Member::Reserve(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "function": "member_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -64628,6 +64628,10 @@
         "rtdb_lang::functions::session_info::session_info_step::relation": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::setting": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::visible": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::polar_arc_step": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::merge_seam_step": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::split_fits_step": "rust/crates/lang/src/functions/spatial_step.rs",
+        "rtdb_lang::functions::spatial::spatial_step::member_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::envelope_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::band_length_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -64890,6 +64894,41 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "arc_both_poles": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::polar_arc_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    south || north\n}",
+          "replace": "    south && north\n}",
+          "defect": "Loses the interval for a single pole."
+        },
+        "merge_full_turn": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::merge_seam_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "    negative && positive && !full_turn",
+          "replace": "    negative && positive",
+          "defect": "Drops the closing endpoint of a full turn."
+        },
+        "split_omits_shared_end": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::split_fits_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "parts - 1 <= limit - positions",
+          "replace": "parts - 1 < limit - positions",
+          "defect": "Rejects a split exactly at the coordinate limit."
+        },
+        "extent_keeps_empty": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::member_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "if empty_extent { return Member::Release; }",
+          "replace": "if !empty_extent { return Member::Release; }",
+          "defect": "Drops a retained member and keeps an empty extent."
+        },
+        "member_zero_growth": {
+          "function": "rtdb_lang::functions::spatial::spatial_step::member_step",
+          "file": "rust/crates/lang/src/functions/spatial_step.rs",
+          "find": "Member::Reserve(if count == 0 { 1 } else { count })",
+          "replace": "Member::Reserve(count)",
+          "defect": "Reserves no space for the first member."
+        },
         "envelope_full_turn": {
           "function": "rtdb_lang::functions::spatial::spatial_step::envelope_step",
           "file": "rust/crates/lang/src/functions/spatial_step.rs",

@@ -315,7 +315,7 @@ fn extend_arcs(
             let [lo, bottom, hi, top] = arcs::arc_bounds(*a, *b);
             *south = (*south).min(bottom);
             *north = (*north).max(top);
-            if bottom == -90.0 || top == 90.0 {
+            if spatial_step::polar_arc_step(bottom == -90.0, top == 90.0) {
                 spans.push((lo, hi));
             } else {
                 // arc_bounds unwraps its eastern endpoint. Recover the original
@@ -407,19 +407,16 @@ fn is_envelope_band(geometry: &Geometry) -> bool {
     }
 }
 
-fn envelope_parallel(
+fn parallel_samples(
     geometry: &Geometry, west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
-) -> Result<(Kind, Coords)> {
-    if arcs::direction([west, latitude]) == arcs::direction([west, 0.0]) {
-        return Ok((Kind::LineString, Coords::Points(envelope_side(west, east, 0.0, true))));
-    }
+) -> Result<Vec<Pos>> {
     // A non-equatorial arc misses intermediate samples on the parallel.
     let count = geometry.position_count() + 2;
     work.allocate(count * (size_of::<f64>() + 2 * size_of::<Pos>())).map_err(geometry_error)?;
     let mut xs = Vec::with_capacity(count);
     xs.extend([west, east]);
     geometry.for_each(|&[x, _]| xs.push(x));
-    if xs.contains(&-180.0) && xs.contains(&180.0) && (west, east) != (-180., 180.) {
+    if spatial_step::merge_seam_step(xs.contains(&-180.0), xs.contains(&180.0), (west, east) == (-180., 180.)) {
         xs.retain(|&x| x != 180.0);
     }
     xs.sort_unstable_by(|a, b| (*a < west).cmp(&(*b < west)).then_with(|| a.total_cmp(b)));
@@ -431,13 +428,23 @@ fn envelope_parallel(
         if span >= 180.0 { line.push([longitude(a + span / 2.0), latitude]); }
     }
     line.push([east, latitude]);
+    Ok(line)
+}
+
+fn envelope_parallel(
+    geometry: &Geometry, west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
+) -> Result<(Kind, Coords)> {
+    if arcs::direction([west, latitude]) == arcs::direction([west, 0.0]) {
+        return Ok((Kind::LineString, Coords::Points(envelope_side(west, east, 0.0, true))));
+    }
+    let line = parallel_samples(geometry, west, east, latitude, work)?;
     if line.len() <= LARGE.ring_coordinates {
         return Ok((Kind::LineString, Coords::Points(line)));
     }
     // Split by edges so the last point of each part starts the next.
     let stride = LARGE.ring_coordinates - 1;
     let parts = (line.len() - 1).div_ceil(stride);
-    if line.len() + parts - 1 > LARGE.coordinates {
+    if !spatial_step::split_fits_step(line.len(), parts, LARGE.coordinates) {
         // A connected line would exceed the aggregate position bound.
         // Use the same outward allowance as the bowed sides of an area.
         let south = (latitude - LATITUDE_PADDING).max(-90.0);
@@ -480,6 +487,40 @@ pub(super) fn envelope(geometry: &Geometry, work: &mut GeometryWork) -> Result<G
 }
 
 impl SpatialAggregate {
+    fn read_members<T: AsRef<Value>>(
+        self, rows: impl Iterator<Item = Result<T>>, work: &mut GeometryWork,
+    ) -> Result<Option<Vec<Geometry>>> {
+        let mut members = Vec::new();
+        let mut present = false;
+        for row in rows {
+            let row = row?;
+            if is_null(row.as_ref()) { continue; }
+            let Value::Binary(bytes) = row.as_ref() else { return Err(invalid("Expected binary geometry")); };
+            let geometry = decode_geometry(bytes, work)?;
+            present = true;
+            self.add_member(&mut members, geometry, work)?;
+        }
+        Ok(present.then_some(members))
+    }
+
+    fn add_member(self, members: &mut Vec<Geometry>, geometry: Geometry, work: &mut GeometryWork) -> Result<()> {
+        use spatial_step::Member;
+        let empty_extent = matches!(self, Self::Extent) && geometry.is_empty();
+        match spatial_step::member_step(empty_extent, members.len(), members.capacity()) {
+            Member::Release => {
+                work.release(geometry.retained_bytes());
+                return Ok(());
+            }
+            Member::Reserve(more) => {
+                work.allocate(more * size_of::<Geometry>()).map_err(geometry_error)?;
+                members.reserve_exact(more);
+            }
+            Member::Append => {}
+        }
+        members.push(geometry);
+        Ok(())
+    }
+
     /// Reduce one group's selected inputs under one scratch lease. The caller
     /// retains the input pages and funds the result after this call.
     pub fn reduce<T: AsRef<Value>>(
@@ -489,26 +530,7 @@ impl SpatialAggregate {
         let _lease = budget.reserve(WORK_BYTES)?;
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
         let result = work.scoped(|work| {
-            let mut members = Vec::new();
-            let mut present = false;
-            for row in rows {
-                let row = row?;
-                if is_null(row.as_ref()) { continue; }
-                let Value::Binary(bytes) = row.as_ref() else { return Err(invalid("Expected binary geometry")); };
-                let geometry = decode_geometry(bytes, work)?;
-                present = true;
-                if matches!(self, Self::Extent) && geometry.is_empty() {
-                    work.release(geometry.retained_bytes());
-                } else {
-                    if members.len() == members.capacity() {
-                        let more = members.len().max(1);
-                        work.allocate(more * size_of::<Geometry>()).map_err(geometry_error)?;
-                        members.reserve_exact(more);
-                    }
-                    members.push(geometry);
-                }
-            }
-            if !present { return Ok(None); }
+            let Some(members) = self.read_members(rows, work)? else { return Ok(None) };
             let space = GeometrySpace::wgs84_xy();
             let result = match self {
                 // A scratch collection lets the envelope visit every original arc

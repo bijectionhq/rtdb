@@ -36,6 +36,58 @@ pub(super) fn band_length_step(equator: bool, count: usize) -> Option<usize> {
     if count == steps + 1 { Some(steps) } else { None }
 }
 
+/// A pole at either latitude extreme keeps the full longitude interval from the arc.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (south || north)))]
+pub(super) fn polar_arc_step(south: bool, north: bool) -> bool {
+    south || north
+}
+
+/// A complete turn needs both seam endpoints even though they name the same meridian.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (negative && positive && !full_turn)))]
+pub(super) fn merge_seam_step(negative: bool, positive: bool, full_turn: bool) -> bool {
+    negative && positive && !full_turn
+}
+
+/// Each part after the first duplicates one endpoint.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (parts > 0 && positions + parts <= limit + 1),
+))]
+pub(super) fn split_fits_step(positions: usize, parts: usize, limit: usize) -> bool {
+    parts > 0 && positions <= limit && parts - 1 <= limit - positions
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Member {
+    Release,
+    Append,
+    Reserve(usize),
+}
+
+/// Only extents drop empty inputs. Account for vector growth before appending.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Release <==> empty_extent,
+    out is Append <==> (!empty_extent && count != capacity),
+    out is Reserve <==> (!empty_extent && count == capacity),
+    out matches Member::Reserve(extra) ==> extra == if count == 0 { 1usize } else { count },
+))]
+pub(super) fn member_step(empty_extent: bool, count: usize, capacity: usize) -> Member {
+    if empty_extent { return Member::Release; }
+    if count == capacity { Member::Reserve(if count == 0 { 1 } else { count }) } else { Member::Append }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn shared_endpoints_and_initial_member_growth_are_charged() {
+    assert!(polar_arc_step(true, false) && polar_arc_step(false, true));
+    assert!(merge_seam_step(true, true, false) && !merge_seam_step(true, true, true));
+    assert!(split_fits_step(7, 3, 9) && !split_fits_step(7, 3, 8));
+    assert!(!split_fits_step(usize::MAX, 2, usize::MAX));
+    assert!(matches!(member_step(true, 0, 0), Member::Release));
+    assert!(matches!(member_step(false, 0, 0), Member::Reserve(1)));
+    assert!(matches!(member_step(false, 2, 2), Member::Reserve(2)));
+    assert!(matches!(member_step(false, 2, 3), Member::Append));
+}
+
 pub enum Region { Decode, Absent, Invalid }
 
 #[cfg(verus_keep_ghost)]
