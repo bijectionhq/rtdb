@@ -25,6 +25,7 @@
     "proof::slots_step::part_used": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::slots_step::memory_left": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::frame_step::rises": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+    "proof::frame_step::applied_lists": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::is_effectless": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::needs_order": "rust/crates/tx/src/adapter/frame/frame_step.rs",
     "proof::frame_step::companions_stand": "rust/crates/tx/src/adapter/frame/frame_step.rs",
@@ -43,8 +44,8 @@
     "proof::catalog_step::finds": "rust/crates/database/src/attached/catalog_step.rs",
     "proof::catalog_step::supersedes": "rust/crates/database/src/attached/catalog_step.rs",
     "proof::laws::every_node_has_a_slot": "verification/verus/w18_c09_steps/laws.rs",
-    "proof::laws::dense_ordinals_rise_and_never_fall": "verification/verus/w18_c09_steps/laws.rs",
-    "proof::laws::a_frame_gives_one_reason": "verification/verus/w18_c09_steps/laws.rs",
+    "proof::laws::additions_need_puts": "verification/verus/w18_c09_steps/laws.rs",
+    "proof::laws::an_empty_application_needs_a_companion": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_segment_continues_one_end": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::an_empty_snapshot_weighs_its_container": "verification/verus/w18_c09_steps/laws.rs"
   },
@@ -203,18 +204,35 @@
       ]
     },
     "w18_c09_frame_rises": {
-      "defect": "Takes ordinals that repeat.",
+      "defect": "Accept duplicate add ordinals or erasure identifiers.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "        if ordinals[at - 1] >= ordinals[at] {\n            return false;",
-          "replace": "        if ordinals[at - 1] >= ordinals[at] {\n            return true;"
+          "find": "if previous >= next {",
+          "replace": "if previous > next {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
           "function": "rises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w18_c09_frame_applied_lists": {
+      "defect": "Accept more atomic add results than row puts.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "find": "puts >= adds && ordered_adds && ordered_erasures",
+          "replace": "ordered_adds && ordered_erasures"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "function": "applied_lists",
           "category": "postcondition not satisfied"
         }
       ]

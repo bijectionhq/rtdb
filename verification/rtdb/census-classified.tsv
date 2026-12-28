@@ -33326,7 +33326,7 @@ rust/crates/tx/src/adapter/fingerprint.rs	ordered_fingerprint	shell	passes publi
 rust/crates/tx/src/adapter/fingerprint.rs	recorded_fingerprint	shell	reconstructs the submission from its retained parts and binds the recorded premises
 rust/crates/tx/src/adapter/fingerprint.rs	submission_fingerprint	shell	passes the submission and publication fields to the publication binder
 rust/crates/tx/src/adapter/fingerprint.rs	submit_fingerprint	shell	passes the fingerprint and its arguments to bind_submit_premises
-rust/crates/tx/src/adapter/frame.rs	applied_of	shell	reads each list; the four checks below decide
+rust/crates/tx/src/adapter/frame.rs	applied_of	shell	Decodes the three lists, counts puts and projects add ordinals and big-endian erasure IDs for rises and applied_lists.
 rust/crates/tx/src/adapter/frame.rs	capacity_refusal_of	shell	takes only a denial by a bound
 rust/crates/tx/src/adapter/frame.rs	check_metadata_digest	shell	compares the two digests
 rust/crates/tx/src/adapter/frame.rs	decode	shell	OrderFields::open, companions_stand and bounds_stand decide; reads each field once
@@ -33338,14 +33338,13 @@ rust/crates/tx/src/adapter/frame.rs	evidence	shell	gives each part of the outcom
 rust/crates/tx/src/adapter/frame.rs	from_batch	shell	gives each part of the batch its field
 rust/crates/tx/src/adapter/frame.rs	invalid_frame	shell	gives the refusal
 rust/crates/tx/src/adapter/frame.rs	is_applied	shell	asks for the variant
-rust/crates/tx/src/adapter/frame.rs	matches_order	shell	RecordOrder::accepts decides on the same log
+rust/crates/tx/src/adapter/frame.rs	matches_order	shell	Checks the database log before RecordOrder::accepts checks the assigned order.
 rust/crates/tx/src/adapter/frame.rs	needs_empty_order	shell	is_effectless and needs_order of the verified frame_step decide
 rust/crates/tx/src/adapter/frame.rs	outcome_of	shell	maps each outcome to its reader
 rust/crates/tx/src/adapter/frame.rs	present	shell	refuses a missing field
 rust/crates/tx/src/adapter/frame.rs	retained_receipt	shell	compares the applied head with that of the frame
 rust/crates/tx/src/adapter/frame.rs	set_time_assignment	shell	compares the assigned time with that of the order
-rust/crates/tx/src/adapter/frame.rs	states_order	shell	order_stands of the verified frame_step decides
-rust/crates/tx/src/adapter/frame.rs	strays	shell	compares neighbours; no add changes without a write
+rust/crates/tx/src/adapter/frame.rs	states_order	shell	Returns whether needs_empty_order found no missing reason for this frame.
 rust/crates/tx/src/adapter/frame.rs	take	shell	takes each field of the order out of the message; OrderFields::open decides
 rust/crates/tx/src/adapter/frame.rs	time_refusal_of	shell	maps each refusal by its own name
 rust/crates/tx/src/adapter/frame.rs	validated_publication	shell	may_publish of the verified frame_step decides; gives each field its value

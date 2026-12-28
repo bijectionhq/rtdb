@@ -9,35 +9,74 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// Each ordinal is higher than every one before it.
-pub(super) open spec fn rising(ordinals: Seq<u32>) -> bool {
-    forall|i: int, j: int| 0 <= i < j < ordinals.len() ==> #[trigger] ordinals[i] < #[trigger] ordinals[j]
+pub(super) open spec fn value<T, K: Fn(&T) -> u128>(key: K, item: T) -> u128 {
+    choose|v: u128| call_ensures(key, (&item,), v)
+}
+
+pub(super) open spec fn projection<T, K: Fn(&T) -> u128>(key: K) -> bool {
+    &&& forall|item: &T| #[trigger] call_requires(key, (item,))
+    &&& forall|item: &T, v: u128| #[trigger] call_ensures(key, (item,), v) ==> v == value(key, *item)
+}
+
+pub(super) open spec fn rising<T, K: Fn(&T) -> u128>(items: Seq<T>, key: K, end: int) -> bool {
+    forall|i: int, j: int| 0 <= i < j < end ==>
+        value(key, #[trigger] items[i]) < value(key, #[trigger] items[j])
+}
+
+pub(super) open spec fn lists_stand(puts: usize, adds: usize, ordered_adds: bool, ordered_erasures: bool) -> bool {
+    adds <= puts && ordered_adds && ordered_erasures
+}
+
+pub(super) open spec fn justified(effectless: bool, manifest: bool, metadata: bool) -> bool {
+    !effectless || manifest || metadata
 }
 
 }
 
-/// Whether every ordinal is higher than the one before it.
+/// Compare adjacent keys once, ruling out repeats anywhere in the list.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> rising(ordinals@),
+    requires projection(key),
+    ensures out <==> rising(items@, key, items@.len() as int),
 ))]
-pub(super) fn rises(ordinals: &[u32]) -> bool {
-    if ordinals.is_empty() {
-        return true;
-    }
-    let mut at = 1;
+pub(super) fn rises<T, K: Fn(&T) -> u128>(items: &[T], key: K) -> bool {
+    if items.is_empty() { return true; }
+    let mut previous = key(&items[0]);
+    let mut at = 1usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            1 <= at <= ordinals@.len(),
-            forall|i: int, j: int| 0 <= i < j < at ==> #[trigger] ordinals@[i] < #[trigger] ordinals@[j],
-        decreases ordinals@.len() - at,
+            projection(key),
+            1 <= at <= items@.len(),
+            previous == value(key, items@[at - 1]),
+            rising(items@, key, at as int),
+        decreases items@.len() - at,
     ))]
-    while at < ordinals.len() {
-        if ordinals[at - 1] >= ordinals[at] {
+    while at < items.len() {
+        let next = key(&items[at]);
+        if previous >= next {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(value(key, items@[at - 1]) >= value(key, items@[at as int])); }
             return false;
         }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int, j: int| 0 <= i < j < at + 1 implies
+                value(key, #[trigger] items@[i]) < value(key, #[trigger] items@[j]) by {
+                if j == at && i < at - 1 {
+                    assert(value(key, items@[i]) < value(key, items@[at - 1]));
+                }
+            }
+        }
+        previous = next;
         at += 1;
     }
     true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> lists_stand(puts, adds, ordered_adds, ordered_erasures),
+))]
+pub(super) fn applied_lists(puts: usize, adds: usize, ordered_adds: bool, ordered_erasures: bool) -> bool {
+    puts >= adds && ordered_adds && ordered_erasures
 }
 
 /// Whether the outcome of an applied batch holds nothing.
@@ -50,7 +89,7 @@ pub(super) fn is_effectless(writes: usize, adds: usize, erasures: usize) -> bool
 
 /// Whether a frame has to say why it is ordered: it applied nothing, and nothing beside the outcome is bound to it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> (!effectless || manifest || metadata),
+    ensures !out <==> justified(effectless, manifest, metadata),
 ))]
 pub(super) fn needs_order(effectless: bool, manifest: bool, metadata: bool) -> bool {
     effectless && !manifest && !metadata

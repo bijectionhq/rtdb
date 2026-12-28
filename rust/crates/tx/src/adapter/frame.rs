@@ -259,20 +259,15 @@ fn applied_of(applied: proto::submit_frame::Writes) -> Result<BatchOutcome> {
     let writes = each(applied.writes, typed::write_of)?;
     let adds = each(applied.adds, typed::add_result_of)?;
     let erasures = each(applied.erasures, |id| <[u8; 16]>::try_from(id).map_err(|_| invalid_frame()))?;
-    if strays(&writes, &adds, &erasures)
-    {
+    let puts = writes.iter().filter(|write| matches!(write, Write::Put { .. })).count();
+    if !frame_step::applied_lists(
+        puts, adds.len(),
+        frame_step::rises(&adds, |add| u128::from(add.mutation_ordinal)),
+        frame_step::rises(&erasures, |id| u128::from_be_bytes(*id)),
+    ) {
         return Err(invalid_frame());
     }
     Ok(BatchOutcome::Writes { writes, adds, erasures, rows_owed: 0 })
-}
-
-/// Whether an add changed a value without a write, or results are out of order.
-fn strays(
-    writes: &[Write], adds: &[AddResult], erasures: &[[u8; 16]],
-) -> bool {
-    writes.iter().filter(|write| matches!(write, Write::Put { .. })).count() < adds.len()
-        || !adds.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)
-        || !erasures.is_sorted_by(|left, right| left < right)
 }
 
 impl SubmitFrame {
@@ -373,6 +368,18 @@ mod tests {
     use rtdb_typed_model::submit::{AddResult, Lineage};
     use rtdb_typed_model::model::{TableDef, TableName};
 
+    fn counter_put(id: u8) -> Write {
+        use rtdb_typed_model::model::{PrimaryKey, Row, ValidTime, Value};
+        Write::Put {
+            table: TableName::new("app", "notes").unwrap(),
+            row: Row {
+                key: PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] },
+                units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+                columns: [("balance".to_owned(), Value::Int64(8))].into(),
+            },
+        }
+    }
+
     fn valid() -> proto::SubmitFrame {
         proto::SubmitFrame {
             database_id: Some(vec![1; 32]),
@@ -459,20 +466,46 @@ mod tests {
         assert!(SubmitFrame::decode(&proto::SubmitFrame { predecessor_time: None, time: Some(100), ..valid() }.encode_to_vec()).is_ok(),
             "the first committed timestamp can follow an untimed predecessor");
         assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..valid() }.encode_to_vec()).is_err());
-        assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..applied(Vec::new(), vec![AddResult { mutation_ordinal: 0, effective_delta: 0 }]) }.encode_to_vec()).is_ok(), "V11: an applied frame may tie too");
+        assert!(SubmitFrame::decode(&proto::SubmitFrame { time: Some(100), ..applied(vec![counter_put(1)], vec![AddResult { mutation_ordinal: 0, effective_delta: 0 }]) }.encode_to_vec()).is_ok(), "V11: an applied frame may tie too");
         assert_eq!(SubmitFrame::decode(&[0xff, 7]).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame", "bytes that are no frame");
         for frame in invalid {
             assert_eq!(SubmitFrame::decode(&frame.encode_to_vec()).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
         }
+    }
 
+    #[test]
+    fn each_add_needs_a_put_even_at_zero_and_ordinals_must_rise() {
         let zero = AddResult { mutation_ordinal: 0, effective_delta: 0 };
-        assert!(SubmitFrame::decode(&applied(Vec::new(), vec![zero]).encode_to_vec()).is_ok());
-        assert_eq!(SubmitFrame::decode(&applied(Vec::new(), vec![zero, zero]).encode_to_vec()).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
+        let later = AddResult { mutation_ordinal: 3, effective_delta: 1 };
+        let puts = vec![counter_put(1), counter_put(2)];
+        let valid = applied(puts.clone(), vec![zero, later]);
+        assert!(SubmitFrame::decode(&valid.encode_to_vec()).is_ok());
+        for frame in [
+            applied(Vec::new(), vec![zero]),
+            applied(vec![counter_put(1)], vec![zero, later]),
+            applied(puts.clone(), vec![zero, zero]),
+            applied(puts, vec![later, zero]),
+        ] {
+            assert_eq!(SubmitFrame::decode(&frame.encode_to_vec()).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
+        }
+    }
+
+    #[test]
+    fn erasures_rise_in_wire_byte_order() {
+        let decode = |ids: [u128; 2]| {
+            let mut frame = applied(Vec::new(), Vec::new());
+            let Some(proto::submit_frame::Outcome::Writes(body)) = &mut frame.outcome else { unreachable!() };
+            body.erasures = ids.into_iter().map(|id| id.to_be_bytes().to_vec()).collect();
+            SubmitFrame::decode(&frame.encode_to_vec())
+        };
+        assert!(decode([255, 256]).is_ok());
+        assert!(decode([256, 255]).is_err());
+        assert!(decode([255, 255]).is_err());
     }
 
     #[test]
     fn a_submit_reproduces_its_floored_and_hinted_time_assignments() {
-        for (hint, time, outcome) in [(None, 200, valid().outcome), (Some(400), 220, applied(Vec::new(), vec![AddResult { mutation_ordinal: 0, effective_delta: 0 }]).outcome)] {
+        for (hint, time, outcome) in [(None, 200, valid().outcome), (Some(400), 220, applied(vec![counter_put(1)], vec![AddResult { mutation_ordinal: 0, effective_delta: 0 }]).outcome)] {
             let wire = proto::SubmitFrame {
                 time: Some(time), effective_observed: Some(200), system_time_hint: hint,
                 system_time_lead: hint.map(|_| 20), ordering_predecessor_time: Some(150), outcome, ..valid()
@@ -546,6 +579,7 @@ mod tests {
         let writes = vec![
             Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new(), bounds: [("by_label".to_owned(), 3)].into() }, visibility: None, uncovered_fields: Default::default() },
             Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed_model::submit::DeleteValidTime::FromCommit, units: Default::default() },
+            counter_put(1),
             Write::Drop(notes),
         ];
         let bytes = applied(writes.clone(), vec![AddResult { mutation_ordinal: 1, effective_delta: 0 }]).encode_to_vec();

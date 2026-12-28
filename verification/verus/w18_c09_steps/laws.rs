@@ -13,25 +13,26 @@ proof fn every_node_has_a_slot(memory: u64, footprint: u64, most: usize)
 {
 }
 
-/// Ordinals that count from zero rise, and ordinals that rise never fall.
-proof fn dense_ordinals_rise_and_never_fall(ordinals: Seq<u32>)
+/// Each add has a distinct ordinal and a slot among the available puts.
+proof fn additions_need_puts<T, K: Fn(&T) -> u128>(
+    puts: usize, adds: Seq<T>, count: usize, key: K, ordered_erasures: bool, i: int, j: int,
+)
+    requires
+        count == adds.len(),
+        frame_step::lists_stand(puts, count, frame_step::rising(adds, key, count as int), ordered_erasures),
+        0 <= i < j < adds.len(),
     ensures
-        frame_step::dense(ordinals) ==> frame_step::rising(ordinals),
-        frame_step::rising(ordinals) ==> frame_step::climbing(ordinals),
+        j < puts,
+        frame_step::value(key, adds[i]) != frame_step::value(key, adds[j]),
 {
-    if frame_step::dense(ordinals) {
-        assert forall|i: int, j: int| 0 <= i < j < ordinals.len() implies #[trigger] ordinals[i] < #[trigger] ordinals[j] by {
-            assert(ordinals[i] == i);
-            assert(ordinals[j] == j);
-        }
-    }
+    assert(frame_step::value(key, adds[i]) < frame_step::value(key, adds[j]));
 }
 
-/// A frame with an effect gives no other reason for its place.
-proof fn a_frame_gives_one_reason(denial: bool, bare: bool, reacts: bool)
+/// An empty application needs a manifest or a metadata binding.
+proof fn an_empty_application_needs_a_companion(manifest: bool, metadata: bool)
     ensures
-        bare ==> frame_step::founded(denial, bare, false, reacts) is ByEffect,
-        frame_step::founded(true, bare, true, reacts) is ProcedureDenial <==> bare,
+        frame_step::justified(true, manifest, metadata) <==> manifest || metadata,
+        frame_step::justified(false, manifest, metadata),
 {
 }
 

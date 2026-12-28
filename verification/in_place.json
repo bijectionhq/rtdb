@@ -108483,6 +108483,7 @@
         "rtdb_tx::adapter::frame::frame_step::may_publish": "rust/crates/tx/src/adapter/frame/frame_step.rs",
         "rtdb_tx::adapter::frame::frame_step::needs_order": "rust/crates/tx/src/adapter/frame/frame_step.rs",
         "rtdb_tx::adapter::frame::frame_step::rises": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+        "rtdb_tx::adapter::frame::frame_step::applied_lists": "rust/crates/tx/src/adapter/frame/frame_step.rs",
         "rtdb_tx::claim_step::answer_only": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::covered": "rust/crates/tx/src/claim_step.rs",
         "rtdb_tx::claim_step::crosses_boundary": "rust/crates/tx/src/claim_step.rs",
@@ -111747,8 +111748,14 @@
         "w18_c09_frame_rises": {
           "function": "rtdb_tx::adapter::frame::frame_step::rises",
           "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
-          "find": "        if ordinals[at - 1] >= ordinals[at] {\n            return false;",
-          "replace": "        if ordinals[at - 1] >= ordinals[at] {\n            return true;"
+          "find": "if previous >= next {",
+          "replace": "if previous > next {"
+        },
+        "w18_c09_frame_applied_lists": {
+          "function": "rtdb_tx::adapter::frame::frame_step::applied_lists",
+          "file": "rust/crates/tx/src/adapter/frame/frame_step.rs",
+          "find": "puts >= adds && ordered_adds && ordered_erasures",
+          "replace": "ordered_adds && ordered_erasures"
         },
         "w19_c06_effect_is_keyed": {
           "function": "rtdb_tx::record_effect::effect_step::is_keyed",
