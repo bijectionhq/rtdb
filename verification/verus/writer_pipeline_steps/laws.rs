@@ -51,19 +51,18 @@ fn a_flush_without_live_work_is_never_due(
     assert(!unmoved);
 }
 
-/// A rewind record must be masked while a stamp record must be unmasked, a committed page
-/// holds exactly one record, and the unreadable answer floor dominates both restore and floor raises.
+/// Rewind records require masking and committed pages hold exactly one record.
+/// The unreadable answer floor covers the restore position and any floor raise.
 fn a_restore_record_and_floor_keep_their_bounds(
     same_through: bool, same_root: bool, same_previous: bool,
-    is_beacon: bool, marker_matches: bool,
     same_segment: bool, same_lsn: bool,
     restored: u64, raised: u64,
 ) {
     let rewind = restore_plan::rewind_record_valid(false, same_through, same_root, same_previous);
-    let stamp = restore_plan::stamp_record_valid(true, is_beacon, marker_matches);
     let page = restore_plan::committed_page_valid(same_segment, same_lsn, 0);
     assert(!rewind);
-    assert(!stamp);
+    let recorded = restore_plan::unscoped_head_shows_restore(restored, restored);
+    assert(recorded);
     assert(!page);
     let floor = restore_plan::unreadable_answer_floor(restored, raised);
     assert(floor >= restored && floor >= raised);

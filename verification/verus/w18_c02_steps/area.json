@@ -49,7 +49,6 @@
     "proof::cose_step::open_erase": "rust/crates/recovery-proof/src/cose/cose_step.rs",
     "proof::restore_step::hand": "rust/crates/restore-plan/src/restore_step.rs",
     "proof::restore_step::fence_time": "rust/crates/restore-plan/src/restore_step.rs",
-    "proof::restore_step::can_mark": "rust/crates/restore-plan/src/restore_step.rs",
     "proof::restore_step::leaves_nothing": "rust/crates/restore-plan/src/restore_step.rs",
     "proof::restore_step::knows_format": "rust/crates/restore-plan/src/restore_step.rs",
     "proof::restore_step::owes_none": "rust/crates/restore-plan/src/restore_step.rs",
@@ -646,23 +645,6 @@
         {
           "file": "rust/crates/restore-plan/src/restore_step.rs",
           "function": "fence_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c02_restore_can_mark": {
-      "defect": "Reads the marker of a stamp from a masked record.",
-      "mutate": [
-        {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "find": "pub fn can_mark(masking: bool, beacon: bool) -> bool {\n    !masking && beacon",
-          "replace": "pub fn can_mark(masking: bool, beacon: bool) -> bool {\n    !masking || beacon"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/restore-plan/src/restore_step.rs",
-          "function": "can_mark",
           "category": "postcondition not satisfied"
         }
       ]

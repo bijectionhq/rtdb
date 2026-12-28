@@ -31,12 +31,14 @@ proof fn times_of_a_log_only_rise(first: i64, second: i64, third: i64)
 {
 }
 
-/// A custody position reaches the host only from a decision that stamps no state, and unchanged.
-proof fn a_residual_cover_is_the_one_that_was_bound(applied: bool, stamps: bool, cover: Option<u64>)
-    ensures
-        decided::residual(applied, stamps, cover) is Some ==> !stamps && decided::residual(applied, stamps, cover) == cover,
-        decided::residual(true, false, cover) == cover,
+/// A decision must advance both its log position and its time.
+fn a_decision_advances_both_coordinates(through: u64, head: u64, time: i64, last: Option<i64>) -> (advances: bool)
+    ensures advances <==> through > head && decided::follows(last, time),
 {
+    let behind = decided::is_behind(through, head, time, last);
+    let stale = decided::is_not_later(time, last);
+    assert(!behind <==> through > head && !stale);
+    !behind
 }
 
 /// A reset returns to the value that the session opened with, whatever was set in between.

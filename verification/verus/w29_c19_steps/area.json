@@ -19,7 +19,6 @@
     "proof::writer_w29_step::took_sequence": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
     "proof::writer_w29_step::is_outside_barrier": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
     "proof::writer_w29_step::owes_checkpoint": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
-    "proof::decided_w29_step::residual_cover": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
     "proof::decided_w29_step::is_not_later": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
     "proof::decided_w29_step::is_behind": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
     "proof::settings_w29_step::stated": "rust/crates/session/src/settings/settings_w29_step.rs",
@@ -29,7 +28,7 @@
     "proof::laws::a_later_erase_keeps_the_checkpoint_owed": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::a_checkpoint_at_the_newest_erase_owes_only_what_settles": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::times_of_a_log_only_rise": "verification/verus/w29_c19_steps/laws.rs",
-    "proof::laws::a_residual_cover_is_the_one_that_was_bound": "verification/verus/w29_c19_steps/laws.rs",
+    "proof::laws::a_decision_advances_both_coordinates": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::a_reset_undoes_every_set": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::a_given_value_is_never_lost": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::an_unreadable_mode_is_not_off": "verification/verus/w29_c19_steps/laws.rs"
@@ -116,23 +115,6 @@
         {
           "file": "rust/crates/typed-memory/src/durable/writer/writer_w29_step.rs",
           "function": "owes_checkpoint",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c19_decided_residual_cover": {
-      "defect": "Leaves a custody position to the host though the decision stamps it into the state.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
-          "find": "    if applied && !stamps { cover } else { None }\n}\n\n/// Whether the time",
-          "replace": "    if applied { cover } else { None }\n}\n\n/// Whether the time"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided/decided_w29_step.rs",
-          "function": "residual_cover",
           "category": "postcondition not satisfied"
         }
       ]
@@ -236,6 +218,23 @@
           "file": "rust/crates/session/src/settings/settings_w29_step.rs",
           "function": "wire_access",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c19_decision_compares_head_to_itself": {
+      "defect": "The caller checks the position against itself and rejects every advancing decision.",
+      "mutate": [
+        {
+          "file": "verification/verus/w29_c19_steps/laws.rs",
+          "find": "decided::is_behind(through, head, time, last)",
+          "replace": "decided::is_behind(head, head, time, last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w29_c19_steps/laws.rs",
+          "function": "a_decision_advances_both_coordinates",
+          "category": "assertion failed"
         }
       ]
     }

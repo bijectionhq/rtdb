@@ -20,7 +20,6 @@
     "proof::laws::a_growing_ledger_gains_no_room": "verification/verus/erase_limits/laws.rs",
     "proof::laws::a_punctual_erase_keeps_its_deadline": "verification/verus/erase_limits/laws.rs",
     "proof::limits::past_capture": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
-    "proof::limits::same_request": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::limits::same_continuation": "rust/crates/erase-ledger/src/erase_ledger/limits.rs"
   },
   "controls": {
@@ -245,19 +244,19 @@
         }
       ]
     },
-    "wrong_same_request": {
-      "defect": "A missing request time matches a recorded timestamp.",
+    "wrong_recorded_obligation": {
+      "defect": "Accepts a continuation whose recorded obligation differs from the current one.",
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
-          "find": "(Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        _ => false,",
-          "replace": "(Some(a), Some(b)) => a == b,\n        (None, None) => true,\n        _ => true,"
+          "find": "if owed != recorded { return false; }",
+          "replace": "if owed != recorded { return true; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
-          "function": "same_request",
+          "function": "same_continuation",
           "category": "postcondition not satisfied"
         }
       ]

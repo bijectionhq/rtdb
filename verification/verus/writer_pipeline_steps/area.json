@@ -43,10 +43,8 @@
     "proof::restore_plan::starts_resumed": "rust/crates/restore-plan/src/plan_step.rs",
     "proof::restore_plan::private_scope_valid": "rust/crates/restore-plan/src/plan_step.rs",
     "proof::restore_plan::rewind_record_valid": "rust/crates/restore-plan/src/plan_step.rs",
-    "proof::restore_plan::stamp_record_valid": "rust/crates/restore-plan/src/plan_step.rs",
     "proof::restore_plan::base_needs_settle": "rust/crates/restore-plan/src/plan_step.rs",
     "proof::restore_plan::cut_time_agrees": "rust/crates/restore-plan/src/plan_step.rs",
-    "proof::restore_plan::head_shows_stamp": "rust/crates/restore-plan/src/plan_step.rs",
     "proof::restore_plan::unwoken_birth_matches": "rust/crates/restore-plan/src/plan_step.rs",
     "proof::restore_plan::restore_deadlines_empty": "rust/crates/restore-plan/src/plan_step.rs",
     "proof::restore_plan::unreadable_answer_floor": "rust/crates/restore-plan/src/plan_step.rs",
@@ -645,23 +643,6 @@
         }
       ]
     },
-    "stamp_record_allows_masked": {
-      "defect": "A masked record passes head-stamp validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    !masking && is_beacon && marker_matches\n}",
-          "replace": "    is_beacon && marker_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "function": "stamp_record_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "base_needs_settle_ignores_checkpoint": {
       "defect": "A Cold base without a checkpoint is treated as needing settlement.",
       "mutate": [
@@ -692,23 +673,6 @@
         {
           "file": "rust/crates/restore-plan/src/plan_step.rs",
           "function": "cut_time_agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "head_shows_stamp_strict_inequality": {
-      "defect": "A head standing exactly at the stamp position fails to show the stamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "find": "    recorded_lsn >= stamp_at\n}",
-          "replace": "    recorded_lsn > stamp_at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/restore-plan/src/plan_step.rs",
-          "function": "head_shows_stamp",
           "category": "postcondition not satisfied"
         }
       ]

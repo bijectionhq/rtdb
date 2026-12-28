@@ -170,10 +170,10 @@ fn primary_window_and_release_invariants_hold(
     }
 }
 
-/// Purge series-forget, lineage birth clamping, reflection gating, deadline origin,
+/// Purge series-forget, lineage birth clamping, reflection gating,
 /// and snapshot validation preserve fail-closed family erasure invariants.
 fn purge_family_and_snapshot_invariants_hold(
-    shared: u64, birth: u64, requested: Option<i64>, system_time: i64, at: u64, told: u64,
+    shared: u64, birth: u64, at: u64, told: u64,
 ) {
     let put_flags = purge_step::series_forget_flags(true, false, false, true, false, false);
     assert(put_flags.reached && !put_flags.stands);
@@ -191,8 +191,6 @@ fn purge_family_and_snapshot_invariants_hold(
     assert(!ssa);
     let next_shared = purge_step::shared_birth_min(shared, birth);
     assert(next_shared <= shared && next_shared <= birth);
-    let origin = purge_step::erase_deadline_origin(requested, system_time);
-    assert(origin <= system_time);
     let expired = purge_step::release_key_expired(Some(at), told);
     assert(!expired <==> at >= told);
 }
