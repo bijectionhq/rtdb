@@ -1478,6 +1478,8 @@ class ReadShellTests(ShellCase):
     def test_sealed_changes_enforce_hold_floor_masking_and_exact_seals(self):
         for law, original, replacement in (
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
+             "self.require_sealed_end(db, &head).await?;", ""),
+            ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
              "if rtdb_domain::lapse::lapsed(retain_until, Some(now.witnessed_lower())) {", "if rtdb_domain::lapse::lapsed(retain_until, Some(WitnessedLower::from_persisted_widened(now.upper()))) {"),
             ("opening a sealed changes reader confirms the hold before opening the closing root",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let database = database.uuid();",

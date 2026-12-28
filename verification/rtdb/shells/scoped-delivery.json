@@ -190,7 +190,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "a sealed read of a lost database tells of the loss": "match head_evidence::feed_end\\(head\\)\\? \\{\\s*None => return Err\\(SealedChangesError::NotSealed\\),\\s*Some\\(HeadEnd::Lost \\{ \\.\\. \\}\\) => \\{\\s*let gone = head_evidence::ended\\(&self\\.registers\\.control_records\\(\\), &self\\.cell, db, head\\)\\.await\\?;\\s*return Err\\(SealedChangesError::Gone\\(gone\\)\\);\\s*\\}",
+        "a sealed read of a lost database tells of the loss": "match rtdb_log::ended::feed_end\\(head\\)\\? \\{\\s*None => return Err\\(SealedChangesError::NotSealed\\),\\s*Some\\(HeadEnd::Lost \\{ \\.\\. \\}\\) => \\{\\s*let gone = head_evidence::ended\\(&self\\.registers\\.control_records\\(\\), &self\\.cell, db, head\\)\\.await\\?;\\s*return Err\\(SealedChangesError::Gone\\(gone\\)\\);\\s*\\}",
         "a sealed read of a database that ended elsewhere tells what its head says": "rtdb_cell_registers::records::Departure::Gone\\s+=>\\s+\\{\\s+head_evidence::ended\\(\\&self\\.registers\\.control_records\\(\\),\\s+\\&self\\.cell,\\s+db, &head\\)\\.await\\?\\s+\\}"
       }
     },
