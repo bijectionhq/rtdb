@@ -170,16 +170,16 @@ impl LifecycleApi {
         use admin::database_status::State;
 
         let head = self.reads.desk.suspension(caller, &self.pool, database).await.map_err(|error| refusal(&error))?.ok_or_else(unavailable)?;
-        let state = match &head.view().standing {
-            Standing::Ended(_) => State::Ended,
-            Standing::Live { quarantine: Some(_), .. } => State::Quarantined,
-            Standing::Live { service, quarantine: None, .. } => match service {
+        let live = match &head.view().standing {
+            Standing::Ended(_) => None,
+            Standing::Live { service, quarantine, .. } => Some((match service {
                 Service::Serving { .. } => State::Serving,
                 Service::Suspending { .. } => State::Suspending,
                 Service::Suspended { .. } => State::Suspended,
                 Service::Resuming { .. } => State::Resuming,
-            },
+            }, quarantine.is_some())),
         };
+        let state = hosted_step::database_state(live, State::Ended, State::Quarantined);
         Ok(admin::DatabaseStatus { database_id: database.0.as_bytes().to_vec(), state: state as i32, head_version: Some(head.view().version) })
     }
 

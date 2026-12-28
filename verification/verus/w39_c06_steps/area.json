@@ -15,6 +15,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::admin_step::suspension_token": "rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs",
     "proof::byte_text_step::nullable": "rust/crates/cell-registers/src/byte_text/byte_text_step.rs",
     "proof::admin_step::makes_another": "rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs",
     "proof::proven_root_step::judged": "rust/crates/log/src/proven_root/proven_root_step.rs",
@@ -34,6 +35,11 @@
     "proof::laws::a_later_order_never_ends_a_grant_earlier": "verification/verus/w39_c06_steps/laws.rs"
   },
   "controls": {
+    "adapter_suspension_token_defect": {
+      "defect": "A noncanonical token is admitted for a valid epoch.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs", "find": "    canonical && valid_epoch\n", "replace": "    valid_epoch\n"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs", "function": "suspension_token", "category": "postcondition not satisfied"}]
+    },
     "w39_c06_byte_text_nullable": {
       "defect": "Reads a malformed text as null.",
       "mutate": [

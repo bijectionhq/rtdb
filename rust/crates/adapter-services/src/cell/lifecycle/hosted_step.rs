@@ -280,3 +280,26 @@ mod replay_tests {
         assert!(!term_mismatch(Some(Some(true))));
     }
 }
+
+/// Only a live, unquarantined head reports its service state.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    live is None ==> out == ended,
+    live matches Some((service, held)) ==> out == (if held { quarantined } else { service }),
+))]
+pub(crate) fn database_state<T>(live: Option<(T, bool)>, ended: T, quarantined: T) -> T {
+    match live {
+        None => ended,
+        Some((_, true)) => quarantined,
+        Some((service, false)) => service,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn quarantine_masks_each_live_service_state() {
+    for state in 1..=4 {
+        assert_eq!(database_state(Some((state, true)), 6, 5), 5);
+        assert_eq!(database_state(Some((state, false)), 6, 5), state);
+    }
+    assert_eq!(database_state(None, 6, 5), 6);
+}

@@ -23,6 +23,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::hosted_step::database_state": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs",
     "proof::cow_tree_step::load_reserve_bytes": "rust/crates/cow-tree/src/cow_tree_step.rs",
     "proof::cow_tree_step::write_reserve_bytes": "rust/crates/cow-tree/src/cow_tree_step.rs",
     "proof::cow_tree_step::page_within_limit": "rust/crates/cow-tree/src/cow_tree_step.rs",
@@ -159,6 +160,11 @@
     "proof::publication_flow_step::check_stage_rights": "rust/crates/writer-index/src/publication_flow_step.rs"
   },
   "controls": {
+    "adapter_database_state_defect": {
+      "defect": "A quarantined database advertises its service state.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs", "find": "Some((_, true)) => quarantined,", "replace": "Some((service, true)) => service,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/cell/lifecycle/hosted_step.rs", "function": "database_state", "category": "postcondition not satisfied"}]
+    },
     "a_foreign_parent_sees_the_fork": {
       "defect": "A parent without signed or recorded evidence learns about the fork.",
       "mutate": [

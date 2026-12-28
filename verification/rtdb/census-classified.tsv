@@ -1704,9 +1704,9 @@ rust/crates/adapter-services/src/admin/maintenance.rs	serve	shell	admits the reg
 rust/crates/adapter-services/src/admin/maintenance.rs	transfer	shell	database_bytes and transfer decide; moves or parks the database
 rust/crates/adapter-services/src/admin/mod.rs	admit	shell	configured_account checks the principal before lifecycle actor lookup, host authorization and the additional erasure check on delete
 rust/crates/adapter-services/src/admin/mod.rs	advance_retention_floor	shell	hands the call to the retention writer, and refuses it where the listener has none
-rust/crates/adapter-services/src/admin/mod.rs	apply_assignment	shell	binds an assignment capability to the lifecycle and dispatches the typed order under cancellation
 rust/crates/adapter-services/src/admin/mod.rs	call_at	shell	compares the path with the two served paths and hands them to call_named
 rust/crates/adapter-services/src/admin/mod.rs	create_database	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
+rust/crates/adapter-services/src/admin/mod.rs	database_status	shell	Decodes the reserved UUID, admits Status and runs the lifecycle read under the caller cancellation token.
 rust/crates/adapter-services/src/admin/mod.rs	delete_database	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
 rust/crates/adapter-services/src/admin/mod.rs	dispatch	shell	refuses unknown features before the path is read, then hands the request to serve
 rust/crates/adapter-services/src/admin/mod.rs	fork_database	shell	decodes and admits the call, runs the lifecycle route until cancelled and maps its answer
@@ -1743,20 +1743,16 @@ rust/crates/adapter-services/src/admin/root_admin.rs	connect	shell	opens one str
 rust/crates/adapter-services/src/admin/root_admin.rs	connect_info	shell	clones the peer that the connection was admitted with
 rust/crates/adapter-services/src/admin/root_admin.rs	connect_operator	shell	makes one call and words its error
 rust/crates/adapter-services/src/admin/root_admin.rs	drain	shell	makes one call and words its error
+rust/crates/adapter-services/src/admin/root_admin.rs	execute_operator	shell	Connects to the operator listener, sends the typed command and maps the transport refusal.
 rust/crates/adapter-services/src/admin/root_admin.rs	failover_region	shell	connects to Control, forwards the failover request and maps the reply or refusal
 rust/crates/adapter-services/src/admin/root_admin.rs	move_database	shell	makes one call and words its error
 rust/crates/adapter-services/src/admin/root_admin.rs	poll_flush	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/admin/root_admin.rs	poll_read	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/admin/root_admin.rs	poll_shutdown	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/admin/root_admin.rs	poll_write	shell	passes the call on with its own arguments
-rust/crates/adapter-services/src/admin/root_admin.rs	read	shell	makes one call and words its error
 rust/crates/adapter-services/src/admin/root_admin.rs	refusal	shell	gives the encoded refusal and the words of the status to operator_step::worded
-rust/crates/adapter-services/src/admin/root_admin.rs	register	shell	makes one call and words its error
-rust/crates/adapter-services/src/admin/root_admin.rs	remove	shell	makes one call and words its error
-rust/crates/adapter-services/src/admin/root_admin.rs	request_admin	shell	encodes one request, makes one call and decodes its reply
 rust/crates/adapter-services/src/admin/root_admin.rs	serve_operator	shell	builds the server within the limits of operator_step and joins it with the admission of its connections
 rust/crates/adapter-services/src/admin/root_admin.rs	transport_error	shell	words an error under the code of the root admin
-rust/crates/adapter-services/src/admin/root_admin.rs	widen	shell	makes one call and words its error
 rust/crates/adapter-services/src/cell/heads.rs	confirmed	shell	Maps each ConfirmedKind to its wire head or refusal, rendering the same observation's floor, birth and last restore through the evidence codecs
 rust/crates/adapter-services/src/cell/heads.rs	floor_evidence	shell	projects each boundary, genesis or signed fork cut and renders the evidence and frame paired by write_floor
 rust/crates/adapter-services/src/cell/heads.rs	genesis_start	shell	encodes the segment id with its own chain base or the empty genesis message when absent
@@ -1798,6 +1794,7 @@ rust/crates/adapter-services/src/cell/heads/route.rs	new	shell	puts each collabo
 rust/crates/adapter-services/src/cell/heads/route.rs	opened_scope	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	outside_ceiling	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	placed_scope	shell	puts each value in the field that names it; open callees: cell (adapter-services/src/data/adapter/publication.rs)
+rust/crates/adapter-services/src/cell/heads/route.rs	policy_for	shell	Passes the cell and watch facts to trust_root_lookup_admitted before reading the requested policy versions.
 rust/crates/adapter-services/src/cell/heads/route.rs	pool_watch	shell	asks for the watch of the feed and passes the call on; open callee: poll (adapter-services/src/cell/heads/route/pool_watch.rs)
 rust/crates/adapter-services/src/cell/heads/route.rs	reaches_cell	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	readable_address	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
@@ -1810,7 +1807,6 @@ rust/crates/adapter-services/src/cell/heads/route.rs	resolve_database	shell	thin
 rust/crates/adapter-services/src/cell/heads/route.rs	restorable_floors	shell	passes the call on with its own arguments; open callees: incarnation_floors (adapter-services/src/cell/heads/route/footprint.rs)
 rust/crates/adapter-services/src/cell/heads/route.rs	restore_chain	shell	passes the call on with its own arguments; open callees: restore_chain_page (adapter-services/src/cell/heads/route/seal_history.rs)
 rust/crates/adapter-services/src/cell/heads/route.rs	retained_floor	shell	passes the call on with its own arguments; open callees: retained_history_floor (adapter-services/src/cell/heads/route/footprint.rs)
-rust/crates/adapter-services/src/cell/heads/route.rs	roots_for	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	roots_rotated	shell	thin cell-heads route wrapper delegating pure routing, authorization, and class decisions to route_step/reach_step/address_step
 rust/crates/adapter-services/src/cell/heads/route.rs	route	shell	reads the reservation under parent authority, applies pool_told to the discovered pool, renews the release and delegates an absent reservation to database_route
 rust/crates/adapter-services/src/cell/heads/route.rs	route_view_follower	shell	passes the call on with its own arguments
@@ -2052,7 +2048,9 @@ rust/crates/adapter-services/src/cell/lifecycle.rs	busy_refusal	shell	maps each 
 rust/crates/adapter-services/src/cell/lifecycle.rs	create	shell	one order; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	create_database	shell	one create between two checks of the actor
 rust/crates/adapter-services/src/cell/lifecycle.rs	custody_seal	shell	decodes a seal where there is one; exact_evidence decides
+rust/crates/adapter-services/src/cell/lifecycle.rs	database_status	shell	Checks current administration before and after the status read and asks account_acts for the database.
 rust/crates/adapter-services/src/cell/lifecycle.rs	delete_database	shell	certified: names_writer decides; one drop between two checks of the actor
+rust/crates/adapter-services/src/cell/lifecycle.rs	delete_name	shell	Reads the birth binding for the database and delegates the returned name to DatabaseName parsing.
 rust/crates/adapter-services/src/cell/lifecycle.rs	discard_fork	shell	one order; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	drop_database	shell	one order; another kind of answer is refused
 rust/crates/adapter-services/src/cell/lifecycle.rs	erasure_proof	shell	puts each value in the field that names it
@@ -2092,6 +2090,7 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	birth_seed	shell	Hoste
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	caller_proof	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	chosen_id	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	create_database	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	database_status	shell	Maps the service variant and passes standing and quarantine to database_state, echoing the observed version.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	delete_database	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	desk_refusal	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	discard_of_ended	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
@@ -2111,6 +2110,7 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fork_discard_order	she
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fork_end_fate	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fork_time_lower	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fresh_receipt_key	shell	builds the value from its own arguments; open callees: now_millis (this file)
+rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fresh_uuid	shell	Draws UUID bytes from the desk entropy port and maps its failure to entropy_failed.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	installed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	kept_evidence	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	new	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
@@ -2603,7 +2603,7 @@ rust/crates/adapter-services/src/protocol/database.rs	rebound	shell	Wraps the bo
 rust/crates/adapter-services/src/protocol/decode/admin.rs	cut	shell	reads the cut in the named database and renders its refusal with the name of the field
 rust/crates/adapter-services/src/protocol/decode/admin.rs	name	shell	parses the name and renders its refusal
 rust/crates/adapter-services/src/protocol/decode/admin.rs	of	shell	reads the scope, retry key and fence of the suspension, the fence in the database of the scope
-rust/crates/adapter-services/src/protocol/decode/admin.rs	scope	shell	reads the scope; scope_writer_epoch_valid decides on the epoch
+rust/crates/adapter-services/src/protocol/decode/admin.rs	suspension_scope	shell	Decodes the token, passes byte equality and epoch validity to suspension_token and reads the reserved UUID.
 rust/crates/adapter-services/src/protocol/decode/admin.rs	try_from	shell	reads the named fields of the order through the checked field readers; admin_step::makes_another refuses a fork onto its parent
 rust/crates/adapter-services/src/protocol/decode/cell.rs	capability_audience	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-services/src/protocol/decode/cell.rs	capability_key	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
@@ -2857,8 +2857,8 @@ rust/crates/adapter-services/src/protocol/release.rs	from_unerasable	shell	passe
 rust/crates/adapter-services/src/protocol/release.rs	map	shell	passes the call on with its own arguments
 rust/crates/adapter-services/src/protocol/release.rs	relay_cutoff	shell	DeliveryCutoff::earlier and bounded_by decide; a reply without an answer keeps the whole window
 rust/crates/adapter-services/src/protocol/release.rs	released_reply	shell	ReleasedFrames::cleared decides; release_step::taken sorts its one frame; a reply without an answer passes as it is
-rust/crates/adapter-services/src/protocol/renewed.rs	capability	shell	borrows the admitted capability from the renewed principal
 rust/crates/adapter-services/src/protocol/renewed.rs	once	shell	awaits principal revalidation at the wall clock sample before constructing the one-release witness
+rust/crates/adapter-services/src/protocol/renewed.rs	role_session	shell	Borrows the role session of the renewed principal.
 rust/crates/adapter-services/src/protocol/renewed.rs	within	shell	polls the live capability and account, samples the two clocks and enacts the retry_micros and after_asking decision
 rust/crates/adapter-services/src/protocol/requirement.rs	has_feature	shell	Passes the compiled release manifest and complete name to known_feature
 rust/crates/adapter-services/src/protocol/requirement.rs	judge_requirements	shell	Reads each requirement header in order and hands every nonempty comma-delimited name to the judge up to the first refusal
