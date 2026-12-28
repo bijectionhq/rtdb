@@ -36,16 +36,6 @@ pub(crate) open spec fn same_founder_spec(left: nat, right: nat) -> bool {
     left == right
 }
 
-// lean-link: asked_dues = RTDB.Erase.AskedDues.forkHandoff
-pub(crate) open spec fn attachment_spec(pending: bool, complete: bool) -> bool {
-    pending || complete
-}
-
-// lean-link: asked_dues = RTDB.Erase.AskedDues.leftPool
-pub(crate) open spec fn departure_spec(route: bool, fork: bool) -> bool {
-    route || fork
-}
-
 // lean-link: asked_dues = RTDB.Erase.AskedDues.remoteRequest
 pub(crate) open spec fn remote_request_spec(own_pool: bool, works: usize, limit: usize) -> bool {
     !own_pool && 0 < works && works <= limit
@@ -134,13 +124,6 @@ pub(crate) fn relative_permitted(kinship: Kinship) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> departure_spec(moved, attached),
-))]
-pub(crate) fn departure(moved: bool, attached: bool) -> bool {
-    moved || attached
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> ended(own, terminal),
 ))]
 pub(crate) fn local_end(own: bool, terminal: bool) -> bool {
@@ -170,11 +153,4 @@ pub(crate) fn reviewable(evidence: Review) -> bool {
         Review::WithoutBirth(head) => matches!(head, Some(true)),
         Review::Covered => true,
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> attachment_spec(attaching, attached),
-))]
-pub(crate) fn attachment(attaching: bool, attached: bool) -> bool {
-    attaching || attached
 }

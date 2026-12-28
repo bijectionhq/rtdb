@@ -66,7 +66,7 @@ impl Seats {
         let routed = self.records.read_route(&self.cell, asked.database).await?.is_some();
         let unrouted_end = if routed { None } else { Some(self.ended_here(asked.database).await?) };
         let ended = asked_dues_step::self_end(unrouted_end);
-        let departed = if ended { false } else { self.departed(from, asked.database).await? };
+        let departed = if ended { false } else { self.records.has_move_from(&self.cell, from, asked.database).await? };
         Ok(Asker::Itself { departed, ended })
     }
 
@@ -77,11 +77,6 @@ impl Seats {
             asked_dues_step::Kinship::Compared(self.same_family(asked.asker, asked.database).await?)
         };
         Ok(asked_dues_step::relative_permitted(kinship))
-    }
-
-    async fn departed(&self, from: &Pool, database: Db) -> Result<bool> {
-        let moved = self.records.has_move_from(&self.cell, from, database).await?;
-        Ok(moved)
     }
 
     async fn ended_here(&self, database: Db) -> Result<bool> {
@@ -184,23 +179,26 @@ mod tests {
 
     #[test]
     fn another_member_needs_a_review_even_when_the_low_half_of_its_id_matches() {
-        use super::asked_dues_step::{attachment, departure, relative, same_founder};
+        use super::asked_dues_step::{relative, same_founder};
 
         assert!(relative(1, (1 << 64) | 1));
         assert!(!relative(1, 1));
         assert!(!same_founder(1, (1 << 64) | 1));
         assert!(same_founder(1, 1));
-        assert!(!departure(false, attachment(false, false)));
-        assert!(departure(false, attachment(true, false)));
-        assert!(departure(false, attachment(false, true)));
-        assert!(departure(true, false));
     }
 
     #[test]
     fn only_a_local_end_without_a_route_skips_the_departure_check() {
+        use super::{Asker, may_ask};
+
         assert!(!self_end(None));
         assert!(!self_end(Some(false)));
         assert!(self_end(Some(true)));
+
+        assert!(!may_ask(Asker::Itself { departed: false, ended: self_end(None) }));
+        assert!(may_ask(Asker::Itself { departed: true, ended: self_end(None) }));
+        assert!(!may_ask(Asker::Itself { departed: false, ended: self_end(Some(false)) }));
+        assert!(may_ask(Asker::Itself { departed: false, ended: self_end(Some(true)) }));
     }
 
     #[test]

@@ -7035,8 +7035,7 @@ rust/crates/cell/src/lifecycle/seats.rs	writer_gone	shell	thin wrapper delegatin
 rust/crates/cell/src/lifecycle/seats.rs	writer_wrote_nothing	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 1 <= 8)
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	arm_asked_dues	shell	Checks remote_request and may_ask before the disposal read and arm_owed
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	arm_owed	shell	Collects every owed result before submitting the nonempty batch to the local pool
-rust/crates/cell/src/lifecycle/seats/asked_dues.rs	asker	shell	reads the asking head or route and collects the observations selected by family_check and self_end for may_ask
-rust/crates/cell/src/lifecycle/seats/asked_dues.rs	departed	shell	consults fork records only when no move was found and passes both observations to departure
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	asker	shell	reads the asking head or route and supplies may_ask with kinship or the exact pool move unless self_end confirms an unrouted local end
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	disposed	shell	reads the birth after a local end and passes the optional result to disposed
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	ended_here	shell	projects the observed pool and head variant into local_end
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	has_birth	shell	translates only unresolved lineage into an absent birth

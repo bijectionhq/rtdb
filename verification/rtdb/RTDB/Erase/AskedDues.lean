@@ -187,7 +187,7 @@ theorem an_unjustified_frame_review_is_never_acknowledged (evidence : Review)
 
 /-- What the records of the asked pool say. A certificate names the pool that asks. -/
 structure Records where
-  /-- The route of the database left this pool, or this pool gave the fork to another one that attached it. -/
+  /-- The route records a published move of this database from the asking pool. -/
   departed : Nat → Nat → Bool
   /-- The database has no route, and its head is an End here. -/
   endedHere : Nat → Bool
@@ -204,10 +204,6 @@ def otherDatabase (asker database : Nat) : Prop := asker ≠ database
 
 def sharedFounder (first second : Nat) : Prop := first = second
 
-def forkHandoff (attaching attached : Bool) : Bool := attaching || attached
-
-def leftPool (moved handoff : Bool) : Bool := moved || handoff
-
 theorem a_different_asker_needs_the_same_founder (r : Records) (pool asker database : Nat)
     (other : otherDatabase asker database) :
     entitled r pool asker database = true ↔
@@ -215,13 +211,13 @@ theorem a_different_asker_needs_the_same_founder (r : Records) (pool asker datab
   unfold otherDatabase at other
   simp [entitled, other, sharedFounder]
 
-theorem a_move_short_circuits_fork_inspection (moved attaching attached : Bool) :
-    leftPool moved (!moved && forkHandoff attaching attached) = true ↔
-      moved = true ∨ attaching = true ∨ attached = true := by
-  cases moved <;> cases attaching <;> cases attached <;> decide
-
 /-- The head is read for an end only in the absence of a route. -/
 def selfEnd (unroutedEnd : Option Bool) : Bool := unroutedEnd == some true
+
+theorem a_routed_database_requires_a_move_from_the_asking_pool (r : Records) (pool database : Nat)
+    (routed : r.endedHere database = selfEnd none) :
+    entitled r pool database database = r.departed pool database := by
+  simp [entitled, routed, selfEnd]
 
 theorem skipping_departure_preserves_entitlement (r : Records) (pool database : Nat)
     (observed : Option Bool) (endRead : r.endedHere database = selfEnd observed) :
