@@ -25,7 +25,7 @@ pub use domain_collection::{CollectionParts, DomainCollection, TerminalRetention
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, HistoryWriter, Reclamation};
 pub use passes::collector::{Collector, DropOrder};
 pub use passes::owed_erase::{NoPublisher, OwedErases};
-pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{Drive, FrameStanding, FramesHeld, Standing}, frame_review_due, holders::RootHolder, images::{ImageStanding, ImagesHeld}, rewrite_due};
+pub use passes::erasure::{ArchiveVisit, DestroyFrames, EraseFollowUpDues, EraseOutcome, RewriteCondemned, audit::EraseAudit, frames::{Drive, FrameDrive, FrameStanding, FramesHeld, Standing, frame_drive_step}, frame_review_due, holders::RootHolder, images::{ImageStanding, ImagesHeld}, rewrite_due};
 pub use pending_retirements::{PendingRetirements, PendingRetirementsReading};
 pub use settlement::ProgressCoverage;
 pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};

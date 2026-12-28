@@ -37,7 +37,7 @@ pub enum Standing<H> {
     Owed { held: H, erase_by: Timestamp, review: Timestamp, drive: Drive, late: bool },
 }
 
-pub use super::member_due::Drive;
+pub use super::member_due::{Drive, FrameDrive, frame_drive_step};
 
 pub type FrameStanding = Standing<FramesHeld>;
 

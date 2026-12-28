@@ -439,14 +439,6 @@ impl NodePoolDueWork {
         collector.paging(issuer.0, position, frames.and_then(|frames| Ok((frames, images?, regions?)))).await
     }
 
-    fn unwrap_drive(drive: Option<rtdb_erasure::Drive>) -> rtdb_erasure::Drive {
-        drive.unwrap_or(rtdb_erasure::Drive::Waits)
-    }
-
-    fn erase_target_position(drive: rtdb_erasure::Drive, position: u64) -> Option<u64> {
-        (drive != rtdb_erasure::Drive::Pressing).then_some(position)
-    }
-
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     async fn destroy_frames_early(
         &self, issuer: Db, member: Db, position: u64,
@@ -458,18 +450,18 @@ impl NodePoolDueWork {
         FireOutcome,
         (rtdb_erasure::Collector, rtdb_erasure::Standing<rtdb_erasure::FramesHeld>, rtdb_erasure::Standing<rtdb_erasure::ImagesHeld>),
     > {
-        use rtdb_erasure::{Drive, Standing};
+        use rtdb_erasure::{Drive, FrameDrive, Standing, frame_drive_step};
         if !late {
             // Nothing else makes a quiet member publish past a turn that lapsed, and its root names the turn's keys until then.
             let lapsed = matches!(images, Standing::Owed { held: rtdb_erasure::ImagesHeld::Turns { current: true }, .. });
-            let drive = Self::unwrap_drive([
+            let work = frame_drive_step(
                 match frames { Standing::Settled => Drive::Waits, Standing::Owed { drive, .. } => drive },
                 match images { Standing::Settled => Drive::Waits, Standing::Owed { drive, .. } => drive },
-            ].into_iter().max());
+                lapsed, position,
+            );
             // The work starts at the member's own instant, early enough for the purge target. One wake there serves every
             // erase that the member owes, so a later visit only collects. A day before the incident everything is tried again.
-            let erase = Self::erase_target_position(drive, position);
-            if (lapsed || drive != Drive::Waits)
+            if let FrameDrive::Run(erase) = work
                 && let Err(error) = self.drive_frame_drops(issuer, member, &collector, erase).await
             {
                 tracing::warn!(%issuer, position, %member, code = %error.code.name,
@@ -762,9 +754,11 @@ impl PoolDueWork for NodePoolDueWork {
             match frames { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
             match images { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },
         ];
-        let Some((review_at, late)) = reviews.into_iter().flatten().reduce(|left, right| (left.0.min(right.0), left.1 || right.1)) else {
+        let owed = reviews.into_iter().flatten().map(|(at, late)| (at.0, late));
+        let Some((micros, late)) = owed.reduce(executor_step::erase_review_step) else {
             return Ok(FireOutcome::Done);
         };
+        let review_at = rtdb_value::timestamp::Timestamp(micros);
         match self.destroy_frames_early(issuer, member, position, collector, frames, images, review_at, late).await {
             Ok(early) => Ok(early),
             Err((collector, frames, images)) => {

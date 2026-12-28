@@ -285,6 +285,25 @@ pub fn row_expiry_dispatch(head: HeadStateDecision) -> RowExpiryAction {
     }
 }
 
+/// Use the earliest review time, even when another surface raises the incident.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 <= left.0 && out.0 <= right.0,
+    out.0 == left.0 || out.0 == right.0,
+    out.1 <==> (left.1 || right.1),
+))]
+pub(super) fn erase_review_step(left: (i64, bool), right: (i64, bool)) -> (i64, bool) {
+    let at = if left.0 < right.0 { left.0 } else { right.0 };
+    (at, left.1 || right.1)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_later_review_can_already_be_late() {
+    assert_eq!(erase_review_step((3, false), (9, true)), (3, true));
+    assert_eq!(erase_review_step((9, true), (3, false)), (3, true));
+    assert_eq!(erase_review_step((3, false), (3, false)), (3, false));
+}
+
 /// Selects the final fire outcome after a late erase surface review in `NodePoolDueWork::destroy_frames`.
 #[cfg_attr(verus_keep_ghost, verus_spec(action =>
     ensures

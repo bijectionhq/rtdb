@@ -12113,6 +12113,7 @@
         "rtdb_cell::maintenance::executor::executor_step::archive_owes_collection": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
         "rtdb_cell::maintenance::executor::executor_step::awake_dispatch": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
         "rtdb_cell::maintenance::executor::executor_step::classify_standing_head": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+        "rtdb_cell::maintenance::executor::executor_step::erase_review_step": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
         "rtdb_cell::maintenance::executor::executor_step::destroy_late_result_action": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
         "rtdb_cell::maintenance::executor::executor_step::dispose_waited_since": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
         "rtdb_cell::maintenance::executor::executor_step::follow_up_uuid_matches": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
@@ -19150,6 +19151,20 @@
           "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "find": "            PlaceKind::Parked => HeadStateDecision::Cold,",
           "replace": "            PlaceKind::Parked => HeadStateDecision::Hot,"
+        },
+        "erase_delay_review": {
+          "function": "rtdb_cell::maintenance::executor::executor_step::erase_review_step",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "find": "let at = if left.0 < right.0",
+          "replace": "let at = if left.0 > right.0",
+          "defect": "Arms the later surface review."
+        },
+        "erase_require_both_late": {
+          "function": "rtdb_cell::maintenance::executor::executor_step::erase_review_step",
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "find": "(at, left.1 || right.1)",
+          "replace": "(at, left.1 && right.1)",
+          "defect": "Waits for both surfaces to be late before raising an incident."
         },
         "w9_dues_destroy_late_done_when_elsewhere": {
           "function": "rtdb_cell::maintenance::executor::executor_step::destroy_late_result_action",
@@ -30459,6 +30474,7 @@
         "rtdb_erasure::passes::erasure::line_step::shared_through": "rust/crates/erasure/src/passes/erasure/line_step.rs",
         "rtdb_erasure::passes::erasure::line_step::starts_at": "rust/crates/erasure/src/passes/erasure/line_step.rs",
         "rtdb_erasure::passes::erasure::member_due::before": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+        "rtdb_erasure::passes::erasure::member_due::frame_drive_step": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::due": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::review": "rust/crates/erasure/src/passes/erasure/member_due.rs",
         "rtdb_erasure::passes::erasure::member_due::wake": "rust/crates/erasure/src/passes/erasure/member_due.rs",
@@ -31317,6 +31333,27 @@
           "file": "rust/crates/erasure/src/passes/erasure/swap/floor.rs",
           "find": "if natural < self.0 { self.0 } else { natural }",
           "replace": "if natural < self.0 { natural } else { natural }"
+        },
+        "erase_skip_lapsed_turn": {
+          "function": "rtdb_erasure::passes::erasure::member_due::frame_drive_step",
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "(Drive::Waits, Drive::Waits) if !lapsed",
+          "replace": "(Drive::Waits, Drive::Waits)",
+          "defect": "Leaves a quiet writer asleep after an image turn lapsed."
+        },
+        "erase_ignore_pressing_image": {
+          "function": "rtdb_erasure::passes::erasure::member_due::frame_drive_step",
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "(Drive::Pressing, _) | (_, Drive::Pressing)",
+          "replace": "(Drive::Pressing, _)",
+          "defect": "Restricts a pressing image review to one erase."
+        },
+        "erase_wrong_target": {
+          "function": "rtdb_erasure::passes::erasure::member_due::frame_drive_step",
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "_ => FrameDrive::Run(Some(position))",
+          "replace": "_ => FrameDrive::Run(Some(0))",
+          "defect": "Targets the wrong erase when a writer is needed."
         },
         "the_margin_starts_at_the_deadline": {
           "function": "rtdb_erasure::passes::erasure::member_due::due",

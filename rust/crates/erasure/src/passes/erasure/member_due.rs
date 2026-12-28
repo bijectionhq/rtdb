@@ -52,6 +52,42 @@ pub enum Drive {
     Pressing,
 }
 
+/// Work requested before the paging margin. A run without a position retries every hold.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum FrameDrive {
+    Wait,
+    Run(Option<u64>),
+}
+
+/// A lapsed image turn needs a writer even before the ordinary start.
+/// A pressing hold on either surface broadens the request to all holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Wait <==> (frames is Waits && images is Waits && !lapsed),
+    out == FrameDrive::Run(None) <==> (frames is Pressing || images is Pressing),
+    out == FrameDrive::Run(Some(position)) <==> (
+        !(frames is Pressing) && !(images is Pressing) && (lapsed || frames is Unresolved || images is Unresolved)),
+))]
+pub fn frame_drive_step(frames: Drive, images: Drive, lapsed: bool, position: u64) -> FrameDrive {
+    match (frames, images) {
+        (Drive::Pressing, _) | (_, Drive::Pressing) => FrameDrive::Run(None),
+        (Drive::Waits, Drive::Waits) if !lapsed => FrameDrive::Wait,
+        _ => FrameDrive::Run(Some(position)),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn either_pressing_surface_overrides_a_targeted_wake() {
+    use Drive::*;
+    assert_eq!(frame_drive_step(Waits, Waits, false, 9), FrameDrive::Wait);
+    assert_eq!(frame_drive_step(Waits, Waits, true, 9), FrameDrive::Run(Some(9)));
+    assert_eq!(frame_drive_step(Unresolved, Waits, false, 9), FrameDrive::Run(Some(9)));
+    assert_eq!(frame_drive_step(Waits, Unresolved, false, 9), FrameDrive::Run(Some(9)));
+    assert_eq!(frame_drive_step(Unresolved, Pressing, false, 9), FrameDrive::Run(None));
+    assert_eq!(frame_drive_step(Pressing, Waits, true, 9), FrameDrive::Run(None));
+}
+
 /// What a review at one instant does about an erase that is still owed.
 pub(super) struct Review {
     pub(super) drive: Drive,

@@ -7303,8 +7303,8 @@ rust/crates/cell/src/maintenance/executor.rs	close_fork_edge_attempt	shell	passe
 rust/crates/cell/src/maintenance/executor.rs	collect	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	collect_follow_up	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	confirmed_time	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
-rust/crates/cell/src/maintenance/executor.rs	destroy_frames	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
-rust/crates/cell/src/maintenance/executor.rs	destroy_frames_early	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
+rust/crates/cell/src/maintenance/executor.rs	destroy_frames	shell	Reduces outstanding region, frame and image reviews with erase_review_step and dispatches the result.
+rust/crates/cell/src/maintenance/executor.rs	destroy_frames_early	shell	Projects both drives and the lapsed turn into frame_drive_step and requests only the work it selects.
 rust/crates/cell/src/maintenance/executor.rs	destroy_frames_late	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	dispose	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	dispose_head	shell	Routes the checked feed_end to terminal disposal, the unended lookup or the superseded loss response.
@@ -7316,7 +7316,6 @@ rust/crates/cell/src/maintenance/executor.rs	drive_local_head_drops	shell	thin n
 rust/crates/cell/src/maintenance/executor.rs	due_place	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	end_restore	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	erase	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
-rust/crates/cell/src/maintenance/executor.rs	erase_target_position	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	erased_models	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	fire_after_erase	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	fire_after_erase_non_writer	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
@@ -7369,7 +7368,6 @@ rust/crates/cell/src/maintenance/executor.rs	settle_restore	shell	thin node-dues
 rust/crates/cell/src/maintenance/executor.rs	settle_unborn_import_for_late_birth	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	standing_kind	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	unended	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
-rust/crates/cell/src/maintenance/executor.rs	unwrap_drive	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	wake_parked	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	wake_suspended_for_erases	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	wake_suspended_for_finish_erase	shell	reads the head and, for a sealed one with a peer route, asks the mover to finish the parked erases under the turn of the database

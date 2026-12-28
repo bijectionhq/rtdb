@@ -68,6 +68,7 @@
     "proof::executor_step::late_birth_checks_import": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::executor_step::pin_expiry_action": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::executor_step::row_expiry_dispatch": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+    "proof::executor_step::erase_review_step": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::executor_step::destroy_late_result_action": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::control_step::none_answered_use_failure": "rust/crates/cell/src/control/control_step.rs",
     "proof::control_step::dial_retry_changed_address": "rust/crates/cell/src/control/control_step.rs",
@@ -1017,6 +1018,40 @@
         {
           "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
           "function": "row_expiry_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_delay_review": {
+      "defect": "Arms the later surface review.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "find": "let at = if left.0 < right.0",
+          "replace": "let at = if left.0 > right.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "function": "erase_review_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_require_both_late": {
+      "defect": "Waits for both surfaces to be late before raising an incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "find": "(at, left.1 || right.1)",
+          "replace": "(at, left.1 && right.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
+          "function": "erase_review_step",
           "category": "postcondition not satisfied"
         }
       ]

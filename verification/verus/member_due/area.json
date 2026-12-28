@@ -1,6 +1,7 @@
 {
   "summary": "When the reviews of one member's share of an erase act: the instant at which its work starts, the day on which it is driven whatever holds it, the margin of the legal deadline, and the next review. The clock, the identity of the member and what still holds the erase stay with the caller.",
   "caller_sources": [
+    "rust/crates/cell/src/maintenance/executor.rs",
     "rust/crates/erasure/src/passes/erasure.rs",
     "rust/crates/erasure/src/passes/erasure/frames.rs"
   ],
@@ -15,6 +16,7 @@
   ],
   "required_functions": {
     "proof::member_due::before": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+    "proof::member_due::frame_drive_step": "rust/crates/erasure/src/passes/erasure/member_due.rs",
     "proof::member_due::due": "rust/crates/erasure/src/passes/erasure/member_due.rs",
     "proof::member_due::wake": "rust/crates/erasure/src/passes/erasure/member_due.rs",
     "proof::member_due::review": "rust/crates/erasure/src/passes/erasure/member_due.rs",
@@ -22,6 +24,57 @@
     "proof::laws::a_late_erase_is_pressed": "verification/verus/member_due/laws.rs"
   },
   "controls": {
+    "erase_skip_lapsed_turn": {
+      "defect": "Leaves a quiet writer asleep after an image turn lapsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "(Drive::Waits, Drive::Waits) if !lapsed",
+          "replace": "(Drive::Waits, Drive::Waits)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "function": "frame_drive_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_ignore_pressing_image": {
+      "defect": "Restricts a pressing image review to one erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "(Drive::Pressing, _) | (_, Drive::Pressing)",
+          "replace": "(Drive::Pressing, _)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "function": "frame_drive_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_wrong_target": {
+      "defect": "Targets the wrong erase when a writer is needed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "_ => FrameDrive::Run(Some(position))",
+          "replace": "_ => FrameDrive::Run(Some(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "function": "frame_drive_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_margin_starts_at_the_deadline": {
       "defect": "Nothing is raised until the deadline itself.",
       "mutate": [
