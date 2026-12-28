@@ -18,6 +18,7 @@
     "proof::scope_step::snapshot_epoch": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "proof::laws::a_snapshot_preserves_the_callers_scope": "verification/verus/scope_verdict/laws.rs",
     "proof::scope_step::admits": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "proof::scope_step::erasure_candidate": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "proof::scope_step::grant_covers": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "proof::scope_step::scope_verdict": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "proof::laws::an_admitted_call_names_the_live_epoch": "verification/verus/scope_verdict/laws.rs",
@@ -36,6 +37,19 @@
     "proof::laws::a_narrowed_grant_allows_no_more": "verification/verus/scope_verdict/laws.rs"
   },
   "controls": {
+    "an_alternative_keeps_erasure_admission": {
+      "defect": "A typed submit can bypass suspension even when its alternative writes.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "find": "if otherwise_empty { submit } else { None }",
+        "replace": "submit"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "function": "erasure_candidate",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "bridge_loses_suspension_fence": {
       "defect": "An admission for a closing standing discards the original suspension fence.",
       "mutate": [

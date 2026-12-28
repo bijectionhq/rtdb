@@ -4071,32 +4071,25 @@ class WriterShellTests(ShellCase):
                 # A constant Write kind blocks erasure on a suspended database; no check at all admits writes.
                 (admission.replace("transact_kind(request)", "RequestKind::Write"), answer),
             )
-        classify = ("let erase_only = request.otherwise.is_empty() && "
-                    "rtdb_query::submit::erases_only(&submit.ops);\n"
+        law = "the erasure transaction kind requires erase-only operations"
+        candidate = "let candidate = scope_step::erasure_candidate(request.adapter_submit(), request.otherwise.is_empty());"
+        self.check_rejected_replacements(
+            "suspension", law, candidate,
+            (candidate.replace("request.otherwise.is_empty()", "true"), "let candidate = request.adapter_submit();"),
+        )
+        default = "let Some((_, submit)) = candidate else { return RequestKind::Write };"
+        self.check_rejected_replacements(
+            "suspension", law, default, (default.replace("RequestKind::Write", "RequestKind::Erasure"),),
+        )
+        classify = ("let erase_only = rtdb_query::submit::erases_only(&submit.ops);\n"
                     "    if erase_only { RequestKind::Erasure } else { RequestKind::Write }")
         shared = "rtdb_query::submit::erases_only(&submit.ops)"
         self.check_rejected_replacements(
-            "suspension", "the erasure transaction kind requires erase-only operations", classify,
-            # (a) any submit containing an erase classifies as erasure, which lets its writes through;
-            (classify.replace(shared, "submit.all_ops().any(|op| matches!(op, rtdb_typed_model::submit::Mutation::Erase(_)))"),
-             # (b) an erase-only submit classifies as a write, which blocks erasure;
-             classify.replace("if erase_only { RequestKind::Erasure }", "if erase_only { RequestKind::Write }"),
-             # an otherwise branch would pass as erasure;
-             classify.replace("request.otherwise.is_empty() && ", ""),
-             # the writer classifies by a predicate of its own, which diverges from the wake's (the conditions, the
-             # empty submit and the mutations are bound on the shared function itself).
-             classify.replace(shared, "!submit.ops.is_empty() && submit.all_adds().next().is_none() && "
-                                      "submit.all_ops().all(|op| matches!(op, rtdb_typed_model::submit::Mutation::Erase(_)))")),
-        )
-        default = "let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };"
-        self.check_rejected_replacements(
-            "suspension", "transaction admission is the write kind", default,
-            (default.replace("RequestKind::Write", "RequestKind::Erasure"),),
-        )
-        self.check_rejected_replacements(
-            "suspension", "transaction admission is the write kind",
-            "if erase_only { RequestKind::Erasure } else { RequestKind::Write }",
-            ("if erase_only { RequestKind::Erasure } else { RequestKind::Erasure }",),
+            "suspension", law, classify,
+            (classify.replace(shared, "submit.ops.iter().any(|op| matches!(op, rtdb_typed_model::submit::Mutation::Erase(_)))"),
+             classify.replace("RequestKind::Erasure", "RequestKind::Write"),
+             classify.replace("RequestKind::Write", "RequestKind::Erasure"),
+             classify.replace(shared, "submit.ops.iter().all(|op| matches!(op, rtdb_typed_model::submit::Mutation::Erase(_)))")),
         )
         binding = "self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;\n        match self.database.role()"
         self.check_rejected_replacements(

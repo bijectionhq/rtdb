@@ -4294,11 +4294,6 @@ impl Writes<'_> {
     }
 }
 
-/// The request kind a transaction is admitted as, read from its decoded operations and never from a client flag
-/// (pass E §141: a suspension admits exactly [`RequestKind::Erasure`]). A typed submit is the erasure kind iff
-/// [`rtdb_query::submit::erases_only`] holds of its branches, the one classification pool ingress also wakes a
-/// parked suspended database by; a mixed submit, an erase beside anything else, and every other transaction are
-/// [`RequestKind::Write`].
 /// Whether an admission is refused while the database's physical removal is behind its deadlines (SHARD-v2 §5.1 K11): a write is,
 /// an erase and the maintenance of its removal never are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4314,9 +4309,12 @@ impl Throttle {
     }
 }
 
+/// A suspension admits only a single typed submit without an alternative whose operations all erase.
+/// Pool ingress uses the same [`rtdb_query::submit::erases_only`] check to wake a suspended database.
 pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
-    let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };
-    let erase_only = request.otherwise.is_empty() && rtdb_query::submit::erases_only(&submit.ops);
+    let candidate = scope_step::erasure_candidate(request.adapter_submit(), request.otherwise.is_empty());
+    let Some((_, submit)) = candidate else { return RequestKind::Write };
+    let erase_only = rtdb_query::submit::erases_only(&submit.ops);
     if erase_only { RequestKind::Erasure } else { RequestKind::Write }
 }
 

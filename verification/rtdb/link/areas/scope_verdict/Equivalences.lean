@@ -13,6 +13,12 @@ open RTDB.Writer
 
 def admissionOf (suspended : Bool) : SuspensionKind.Admission := if suspended then .suspended else .serving
 
+theorem link_sole_submit (t : SuspensionKind.Transact) :
+    (sole_submit t.submit.isSome t.otherwiseEmpty ∧
+      ∀ s, t.submit = some s → s.ErasesOnly) ↔ SuspensionKind.transactKind t = .erasure := by
+  rw [SuspensionKind.the_erasure_kind_is_one_erase_only_submit]
+  rcases t with ⟨_ | s, o⟩ <;> simp [sole_submit]
+
 theorem link_clears (suspended : Bool) (kind : SuspensionKind.Kind) :
     clears suspended (decide (kind = .erasure)) ↔ SuspensionKind.admits (admissionOf suspended) kind = true := by
   cases suspended <;> cases kind <;> simp [clears, admissionOf, SuspensionKind.admits]

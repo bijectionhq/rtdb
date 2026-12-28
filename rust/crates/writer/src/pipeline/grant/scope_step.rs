@@ -45,6 +45,9 @@ pub open spec fn requested_epoch(named: Option<u64>, current: u64) -> u64 {
 // lean-link: scope_verdict = RTDB.Writer.SuspensionKind.admits
 pub open spec fn clears(suspended: bool, erasure: bool) -> bool { erasure || !suspended }
 
+// lean-link: scope_verdict = RTDB.Writer.SuspensionKind.transactKind
+pub open spec fn sole_submit(typed: bool, otherwise_empty: bool) -> bool { typed && otherwise_empty }
+
 /// A grant covers a transaction that can erase in some branch only if it carries erase rights.
 // lean-link: scope_verdict = RTDB.Writer.SuspensionKind.grantedKind
 pub open spec fn covered(uses_erasure: bool, erases: bool) -> bool { !uses_erasure || erases }
@@ -91,6 +94,15 @@ pub fn snapshot_epoch(named: Option<u64>, current: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == clears(suspended, erasure)))]
 pub fn admits(suspended: bool, erasure: bool) -> bool {
     erasure || !suspended
+}
+
+/// Only a typed submit with no alternative can establish erasure admission from its operations alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.is_some() == sole_submit(submit.is_some(), otherwise_empty),
+    out is Some ==> out == submit,
+))]
+pub fn erasure_candidate<T>(submit: Option<T>, otherwise_empty: bool) -> Option<T> {
+    if otherwise_empty { submit } else { None }
 }
 
 /// Whether a grant covers a transaction, `uses_erasure` when one of its branches erases and `erases` when the grant may.

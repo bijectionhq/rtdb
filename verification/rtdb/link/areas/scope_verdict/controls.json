@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_submit_with_an_alternative_is_erasure",
+    "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "find": "typed && otherwise_empty",
+    "replace": "typed",
+    "theorem": "link_sole_submit"
+  },
+  {
     "name": "a_router_activation_is_erasure",
     "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
     "find": "kind is Taint || kind is Retire",

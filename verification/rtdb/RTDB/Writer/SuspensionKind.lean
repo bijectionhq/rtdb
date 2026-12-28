@@ -30,8 +30,9 @@ decode, always commits beyond erasure.
 
 Production correspondence (`shells/suspension.json`):
 - `writer/src/pipeline/writer.rs` `transact_kind` and `WriteView`'s admission (`transactKind`, `admitsTransact`):
-  `transaction admission requires erase only operations` (it calls `erases_only`, `Submit.ErasesOnly`),
-  `transaction admission is the write kind`.
+  `the erasure transaction kind requires erase-only operations` binds `erasure_candidate` to the shared `erases_only` check.
+  `scope_verdict` links the selection of a sole submit to `transactKind`.
+  `transaction admission requires erase only operations` checks the resulting kind at admission.
 - `tx/src/adapter_request.rs` `erases_only` reads both branches (`Submit.allOps`):
   `a suspended transaction checks both operation branches`.
 - `writer/src/pipeline/admission.rs` `Admission::check` (`admits`): `suspended writers reject requests that do more than

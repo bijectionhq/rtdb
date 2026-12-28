@@ -119654,6 +119654,7 @@
         "rtdb_writer::pipeline::fresh::fresh_w29_step::reader_answer": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
         "rtdb_writer::pipeline::grant::grant_w35_step::owes_record": "rust/crates/writer/src/pipeline/grant/grant_w35_step.rs",
         "rtdb_writer::pipeline::grant::scope_step::admits": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "rtdb_writer::pipeline::grant::scope_step::erasure_candidate": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
         "rtdb_writer::pipeline::grant::scope_step::grant_covers": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
         "rtdb_writer::pipeline::grant::scope_step::pool_allowed": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
         "rtdb_writer::pipeline::grant::scope_step::scope_verdict": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
@@ -120973,6 +120974,12 @@
           "file": "rust/crates/writer/src/record_protection_step.rs",
           "find": "Evidence::Unknown(why) => Err(why),",
           "replace": "Evidence::Unknown(_) => Ok(true),"
+        },
+        "scope_ignores_a_transaction_alternative": {
+          "function": "rtdb_writer::pipeline::grant::scope_step::erasure_candidate",
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "find": "if otherwise_empty { submit } else { None }",
+          "replace": "submit"
         },
         "scope_allows_a_fenced_seat": {
           "function": "rtdb_writer::pipeline::grant::scope_step::seat_live",

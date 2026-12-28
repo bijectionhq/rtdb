@@ -41726,7 +41726,7 @@ rust/crates/writer/src/pipeline/writer.rs	tells_of_own_erase	shell	thin shell; v
 rust/crates/writer/src/pipeline/writer.rs	transact	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	transact_admitted	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	transact_at_epoch	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	transact_kind	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	transact_kind	shell	Maps the sole submit selected by scope_step::erasure_candidate to Erasure only when the shared erases_only check accepts its operations. All other requests map to Write.
 rust/crates/writer/src/pipeline/writer.rs	transaction	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	turn_page	shell	runs one page of upkeep; duty_step::swept decides what follows
 rust/crates/writer/src/pipeline/writer.rs	tx_status	shell	thin async I/O orchestration shell

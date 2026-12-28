@@ -56,6 +56,14 @@ fn a_typed_submit_is_the_erasure_kind_iff_every_operation_erases() {
 }
 
 #[test]
+fn an_erase_only_submit_with_an_alternative_requires_write_admission() {
+    let mut write = submit(vec![erase()]);
+    write.otherwise = super::super::tests::put(1, 1, "alternative").then;
+    assert_eq!(transact_kind(&write), RequestKind::Write);
+    assert_eq!(granted_kind(&write, true).unwrap(), RequestKind::Write);
+}
+
+#[test]
 fn denying_erasure_in_the_grant_refuses_mixed_writes() {
     let erase_only = submit(vec![erase()]);
     let mixed = submit(vec![erase(), delete()]);
