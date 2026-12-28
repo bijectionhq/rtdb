@@ -38393,8 +38393,7 @@ rust/crates/unit-store/src/lineage/fork_fence.rs	admit	shell	thin fork-fence wra
 rust/crates/unit-store/src/lineage/fork_fence.rs	advance	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	advance_fence_queue	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	bind	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/unit-store/src/lineage/fork_fence.rs	check_gating	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/unit-store/src/lineage/fork_fence.rs	check_non_commit_gating	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	check_gating	shell	passes commit and transaction or restore matches to gate_group and maps its verdict to the corresponding refusal
 rust/crates/unit-store/src/lineage/fork_fence.rs	classify	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	close	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	close_ungranted	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
@@ -38423,7 +38422,7 @@ rust/crates/unit-store/src/lineage/fork_fence.rs	issuer_ended	shell	thin fork-fe
 rust/crates/unit-store/src/lineage/fork_fence.rs	issuer_hold_instances	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	lease_key	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	left_by	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
-rust/crates/unit-store/src/lineage/fork_fence.rs	meets	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
+rust/crates/unit-store/src/lineage/fork_fence.rs	meets	shell	supplies the publication and erase flags and lazy written and masked set intersections to meets_fence
 rust/crates/unit-store/src/lineage/fork_fence.rs	of_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	open_hold	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step
 rust/crates/unit-store/src/lineage/fork_fence.rs	open_hold_queue_or_push	shell	thin fork-fence wrapper delegating pure soundness, CAS budget, phase, queue, and gating decisions to fork_fence_step

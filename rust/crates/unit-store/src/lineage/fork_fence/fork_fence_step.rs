@@ -1,7 +1,7 @@
 //! Pure fence-instance soundness, CAS retry budget, phase transition, queue admission,
 //! gating, and lease-settlement state machines carved from `lineage::fork_fence`.
 //!
-//! `verification/verus/w9_cilq_steps` mounts this file and `rust/crates/lineage` verifies it in place.
+//! `verification/verus/w9_cilq_steps` mounts this file and `rust/crates/unit-store` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 
@@ -225,6 +225,60 @@ pub fn publication_mark_settled(
 ))]
 pub fn gating_is_open(all: bool, units_empty: bool) -> bool {
     !all && units_empty
+}
+
+/// Only groups without a gated frame can bypass the lease.
+#[cfg_attr(verus_keep_ghost, verus_spec(exempt =>
+    ensures exempt <==> count == 0,
+))]
+pub(super) fn group_exempt(count: usize) -> bool {
+    count == 0
+}
+
+/// A publication or an unbound erase needs no set lookup.
+#[cfg_attr(verus_keep_ghost, verus_spec(hit =>
+    requires
+        !all && !touches_all ==> call_requires(written, ()),
+        !all && !touches_all && call_ensures(written, (), false) ==> call_requires(masked, ()),
+    ensures
+        all || touches_all ==> hit,
+        !hit ==> call_ensures(written, (), false) && call_ensures(masked, (), false),
+        hit && !all && !touches_all ==> call_ensures(written, (), true)
+            || (call_ensures(written, (), false) && call_ensures(masked, (), true)),
+))]
+pub(super) fn meets_fence<W: FnOnce() -> bool, M: FnOnce() -> bool>(
+    all: bool, touches_all: bool, written: W, masked: M,
+) -> bool {
+    all || touches_all || written() || masked()
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum GroupGate { Admit, HoldGated, ErasureFenced }
+
+/// A matching commit takes priority over every other refusal, regardless of frame order.
+#[cfg_attr(verus_keep_ghost, verus_spec(verdict =>
+    requires
+        !unrestricted ==> call_requires(commit, ()),
+        !unrestricted && call_ensures(commit, (), false) ==> call_requires(other, ()),
+    ensures
+        unrestricted ==> verdict is Admit,
+        !unrestricted && verdict is Admit ==> call_ensures(commit, (), false) && call_ensures(other, (), false),
+        verdict is HoldGated ==> !unrestricted && call_ensures(commit, (), true),
+        verdict is ErasureFenced ==> !unrestricted && call_ensures(commit, (), false) && call_ensures(other, (), true),
+))]
+pub(super) fn gate_group<C: FnOnce() -> bool, O: FnOnce() -> bool>(
+    unrestricted: bool, commit: C, other: O,
+) -> GroupGate {
+    if unrestricted {
+        GroupGate::Admit
+    } else if commit() {
+        GroupGate::HoldGated
+    } else if other() {
+        GroupGate::ErasureFenced
+    } else {
+        GroupGate::Admit
+    }
 }
 
 /// Whether retiring a family fence slot is blocked by a standing instance or queued waiter.

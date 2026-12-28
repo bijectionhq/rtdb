@@ -477,7 +477,7 @@ class TransactionShellTests(ShellCase):
             ('hold-gate-exempt-frames', 'HG1 exempt groups take no lease or guard (REDESIGNED \u00a72.10-H.1.2)',
              'if frames.is_exempt() { return Ok(GateCheck::Exempt); }', ('if false { return Ok(GateCheck::Exempt); }',)),
             ('hold-gate-per-unit', 'HG2 the fence refuses a transaction only for a matching written unit or a conservative all-unit erase (REDESIGNED \u00a72.10-H.18: the union over the applicable instances, every unit while a publication applies)',
-             'GatedFrame::Transaction(writes) if gating.meets(writes) => return Err(fenced())', ('GatedFrame::Transaction(_) => return Err(fenced())',)),
+             'GatedFrame::Transaction(writes) => gating.meets(writes)', ('GatedFrame::Transaction(_) => true',)),
             ('hold-gate-per-unit', 'H.9.1 an EraseVersions batch without a bound family erase intersects every fence',
              'HoldMask::Unbound => written.touches_all = true,', ('HoldMask::Unbound => written.touches_all = false,',)),
             ('hold-gate-per-unit', 'H.9.1 an EraseVersions batch without a bound family erase intersects every fence',
@@ -497,7 +497,7 @@ class TransactionShellTests(ShellCase):
              'if mask.mark <= mark_read(*index, *ancestor) { continue; }',
              ('if false { continue; }', 'if mask.mark <= mark_read(0, *ancestor) { continue; }')),
             ('hold-capture-awaits-descendant-terminals', 'HX a committing decision touching a held unit never appends',
-             'return Err(hold_gated());', ('return Ok(());',)),
+             'GroupGate::HoldGated => Err(hold_gated())', ('GroupGate::HoldGated => Ok(())',)),
             ('hold-trail-floor', 'the retired mixed family is refused before checkpoint family claims (seam decision 17 Q1, P11)',
              'ReservationRegister::refuse_retired_snapshot(snapshots)?;', ('',)),
         ):

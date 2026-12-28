@@ -20,7 +20,7 @@ use drain_step::{SlotPart, enters, settled};
 pub use drain_step::{HoldRecord, HoldRuling, ReadMark, hold_over, leaves_slot, releases};
 pub use gate::{Closes, GateCheck, GateTicket, FenceGate, FenceMarks, FENCE_LEASE, fence_poll};
 use fork_fence_step::{
-    AdvancePhaseAction, CasRetryAction, HeldUnitsKind, QueueBusyAction, RestoreEditAction,
+    AdvancePhaseAction, CasRetryAction, GroupGate, HeldUnitsKind, QueueBusyAction, RestoreEditAction,
 };
 
 const SLOT_FORMAT: u8 = 7;
@@ -919,7 +919,11 @@ impl Gating {
     pub fn is_open(&self) -> bool { fork_fence_step::gating_is_open(self.all, self.units.is_empty()) }
 
     fn meets(&self, writes: &FencedWrites) -> bool {
-        self.all || writes.touches_all || !writes.units.is_disjoint(&self.units) || !writes.masked.is_disjoint(&self.units)
+        fork_fence_step::meets_fence(
+            self.all, writes.touches_all,
+            || !writes.units.is_disjoint(&self.units),
+            || !writes.masked.is_disjoint(&self.units),
+        )
     }
 }
 
@@ -940,7 +944,7 @@ impl GatedFrames {
         Ok(gated)
     }
 
-    pub fn is_exempt(&self) -> bool { self.frames.is_empty() }
+    pub fn is_exempt(&self) -> bool { fork_fence_step::group_exempt(self.frames.len()) }
 
     pub fn units(&self) -> BTreeSet<[u8; 32]> {
         self.frames.iter().filter_map(|(_, frame)| frame.written_units()).flatten().copied().collect()
@@ -948,24 +952,19 @@ impl GatedFrames {
 
     /// HG2: a committing decision meeting the gating answers `hold-gated`; a transaction or restore `ErasureFenced`.
     fn check_gating(&self, gating: &Gating) -> Result<()> {
-        if gating.is_open() {
-            return Ok(());
+        match fork_fence_step::gate_group(
+            gating.is_open(),
+            || self.frames.iter().any(|(_, frame)| matches!(frame, GatedFrame::Commit(writes) if gating.meets(writes))),
+            || self.frames.iter().any(|(_, frame)| match frame {
+                GatedFrame::Transaction(writes) => gating.meets(writes),
+                GatedFrame::Restore => true,
+                GatedFrame::Commit(_) => false,
+            }),
+        ) {
+            GroupGate::Admit => Ok(()),
+            GroupGate::HoldGated => Err(hold_gated()),
+            GroupGate::ErasureFenced => Err(fenced()),
         }
-        if self.frames.iter().any(|(_, frame)| matches!(frame, GatedFrame::Commit(writes) if gating.meets(writes))) {
-            return Err(hold_gated());
-        }
-        self.check_non_commit_gating(gating)
-    }
-
-    fn check_non_commit_gating(&self, gating: &Gating) -> Result<()> {
-        for (_, frame) in &self.frames {
-            match frame {
-                GatedFrame::Transaction(writes) if gating.meets(writes) => return Err(fenced()),
-                GatedFrame::Restore => return Err(fenced()),
-                GatedFrame::Commit(_) | GatedFrame::Transaction(_) => (),
-            }
-        }
-        Ok(())
     }
 }
 
@@ -1125,6 +1124,22 @@ mod tests {
         assert_eq!(check(GatedFrame::Transaction(writes(other)), &publishing).unwrap_err().code, fenced().code);
         assert_eq!(check(GatedFrame::Commit(writes(other)), &publishing).unwrap_err().code, crate::errors::HOLD_GATED);
         assert!(check(GatedFrame::Restore, &Gating::default()).is_ok());
+    }
+
+    #[test]
+    fn a_masked_commit_takes_priority_over_a_restore_in_either_order() {
+        let held = [7; 32];
+        let gating = Gating { all: false, units: [held].into() };
+        assert!(GatedFrames::default().is_exempt());
+        for commit_first in [false, true] {
+            let commit = GatedFrame::Commit(FencedWrites { masked: [held].into(), ..Default::default() });
+            let frames = if commit_first { [commit, GatedFrame::Restore] } else { [GatedFrame::Restore, commit] };
+            let group = GatedFrames { frames: frames.into_iter().enumerate().collect() };
+            assert!(!group.is_exempt());
+            assert!(group.check_gating(&Gating::default()).is_ok());
+            assert_eq!(group.check_gating(&gating).unwrap_err().code, crate::errors::HOLD_GATED);
+            assert!(group.units().is_empty());
+        }
     }
 
     #[test]

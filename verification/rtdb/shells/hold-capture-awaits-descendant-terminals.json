@@ -5,7 +5,7 @@
         "rust/crates/unit-store/src/lineage/fork_fence.rs"
       ],
       "require": {
-        "HX a committing decision touching a held unit never appends": "if self\\.frames\\.iter\\(\\)\\.any\\(\\|\\(_, frame\\)\\| matches!\\(frame, GatedFrame::Commit\\(writes\\) if gating\\.meets\\(writes\\)\\)\\) \\{\\s*return Err\\(hold_gated\\(\\)\\);"
+        "HX a committing decision touching a held unit never appends": "match fork_fence_step::gate_group\\(\\s*gating\\.is_open\\(\\),\\s*\\|\\| self\\.frames\\.iter\\(\\)\\.any\\(\\|\\(_, frame\\)\\| matches!\\(frame, GatedFrame::Commit\\(writes\\) if gating\\.meets\\(writes\\)\\)\\),[\\s\\S]*?GroupGate::HoldGated => Err\\(hold_gated\\(\\)\\)"
       }
     }
   ]

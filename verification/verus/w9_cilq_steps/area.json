@@ -55,6 +55,9 @@
     "proof::fork_fence_step::slot_retain_changed": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::fork_fence_step::publication_mark_settled": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::fork_fence_step::gating_is_open": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::gate_group": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::group_exempt": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+    "proof::fork_fence_step::meets_fence": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::fork_fence_step::slot_retire_blocked": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
     "proof::executor_step::suspension_elapsed_outlasts": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
     "proof::executor_step::restore_incident_due": "rust/crates/cell/src/maintenance/executor/executor_step.rs",
@@ -746,6 +749,74 @@
         {
           "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
           "function": "publication_mark_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_hold_exempt_single_frame": {
+      "defect": "A single gated frame bypasses the lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    count == 0\n}",
+          "replace": "    count <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "function": "group_exempt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_hold_gate_commit_as_erase": {
+      "defect": "A matching commit receives the transaction refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    } else if commit() {\n        GroupGate::HoldGated",
+          "replace": "    } else if commit() {\n        GroupGate::ErasureFenced"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "function": "gate_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_hold_gate_skips_restore": {
+      "defect": "A restore escapes a closed gate.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    } else if other() {\n        GroupGate::ErasureFenced",
+          "replace": "    } else if other() {\n        GroupGate::Admit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "function": "gate_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_hold_gate_ignores_masks": {
+      "defect": "An erase masking a held unit passes the fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "find": "    all || touches_all || written() || masked()",
+          "replace": "    all || touches_all || written()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/lineage/fork_fence/fork_fence_step.rs",
+          "function": "meets_fence",
           "category": "postcondition not satisfied"
         }
       ]
