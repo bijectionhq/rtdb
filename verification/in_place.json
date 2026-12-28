@@ -103544,8 +103544,6 @@
         "rtdb_tx::transact::candidate_step::local_version_visible": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::placement_transition": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::range_constraint_target_valid": "rust/crates/tx/src/transact/candidate_step.rs",
-        "rtdb_tx::transact::candidate_step::scoped_labels_admitted": "rust/crates/tx/src/transact/candidate_step.rs",
-        "rtdb_tx::transact::candidate_step::scoped_table_definition_admitted": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::side_index_columns_valid": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::single_scope_action": "rust/crates/tx/src/transact/candidate_step.rs",
         "rtdb_tx::transact::candidate_step::single_scope_exceeded": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -104008,18 +104006,6 @@
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
           "find": "    same_table && index_exists\n}",
           "replace": "    index_exists\n}"
-        },
-        "candidate_step_scoped_labels_admitted_breaks_postcondition": {
-          "function": "rtdb_tx::transact::candidate_step::scoped_labels_admitted",
-          "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    unrestricted || (!labels_empty && all_may_change)\n}",
-          "replace": "    unrestricted || all_may_change\n}"
-        },
-        "candidate_step_scoped_table_definition_admitted_breaks_postcondition": {
-          "function": "rtdb_tx::transact::candidate_step::scoped_table_definition_admitted",
-          "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    !is_scoped || has_visibility\n}",
-          "replace": "    !is_scoped || !has_visibility\n}"
         },
         "candidate_step_side_index_columns_valid_breaks_postcondition": {
           "function": "rtdb_tx::transact::candidate_step::side_index_columns_valid",

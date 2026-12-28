@@ -59,8 +59,6 @@
     "proof::candidate_step::drop_index_removed": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::single_scope_action": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::single_scope_exceeded": "rust/crates/tx/src/transact/candidate_step.rs",
-    "proof::candidate_step::scoped_labels_admitted": "rust/crates/tx/src/transact/candidate_step.rs",
-    "proof::candidate_step::scoped_table_definition_admitted": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::local_version_visible": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::labelled_put_valid": "rust/crates/tx/src/transact/candidate_step.rs",
     "proof::candidate_step::table_name_parts_valid": "rust/crates/tx/src/transact/candidate_step.rs",
@@ -922,40 +920,6 @@
         {
           "file": "rust/crates/tx/src/transact/candidate_step.rs",
           "function": "single_scope_exceeded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "candidate_step_scoped_labels_admitted_breaks_postcondition": {
-      "defect": "Scoped writer is admitted when no rows are affected.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    unrestricted || (!labels_empty && all_may_change)\n}",
-          "replace": "    unrestricted || all_may_change\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "function": "scoped_labels_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "candidate_step_scoped_table_definition_admitted_breaks_postcondition": {
-      "defect": "Scoped writer is admitted to ungoverned table.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "find": "    !is_scoped || has_visibility\n}",
-          "replace": "    !is_scoped || !has_visibility\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/candidate_step.rs",
-          "function": "scoped_table_definition_admitted",
           "category": "postcondition not satisfied"
         }
       ]
