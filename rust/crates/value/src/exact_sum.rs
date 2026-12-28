@@ -59,7 +59,7 @@ use std::borrow::Cow;
 
 use num_bigint::BigUint;
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::verus_spec;
+use vstd::{float::FloatBitsProperties, prelude::*};
 
 /// Limbs for [`DecimalSum`]: 384 signed two's-complement bits hold every sum of
 /// up to 2^63 38-digit decimals aligned to fixed scale 38 (`< 2^316`) with 67
@@ -80,10 +80,19 @@ impl Default for LinearSum {
     fn default() -> Self { Self::empty() }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ExactSum {
     /// Add `value` with a signed multiplicity. A negative weight retracts.
-    pub fn add_float(&mut self, value: f64, weight: i64) { self.add_bits(value.to_bits(), weight); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures forall|tally: Tally| #[trigger] old(self).stands(tally)
+            ==> final(self).stands(tally.plus(Tally::of_float(value.to_bits_spec(), weight as int))),
+    ))]
+    pub fn add_float(&mut self, value: f64, weight: i64) {
+        self.add_bits(value.to_bits(), weight);
+    }
+}
 
+impl ExactSum {
     /// The canonical double for the current multiset.
     pub fn value(&self) -> f64 { f64::from_bits(self.bits()) }
 
@@ -126,16 +135,40 @@ pub enum Total {
     Float(f64),
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+impl LinearSum {
+    pub closed spec fn integer_partial(self, sum: i128, contributors: i128) -> bool {
+        self.contributors == contributors && self.integer == sum && self.floats == 0 && self.fraction is None
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl LinearSum {
     /// An integer-only state from an exact sum and its net contributor count,
     /// for example a vectorized partial.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.integer_partial(sum, contributors),
+    ))]
     pub fn integers(sum: i128, contributors: i128) -> Self {
         Self { contributors, floats: 0, integer: sum, fraction: None }
     }
 
     /// Add a floating contributor with a signed multiplicity.
-    pub fn add_float(&mut self, value: f64, weight: i64) { self.add_bits(value.to_bits(), weight); }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures
+            final(self).split(),
+            forall|tally: Tally| #[trigger] old(self).stands(tally)
+                ==> final(self).stands(tally.plus(Tally::of_float(value.to_bits_spec(), weight as int))),
+    ))]
+    pub fn add_float(&mut self, value: f64, weight: i64) {
+        let bits = value.to_bits();
+        self.add_bits(bits, weight);
+    }
+}
 
+impl LinearSum {
     /// The measure's exact value: NULL with no net contributor, else the exact integer sum or, with a net floating
     /// contributor, the exact sum of every contributor rounded once. The integer rule is verified
     /// `sum_total::integer_total` (Lean `Aggregates.measured`, `sum_measured`).
@@ -205,6 +238,9 @@ impl Default for DecimalSum {
 vstd::prelude::verus! {
 impl DecimalSum {
     pub closed spec fn count(self) -> int { self.contributors as int }
+    pub closed spec fn residue(self) -> int {
+        crate::limbs::low(self.total.limbs@, 6)
+    }
     pub closed spec fn number(self) -> int {
         coefficients::written(self.total.limbs@, 6)
     }
@@ -271,17 +307,31 @@ impl DecimalSum {
         let near = ratio::rounded_ratio(&ratio::of_limbs(&size), &denominator, UNIT);
         Some(f64::from_bits(answer::with_sign(negative, near)))
     }
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl DecimalSum {
     /// Merge another decimal sum.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        ensures
+            final(self).count() == if old(self).count() + other.count() > u64::MAX {
+                u64::MAX as int
+            } else { old(self).count() + other.count() },
+            state::same(final(self).residue(), old(self).residue() + other.residue(), crate::limbs::place(6)),
+    ))]
     pub fn merge(&mut self, other: &Self) {
         self.contributors = sum_step::contributors_of(self.contributors, other.contributors);
         state::add_limbs(&mut self.total.limbs, &other.total.limbs);
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.count()))]
     pub fn contributors(&self) -> u64 { self.contributors }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.count() == 0)))]
     pub fn is_empty(&self) -> bool { sum_step::no_contributors(self.contributors) }
+}
 
+impl DecimalSum {
     /// Canonical exact base-10 text prefixed with `"d:"` (`"d:0"`, `"d:1.5"`,
     /// `"d:-0.005"`), `None` when empty. Unbounded by 38 digits so panes compose
     /// before narrowing; at most 120 bytes (`<= EXACT_TEXT_BYTES`).
