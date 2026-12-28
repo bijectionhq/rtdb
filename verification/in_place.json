@@ -122436,6 +122436,7 @@
         "rtdb_writer::pipeline::writer::plan_step::reuse_receipt_read": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::router_overtaken_refused": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::router_purge_settled": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+        "rtdb_writer::pipeline::writer::plan_step::select_answer_holds": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::settled_bytes_due": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::step_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::tells_own_erase": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -126043,6 +126044,13 @@
           "find": "else if holds_rows { AnchoredRows::Retain }",
           "replace": "else if !holds_rows { AnchoredRows::Retain }",
           "defect": "Serve an acknowledged decision without its rows."
+        },
+        "writer_answer_holds_bypass_binding": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::select_answer_holds",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "        Some(holds) => holds,",
+          "replace": "        Some(_) => local,",
+          "defect": "Ignore the installed provider when opening followed answer witnesses."
         },
         "writer_append_idle_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::submission::intake_step::append_idle",

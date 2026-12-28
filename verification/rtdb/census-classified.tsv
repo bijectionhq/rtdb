@@ -41968,7 +41968,7 @@ rust/crates/writer/src/pipeline/turns.rs	vouch_for_wall	shell	asks the keepers o
 rust/crates/writer/src/pipeline/writer.rs	actor_gone	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	adapter_submit	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	adapter_submit_ordered	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	adapter_submit_with_premises	shell	Calls require_public_submit, binds the expected incarnation and decision, opens adapter witnesses with the installed or local answer holds, then forwards the request to order_adapter.
+rust/crates/writer/src/pipeline/writer.rs	adapter_submit_with_premises	shell	Checks public admission, binds the expected incarnation and decision, opens witnesses with the provider selected by plan_step::select_answer_holds and forwards the request and its answer cache to order_adapter.
 rust/crates/writer/src/pipeline/writer.rs	admit_maintenance	shell	takes its decision from the verified `admit_maintenance_step`, and moves values around it
 rust/crates/writer/src/pipeline/writer.rs	admit_retry	shell	Checks local clearance and seat presence and awaits the unsucceeded prefix for recording requests.
 rust/crates/writer/src/pipeline/writer.rs	admit_revocation_schemas	shell	thin async I/O orchestration shell

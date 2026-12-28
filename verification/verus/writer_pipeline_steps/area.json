@@ -58,6 +58,7 @@
     "proof::laws::a_restore_record_and_floor_keep_their_bounds": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::writer_plan::permit_target_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::public_submit_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::select_answer_holds": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::laws::maintenance_requires_the_original_target_and_epoch": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::flush_plan::same_table_cut": "rust/crates/writer/src/pipeline/flush/plan_step.rs",
     "proof::writer_plan::reuse_receipt_read": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -66,6 +67,23 @@
     "proof::flush_plan::sweep_evidence_matches": "rust/crates/writer/src/pipeline/flush/plan_step.rs"
   },
   "controls": {
+    "writer_ignores_installed_answer_holds": {
+      "defect": "Open a followed answer against local custody even when the writer has an installed hold provider.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "        Some(holds) => holds,",
+          "replace": "        Some(_) => local,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "select_answer_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "permit_matches_another_request": {
       "defect": "A maintenance permit matches another request on the same database.",
       "mutate": [

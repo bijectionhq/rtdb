@@ -916,7 +916,7 @@ impl WriterHandle {
         let local = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
             self.buffers.object_store().ephemeral_custody(), database, self.lineage_keys.object_names().clone(),
         );
-        let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
+        let holds: &dyn rtdb_tx::transact::AnswerHolds = plan_step::select_answer_holds(self.answer_holds.get().map(Arc::as_ref), &local);
         let mut options = options;
         let looked_up = Arc::new(OwnAnswers::new(&self.memory));
         let request = Box::pin(GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)

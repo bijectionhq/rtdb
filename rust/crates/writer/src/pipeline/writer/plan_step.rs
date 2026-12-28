@@ -216,6 +216,18 @@ pub(super) fn public_submit_allowed(sweep: bool, expiry: bool, reclaim: bool, se
     !(sweep || expiry || reclaim || seed)
 }
 
+/// Followed answers must use the installed custody for their witnesses whenever it is bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    installed matches Some(holds) ==> out == holds,
+    installed is None ==> out == local,
+))]
+pub(super) fn select_answer_holds<T>(installed: Option<T>, local: T) -> T {
+    match installed {
+        Some(holds) => holds,
+        None => local,
+    }
+}
+
 /// A cached miss is evidence only for the requested key at this acknowledged cut.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_cut && has_key)))]
 pub(super) fn reuse_receipt_read(same_cut: bool, has_key: bool) -> bool {
