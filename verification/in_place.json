@@ -37191,6 +37191,153 @@
           "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
           "find": "    if durable { settled } else { published }\n}",
           "replace": "    published\n}"
+        },
+        "a_held_erase_is_not_found": {
+          "function": "rtdb_erase_ledger::carried::answer::is_held",
+          "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+          "find": "if holds_at(&closures[next], at) { return true; }",
+          "replace": "if holds_at(&closures[next], at) { return false; }",
+          "defect": "Denies an erase that a closure holds."
+        },
+        "a_masked_erase_is_not_found": {
+          "function": "rtdb_erase_ledger::carried::answer::is_masked",
+          "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+          "find": "if masks_whole(&closures[next], named) { return true; }",
+          "replace": "if masks_whole(&closures[next], named) { return false; }",
+          "defect": "Denies an erase that a closure masks whole."
+        },
+        "two_unit_digests_are_the_same": {
+          "function": "rtdb_erase_ledger::carried::answer::same_digest",
+          "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+          "find": "if one[i] != other[i] { return false; }",
+          "replace": "if one[i] != other[i] { return true; }",
+          "defect": "Takes the digest of other units for the same one."
+        },
+        "one_more_place_than_the_limit": {
+          "function": "rtdb_erase_ledger::closed_units::kept::most_kept",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "{ LEAST_KEPT + limit_bytes / 4096 / 128 }",
+          "replace": "{ LEAST_KEPT + limit_bytes / 4096 / 128 + 1 }",
+          "defect": "Keeps a unit that the limit has no bytes for."
+        },
+        "the_least_places_are_charged": {
+          "function": "rtdb_erase_ledger::closed_units::kept::price",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if places > LEAST_KEPT { places - LEAST_KEPT } else { 0 }",
+          "replace": "if places > LEAST_KEPT { places - LEAST_KEPT } else { 1 }",
+          "defect": "Charges for places that the ledger already paid."
+        },
+        "a_full_house_has_room": {
+          "function": "rtdb_erase_ledger::closed_units::kept::room",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if places > held { places - held } else { 0 }",
+          "replace": "if places > held { places - held } else { 1 }",
+          "defect": "Calls a unit where no place is left."
+        },
+        "a_full_line_says_that_it_took_the_unit": {
+          "function": "rtdb_erase_ledger::closed_units::kept::stand",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if line.len() >= LONGEST_LINE { return false; }",
+          "replace": "if line.len() >= LONGEST_LINE { return true; }",
+          "defect": "Drops a unit and says that it stands in the line."
+        },
+        "a_closed_unit_has_no_answer_later": {
+          "function": "rtdb_erase_ledger::closed_units::own::find",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "if closed || through <= known => Some(closed)",
+          "replace": "if through <= known => Some(closed)",
+          "defect": "Forgets that a closed unit stays closed."
+        },
+        "a_later_open_answer_hides_a_closed_one": {
+          "function": "rtdb_erase_ledger::closed_units::own::keep",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "if held.closed || (!new.closed && new.through <= held.through) => held",
+          "replace": "if held.closed || new.through <= held.through => held",
+          "defect": "Drops the answer that a unit is closed."
+        },
+        "nothing_lacking_is_read": {
+          "function": "rtdb_erase_ledger::closed_units::own::next",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "    if lacked == 0 {\n        Next::Refuse",
+          "replace": "    if lacked == 0 {\n        Next::Read",
+          "defect": "Reads again where no page helps."
+        },
+        "a_unit_on_its_page_is_not_found": {
+          "function": "rtdb_erase_ledger::closed_units::pages::is_in",
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "            return true;\n",
+          "replace": "            return false;\n",
+          "defect": "Reads a closed unit as open."
+        },
+        "no_run_goes_on": {
+          "function": "rtdb_erase_ledger::closed_units::runs::next_run",
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "        at += 1;\n    }\n    best\n}",
+          "replace": "        at += 1;\n    }\n    None\n}",
+          "defect": "Ends the cover before a run that goes on."
+        },
+        "a_known_ancestor_is_inherited_twice": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::inherited_range_valid",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    if is_own || !is_new {",
+          "replace": "    if is_own {",
+          "defect": "Admits the range of an ancestor that was already read."
+        },
+        "a_ledger_with_runs_lacks_them": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::ledger_lacks_runs",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    has_retired && !has_runs\n}",
+          "replace": "    has_retired\n}",
+          "defect": "Misses runs that the ledger holds."
+        },
+        "a_range_holds_the_position_before_it": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::position_in_range",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    position > after && position < through\n}",
+          "replace": "    position >= after && position < through\n}",
+          "defect": "Reads the entry before the range again."
+        },
+        "a_window_always_delays_removal": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::removal_due",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "if earlier && window > erase_by { window }",
+          "replace": "if window > erase_by { window }",
+          "defect": "Delays a removal that no earlier erase holds up."
+        },
+        "a_gap_in_the_numbers_is_in_order": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::in_order",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if numbers[n] != expected { return false; }",
+          "replace": "if numbers[n] != expected { return true; }",
+          "defect": "Accepts a ledger that lost an entry."
+        },
+        "a_listed_erase_is_unaccounted": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::is_accounted",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "if positions[n] == at { return true; }",
+          "replace": "if positions[n] == at { return false; }",
+          "defect": "Reports a listed erase as lost."
+        },
+        "a_retired_mark_keeps_its_count": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::MaskingMark::over",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "Self { erase: Some(record.through), entries: record.entries }",
+          "replace": "Self { erase: Some(record.through), entries: self.entries }",
+          "defect": "Moves a mark over a retirement without its entries."
+        },
+        "a_register_opens_closed": {
+          "function": "rtdb_erase_ledger::masking_mark::register_step::opening",
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "None => Ruling::Write(MarkRegister { erase: None, entries: 0, closed: false }),",
+          "replace": "None => Ruling::Write(MarkRegister { erase: None, entries: 0, closed: true }),",
+          "defect": "Opens a register that takes no erase."
+        },
+        "a_close_leaves_the_register_open": {
+          "function": "rtdb_erase_ledger::masking_mark::register_step::closing",
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "MarkRegister { erase: held.erase, entries: held.entries, closed: true }",
+          "replace": "MarkRegister { erase: held.erase, entries: held.entries, closed: false }",
+          "defect": "Closes a register that still takes an erase."
         }
       }
     },
@@ -56590,6 +56737,13 @@
           "file": "rust/crates/format-keys/src/log_record/scope_step.rs",
           "find": "return at;",
           "replace": "return 0;"
+        },
+        "a_file_dated_at_the_floor_is_read": {
+          "function": "rtdb_format_keys::dated_file::may_hold",
+          "file": "rust/crates/format-keys/src/dated_file.rs",
+          "find": "pub(crate) fn may_hold(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,",
+          "replace": "pub(crate) fn may_hold(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor <= end,",
+          "defect": "Reads a file whose last version ended at the floor."
         }
       }
     },
@@ -57900,6 +58054,13 @@
           "find": "        if r.last.0 != self.last.0 { return false; }\n",
           "replace": "",
           "defect": "Lets an image that ends at another position cover the fenced end."
+        },
+        "a_verified_seal_shows_another": {
+          "function": "rtdb_frame_evidence::writer_evidence::path::VerifiedSeal::seal",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "*out == self.value()))]\n    pub fn seal",
+          "replace": "*out != self.value()))]\n    pub fn seal",
+          "defect": "Claims that the seal differs from the one that was verified."
         }
       }
     },
@@ -77042,6 +77203,27 @@
           "file": "rust/crates/lang/src/functions/spatial/spatial_w43_step.rs",
           "find": "    matches!(id, ScalarId::StDistance | ScalarId::SpatialDistance | ScalarId::StLength | ScalarId::StArea)",
           "replace": "    matches!(id, ScalarId::StDistance | ScalarId::SpatialDistance | ScalarId::StLength)"
+        },
+        "the_width_of_an_integer_is_wrong": {
+          "function": "rtdb_lang::operator_type::exact_operand",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "Number::Signed(_) | Number::Unsigned(_) => Some((32, 0)),",
+          "replace": "Number::Signed(_) | Number::Unsigned(_) => Some((64, 0)),",
+          "defect": "Gives an integer beside a decimal a precision that it does not have."
+        },
+        "a_day_moves_by_its_own_unit": {
+          "function": "rtdb_lang::operator_type::held_unit",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "        Span::Months => unit,\n        Span::Days => TimeUnit::Millisecond,\n        Span::Micro => TimeUnit::Microsecond,\n        Span::Nano => TimeUnit::Nanosecond,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        Span::Months => unit,\n        Span::Days => unit,\n        Span::Micro => TimeUnit::Microsecond,\n        Span::Nano => TimeUnit::Nanosecond,\n    }\n}\n\n#[cfg_attr",
+          "defect": "Loses the milliseconds of a day interval beside seconds."
+        },
+        "a_moved_date_gets_a_zone": {
+          "function": "rtdb_lang::operator_type::moved",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "finer_unit(TimeUnit::Microsecond, by), zoned: false }",
+          "replace": "finer_unit(TimeUnit::Microsecond, by), zoned: true }",
+          "defect": "Turns a date moved by a duration into an instant."
         }
       }
     },
@@ -137174,6 +137356,20 @@
           "find": "pub(crate) fn span(&self) -> PackSpan { self.span }",
           "replace": "pub(crate) fn span(&self) -> PackSpan { PackSpan { closed: !self.span.closed, ..self.span } }",
           "defect": "Tells an open segment as closed, and a closed one as open."
+        },
+        "a_retry_key_matches_any_other": {
+          "function": "rtdb_writer::pipeline::writer::stages::reply::same_key",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
+          "find": "same_slot(left.as_bytes(), None, right.as_bytes(), None)",
+          "replace": "same_slot(left.as_bytes(), None, left.as_bytes(), None)",
+          "defect": "Answers a waiter with the receipt of another key."
+        },
+        "a_taken_writer_is_lost": {
+          "function": "rtdb_writer::pipeline::seat::phase::Phase::take_out",
+          "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
+          "find": "(Some(prefix), Some(occupant)),",
+          "replace": "(Some(prefix), None),",
+          "defect": "Drops the writer of a taken seat without handing it back."
         }
       }
     },
