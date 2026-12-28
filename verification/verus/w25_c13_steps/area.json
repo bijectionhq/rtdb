@@ -46,11 +46,8 @@
     "proof::list_collection_step::share_child": "rust/crates/query-operators/src/list_collection_step.rs",
     "proof::list_collection_step::nullable": "rust/crates/query-operators/src/list_collection_step.rs",
     "proof::disposal_step::initial_readers": "rust/crates/reclaim/src/disposal_step.rs",
-    "proof::disposal_step::initial_later_holds": "rust/crates/reclaim/src/disposal_step.rs",
     "proof::disposal_step::initial_incident": "rust/crates/reclaim/src/disposal_step.rs",
-    "proof::disposal_step::initial_holds": "rust/crates/reclaim/src/disposal_step.rs",
     "proof::disposal_step::initial_range": "rust/crates/reclaim/src/disposal_step.rs",
-    "proof::disposal_step::unknown_evidence": "rust/crates/reclaim/src/disposal_step.rs",
     "proof::disposal_step::bind_observation": "rust/crates/reclaim/src/disposal_step.rs",
     "proof::disposal_step::bind_read": "rust/crates/reclaim/src/disposal_step.rs",
     "proof::unit_evidence::unit_evidence_step::clean_file": "rust/crates/reclaim/src/unit_evidence_step.rs",
@@ -591,23 +588,6 @@
         }
       ]
     },
-    "w25_c13_disposal_initial_later_holds": {
-      "defect": "Rules out a hold acknowledged after the order.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/disposal_step.rs",
-          "find": "    LaterHolds::Possible\n",
-          "replace": "    LaterHolds::ClosedBeforeOrder\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/disposal_step.rs",
-          "function": "initial_later_holds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w25_c13_disposal_initial_incident": {
       "defect": "Claims a durable incident without reading one.",
       "mutate": [
@@ -625,23 +605,6 @@
         }
       ]
     },
-    "w25_c13_disposal_initial_holds": {
-      "defect": "Closes the masking mark without evidence.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/disposal_step.rs",
-          "find": "    (false, initial_later_holds())\n",
-          "replace": "    (true, initial_later_holds())\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/disposal_step.rs",
-          "function": "initial_holds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w25_c13_disposal_initial_range": {
       "defect": "Credits the unread range as accounted for.",
       "mutate": [
@@ -655,23 +618,6 @@
         {
           "file": "rust/crates/reclaim/src/disposal_step.rs",
           "function": "initial_range",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c13_disposal_unknown_evidence": {
-      "defect": "Assumes a branch ended before its drop.",
-      "mutate": [
-        {
-          "file": "rust/crates/reclaim/src/disposal_step.rs",
-          "find": "    (initial_holds(), initial_range())\n",
-          "replace": "    ((false, LaterHolds::BranchEndedFirst), initial_range())\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/reclaim/src/disposal_step.rs",
-          "function": "unknown_evidence",
           "category": "postcondition not satisfied"
         }
       ]

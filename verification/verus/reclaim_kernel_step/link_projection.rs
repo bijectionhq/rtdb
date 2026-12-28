@@ -1,6 +1,6 @@
-// Projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`, `owed_step`, `later_holds_step`,
-// `original_dropped_first`, `drop_writer_step`, `drop_fence_step` and `suspend_writer_step` onto
-// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, laterHolds, originalDroppedFirst, dropWriter, dropFence, suspendWriter}` for
+// Projections of `removal_step`, `skips_coverage_step`, `lost_step`, `unread_step`, `owed_step`,
+// `drop_writer_step` and `suspend_writer_step` onto
+// `RTDB.Reclaim.Kernel.{decideRemoval, endingSkipsCoverage, Ending.lost, unreadStep, owedStep, dropWriter, suspendWriter}` for
 // `verification/rtdb/link`
 // (`areas/reclaim_kernel_step`). `hold_until` links directly from the
 // production contract. A reader and a successor are projected to naturals, an ending to its kind code (0 dropped,

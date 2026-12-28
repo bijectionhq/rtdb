@@ -12,7 +12,7 @@ use crate::production::{
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step,
     index_map, lists, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
-    HoldOrigin, LaterHolds, StatementDigest, original_dropped_first_of, drop_fence_step, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
+    drop_writer_step, SuspendWriter, suspend_writer_step,
 };
 use crate::reach_walk::{Met, closed_over, comes_from, each_in, lemma_push_keeps, lemma_pushed_ids, lemma_step_members, passed, points, walk, went_on, within};
 use crate::{coord::DatabaseId, unneeded::Unneeded, ObjectKey, Observed, ReadSince};
@@ -461,79 +461,20 @@ pub fn an_unknown_family_is_never_taken_as_flagged(facts: OwedFacts)
 // A range nothing certifies is excused only for a drop, and one missing condition keeps it. `RTDB.Reclaim.UnreadDisposal`
 // gives the history that each condition prevents.
 
-pub fn a_possible_retention_hold_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
+pub fn an_unselected_end_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
     requires
-        !facts.unread.no_hold,
+        !facts.unread.selected,
 {
     let step = unread_step(&facts);
     assert(step is Keep);
 }
 
-pub fn a_hold_after_the_order_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
+pub fn an_open_mark_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
     requires
-        !facts.unread.hold_current,
+        !facts.unread.mark_closed,
 {
     let step = unread_step(&facts);
     assert(step is Keep);
-}
-
-// The decision of an order is final only with RTDB's own record of the database's origin.
-
-pub fn an_order_that_names_no_end_is_final_only_for_a_founder_or_after_the_drop_of_its_original(origin: HoldOrigin)
-    requires
-        origin.ended is None,
-        origin.parent is Some || origin.founder != Some(origin.database),
-        origin.parent is None || origin.original is None,
-{
-    let later = later_holds_step(&origin);
-    assert(later is Possible);
-}
-
-/// The Store named a successor that is somebody else's database, and the order drops that one. Whatever else the order says, a
-/// hold on it stays possible.
-pub fn a_decision_for_another_database_is_never_final(origin: HoldOrigin)
-    requires
-        !origin.listed,
-{
-    let later = later_holds_step(&origin);
-    assert(later is Possible);
-}
-
-/// The drop of the original counts only for a direct branch of the founder, over a frozen writer and under one statement.
-pub fn the_drop_of_an_original_settles_only_its_own_direct_branch(origin: HoldOrigin) {
-    let later = later_holds_step(&origin);
-    if matches!(later, LaterHolds::OriginalDroppedFirst) {
-        let ghost original = origin.original->Some_0;
-        assert(origin.listed && origin.ended is None && origin.writer_epoch is Some);
-        assert(origin.original is Some && origin.parent == Some(original.database) && origin.founder == origin.parent);
-        assert(original.founder == origin.parent && original.parent is None);
-        assert(original.writer_epoch is Some && original.fence is Some);
-        assert(origin.ruling == Some(original.ruling));
-    }
-}
-
-/// A Copy is forked from the original of another installation and takes holds of its own. Its order rests on another
-/// statement of its owner.
-pub fn a_copy_is_not_settled_by_the_drop_of_its_source(origin: HoldOrigin, own: StatementDigest)
-    requires
-        origin.ended is None,
-        origin.parent is Some,
-        origin.original is Some,
-        origin.ruling == Some(own),
-        own != origin.original->Some_0.ruling,
-{
-    let later = later_holds_step(&origin);
-    assert(later is Possible);
-}
-
-/// The owner reads that no hold stands, the live writer commits one, and an order that names no writer still arrives.
-pub fn an_order_that_names_neither_a_writer_nor_an_end_is_never_final(origin: HoldOrigin)
-    requires
-        origin.ended is None,
-        origin.writer_epoch is None,
-{
-    let later = later_holds_step(&origin);
-    assert(later is Possible);
 }
 
 /// A suspension and the erases during it move the epoch of the head, and the frozen writer stays the one an order names. Once
@@ -561,15 +502,6 @@ pub fn a_drop_of_a_barred_head_names_its_own_epoch(named: u64, current: u64)
     assert(own && !other);
 }
 
-/// A statement that was made over another suspension, or that says nothing about one, never drops a database that can be
-/// suspended.
-pub fn a_statement_drops_only_under_the_suspension_it_was_made_over(told: Option<u64>, fence: Option<u64>) {
-    let accepted = drop_fence_step(told, fence, false);
-    if accepted {
-        assert(told is Some && told == fence);
-    }
-}
-
 /// A park and a wake move the head's epoch, and a suspension that names the older one still freezes the head. A resume retires
 /// every epoch up to the head's, and after it none of them suspends anything.
 pub fn a_suspension_names_a_writer_until_a_resume_retires_it(named: u64, current: u64, retired: u64, resumed: u64)
@@ -580,15 +512,6 @@ pub fn a_suspension_names_a_writer_until_a_resume_retires_it(named: u64, current
     let after = suspend_writer_step(named, resumed, current);
     assert(before is Frozen);
     assert(after is Retired);
-}
-
-pub fn an_end_settles_only_the_branch_and_the_parent_it_names(origin: HoldOrigin)
-    requires
-        origin.ended is Some,
-        origin.ended->Some_0.branch != origin.database || origin.parent != Some(origin.ended->Some_0.original),
-{
-    let later = later_holds_step(&origin);
-    assert(later is Possible);
 }
 
 pub fn an_unknown_family_keeps_an_unread_range(facts: DisposalFacts<i64, u64>)
