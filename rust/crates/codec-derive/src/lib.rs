@@ -218,56 +218,74 @@ impl Packs {
     }
 }
 
+/// Both forms of a record have the same Image interface.
+/// Only its specifications and proof belong here, never a writer or reader.
+macro_rules! image_proof {
+    ($name:ident, $image:ident,
+        inherent { $($methods:tt)* }
+        same $same:tt
+        fits $fits:tt
+        ahead $ahead:tt
+        exact $exact:tt
+    ) => {
+        quote! {
+            #[cfg(verus_keep_ghost)]
+            ::vstd::prelude::verus! {
+                impl #$name { $($methods)* }
+
+                impl ::rtdb_value::codec::Image for #$name {
+                    #$image spec fn same(&self, other: &Self) -> bool $same
+
+                    #$image spec fn fits(&self) -> bool $fits
+
+                    #$image spec fn ahead(&self, rest: ::vstd::prelude::Seq<u8>) -> ::vstd::prelude::Seq<u8> $ahead
+
+                    proof fn exact(
+                        &self, other: &Self, rest: ::vstd::prelude::Seq<u8>, tail: ::vstd::prelude::Seq<u8>,
+                    ) $exact
+                }
+            }
+        }
+    };
+}
+
 /// A struct without a tag has the bytes of its pack.
 fn untagged(name: &Ident, openness: &Openness, shape: &Shape<'_>) -> Tokens {
     let Openness { image, inherent } = openness;
     let Packs { fields, value, borrowed, owned, lifetime, receiver } = Packs::of(shape);
-    quote! {
-        #[cfg(verus_keep_ghost)]
-        ::vstd::prelude::verus! {
-            impl #name {
-                #[verifier::opaque]
-                #inherent spec fn __codec_pack #lifetime (#receiver) -> #borrowed {
-                    match self { #fields => #value }
-                }
-
-                spec fn __codec_owned(self) -> #owned {
-                    match self { #fields => #value }
-                }
-
-                proof fn __codec_alike(self, rest: ::vstd::prelude::Seq<u8>)
-                    ensures
-                        ::rtdb_value::codec::Image::fits(&self)
-                            == ::rtdb_value::codec::Image::fits(&self.__codec_owned()),
-                        ::rtdb_value::codec::Image::ahead(&self, rest)
-                            == ::rtdb_value::codec::Image::ahead(&self.__codec_owned(), rest),
-                {
-                    reveal(#name::__codec_pack);
-                    reveal(::rtdb_value::codec::Pair::__fits);
-                    reveal(::rtdb_value::codec::Pair::__ahead);
-                }
+    let proof = image_proof! {
+        name, image,
+        inherent {
+            #[verifier::opaque]
+            #inherent spec fn __codec_pack #lifetime (#receiver) -> #borrowed {
+                match self { #fields => #value }
             }
 
-            impl ::rtdb_value::codec::Image for #name {
-                #image spec fn same(&self, other: &Self) -> bool {
-                    ::rtdb_value::codec::Image::same(&self.__codec_pack(), &other.__codec_pack())
-                }
+            spec fn __codec_owned(self) -> #owned {
+                match self { #fields => #value }
+            }
 
-                #image spec fn fits(&self) -> bool {
-                    ::rtdb_value::codec::Image::fits(&self.__codec_pack())
-                }
-
-                #image spec fn ahead(&self, rest: ::vstd::prelude::Seq<u8>) -> ::vstd::prelude::Seq<u8> {
-                    ::rtdb_value::codec::Image::ahead(&self.__codec_pack(), rest)
-                }
-
-                proof fn exact(
-                    &self, other: &Self, rest: ::vstd::prelude::Seq<u8>, tail: ::vstd::prelude::Seq<u8>,
-                ) {
-                    ::rtdb_value::codec::Image::exact(&self.__codec_pack(), &other.__codec_pack(), rest, tail);
-                }
+            proof fn __codec_alike(self, rest: ::vstd::prelude::Seq<u8>)
+                ensures
+                    ::rtdb_value::codec::Image::fits(&self)
+                        == ::rtdb_value::codec::Image::fits(&self.__codec_owned()),
+                    ::rtdb_value::codec::Image::ahead(&self, rest)
+                        == ::rtdb_value::codec::Image::ahead(&self.__codec_owned(), rest),
+            {
+                reveal(#name::__codec_pack);
+                reveal(::rtdb_value::codec::Pair::__fits);
+                reveal(::rtdb_value::codec::Pair::__ahead);
             }
         }
+        same { ::rtdb_value::codec::Image::same(&self.__codec_pack(), &other.__codec_pack()) }
+        fits { ::rtdb_value::codec::Image::fits(&self.__codec_pack()) }
+        ahead { ::rtdb_value::codec::Image::ahead(&self.__codec_pack(), rest) }
+        exact {
+            ::rtdb_value::codec::Image::exact(&self.__codec_pack(), &other.__codec_pack(), rest, tail);
+        }
+    };
+    quote! {
+        #proof
 
         #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
         impl ::rtdb_value::codec::Committed for #name {
@@ -499,63 +517,54 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
     let unknown = lib_w42_step::needs_unknown_tag(arms.len()).then(|| quote! {
         __other => ::core::result::Result::Err(::rtdb_value::codec::ImageError::Tag(__other)),
     });
-    quote! {
-        #[cfg(verus_keep_ghost)]
-        ::vstd::prelude::verus! {
-            impl #name {
-                #inherent spec fn __codec_tag(&self) -> u8 {
-                    match self { #(#tags,)* }
-                }
-
-                #[verifier::opaque]
-                #inherent spec fn __codec_same(&self, other: &Self) -> bool {
-                    match self { #(#sames,)* }
-                }
-
-                #[verifier::opaque]
-                #inherent spec fn __codec_fits(&self) -> bool {
-                    match self { #(#fits,)* }
-                }
-
-                #[verifier::opaque]
-                #inherent spec fn __codec_ahead(&self, rest: ::vstd::prelude::Seq<u8>) -> ::vstd::prelude::Seq<u8> {
-                    match self { #(#aheads,)* }
-                }
-
-                proof fn __codec_first(&self, rest: ::vstd::prelude::Seq<u8>)
-                    ensures
-                        ::rtdb_value::codec::Image::ahead(self, rest).len() != 0,
-                        ::rtdb_value::codec::Image::ahead(self, rest)[0] == self.__codec_tag(),
-                {
-                    reveal(#name::__codec_ahead);
-                    match self { #(#firsts,)* }
-                }
-
-                #(#ghosts)*
+    let proof = image_proof! {
+        name, image,
+        inherent {
+            #inherent spec fn __codec_tag(&self) -> u8 {
+                match self { #(#tags,)* }
             }
 
-            impl ::rtdb_value::codec::Image for #name {
-                #image spec fn same(&self, other: &Self) -> bool { self.__codec_same(other) }
-
-                #image spec fn fits(&self) -> bool { self.__codec_fits() }
-
-                #image spec fn ahead(&self, rest: ::vstd::prelude::Seq<u8>) -> ::vstd::prelude::Seq<u8> {
-                    self.__codec_ahead(rest)
-                }
-
-                proof fn exact(
-                    &self, other: &Self, rest: ::vstd::prelude::Seq<u8>, tail: ::vstd::prelude::Seq<u8>,
-                ) {
-                    self.__codec_first(rest);
-                    other.__codec_first(tail);
-                    assert(self.__codec_tag() == other.__codec_tag());
-                    reveal(#name::__codec_same);
-                    reveal(#name::__codec_fits);
-                    reveal(#name::__codec_ahead);
-                    match self { #(#exacts,)* }
-                }
+            #[verifier::opaque]
+            #inherent spec fn __codec_same(&self, other: &Self) -> bool {
+                match self { #(#sames,)* }
             }
+
+            #[verifier::opaque]
+            #inherent spec fn __codec_fits(&self) -> bool {
+                match self { #(#fits,)* }
+            }
+
+            #[verifier::opaque]
+            #inherent spec fn __codec_ahead(&self, rest: ::vstd::prelude::Seq<u8>) -> ::vstd::prelude::Seq<u8> {
+                match self { #(#aheads,)* }
+            }
+
+            proof fn __codec_first(&self, rest: ::vstd::prelude::Seq<u8>)
+                ensures
+                    ::rtdb_value::codec::Image::ahead(self, rest).len() != 0,
+                    ::rtdb_value::codec::Image::ahead(self, rest)[0] == self.__codec_tag(),
+            {
+                reveal(#name::__codec_ahead);
+                match self { #(#firsts,)* }
+            }
+
+            #(#ghosts)*
         }
+        same { self.__codec_same(other) }
+        fits { self.__codec_fits() }
+        ahead { self.__codec_ahead(rest) }
+        exact {
+            self.__codec_first(rest);
+            other.__codec_first(tail);
+            assert(self.__codec_tag() == other.__codec_tag());
+            reveal(#name::__codec_same);
+            reveal(#name::__codec_fits);
+            reveal(#name::__codec_ahead);
+            match self { #(#exacts,)* }
+        }
+    };
+    quote! {
+        #proof
 
         #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
         impl #name { #(#execs)* }
@@ -610,6 +619,80 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn image_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<Ident>> {
+        use syn::{Token, braced};
+
+        let mut names = Vec::new();
+        for _ in 0..2 {
+            input.parse::<Token![impl]>()?;
+            input.parse::<syn::Path>()?;
+            if input.peek(Token![for]) {
+                input.parse::<Token![for]>()?;
+                input.parse::<Ident>()?;
+            }
+            let methods;
+            braced!(methods in input);
+            while !methods.is_empty() {
+                methods.call(Attribute::parse_outer)?;
+                methods.parse::<Visibility>()?;
+                let mut mode = methods.parse::<Ident>()?;
+                if mode == "open" || mode == "closed" {
+                    mode = methods.parse::<Ident>()?;
+                }
+                if mode != "spec" && mode != "proof" {
+                    return Err(syn::Error::new(mode.span(), "expected a spec or proof method"));
+                }
+                methods.parse::<Token![fn]>()?;
+                names.push(methods.parse::<Ident>()?);
+                while !methods.peek(syn::token::Brace) {
+                    methods.parse::<TokenTree>()?;
+                }
+                let body;
+                braced!(body in methods);
+                body.parse::<Tokens>()?;
+            }
+        }
+        Ok(names)
+    }
+
+    #[test]
+    fn only_image_specs_and_proofs_depend_on_the_ghost_build() {
+        for (source, variants) in [
+            ("pub struct Row(pub u64);", 0),
+            ("#[codec(tag = 3)] struct Row;", 1),
+            ("enum Act { Start, Stop(u64) }", 2),
+        ] {
+            let tokens = canonical_codec(&syn::parse_str(source).unwrap()).unwrap();
+            let file = syn::parse2::<syn::File>(tokens).unwrap();
+            let (first, rest) = file.items.split_first().unwrap();
+            let syn::Item::Macro(proof) = first else { panic!("{source}") };
+            assert_eq!(proof.mac.path.segments.last().unwrap().ident, "verus");
+            assert_eq!(proof.attrs.len(), 1);
+            assert!(proof.attrs[0].path().is_ident("cfg"));
+            assert_eq!(proof.attrs[0].parse_args::<Ident>().unwrap(), "verus_keep_ghost");
+            let names = proof.mac.parse_body_with(image_methods).unwrap();
+            assert_eq!(names.len(), if variants == 0 { 7 } else { 9 + 3 * variants });
+            assert_eq!(&names[names.len() - 4..], ["same", "fits", "ahead", "exact"]);
+            let mut executable = Vec::new();
+            for item in rest {
+                let syn::Item::Impl(block) = item else { panic!("{source}") };
+                assert!(block.attrs.iter().all(|attr| !attr.path().is_ident("cfg")));
+                for method in &block.items {
+                    let syn::ImplItem::Fn(method) = method else { panic!("{source}") };
+                    assert!(method.attrs.iter().all(|attr| !attr.path().is_ident("cfg")));
+                    executable.push(method.sig.ident.to_string());
+                }
+            }
+            let mut expected = Vec::new();
+            for index in 0..variants {
+                expected.push(format!("__codec_write_{index}"));
+                expected.push(format!("__codec_read_{index}"));
+            }
+            expected.extend(["commit".to_owned(), "restore".to_owned()]);
+            assert_eq!(executable, expected);
+        }
+    }
 
     fn refusal(source: &str) -> String {
         canonical_codec(&syn::parse_str(source).unwrap()).expect_err("the declaration is refused").to_string()

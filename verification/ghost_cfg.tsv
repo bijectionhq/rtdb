@@ -1,3 +1,1 @@
 file	item	rule	digest	reason
-rust/crates/codec-derive/src/lib.rs	tagged	differs	71e58611aa04	Both builds emit the same variant writers, readers, commit and restore dispatch. Only Verus receives the Image specifications and proofs, including the proofs for truncated and rejected tags.
-rust/crates/codec-derive/src/lib.rs	untagged	differs	a8d77837c64c	The template of a macro counts as text. Verus gains one `verus!` block of specifications and proofs in it, and the executable templates are the same.

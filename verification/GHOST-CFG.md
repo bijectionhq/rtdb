@@ -37,3 +37,10 @@ read both texts again, set the digest back to `unpinned` and pin it once more.
 
 A function that Verus checks and production lacks is a reference decision, a
 proof driver or dead. Delete a dead one.
+
+## Generated codecs
+
+The checker reads the writer and reader templates in `codec-derive` but does not expand `image_proof!`.
+That macro emits the two Verus impls shared by tagged and untagged codecs.
+The derive test `only_image_specs_and_proofs_depend_on_the_ghost_build` parses the generated methods, including those for individual variants.
+It checks that only spec and proof methods appear in the conditional impls and that every expected executable method is unconditional.
