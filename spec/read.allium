@@ -3070,7 +3070,7 @@ entity ReadWithVersions {
 -- `CountContributors` without `record_answers` is refused `InvalidRequest`.
 -- Any query whose witness can only be its recorded answer fails closed with `InvalidReadWitness` without `record_answers`, unless the read is `unwitnessed`.
 -- `unwitnessed` on `QueryRequest` says that the caller presents no witness of the read, neither in a guard nor in a watch.
--- Its page carries none: each footprint says `unwitnessed`, never `place_wide`, and `recorded_answer` and `answer_recipe` are empty.
+-- Its page carries none: each footprint says `unwitnessed`, never `partition_wide`, and `recorded_answer` and `answer_recipe` are empty.
 -- No query of it is refused because its witness cannot be made.
 -- The field takes away only the proof: erasure, labels, epochs and the history window are checked as in every read.
 -- It carries the frame and the Exact seal of its cut only if `require_cut_evidence` is set, and is then refused `SealUnavailable` or `CutUnsealable` if the frame cannot be opened.
@@ -3111,3 +3111,8 @@ entity ReadWithVersions {
 -- Neither of these local receipts authenticates answer contents or establishes keeper replication.
 
 -- Reopen waits, applied progress and answer egress use the monotonic clock of their owner.
+
+-- A staged row, staged retraction, instant-series edit and exact row binding use the ordered composite primary key.
+-- A positioned change carries that key across all fragments of one delivery.
+-- A range erase uses its inclusive start, including the partition prefix when the suffix is empty.
+-- A redacted address discloses neither a key nor row images.

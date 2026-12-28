@@ -385,24 +385,22 @@ message Query {
     bytes generation = 5;
   }
   message Staged {
-    message Key {
-      bytes id = 1;
-      bytes place = 2;
-    }
     message Row {
-      Key key = 1;
+      reserved 1;
+      bytes primary_key = 7;
       repeated bytes units = 2;
       optional sint64 valid_from_micros = 3;
       optional sint64 valid_to_micros = 4;
       optional sint64 expires_micros = 5;
       repeated TypedValue.Field columns = 6;
     }
-    // These edits apply only to the predicate's table and places.
+    // These edits apply only to the predicate's table and partitions.
     // Each edited key replaces its visible timeline with the supplied row, if any.
     // Signed totals require a committed view.
     // At most 1024 edits and 1 MiB of staged messages per read.
     repeated Row additions = 1;
-    repeated Key retractions = 2;
+    reserved 2;
+    repeated bytes retractions = 5;
     // Columnar Arrow IPC stream of staged additions and retractions.
     bytes arrow_ipc = 3;
     repeated InstantSeriesEdit instant_series = 4;

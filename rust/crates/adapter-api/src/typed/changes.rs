@@ -206,11 +206,22 @@ fn page_order(
     })
 }
 
+fn event_key(event: &proto::RowEvent) -> Option<(Vec<u8>, &[u8])> {
+    use proto::row_event::Event;
+    match event.event.as_ref()? {
+        Event::ErasedAddress(_) if event.primary_key.is_empty() => Some((Vec::new(), &[])),
+        Event::ErasedAddress(_) => None,
+        Event::Schema(_) if event.primary_key.is_empty() => Some((Vec::new(), &[])),
+        _ => rtdb_storage_encoding::row_key::split_key(&event.primary_key),
+    }
+}
+
 fn admit_event(event: &proto::RowEvent, partial: bool, positioned: bool) -> Result<(), InvalidPage> {
     let action = row_action(event.event.as_ref().ok_or(InvalidPage::Group)?);
-    action.admit_delivery(positioned, event.writer_receipt.is_some(), false, (&event.place, &event.id), event.before.len())?;
+    let (prefix, suffix) = event_key(event).ok_or(InvalidPage::PartialEvidence)?;
+    action.admit_delivery(positioned, event.writer_receipt.is_some(), false, (&prefix, suffix), event.before.len())?;
     if !changes_step::event_evidence(
-        event.table.is_some(), matches!(event.event, Some(proto::row_event::Event::Erased(_))), event.id.len(),
+        event.table.is_some(), matches!(event.event, Some(proto::row_event::Event::Erased(_))), suffix.len(),
         transition_shape(event, partial), replaced_shape(event), named_later_shape(event),
     ) {
         return Err(InvalidPage::PartialEvidence);
@@ -232,7 +243,7 @@ fn group_entries<'a>(
             && !changes_step::fragment_address(
                 prior.interest == event.interest,
                 prior.writer_receipt.as_ref().is_some_and(|writer| writer.event_key == receipt.event_key),
-                prior.table == event.table, prior.place == event.place, prior.id == event.id,
+                prior.table == event.table, prior.primary_key == event.primary_key,
             )
         {
             return Err(InvalidPage::Receipt);
@@ -356,14 +367,19 @@ fn encode_event<'a, 'p, Image: Borrow<Row>>(
     change: &'a InterestChange<Image>, projection: &impl Fn(u64) -> Option<&'p ChangeProjection>, streams: &mut Streams<'a, 'p>,
 ) -> Result<proto::RowEvent, Status> {
     let (table, place, id, before, event) = event_parts(change, projection, streams)?;
+    let primary_key = if place.is_empty() && id.is_empty() {
+        Bytes::new()
+    } else {
+        rtdb_storage_encoding::row_key::row_key(place, id).into()
+    };
     let delivery = proto::RowEvent {
         transition: change.transition.map(|value| proto::ChangeTransition {
             binding: Bytes::copy_from_slice(&value.binding), matched: value.matched,
         }),
         replaced: replaced_to_wire(change.replaced).into(),
         rows_named_later: matches!(change.change, HostedChange::ErasedUnnamed { .. }),
-        interest: Some(change.interest), table: Some(super::table_to_wire(table)), place: Bytes::copy_from_slice(place),
-        id: Bytes::copy_from_slice(id), before, event: Some(event), writer_receipt: change.writer_receipt.clone(),
+        interest: Some(change.interest), table: Some(super::table_to_wire(table)), primary_key,
+        before, event: Some(event), writer_receipt: change.writer_receipt.clone(),
     };
     if !transition_shape(&delivery, false) || !replaced_shape(&delivery) { return Err(invalid()); }
     Ok(delivery)
@@ -686,7 +702,7 @@ fn decode_event<'p>(
     let demand = projection(interest).ok_or_else(invalid)?;
     let said = match event.event.as_ref().ok_or_else(invalid)? {
         Event::ErasedAddress(_) => {
-            if event.writer_receipt.is_none() || !event.place.is_empty() || !event.id.is_empty() || !event.before.is_empty() {
+            if event.writer_receipt.is_none() || !event.primary_key.is_empty() || !event.before.is_empty() {
                 return Err(invalid());
             }
             return Ok(InterestChange {
@@ -703,7 +719,7 @@ fn decode_event<'p>(
 
 fn decode_range(event: &proto::RowEvent, range: &proto::ByteRange, table: TableName, interest: u64) -> Result<InterestChange, Status> {
     let Some((place, id)) = rtdb_storage_encoding::row_key::split_key(range.start.as_ref()) else { return Err(invalid()) };
-    let addressed = place == event.place.as_ref() && id == event.id.as_ref();
+    let addressed = range.start == event.primary_key;
     let rises = range.end.as_ref().map(|end| end > &range.start);
     if !changes_step::range_stands(addressed, event.before.len(), rises) { return Err(invalid()); }
     Ok(InterestChange {
@@ -719,16 +735,17 @@ fn decode_row(
     event: &proto::RowEvent, said: &proto::row_event::Event, table: TableName, (interest, demand): (u64, &ChangeProjection),
     rows: &mut BTreeMap<TableName, Vec<ImageSlot>>,
 ) -> Result<InterestChange, Status> {
+    let (place, id) = event_key(event).ok_or_else(invalid)?;
     let mut image = |index: u32| {
         rows.get_mut(&table).and_then(|rows| rows.get_mut(index as usize)).ok_or_else(invalid)?
-            .take(demand, &event.place, &event.id)
+            .take(demand, &place, id)
     };
     let action = decode_action(event, said, &table, demand, &mut image)?;
     if !changes_step::images_fit(kind(event), event.before.len()) { return Err(invalid()); }
     let before = event.before.iter().copied().map(image).collect::<Result<Vec<_>, Status>>()?;
     Ok(InterestChange {
         transition: event.transition.as_ref().map(decode_transition).transpose()?, replaced: replaced(event), interest,
-        change: HostedChange::Row(RowChange { table, place: event.place.to_vec(), id: event.id.to_vec(), before, action }),
+        change: HostedChange::Row(RowChange { table, place, id: id.to_vec(), before, action }),
         writer_receipt: event.writer_receipt.clone(),
     })
 }
@@ -754,7 +771,8 @@ fn decode_series(
     event: &proto::RowEvent, wire: &proto::InstantSeriesEdit, table: &TableName, demand: &ChangeProjection,
 ) -> Result<ChangeAction, Status> {
     let edit = super::instant_edit(wire)?;
-    check_series(&edit, demand, (table, &event.place, &event.id), event.before.len())?;
+    let (place, id) = event_key(event).ok_or_else(invalid)?;
+    check_series(&edit, demand, (table, &place, id), event.before.len())?;
     Ok(ChangeAction::InstantSeries(edit))
 }
 
@@ -816,7 +834,7 @@ mod tests {
         let event = proto::RowEvent {
             interest: Some(0), event: Some(proto::row_event::Event::Touched(proto::Empty {})),
             table: Some(proto::Table { schema: "app".into(), name: "items".into() }),
-            place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
+            primary_key: rtdb_storage_encoding::row_key::row_key(b"home", b"a").into(),
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 commit: Some(cut.clone()), event_key: Bytes::from_static(&[2; 32]), 
             }),
@@ -837,10 +855,10 @@ mod tests {
         unnamed.groups[0].events[0].table = None;
         assert_eq!(read(&unnamed), Err(InvalidPage::PartialEvidence));
         let mut displaced = page.clone();
-        displaced.groups[0].events[1].id = Bytes::from_static(b"b");
+        displaced.groups[0].events[1].primary_key = rtdb_storage_encoding::row_key::row_key(b"home", b"b").into();
         assert_eq!(read(&displaced), Err(InvalidPage::Receipt));
         let mut moved = page.clone();
-        moved.groups[0].events[1].place = Bytes::from_static(b"away");
+        moved.groups[0].events[1].primary_key = rtdb_storage_encoding::row_key::row_key(b"away", b"a").into();
         assert_eq!(read(&moved), Err(InvalidPage::Receipt));
         let mut unstamped = page.clone();
         unstamped.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().time_micros = None;
@@ -864,7 +882,7 @@ mod tests {
         let redacted = &mut malformed.groups[0].events[1];
         redacted.before.clear();
         redacted.event = Some(proto::row_event::Event::ErasedAddress(proto::Empty {}));
-        redacted.id = Bytes::from_static(b"private");
+        redacted.primary_key = Bytes::from_static(b"private");
         assert_eq!(read(&malformed), Err(InvalidPage::PartialEvidence));
         page.groups[0].events[1].interest = Some(1);
         assert_eq!(read(&page), Err(InvalidPage::ByteLimit));
@@ -917,7 +935,7 @@ mod tests {
         let mut wire = proto::RowChangePage { groups, rows, left_out: Some(left_out_to_wire(LeftOut::Nothing)), ..Default::default() };
         assert_eq!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).unwrap(), [group]);
         assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Ids)).is_err());
-        wire.groups[0].events[0].id = Bytes::from_static(&[3]);
+        wire.groups[0].events[0].primary_key = rtdb_storage_encoding::row_key::row_key(&[1], &[3]).into();
         assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).is_err());
     }
 
@@ -1025,11 +1043,11 @@ mod tests {
         touched.groups[0].events[0].event = Some(proto::row_event::Event::Touched(proto::Empty {}));
         assert_eq!(from_wire(&touched, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).is_err(), rows_named_later);
         for change in [
-            (Bytes::from_static(b"place"), Bytes::new(), vec![]),
-            (Bytes::new(), Bytes::from_static(b"key"), vec![]),
-            (Bytes::new(), Bytes::new(), vec![0]),
+            (Bytes::from_static(b"malformed"), vec![]),
+            (rtdb_storage_encoding::row_key::row_key(b"home", b"key").into(), vec![]),
+            (Bytes::new(), vec![0]),
         ] {
-            (wire.groups[0].events[0].place, wire.groups[0].events[0].id, wire.groups[0].events[0].before) = change;
+            (wire.groups[0].events[0].primary_key, wire.groups[0].events[0].before) = change;
             assert!(from_wire(&wire, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).is_err());
         }
         wire.groups[0].events[0].before.clear();

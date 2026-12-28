@@ -78,8 +78,7 @@ impl From<Read> for Query {
 /// One logical row key and the R57 cell the pool binds it to at the read cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowCell {
-    pub place: Vec<u8>,
-    pub id: Vec<u8>,
+    pub key: crate::model::PrimaryKey,
     pub cell: u64,
 }
 
@@ -304,7 +303,7 @@ mod point_keys_tests {
 
     #[test]
     fn exact_row_footprint_windows_deduplicate_the_last_cell() {
-        let row = RowCell { place: b"a".to_vec(), id: b"x".to_vec(), cell: u64::MAX };
+        let row = RowCell { key: crate::model::PrimaryKey { prefix: b"a".to_vec(), suffix: b"x".to_vec() }, cell: u64::MAX };
         assert_eq!(RowCell::windows(&[row.clone(), row]), vec![CellRange { start: u64::MAX, end: None }]);
     }
 }

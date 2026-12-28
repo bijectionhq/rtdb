@@ -240,7 +240,7 @@ pub fn permits_record(unwitnessed: bool, recorded: bool) -> bool {
 // lean-link: wire_evidence
 pub enum FootprintEvidence {
     Derived,
-    PlaceWide,
+    PartitionWide,
     Unwitnessed,
 }
 
@@ -253,7 +253,7 @@ pub enum FootprintEvidence {
 pub fn permits_footprint(unwitnessed: bool, dependency: Option<FootprintEvidence>) -> bool {
     match dependency {
         Some(FootprintEvidence::Unwitnessed) => unwitnessed,
-        None | Some(FootprintEvidence::Derived) | Some(FootprintEvidence::PlaceWide) => !unwitnessed,
+        None | Some(FootprintEvidence::Derived) | Some(FootprintEvidence::PartitionWide) => !unwitnessed,
     }
 }
 

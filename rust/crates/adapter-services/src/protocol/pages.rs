@@ -1095,12 +1095,11 @@ mod tests {
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a page") };
         let [range, point] = page.groups[0].events.as_slice() else { panic!("expected a range and a point") };
-        assert_eq!(range.place.as_ref(), place);
-        assert!(range.id.is_empty());
+        assert_eq!(range.primary_key.as_ref(), start.as_slice());
         assert_eq!(range.event, Some(proto::row_event::Event::ErasedRange(proto::ByteRange {
             start: start.into(), end: end.clone().map(Into::into),
         })));
-        assert_eq!(point.id.as_ref(), b"id");
+        assert_eq!(rtdb_storage_encoding::row_key::split_key(&point.primary_key).unwrap().1, b"id");
         assert!(matches!(point.event, Some(proto::row_event::Event::Erased(_))));
 
         let table = TableName::new("app", "items").unwrap();
@@ -1403,7 +1402,7 @@ mod tests {
         let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap()
             else { panic!("first fragment") };
         let first_event = &first.groups[0].events[0];
-        assert_eq!((first_event.id.as_ref(), first_event.interest), (&[1][..], Some(1)));
+        assert_eq!((rtdb_storage_encoding::row_key::split_key(&first_event.primary_key).unwrap().1, first_event.interest), (&[1][..], Some(1)));
         let after = first.through_event.as_ref().unwrap();
         assert_eq!(after.event_key, first_event.writer_receipt.as_ref().unwrap().event_key);
 
@@ -1609,7 +1608,7 @@ mod tests {
             let events = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
             assert!(!events.is_empty());
             assert!(events.iter().all(|event| event.event == Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))
-                && !event.rows_named_later && event.place.is_empty() && event.id.is_empty()));
+                && !event.rows_named_later && event.primary_key.is_empty()));
         }
 
         let erased = Recording(Mutex::default(), vec![
@@ -1625,7 +1624,7 @@ mod tests {
         assert_eq!(event.interest, Some(2));
         let receipt = event.writer_receipt.as_ref().unwrap();
         assert_eq!((&receipt.commit, &receipt.event_key), (&original.commit, &original.event_key));
-        assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+        assert!(event.primary_key.is_empty() && event.before.is_empty());
         assert!(next.rows.is_empty());
         assert!(next.through_event.is_none());
     }
@@ -1657,7 +1656,7 @@ mod tests {
             assert_eq!(told, [1, 3]);
             for event in &page.groups[0].events {
                 assert_eq!(event.event, Some(proto::row_event::Event::Erased(proto::Empty {})));
-                assert_eq!((event.place.as_ref(), event.id.as_ref()), (&b"home"[..], &b"gone"[..]));
+                assert_eq!(event.primary_key.as_ref(), rtdb_storage_encoding::row_key::row_key(b"home", b"gone").as_slice());
                 assert!(event.before.is_empty());
             }
             assert!(page.rows.is_empty());
@@ -1667,7 +1666,7 @@ mod tests {
                 else { panic!("the page of signed addresses") };
             let [event] = page.groups[0].events.as_slice() else { panic!("only the whole-table interest") };
             assert_eq!((event.interest, &event.event), (Some(3), &Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
-            assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty() && !event.rows_named_later);
+            assert!(event.primary_key.is_empty() && event.before.is_empty() && !event.rows_named_later);
             assert_eq!(event.writer_receipt, receipt);
         }
     }
@@ -1699,7 +1698,7 @@ mod tests {
         assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
         assert_eq!(event.interest, Some(2));
         assert_eq!(event.writer_receipt, first.groups[0].events[0].writer_receipt);
-        assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+        assert!(event.primary_key.is_empty() && event.before.is_empty());
         assert!(second.rows.is_empty());
         assert!(second.through_event.is_none());
 

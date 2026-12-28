@@ -47,7 +47,7 @@ impl Answer {
             && self.stated_footprints().all(|footprint| {
                 let dependency = footprint.dependency.as_ref().map(|arm| match arm {
                     Dependency::Derived(_) => FootprintEvidence::Derived,
-                    Dependency::PlaceWide(_) => FootprintEvidence::PlaceWide,
+                    Dependency::PartitionWide(_) => FootprintEvidence::PartitionWide,
                     Dependency::Unwitnessed(_) => FootprintEvidence::Unwitnessed,
                 });
                 permits_footprint(unwitnessed, dependency)

@@ -109,8 +109,7 @@ pub fn seal(
                 })
                 .collect(),
             row_cells: binding.row_cells.iter().map(|row| RowCell {
-                place: Bytes::copy_from_slice(&row.place),
-                id: Bytes::copy_from_slice(&row.id),
+                primary_key: row.key.encoded().into(),
                 cell: row.cell,
             }).collect(),
             windows: binding

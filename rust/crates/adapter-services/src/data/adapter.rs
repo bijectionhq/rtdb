@@ -2272,7 +2272,7 @@ mod tests {
             assert_eq!(first.through.as_ref().unwrap().position.unwrap(), rows.basis.position());
             assert_eq!(first.groups[0].events.len(), 1);
             assert_eq!(first.groups[0].events[0].interest, Some(10));
-            assert_eq!(first.groups[0].events[0].id.as_ref(), &[1]);
+            assert_eq!(rtdb_storage_encoding::row_key::split_key(&first.groups[0].events[0].primary_key).unwrap().1, &[1]);
             assert!(first.through_event.is_some());
             let FeedPage::Read(answer, _) = port.change_page(
                 FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open, witness_after: None, drain_through: None },
@@ -2280,7 +2280,7 @@ mod tests {
             let RowChangeResponse::Page(second) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(second.groups[0].events.len(), 1);
             assert_eq!(second.groups[0].events[0].interest, Some(12));
-            assert_eq!(second.groups[0].events[0].id.as_ref(), &[1]);
+            assert_eq!(rtdb_storage_encoding::row_key::split_key(&second.groups[0].events[0].primary_key).unwrap().1, &[1]);
             // SHARD-v2 R52: placed answers redeem under the same dependency-scoped premise as answers one log served.
             send(5, vec![put(3, b"outside")], Vec::new()).await.unwrap();
             let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;

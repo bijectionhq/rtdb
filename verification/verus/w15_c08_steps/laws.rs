@@ -64,13 +64,13 @@ fn disjoint_seal_kinds(form: fields_step::SealForm) {
 
 /// An erased address is identified by table and receipt alone in either projection.
 fn erased_disclosure(
-    place: usize, id: usize, before: bool, ids_only: bool, of_table: bool,
+    key: usize, before: bool, ids_only: bool, of_table: bool,
     transition: Option<bool>, receipt: bool, event: bool,
 ) {
-    let images = fields_step::images_asked(fields_step::Shown::ErasedAddress(place, id), before, ids_only);
+    let images = fields_step::images_asked(fields_step::Shown::ErasedAddress(key), before, ids_only);
     let allowed = fields_step::event_disclosed(of_table, transition, receipt, event, images);
     assert(allowed <==> (of_table && transition != Some(false) && receipt && event
-        && place == 0 && id == 0 && !before));
+        && key == 0 && !before));
 }
 
 /// No cut has two kinds of origin.

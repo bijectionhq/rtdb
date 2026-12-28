@@ -1,4 +1,4 @@
-//! Admission codecs for keyed Changes: a feed over one exact place and a range of the key hashes of its rows.
+//! Admission codecs for keyed Changes: a feed over one partition and a range of the key hashes of its rows.
 
 use rtdb_domain::cell::KeyHashRange;
 use rtdb_typed_model::changes::{KeyedSelection, LossReason, LostHistory};
@@ -19,8 +19,8 @@ pub fn hash_range(wire: Option<&proto::CoordinateRange>) -> Result<KeyHashRange,
 pub fn keyed_rows(wire: &proto::interest::KeyedRows) -> Result<KeyedSelection, Status> {
     let range = hash_range(wire.range.as_ref())?;
     let table = super::super::table(wire.table.as_ref())?;
-    KeyedSelection::new(table, wire.place.to_vec(), range, wire.ids_only)
-        .map_err(|_| invalid("Keyed Changes requires an exact typed place"))
+    KeyedSelection::new(table, wire.partition_key.to_vec(), range, wire.ids_only)
+        .map_err(|_| invalid("Keyed Changes requires an exact partition key"))
 }
 
 pub fn lost_history(wire: &proto::LostHistory) -> Result<LostHistory, Status> {
@@ -57,7 +57,7 @@ mod tests {
     fn keyed_changes_names_one_place_and_a_nonempty_range() {
         let target = proto::interest::KeyedRows {
             table: Some(proto::Table { schema: "app".into(), name: "jobs".into() }),
-            place: b"queue".to_vec().into(),
+            partition_key: b"queue".to_vec().into(),
             range: Some(proto::CoordinateRange { start: Some(5), end: 100 }),
             ids_only: true,
         };
@@ -65,7 +65,7 @@ mod tests {
         assert_eq!(rows.place(), b"queue");
         assert_eq!(rows.rows().projection, ChangeProjection::Ids);
         assert_eq!(Some(rows.range()), KeyHashRange::new(5, 100));
-        assert!(keyed_rows(&proto::interest::KeyedRows { place: Default::default(), ..target.clone() }).is_err());
+        assert!(keyed_rows(&proto::interest::KeyedRows { partition_key: Default::default(), ..target.clone() }).is_err());
         assert!(keyed_rows(&proto::interest::KeyedRows { range: None, ..target.clone() }).is_err());
         let empty = Some(proto::CoordinateRange { start: Some(5), end: 5 });
         assert!(keyed_rows(&proto::interest::KeyedRows { range: empty, ..target }).is_err());

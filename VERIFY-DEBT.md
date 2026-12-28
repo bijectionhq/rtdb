@@ -12355,3 +12355,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - [ ] refactor(read): subscribe directly to indexed selections at the resume cut (unverified)
   - [ ] Regenerate v1 bindings and review capability and descriptor changes. Compile and lint affected adapter, embedded and conformance consumers. Exercise indexed subscriptions, authority and memory refusals, partial cursor resume, invalidation and erasure in targeted tests and recheck the read and transaction verification shells.
+
+- [ ] refactor(api): use composite keys across staged rows and change events (unverified)
+  - [ ] Regenerate v1 bindings and reconcile persisted names, then compile and lint model, wire, adapter and host consumers. Run targeted key, series, selection-binding, range erase, redaction and fragmented change tests. Recheck wire evidence, Verus and Lean links and proof controls for revised key shapes.

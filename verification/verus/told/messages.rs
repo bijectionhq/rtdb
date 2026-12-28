@@ -99,7 +99,7 @@ pub mod v1 {
         }
         pub mod read_footprint {
             use super::Empty;
-            pub enum Dependency { Derived(Vec<u8>), PlaceWide(Empty), Unwitnessed(Empty) }
+            pub enum Dependency { Derived(Vec<u8>), PartitionWide(Empty), Unwitnessed(Empty) }
         }
         pub struct ChangesRestored { pub cap: Option<u64>, pub at: Option<u64>, pub cap_time_micros: Option<i64> }
     }

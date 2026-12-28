@@ -2796,7 +2796,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
 
     let Shape::Fuse { after, .. } = &mut query.shape else { unreachable!() };
     let wire = ranked_cursor_to_wire(page.resume.as_ref().unwrap());
-    assert_eq!(wire.place.as_ref(), b"east");
+    assert_eq!(rtdb_storage_encoding::row_key::split_key(&wire.primary_key).unwrap().0, b"east");
     let cursor = ranked_cursor(&wire).unwrap();
     assert_eq!(cursor.cut, both.basis);
     *after = Some(cursor);

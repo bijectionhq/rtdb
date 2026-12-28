@@ -55,12 +55,13 @@ message Interest {
     bytes partition_prefix = 3;
   }
   reserved 4, 5;
-  // The rows at one place whose ids hash into a range.
+  // The rows in one partition whose key suffixes hash into a range.
   message KeyedRows {
     reserved 5 to 7;
     reserved "key", "lane_range", "wakeup", "lane";
     Table table = 1;
-    bytes place = 2;
+    reserved 2;
+    bytes partition_key = 8;
     CoordinateRange range = 3;
     bool ids_only = 4;
   }
@@ -78,7 +79,7 @@ message Interest {
     // before-images. Schema, range erasures and address-only erasures retain
     // their ordering and visibility. Resume from the page's through cursor.
     LatestRows latest_rows = 6;
-    // Positioned Changes at one exact place and a nonempty half-open key hash range.
+    // Positioned Changes in one partition and a nonempty half-open key hash range.
     KeyedRows keyed_rows = 7;
   }
 }
@@ -300,8 +301,9 @@ message RowEvent {
   // The id of the interest the event matched. Required: 0 is an id.
   optional uint64 interest = 10;
   Table table = 2;
-  bytes place = 3;
-  bytes id = 4;
+  reserved 3, 4;
+  // The encoded primary key, or the inclusive start of a range erase.
+  bytes primary_key = 19;
   // Row indices across this table's streams for the readable valid-time slices
   // replaced by the event. Empty for keys-only interests and erases.
   // With typed.delete-before-image, delete includes the selected images from
@@ -332,11 +334,11 @@ message RowEvent {
     Empty erased = 8;
     // The table was defined, redefined or dropped.
     Empty schema = 9;
-    // Half-open storage-key bounds. The start encodes this event's place and id.
-    // A place-wide erase starts at the place prefix and ends at its successor.
+    // Half-open storage-key bounds. The start equals primary_key.
+    // A partition erase starts at the partition prefix and ends at its successor.
     ByteRange erased_range = 13;
     // An event position whose images were erased. Its address is the table
-    // and writer receipt alone: place, id and before are empty.
+    // and writer receipt alone: primary_key and before are empty.
     // It stands for an erased put on a page with event positions, for any
     // event of which only the signed address is left, and for an edit of an
     // instant series over an erased sample. A reader of a series then compares

@@ -135,8 +135,8 @@ message ReadSelectionBindings {
     uint32 oid = 2;
   }
   message RowCell {
-    bytes place = 1;
-    bytes id = 2;
+    reserved 1, 2;
+    bytes primary_key = 4;
     // The row's iid[0..8], read big-endian.
     fixed64 cell = 3;
   }

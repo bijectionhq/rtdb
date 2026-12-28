@@ -200,12 +200,12 @@ pub(super) fn range_agrees(marked: u64, complete: u64) -> bool {
 
 /// A repeated delivery coordinate cannot change any part of the row address.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (same_interest && same_key ==> same_table && same_place && same_id),
+    out <==> (same_interest && same_key ==> same_table && same_primary_key),
 ))]
 pub(super) fn fragment_address(
-    same_interest: bool, same_key: bool, same_table: bool, same_place: bool, same_id: bool,
+    same_interest: bool, same_key: bool, same_table: bool, same_primary_key: bool,
 ) -> bool {
-    !same_interest || !same_key || (same_table && same_place && same_id)
+    !same_interest || !same_key || (same_table && same_primary_key)
 }
 
 /// Every writer in a group states one time. At the endpoint it is the page time.

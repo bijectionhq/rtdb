@@ -1207,7 +1207,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
         Some(proto::read_footprint::Dependency::Unwitnessed(proto::Empty {}));
     assert!(answer(&def, &mixed).is_err(), "one part of an answer cannot be unwitnessed alone");
 
-    // 3. Query.Staged streams via arrow_ipc (additions + retractions) and preserves legacy fallback.
+    // 3. Query.Staged streams via arrow_ipc (additions + retractions).
     let mut staged_row = row();
     staged_row.columns.insert("region".into(), Value::Null);
     let staged_overlay = Staged::new(
@@ -1229,17 +1229,14 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
     assert_eq!(query(&wire_q).unwrap().query, staged_query);
 
     // Legacy Query.Staged protobuf fallback still decodes identically.
-    let mut legacy_q = wire_q.clone();
-    legacy_q.staged = Some(proto::query::Staged {
+    let mut staged_rows = wire_q.clone();
+    staged_rows.staged = Some(proto::query::Staged {
         instant_series: Vec::new(),
         additions: vec![encode::typed_row_to_wire(&staged_row)],
-        retractions: vec![proto::query::staged::Key {
-            id: Bytes::from_static(b"retracted-id"),
-            place: Bytes::from_static(b"place"),
-        }],
+        retractions: vec![rtdb_storage_encoding::row_key::row_key(b"place", b"retracted-id").into()],
         arrow_ipc: Bytes::new(),
     });
-    assert_eq!(query(&legacy_q).unwrap().query, staged_query);
+    assert_eq!(query(&staged_rows).unwrap().query, staged_query);
 
     // 4. CountContributorPage carries one frame per contributor (with empty page staying Default).
     let empty_cc_reply = DecodedAnswer {

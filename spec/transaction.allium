@@ -2356,3 +2356,6 @@ invariant MeetingSubmissionsGoInTurn {
 -- A page tells the versions that the read expected, or the read fails with those that differ. A page with versions that nobody asked for, or without one that was checked, is refused.
 -- The place of a submission in the order can be told before it is durable. It is no decision, can be withdrawn, and can be told again by a repeat.
 -- A page that states a loss is never shown either. The caller hears that it has to read again, at the end of that page or later.
+
+-- A uniqueness condition names the partition key and ordered index tuple tested in the final overlay.
+-- Instant-series mutations carry the same composite key as their change events.
