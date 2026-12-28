@@ -55,7 +55,7 @@ pub fn parse_delegation_with(
     };
     let text = value.to_str().map_err(|_| {
         rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(
-            code,
+            code.clone(),
             format!("Non-ASCII {DELEGATION_HEADER} header value"),
         ))
     })?;
