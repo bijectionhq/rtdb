@@ -66,7 +66,24 @@ pub fn add_declarations(
     into: &mut StructFields<LogicalType>, declarations: &StructFields<LogicalType>,
 ) {
     for (name, ty) in declarations {
-        let merged = into.get(name).map_or_else(|| ty.clone(), |old| old.join(ty));
+        let merged = step::merge_declaration(into.get(name), ty, LogicalType::join);
         into.insert(name.clone(), merged);
     }
+}
+
+#[test]
+fn declarations_preserve_new_encodings_and_join_existing_types_in_order() {
+    use rtdb_value::logical::{RunEndWidth, ScalarType};
+
+    let first = LogicalType::Scalar(ScalarType::I64);
+    let next = LogicalType::Scalar(ScalarType::Utf8);
+    let encoded = LogicalType::RunEndEncoded { width: RunEndWidth::I16, value: Box::new(first.clone()) };
+    let mut held = StructFields::from([("shared".into(), first.clone())]);
+    let declarations = StructFields::from([("new".into(), encoded.clone()), ("shared".into(), next.clone())]);
+
+    add_declarations(&mut held, &declarations);
+
+    assert_eq!(held.get("new"), Some(&encoded));
+    assert_eq!(held["shared"].legs().into_iter().collect::<Vec<_>>(), [first, next]);
+    assert_eq!(held.keys().map(String::as_str).collect::<Vec<_>>(), ["shared", "new"]);
 }

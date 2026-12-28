@@ -56,3 +56,17 @@ pub(super) fn given<'a, T>(own: Option<&'a T>, absent: &'a T) -> &'a T {
         None => absent,
     }
 }
+
+/// A first declaration keeps its encoding. Later declarations join in arrival order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires previous matches Some(held) ==> call_requires(join, (held, incoming)),
+    ensures
+        previous is None ==> cloned(*incoming, out),
+        previous matches Some(held) ==> call_ensures(join, (held, incoming), out),
+))]
+pub(super) fn merge_declaration<T: Clone, F: FnOnce(&T, &T) -> T>(previous: Option<&T>, incoming: &T, join: F) -> T {
+    match previous {
+        None => incoming.clone(),
+        Some(held) => join(held, incoming),
+    }
+}

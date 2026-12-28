@@ -29999,7 +29999,7 @@ rust/crates/schema-vocab/src/index_declaration.rs	same_definition	shell	gathers 
 rust/crates/schema-vocab/src/index_declaration.rs	serialize	shell	writes the text or number of the value through serde
 rust/crates/schema-vocab/src/index_declaration.rs	validate_name	shell	names::names_index decides; words the refusal
 rust/crates/schema-vocab/src/relation_types.rs	absent_type	shell	asks whether any column has rows and leaves the type to LogicalType
-rust/crates/schema-vocab/src/relation_types.rs	add_declarations	shell	joins each declaration into the held ones
+rust/crates/schema-vocab/src/relation_types.rs	add_declarations	shell	reads and stores each named type while relation_types_step::merge_declaration selects a first copy or an ordered join
 rust/crates/schema-vocab/src/relation_types.rs	declare_column_types	shell	joins each declared type into a copy of the row types
 rust/crates/schema-vocab/src/relation_types.rs	merge_column_types	shell	joins the types that both sides give for each name of either side
 rust/crates/schema-vocab/src/relation_types.rs	stands_for	shell	reads the cell; relation_types_step decides whether the backfill shows

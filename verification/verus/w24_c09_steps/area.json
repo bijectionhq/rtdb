@@ -30,6 +30,7 @@
     "proof::relation_types_step::is_empty": "rust/crates/schema-vocab/src/relation_types_step.rs",
     "proof::relation_types_step::is_older": "rust/crates/schema-vocab/src/relation_types_step.rs",
     "proof::relation_types_step::is_filled": "rust/crates/schema-vocab/src/relation_types_step.rs",
+    "proof::relation_types_step::merge_declaration": "rust/crates/schema-vocab/src/relation_types_step.rs",
     "proof::relation_types_step::given": "rust/crates/schema-vocab/src/relation_types_step.rs",
     "proof::call_step::read_handoff": "rust/crates/adapter-services/src/data/service/call_step.rs",
     "proof::laws::an_ordinal_names_one_operation": "verification/verus/w24_c09_steps/laws.rs",
@@ -311,6 +312,23 @@
         {
           "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
           "function": "is_filled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c09_types_merge_declaration": {
+      "defect": "A later declaration replaces the held type without joining it.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
+          "find": "Some(held) => join(held, incoming),",
+          "replace": "Some(_) => incoming.clone(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
+          "function": "merge_declaration",
           "category": "postcondition not satisfied"
         }
       ]

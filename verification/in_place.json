@@ -91710,6 +91710,7 @@
         "rtdb_schema_vocab::relation_types::relation_types_step::is_empty": "rust/crates/schema-vocab/src/relation_types_step.rs",
         "rtdb_schema_vocab::relation_types::relation_types_step::is_filled": "rust/crates/schema-vocab/src/relation_types_step.rs",
         "rtdb_schema_vocab::relation_types::relation_types_step::is_older": "rust/crates/schema-vocab/src/relation_types_step.rs",
+        "rtdb_schema_vocab::relation_types::relation_types_step::merge_declaration": "rust/crates/schema-vocab/src/relation_types_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::addressability": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::bounds": "rust/crates/schema-vocab/src/system_column_step.rs",
         "rtdb_schema_vocab::system_column::system_column_step::class": "rust/crates/schema-vocab/src/system_column_step.rs",
@@ -91880,6 +91881,12 @@
           "file": "rust/crates/schema-vocab/src/system_column_step.rs",
           "find": "column_named(columns, name).is_some() || period_named(periods, name).is_some()",
           "replace": "column_named(columns, name).is_some()"
+        },
+        "w24_c09_types_merge_declaration": {
+          "function": "rtdb_schema_vocab::relation_types::relation_types_step::merge_declaration",
+          "file": "rust/crates/schema-vocab/src/relation_types_step.rs",
+          "find": "Some(held) => join(held, incoming),",
+          "replace": "Some(_) => incoming.clone(),"
         },
         "w24_c09_types_given": {
           "function": "rtdb_schema_vocab::relation_types::relation_types_step::given",
