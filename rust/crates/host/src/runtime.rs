@@ -455,8 +455,7 @@ impl ListenerSetup<'_> {
         let mut configuration = rtdb_pgwire::ServerConfig { scratch_parent: config.scratch_parent.clone(), maximum_connections: settings.connections,
             pending_connections: settings.connections, ..Default::default() };
         configuration.parameters.insert("timezone".into(), config.pgwire_timezone().to_owned());
-        let roots = config.cell_trust.as_ref().map(|trust| trust.roots.clone());
-        let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), self.auth.clone(), roots)?;
+        let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), self.auth.clone())?;
         registrations.push(self.metrics.register_provider(handle.metrics_provider()?, rtdb_observe::registry::MetricScope::Process)?);
         Ok((handle, driver))
     }

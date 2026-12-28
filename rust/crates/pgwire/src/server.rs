@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
-use rtdb_auth::{Authenticator, PolicyLookup};
+use rtdb_auth::Authenticator;
 use rtdb_net::NetStream;
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::{Anomaly, Result};
@@ -67,10 +67,10 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     }
 }
 
-pub struct ServerDriver { pooled: mpsc::Receiver<NetStream>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn PolicyLookup>>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
+pub struct ServerDriver { pooled: mpsc::Receiver<NetStream>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl ServerDriver {
-    /// Serves handoff streams. A startup can use a capability chain when supplied with its cell's trust roots.
-    pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn PolicyLookup>>) -> Result<(ServerHandle, Self)> {
+    /// Serves handoff streams.
+    pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
         if config.maximum_connections == 0 || config.maximum_connections > Semaphore::MAX_PERMITS || config.pending_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() || config.startup_message_timeout.is_zero() {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and startup timeouts must be positive"));
         }
@@ -79,7 +79,7 @@ impl ServerDriver {
         let (pooled_tx, pooled) = mpsc::channel(config.maximum_connections.saturating_add(config.pending_connections).max(16));
         let registry = Arc::new(CancellationRegistry { slots: Mutex::new(BTreeMap::new()), observer: host.execution_observer() });
         let handle = ServerHandle { shutdown: shutdown.clone(), status: receiver, memory: Arc::clone(host.memory()), registry: Arc::downgrade(&registry), pooled: pooled_tx };
-        Ok((handle, Self { pooled, config: Arc::new(config), host, auth, roots, shutdown, status, registry }))
+        Ok((handle, Self { pooled, config: Arc::new(config), host, auth, shutdown, status, registry }))
     }
     /// Request shutdown through the handle, then await this future through every connection join.
     pub async fn run(mut self) -> Result<()> {
@@ -115,7 +115,7 @@ impl ServerDriver {
             if let Some(stream) = connection {
                 if tasks.len() < connections {
                     process = self.registry.unused_after(process);
-                    let connection = crate::connection::ConnectionDriver::new(process, stream, self.host.clone(), Arc::clone(&self.auth), self.roots.clone(), Arc::clone(&self.config), Arc::clone(&sessions), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
+                    let connection = crate::connection::ConnectionDriver::new(process, stream, self.host.clone(), Arc::clone(&self.auth), Arc::clone(&self.config), Arc::clone(&sessions), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
                     tasks.spawn(connection.run());
                 } else {
                     state.refused_connections = state.refused_connections.saturating_add(1);

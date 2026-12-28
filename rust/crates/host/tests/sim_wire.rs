@@ -362,7 +362,7 @@ impl SimPgServer {
             drain_timeout: Duration::from_secs(5),
             ..ServerConfig::default()
         };
-        let (server, server_driver) = ServerDriver::without_listener(config, sessions, auth, None).unwrap();
+        let (server, server_driver) = ServerDriver::without_listener(config, sessions, auth).unwrap();
         let server_task = tokio::spawn(server_driver.run());
         Self {
             node,

@@ -133,7 +133,7 @@ impl World {
             .unwrap();
         let (pg_front, pg_tls) = pg_tls();
         let (pg, pg_task) = wire::listen(
-            Default::default(), wire::Front::Tls(pg_front), pool_sessions(&running.node), auth, None, running.node.memory().clone(),
+            Default::default(), wire::Front::Tls(pg_front), pool_sessions(&running.node), auth, running.node.memory().clone(),
         ).await;
         let grpc = running.server.channel().await;
         let mut world = Self { running, pg, pg_task, pg_tls, grpc, tenant: None };

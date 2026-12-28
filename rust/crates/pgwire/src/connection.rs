@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use rtdb_auth::{Authenticator, ListenerAuth, Method, MethodOutcome, PolicyLookup};
+use rtdb_auth::{Authenticator, ListenerAuth, Method, MethodOutcome};
 use rtdb_net::NetStream;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{session::Session, settings::SessionSettings};
@@ -30,7 +30,6 @@ pub(crate) struct ConnectionDriver {
     stream: NetStream,
     host: SessionHost,
     auth: Arc<Authenticator>,
-    roots: Option<Arc<dyn PolicyLookup>>,
     config: Arc<ServerConfig>,
     sessions: Arc<Semaphore>,
     registry: Arc<CancellationRegistry>,
@@ -44,7 +43,6 @@ impl ConnectionDriver {
         stream: NetStream,
         host: SessionHost,
         auth: Arc<Authenticator>,
-        roots: Option<Arc<dyn PolicyLookup>>,
         config: Arc<ServerConfig>,
         sessions: Arc<Semaphore>,
         registry: Arc<CancellationRegistry>,
@@ -56,7 +54,6 @@ impl ConnectionDriver {
             stream,
             host,
             auth,
-            roots,
             config,
             sessions,
             registry,
@@ -79,7 +76,6 @@ impl ConnectionDriver {
                     &mut stream,
                     &self.host,
                     &self.auth,
-                    self.roots.as_deref(),
                     &self.config,
                     &self.sessions,
                     &self.registry,
@@ -241,7 +237,6 @@ async fn startup(
     transport: &mut Option<NetStream>,
     host: &SessionHost,
     auth: &Arc<Authenticator>,
-    roots: Option<&dyn PolicyLookup>,
     config: &ServerConfig,
     sessions: &Arc<Semaphore>,
     registry: &CancellationRegistry,

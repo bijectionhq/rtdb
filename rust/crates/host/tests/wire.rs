@@ -1744,7 +1744,7 @@ async fn direct_tls(server: &Served, client: Arc<rustls::ClientConfig>) -> rtdb_
 
 async fn start_catalog_wire() -> (Running, Client<rtdb_net::NetStream>) {
     let (tls, client) = tls_for_wire();
-    let running = Running::start_behind_tls(ServerConfig::default(), tls, fixtures::authz::catalog_authentication(), None).await;
+    let running = Running::start_behind_tls(ServerConfig::default(), tls, fixtures::authz::catalog_authentication()).await;
     let socket = direct_tls(&running.server, client).await;
     let client = Client::startup_on(socket, "rtdb", "rtdb", Some(fixtures::authz::CATALOG_PASSWORD), None)
         .await.unwrap_or_else(|error| panic!("Catalog startup failed: {}", String::from_utf8_lossy(&error)));
@@ -1754,7 +1754,7 @@ async fn start_catalog_wire() -> (Running, Client<rtdb_net::NetStream>) {
 #[tokio::test]
 async fn pgwire_authenticates_and_queries_behind_a_direct_tls_front() {
     let (tls, client) = tls_for_wire();
-    let running = Running::start_behind_tls(ServerConfig::default(), tls, AuthConfig::InsecureLocalRoot, None).await;
+    let running = Running::start_behind_tls(ServerConfig::default(), tls, AuthConfig::InsecureLocalRoot).await;
     let mut socket = direct_tls(&running.server, client).await;
     let mut startup = 196608i32.to_be_bytes().to_vec(); startup.extend_from_slice(b"user\0rtdb\0database\0rtdb\0\0");
     socket.write_i32(startup.len() as i32 + 4).await.unwrap(); socket.write_all(&startup).await.unwrap();
@@ -3971,7 +3971,7 @@ async fn run_fixed_table(config: ServerConfig, args: &[&str], timeout: Duration)
     let clock = rtdb_effects::system::wall();
     let cell = fixtures::hosted_cell::HostedCell::placed(Arc::clone(&clock));
     let running = Running::start_on(
-        clock, cell, config, support::Front::Plain, AuthConfig::InsecureLocalRoot, None, |_| {}, 0,
+        clock, cell, config, support::Front::Plain, AuthConfig::InsecureLocalRoot, |_| {}, 0,
     ).await;
     let start = rtdb_effects::system::wall().now().as_micros();
     let elapsed = tokio::time::Instant::now();
@@ -3996,7 +3996,7 @@ async fn long_reads(effects: &rtdb_effects::Effects) -> (Running, Arc<fixtures::
         effects, fixtures::hosted_cell::DEFAULT_MEMORY_BYTES, None,
     );
     let (reads, side_indexes) = fixtures::lost_file::long_search();
-    let running = Running::start_on(wall, cell, ServerConfig::default(), support::Front::Plain, AuthConfig::InsecureLocalRoot, None, |services| {
+    let running = Running::start_on(wall, cell, ServerConfig::default(), support::Front::Plain, AuthConfig::InsecureLocalRoot, |services| {
         services.monotonic = Arc::clone(effects.monotonic());
         services.entropy = Some(Arc::clone(effects.entropy()));
         services.cpu = effects.cpu().cloned();

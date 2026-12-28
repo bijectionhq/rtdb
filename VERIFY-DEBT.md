@@ -926,6 +926,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
     Run `python3 tools/crate-graph/ideal.py`, `dev/check-static.sh` and `python3 verification/verify_queue.py --emit-commands`.
     Complete deferred build, feature, type, lockfile, lint, code generation, inventory, Verus, Lean, TLA+, link, mutation and shell checks for the log, local barrier and restore paths.
 
+- [ ] refactor(pgwire): remove unused policy roots from startup (unverified)
+  - [ ] Run `cargo check --locked -p rtdb-pgwire --all-features`, `cargo check --locked -p rtdb-host --all-targets --features pgwire,test-fixtures,flight-sql,native-api` and `cargo test --locked -p rtdb-host --features pgwire,test-fixtures --test wire pgwire_authenticates_and_queries_behind_a_direct_tls_front`.
+    Qualify the listener, simulated connections, authentication fixtures and acceptance example with the same authenticator.
+
 - [ ] refactor(typed): move server operators and write judgments out of the model (unverified)
   - [ ] Run `cargo test --locked -p rtdb-typed-model`, `cargo test --locked -p rtdb-typed-engine`, `cargo test --locked -p rtdb-typed-memory` and `cargo test --locked -p rtdb-client-api`.
   - [ ] Run `cargo check --locked -p rtdb-adapter-feeds -p rtdb-tx -p rtdb-embedded -p rtdb-writer-index --all-targets`.

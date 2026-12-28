@@ -57,26 +57,18 @@ impl Running {
         Self::start_with_services(config, authentication, |_| {}).await
     }
     pub async fn start_with_services(config: ServerConfig, authentication: AuthConfig, configure: impl FnOnce(&mut NodeServices)) -> Self {
-        Self::start_with_roots(config, authentication, None, configure).await
-    }
-    /// A server whose startups admit capability chains under `roots`.
-    pub async fn start_with_roots(
-        config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>,
-        configure: impl FnOnce(&mut NodeServices),
-    ) -> Self {
-        Self::start_with_databases(config, Front::Plain, authentication, roots, configure, 0).await
+        Self::start_with_databases(config, Front::Plain, authentication, configure, 0).await
     }
 
     /// Serves pgwire behind a direct-TLS front, as a node's client front terminates TLS before pgwire startup.
     pub async fn start_behind_tls(
         config: ServerConfig, tls: Arc<rustls::ServerConfig>, authentication: AuthConfig,
-        roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>,
     ) -> Self {
-        Self::start_with_databases(config, Front::Tls(tls), authentication, roots, |_| {}, 0).await
+        Self::start_with_databases(config, Front::Tls(tls), authentication, |_| {}, 0).await
     }
 
     pub async fn start_with_databases(
-        config: ServerConfig, front: Front, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>,
+        config: ServerConfig, front: Front, authentication: AuthConfig,
         configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
         let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
@@ -84,12 +76,12 @@ impl Running {
             let clock = Arc::clone(&clock);
             Arc::new(move || clock.tick())
         });
-        Self::start_on(clock, cell, config, front, authentication, roots, configure, isolated_databases).await
+        Self::start_on(clock, cell, config, front, authentication, configure, isolated_databases).await
     }
 
     pub(super) async fn start_on(
         clock: Arc<dyn WallClock>, cell: HostedCell, config: ServerConfig, front: Front, authentication: AuthConfig,
-        roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>, configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
+        configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
@@ -120,7 +112,7 @@ impl Running {
         }
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
-        let (server, server_task) = listen(config, front, sessions, auth, roots, node.memory().clone()).await;
+        let (server, server_task) = listen(config, front, sessions, auth, node.memory().clone()).await;
         Self { node, node_task, server, server_task, multi, seat, extra_seats, cell }
     }
 
@@ -179,7 +171,6 @@ pub async fn listen(
     front: Front,
     sessions: rtdb_session::host::SessionHost,
     auth: Arc<Authenticator>,
-    roots: Option<Arc<dyn rtdb_auth::PolicyLookup>>,
     memory: Arc<MemoryBudget>,
 ) -> (Served, JoinHandle<Result<()>>) {
     use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
@@ -192,7 +183,7 @@ pub async fn listen(
     let listener = network.bind(rtdb_net::NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 0).into())).await.unwrap();
     let address = listener.local_addr();
     let permits = config.maximum_connections.saturating_add(config.pending_connections);
-    let (server, driver) = ServerDriver::without_listener(config, sessions, auth, roots).unwrap();
+    let (server, driver) = ServerDriver::without_listener(config, sessions, auth).unwrap();
     let listening = Listening::new(
         listener, mode, AcceptConfig { max_connections: permits, ..Default::default() },
         Arc::new(AcceptMetrics::default()), clock_port, tokio_util::sync::CancellationToken::new(),

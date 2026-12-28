@@ -62,7 +62,7 @@ async fn start_fixture(front: support::Front, authentication: rtdb_auth::AuthCon
     let clock = rtdb_effects::system::wall();
     let cell = fixtures::hosted_cell::HostedCell::placed(std::sync::Arc::clone(&clock));
     support::Running::start_on(
-        clock, cell, rtdb_pgwire::ServerConfig::default(), front, authentication, None, |_| {}, isolated,
+        clock, cell, rtdb_pgwire::ServerConfig::default(), front, authentication, |_| {}, isolated,
     ).await
 }
 

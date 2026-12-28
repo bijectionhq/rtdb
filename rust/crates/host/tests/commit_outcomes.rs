@@ -421,7 +421,7 @@ async fn a_cancelled_session_is_told_what_its_log_shows() {
             let (cell, faulty) = HostedCell::new(Arc::new(move || stamps.tick())).with_faulty_appends();
             let wall: Arc<dyn WallClock> = clock.clone();
             let running = Running::start_on(
-                wall, cell, ServerConfig::default(), Front::Plain, AuthConfig::InsecureLocalRoot, None, |_| {}, 0,
+                wall, cell, ServerConfig::default(), Front::Plain, AuthConfig::InsecureLocalRoot, |_| {}, 0,
             ).await;
             let (near, far) = tokio::io::duplex(1 << 10);
             let peer = rtdb_net::NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 5432).into());
