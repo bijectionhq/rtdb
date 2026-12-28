@@ -384,30 +384,26 @@ fn between_poles(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, Ge
     let turn = a[0] * b[1] - a[1] * b[0];
     let near_half_turn = box_sides::are_opposite(turn, a[0] * b[0] + a[1] * b[1]);
     let eastward = arcs::exact_sign(a, b, [0.0, 0.0, 1.0], work)?;
-    if near_half_turn && eastward == 0 {
-        // The plane contains the axis and the horizontal directions oppose.
-        // The initial tangent points toward the pole on the minor arc.
-        // Admission excludes antipodal ends.
-        let pole = if arcs::descent(a, b, a, work)? < 0 { 90.0 } else { -90.0 };
-        return Ok(vec![meridian(p[0], p[1], pole), meridian(q[0], pole, q[1])]);
-    }
-    // A turn against the written order crosses the seam unless the
-    // directions of neighbouring meridians have rounded past each other.
-    // Near half a turn only the exact sign can distinguish the two routes.
     let ordered = leaves_its_meridian(eastward, p[0], q[0]);
-    if eastward == 0 || !ordered && !near_half_turn && (p[0] - q[0]).abs() <= 180.0 {
-        let (west, east) = (p[0].min(q[0]), p[0].max(q[0]));
-        if west == -180.0 && east == 180.0 {
-            return Ok(vec![meridian(west, p[1], q[1])]);
-        }
-        return Ok(vec![Run::Meridian { west, east, from: p[1], to: q[1] }]);
-    }
     let (start, end) = ((p[0], p[1]), (q[0], q[1]));
-    Ok(vec![Run::Arc(if eastward > 0 {
-        Arc { west: a, east: b, from: start, to: end }
-    } else {
-        Arc { west: b, east: a, from: end, to: start }
-    })])
+    use box_step::EdgeRoute;
+    Ok(match box_step::edge_route_step(eastward, near_half_turn, ordered, (p[0] - q[0]).abs() <= 180.0) {
+        EdgeRoute::Pole => {
+            // The initial tangent points toward the pole on the minor arc.
+            let pole = if arcs::descent(a, b, a, work)? < 0 { 90.0 } else { -90.0 };
+            vec![meridian(p[0], p[1], pole), meridian(q[0], pole, q[1])]
+        }
+        EdgeRoute::Meridian => {
+            let (west, east) = (p[0].min(q[0]), p[0].max(q[0]));
+            if west == -180.0 && east == 180.0 {
+                vec![meridian(west, p[1], q[1])]
+            } else {
+                vec![Run::Meridian { west, east, from: p[1], to: q[1] }]
+            }
+        }
+        EdgeRoute::East => vec![Run::Arc(Arc { west: a, east: b, from: start, to: end })],
+        EdgeRoute::West => vec![Run::Arc(Arc { west: b, east: a, from: end, to: start })],
+    })
 }
 
 enum Piece {

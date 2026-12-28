@@ -50933,6 +50933,7 @@
         "rtdb_geometry::predicates::box_relation::box_relation_step::reaches": "rust/crates/geometry/src/predicates/box_relation_step.rs",
         "rtdb_geometry::predicates::box_relation::box_relation_step::settled": "rust/crates/geometry/src/predicates/box_relation_step.rs",
         "rtdb_geometry::predicates::box_relation::box_relation_step::whole_globe": "rust/crates/geometry/src/predicates/box_relation_step.rs",
+        "rtdb_geometry::predicates::box_relation::box_relation_w33_step::edge_route_step": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
         "rtdb_geometry::predicates::box_relation::box_relation_w33_step::boxes_meet": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
         "rtdb_geometry::predicates::box_relation::box_relation_w33_step::covered_by_latitude": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
         "rtdb_geometry::predicates::box_relation::box_relation_w33_step::part_holds": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
@@ -51337,6 +51338,20 @@
         "rtdb_geometry::wkb::wkb_step::wire_code": "rust/crates/geometry/src/wkb_step.rs"
       },
       "controls": {
+        "edge_polar_half_turn": {
+          "function": "rtdb_geometry::predicates::box_relation::box_relation_w33_step::edge_route_step",
+          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "find": "if opposite && sign == 0 { return EdgeRoute::Pole; }",
+          "replace": "if opposite { return EdgeRoute::Pole; }",
+          "defect": "Treat a near half turn as passing through the pole despite nonzero exact orientation."
+        },
+        "edge_meridian_seam": {
+          "function": "rtdb_geometry::predicates::box_relation::box_relation_w33_step::edge_route_step",
+          "file": "rust/crates/geometry/src/predicates/box_relation_w33_step.rs",
+          "find": "(!ordered && !opposite && short)",
+          "replace": "(!ordered && !opposite)",
+          "defect": "Treat a seam crossing as a short meridian reversal."
+        },
         "a_closed_box_ignores_the_north_pole": {
           "function": "rtdb_geometry::predicates::places::box_has",
           "file": "rust/crates/geometry/src/predicates/places.rs",

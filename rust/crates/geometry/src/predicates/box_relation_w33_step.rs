@@ -8,6 +8,24 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum EdgeRoute { Pole, Meridian, East, West }
+
+/// Near a half turn the exact sign decides even when the meridians appear reversed.
+/// A short reversal away from a half turn is rounding at a meridian.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Pole <==> (opposite && sign == 0),
+    out is Meridian <==> (!opposite && (sign == 0 || (!ordered && short))),
+    out is East <==> (sign > 0 && (opposite || ordered || !short)),
+    out is West <==> (sign < 0 && (opposite || ordered || !short)),
+))]
+pub(super) fn edge_route_step(sign: i8, opposite: bool, ordered: bool, short: bool) -> EdgeRoute {
+    if opposite && sign == 0 { return EdgeRoute::Pole; }
+    if sign == 0 || (!ordered && !opposite && short) { return EdgeRoute::Meridian; }
+    if sign > 0 { EdgeRoute::East } else { EdgeRoute::West }
+}
+
 /// Whether two boxes meet. `band` says that they share a latitude and `pole` that the highest one is the north pole. Otherwise one of
 /// two closed intervals of a circle holds the western end of the other.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
