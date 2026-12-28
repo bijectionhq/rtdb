@@ -2976,7 +2976,7 @@ rust/crates/auth/src/lib.rs	try_from	shell	Delegates string conversion to Addres
 rust/crates/auth/src/lib.rs	verify_client_credentials	shell	Asks the provider to prove the client account and passes it to configured_proved for test callers.
 rust/crates/auth/src/lib.rs	verify_password	shell	Passes the account returned by prove_password to configured_proved for test callers.
 rust/crates/auth/src/oidc.rs	admit	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
-rust/crates/auth/src/oidc.rs	audience_matches	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
+rust/crates/auth/src/oidc.rs	audience_matches	shell	Projects a scalar or array into members and folds audience_member, stopping on non-text and accepting only Some(true).
 rust/crates/auth/src/oidc.rs	authenticate_client_credentials	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	authenticate_password	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	authenticate_token	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step

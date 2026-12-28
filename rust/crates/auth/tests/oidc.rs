@@ -474,6 +474,7 @@ async fn oidc_exact_issuer_client_audience_and_active_status_are_required() {
         ("active", json!(false)), ("active", json!("true")),
         ("iss", json!("https://issuer.example/")), ("client_id", json!("other-client")),
         ("aud", json!("another-resource")), ("sub", json!("another-subject")),
+        ("aud", json!([])), ("aud", json!(["rtdb", null])), ("aud", json!([42, "rtdb"])),
         ("exp", json!(1)), ("nbf", json!(2)),
     ] {
         let (auth, script, _) = setup(

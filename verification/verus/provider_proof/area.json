@@ -11,6 +11,7 @@
   "required_functions": {
     "proof::proof_step::is_text": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::vouched": "rust/crates/auth/src/oidc/proof_step.rs",
+    "proof::proof_step::audience_member": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::claims_agree": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::user_agrees": "rust/crates/auth/src/oidc/proof_step.rs",
     "proof::proof_step::time_until": "rust/crates/auth/src/oidc/proof_step.rs",
@@ -21,6 +22,40 @@
     "proof::laws::a_proof_never_outlives_its_age": "verification/verus/provider_proof/laws.rs"
   },
   "controls": {
+    "oidc_malformed_audience": {
+      "defect": "Keeps an earlier audience match when a later member is not text.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "None => None,\n        Some(text) => Some(found || is_text(Some(text), expected)),",
+          "replace": "None => Some(found),\n        Some(text) => Some(found || is_text(Some(text), expected)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "audience_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oidc_last_audience_only": {
+      "defect": "Discards a matching audience when the final string differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Some(found || is_text(Some(text), expected))",
+          "replace": "Some(is_text(Some(text), expected))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "function": "audience_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "any_text_is_the_text": {
       "defect": "A provider answer that names any issuer passes for ours.",
       "mutate": [

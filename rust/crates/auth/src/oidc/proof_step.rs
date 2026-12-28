@@ -75,6 +75,19 @@ fn is_text(text: Option<&[u8]>, wanted: &[u8]) -> bool {
     }
 }
 
+/// A non-text member invalidates the entire audience, even after a match.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_none() == member.is_none(),
+        out == Some(true) <==> (member.is_some() && (found || states(member, expected@))),
+))]
+pub fn audience_member(found: bool, member: Option<&[u8]>, expected: &[u8]) -> Option<bool> {
+    match member {
+        None => None,
+        Some(text) => Some(found || is_text(Some(text), expected)),
+    }
+}
+
 /// Whether the provider vouches for a token: it answered, the token is active, and it is this issuer's, this client's and for
 /// this audience.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (answered && active && is_ours(said, asked))))]

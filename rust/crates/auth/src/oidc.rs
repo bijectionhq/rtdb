@@ -387,13 +387,14 @@ impl Provider {
     }
 
     fn audience_matches(&self, body: &Value) -> bool {
-        let expected = &self.audience;
-        match body.get("aud") {
-            Some(Value::String(actual)) => actual == expected,
-            Some(Value::Array(items)) if items.iter().all(Value::is_string) =>
-                items.iter().any(|item| item.as_str() == Some(expected.as_str())),
-            _ => false,
-        }
+        let members = match body.get("aud") {
+            Some(Value::Array(items)) => items.as_slice(),
+            Some(single) => std::slice::from_ref(single),
+            None => &[],
+        };
+        members.iter().try_fold(false, |found, item| {
+            proof_step::audience_member(found, item.as_str().map(str::as_bytes), self.audience.as_bytes())
+        }) == Some(true)
     }
 
     fn base_fields(&self) -> BTreeMap<String, Secret> {

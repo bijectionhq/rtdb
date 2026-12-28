@@ -7577,6 +7577,7 @@
         "rtdb_auth::oidc::oidc_step::retry_backoff_secs": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::token_memory_bytes": "rust/crates/auth/src/oidc/oidc_step.rs",
         "rtdb_auth::oidc::oidc_step::token_time_secs_valid": "rust/crates/auth/src/oidc/oidc_step.rs",
+        "rtdb_auth::oidc::proof_step::audience_member": "rust/crates/auth/src/oidc/proof_step.rs",
         "rtdb_auth::oidc::proof_step::claims_agree": "rust/crates/auth/src/oidc/proof_step.rs",
         "rtdb_auth::oidc::proof_step::is_text": "rust/crates/auth/src/oidc/proof_step.rs",
         "rtdb_auth::oidc::proof_step::time_left": "rust/crates/auth/src/oidc/proof_step.rs",
@@ -7856,6 +7857,20 @@
           "find": "pub fn cached_failure_blocks(failures_changed: bool, before_again_at: bool) -> bool {\n    failures_changed || before_again_at\n}",
           "replace": "pub fn cached_failure_blocks(failures_changed: bool, before_again_at: bool) -> bool {\n    failures_changed\n}",
           "defect": "cached_failure_blocks ignores before_again_at."
+        },
+        "oidc_malformed_audience": {
+          "function": "rtdb_auth::oidc::proof_step::audience_member",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "None => None,\n        Some(text) => Some(found || is_text(Some(text), expected)),",
+          "replace": "None => Some(found),\n        Some(text) => Some(found || is_text(Some(text), expected)),",
+          "defect": "Keeps an earlier audience match when a later member is not text."
+        },
+        "oidc_last_audience_only": {
+          "function": "rtdb_auth::oidc::proof_step::audience_member",
+          "file": "rust/crates/auth/src/oidc/proof_step.rs",
+          "find": "Some(found || is_text(Some(text), expected))",
+          "replace": "Some(is_text(Some(text), expected))",
+          "defect": "Discards a matching audience when the final string differs."
         },
         "w12_oidc_step_client_credentials_bytes_drops_struct": {
           "function": "rtdb_auth::oidc::oidc_step::client_credentials_bytes",

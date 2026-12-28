@@ -330,7 +330,7 @@
     },
     "rust/crates/auth/src/oidc.rs::revalidate": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/auth/src/oidc.rs::discovery_is_pinned_and_a_discovered_endpoint_outside_the_issuer_scope_is_refused_before_any_secret"
+      "test": "rust/crates/auth/tests/oidc.rs::simultaneous_revalidations_refresh_once_at_exact_expiry"
     },
     "rust/crates/auth/src/password.rs::verify": {
       "model": "IdentityAndMembershipConcurrency",
