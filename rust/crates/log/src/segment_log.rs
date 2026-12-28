@@ -3698,7 +3698,7 @@ mod tests {
             .holds(seat.database_id(), WriterEpoch(1), observed.packets.last().unwrap().end()));
         let other_epoch = SeatedLog { epoch: WriterEpoch(2), ..seat.clone() };
         assert_eq!(other_epoch.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
-        assert_eq!(other_epoch.writer.recover_append(&other_epoch.log, s1.id, 2).await,
+        assert_eq!(other_epoch.writer.exercise_resolution(&other_epoch.log, s1.id, 2).await,
             Err(Cause::Fenced.into()));
         assert!(matches!(other_epoch.send_group(
             SealedGroup::raw(&[(seat.segment().genesis.base, KeeperRecord::new(Bytes::from_static(b"stale"), [2; 32]))]),
@@ -3903,7 +3903,7 @@ mod tests {
         assert!(seat.stand().unknown_seen());
 
         // 2. Dropping a SegmentPending before completion marks the stand unknown immediately.
-        let next_base = match seat.recover_append(&seg_log.seat().unwrap().log, seat.segment().id, head.version.0).await {
+        let next_base = match seat.exercise_resolution(&seg_log.seat().unwrap().log, seat.segment().id, head.version.0).await {
             Ok(Some(crate::seat::Recovered::Resumed { through })) => Lsn(through.end() + 1),
             recovered => panic!("a held append resumes its segment live, not {recovered:?}"),
         };

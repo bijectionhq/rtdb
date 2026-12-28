@@ -2185,8 +2185,8 @@ pub(super) mod tests {
                 Then::Recover => {}
                 Then::SettleOnly => {
                     // The recovery settles the append and stops before it replays: the fresh stand has no unknown outcome.
-                    let from = seat.stand().segment.id;
-                    seat.writer.recover_append(&seat.log, from, seat.epoch.0).await.unwrap().expect("the unknown append settles");
+                    let from = seat.stand().cursor();
+                    crate::pipeline::writer::resolve_claims(&seat, from, seat.epoch).await.unwrap().expect("the unknown append settles");
                     assert!(!seat.stand().unknown_seen());
                     assert!(seat.writer.owes_no_row_above(applied).is_none());
                     refuses(database.retry_transaction(&request, TransactionOrder::Local, premises).await.unwrap_err());

@@ -897,6 +897,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] refactor(writer): drive live settlement and reseal retries in writer recovery (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-log seat`, `cargo test --locked -p rtdb-log segment_log`, `cargo test --locked -p rtdb-writer recovery` and `cargo test --locked -p rtdb-writer roll`.
+    Qualify guard cancellation, stale epochs, live quorum, interrupted reseal, changed branch, registration, claim settlement and witness custody.
+  - [ ] Run `dev/check-static.sh`, `python3 tools/crate-graph/ideal.py` and `python3 verification/verify_queue.py --emit-commands`.
+    Complete deferred build, feature, type, lint, code generation, inventory, Verus, Lean, TLA+, link, mutation and shell checks including seat-roll, recovery and settlement anchors.
+
 - [ ] refactor(log): share verified append and commit reads across restore and local writers (unverified)
   - [ ] Run `cargo check --locked -p rtdb-log --features local,record-codec`, `cargo test --locked -p rtdb-log adapter`, `cargo test --locked -p rtdb-log seat`, `cargo test --locked -p rtdb-local-log log::tests` and `cargo test --locked -p rtdb-writer pipeline::restore`.
     Check local simulation, hosted cancellation and admission, rejected and ambiguous packets, proof tampering, foreign cursors, signed-only evidence and the exact restore fence.

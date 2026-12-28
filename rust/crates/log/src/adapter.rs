@@ -29,6 +29,25 @@ pub struct LogCursor {
     next: Lsn,
 }
 
+impl LogCursor {
+    pub fn database(self) -> DatabaseId { self.database }
+
+    pub(crate) fn installation(self) -> SegmentId { self.segment }
+
+    fn first(segment: &SegmentRef) -> Self {
+        Self {
+            database: DatabaseId::from_log_number(segment.log_ref().log.0),
+            segment: segment.id,
+            next: segment.genesis.base,
+        }
+    }
+}
+
+impl crate::seat::Stand {
+    /// Pin the current installation before the first recovery operation.
+    pub fn cursor(&self) -> LogCursor { LogCursor::first(&self.segment) }
+}
+
 /// The verified, public part of a single committed frame.
 /// The digest is the hiding digest from the signed header.
 pub struct CommitStreamItem {
@@ -308,14 +327,7 @@ impl<'a> WriterPort<'a> {
 
 #[async_trait::async_trait]
 impl RtdbLog for WriterPort<'_> {
-    fn start(&self) -> LogCursor {
-        let segment = self.writer.segment();
-        LogCursor {
-            database: DatabaseId::from_log_number(segment.log_ref().log.0),
-            segment: segment.id,
-            next: segment.genesis.base,
-        }
-    }
+    fn start(&self) -> LogCursor { LogCursor::first(self.writer.segment()) }
 
     fn submit(&self, batch: &AppendBatch) -> Result<PendingCommit, NotSubmitted> {
         self.check(batch.cursor).map_err(NotSubmitted::Refused)?;

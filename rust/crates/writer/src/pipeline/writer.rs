@@ -1619,7 +1619,7 @@ mod submitted;
 mod future_size_tests;
 pub(super) use recovery::space::SpaceWatch;
 use recovery::space::{SpaceAct, act_of};
-pub(super) use recovery::{HeadClaim, LogOpening, RecoveryWatch, Serving, claim_head, opened_from};
+pub(super) use recovery::{HeadClaim, LogOpening, RecoveryWatch, Serving, claim_head, opened_from, resolve_claims};
 pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Sent};
 pub(crate) use submitted::Append;
 

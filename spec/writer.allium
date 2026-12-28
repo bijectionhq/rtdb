@@ -1,4 +1,8 @@
 -- allium: 3
+-- The writer drives interrupted appends and ambiguous maintenance rolls through the same settlement operations.
+-- Each operation keeps the original installation exclusive until settlement completes or the caller cancels.
+-- A different database or writer epoch cannot start settlement.
+-- Cancelling before the first live round leaves the claim on its original installation for the next recovery.
 -- A private restore submits exactly one frame at the reserved opening through the same append port as a local barrier.
 -- Cell authority must hold immediately before submission and after the verified reply.
 -- The restore fence must close the acknowledged installation, end and chain before publication.

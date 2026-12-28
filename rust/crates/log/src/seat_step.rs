@@ -148,7 +148,7 @@ pub fn roll_disarms_guard(has_writer: bool, fence_seen: bool) -> bool {
     has_writer || fence_seen
 }
 
-/// Dispatch at the start of `Seat::recover_append` under the exclusive lock.
+/// Dispatch at the start of `Seat::begin_resolution` under the exclusive lock.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

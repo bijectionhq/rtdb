@@ -17,7 +17,7 @@ use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 use super::{WriterCore, AppendAuthority};
-use super::writer::{Serving, claim_head, opened_from};
+use super::writer::{Serving, claim_head, opened_from, resolve_claims};
 use super::admission::AdmissionState;
 
 use rtdb_tx::replay::{Committed, SegmentOpening, SegmentStart};
@@ -1181,12 +1181,12 @@ impl SeatLifecycle<'_> {
     pub(super) async fn roll_past_cut(&mut self) -> Result<Roll> { self.roll_for(RollCause::Raise).await }
 
     async fn settle_roll_onward_error(
-        seat: &SeatedLog, segment_id: rtdb_log::physical::SegmentId, error: RecoveryError,
+        seat: &SeatedLog, from: rtdb_log::LogCursor, error: RecoveryError,
     ) -> std::result::Result<Option<rtdb_log::seat::Recovered>, RecoveryError> {
         match error {
             error @ RecoveryError::Write(WriteFailure::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
             RecoveryError::Write(WriteFailure::Unknown(_)) if seat.stand().unknown_seen() => {
-                seat.writer.recover_append(&seat.log, segment_id, seat.epoch.0).await
+                resolve_claims(seat, from, seat.epoch).await
             }
             error => Err(error),
         }
@@ -1197,10 +1197,11 @@ impl SeatLifecycle<'_> {
         cause: RollCause,
         writer_epoch: AppendAuthority,
         seat: &SeatedLog,
-        segment: &rtdb_log::physical::SegmentRef,
+        opening: &rtdb_log::seat::Stand,
     ) -> Result<Roll> {
+        let segment = &opening.segment;
         let rolled = if seat.stand().unknown_seen() {
-            seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
+            resolve_claims(seat, opening.cursor(), seat.epoch).await
         } else {
             match seat.writer.unfenced(seat.log.segments().as_ref()).await {
                 Ok(true) => {}
@@ -1210,7 +1211,7 @@ impl SeatLifecycle<'_> {
             let handover = crate::recovery::newest_rooted(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
             match seat.writer.roll_onward(segment.id, handover).await {
                 Ok(end) => Ok(Some(rtdb_log::seat::Recovered::Rolled { end })),
-                Err(error) => Self::settle_roll_onward_error(seat, segment.id, error).await,
+                Err(error) => Self::settle_roll_onward_error(seat, opening.cursor(), error).await,
             }
         };
         self.finish_roll_attempt(cause, writer_epoch, seat, segment, rolled).await
@@ -1290,9 +1291,9 @@ impl SeatLifecycle<'_> {
             self.database.writes().withdraw_writer();
             return Ok(Roll::Lost);
         }
-        let segment = seat.segment();
+        let opening = seat.stand();
         let writer_epoch = self.database.seat.phase.epoch().ok_or_else(rtdb_log::no_writer)?;
-        self.run_roll_attempt(cause, writer_epoch, &seat, &segment).await
+        self.run_roll_attempt(cause, writer_epoch, &seat, &opening).await
     }
 
     /// Withdraws the writer, as a fence of its segment does, and takes the capability to write the segment out of its

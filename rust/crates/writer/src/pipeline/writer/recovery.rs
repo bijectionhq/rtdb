@@ -111,36 +111,47 @@ impl LogRefusal {
     }
 }
 
-/// What one recovery of the writer keeps from step to step.
+/// Drive the same exclusive settlement for a failed append and an interrupted maintenance roll.
+/// The operation owns the capability guard across every await, including the handoff to a head read.
+pub(in crate::pipeline) async fn resolve_claims(
+    seat: &SeatedLog, from: rtdb_log::LogCursor, epoch: rtdb_storage_encoding::coord::WriterEpoch,
+) -> std::result::Result<Option<rtdb_log::seat::Recovered>, RecoveryError> {
+    use rtdb_log::seat::Resolution;
+
+    let mut operation = seat.resolution(from, epoch).await?;
+    loop {
+        operation = match operation {
+            Resolution::Live(round) => round.check().await?,
+            Resolution::Reseal(round) => round.reseal().await?,
+            Resolution::Head(round) => round.observe().await?,
+            Resolution::Finished(answer) => return Ok(answer),
+        };
+    }
+}
+
+/// The writer and the installation observed when recovery began.
+struct RecoveryTarget {
+    seat: SeatedLog,
+    opening: Arc<rtdb_log::seat::Stand>,
+}
+
 struct SeatRun {
     epoch: AppendAuthority,
-    seat: Option<SeatedLog>,
-    /// The segment that the recovery began on.
-    from: Option<SegmentId>,
-    /// The end that the recovered append settled at.
+    target: Option<RecoveryTarget>,
     installed: Option<SettledEnd>,
     claimed: Option<cursor::Claim>,
     roll_error: Option<WriteFailure>,
 }
 
 impl SeatRun {
-    /// The run on `seat`, and what the seat's stand says as it begins.
     fn begin(epoch: AppendAuthority, seat: Option<SeatedLog>) -> (Self, Option<StandFlags>) {
-        let (stand_flags, from) = match seat.as_ref() {
-            Some(seat) => {
-                let stand = seat.stand();
-                (
-                    Some(StandFlags {
-                        unknown_seen: stand.unknown_seen(),
-                        fence_seen: stand.fence_seen(),
-                        reseal_forced: seat.writer.reseal_forced(),
-                    }),
-                    Some(stand.segment.id),
-                )
-            }
-            None => (None, None),
-        };
-        (Self { epoch, seat, from, installed: None, claimed: None, roll_error: None }, stand_flags)
+        let target = seat.map(|seat| RecoveryTarget { opening: seat.stand(), seat });
+        let flags = target.as_ref().map(|target| StandFlags {
+            unknown_seen: target.opening.unknown_seen(),
+            fence_seen: target.opening.fence_seen(),
+            reseal_forced: target.seat.writer.reseal_forced(),
+        });
+        (Self { epoch, target, installed: None, claimed: None, roll_error: None }, flags)
     }
 }
 
@@ -557,7 +568,7 @@ impl Writes<'_> {
         let head = loop {
             let outcome = match step {
                 SeatRecoveryStep::RecoverAppend { .. } => self.settle_append(&mut run).await?,
-                SeatRecoveryStep::CheckUnfenced => self.check_unfenced(run.seat.as_ref()).await?,
+                SeatRecoveryStep::CheckUnfenced => self.check_unfenced(run.target.as_ref().map(|target| &target.seat)).await?,
                 SeatRecoveryStep::RollSegment => self.roll_segment(&mut run).await?,
                 SeatRecoveryStep::ReadFreshHead => self.read_fresh_head(&mut run).await?,
                 SeatRecoveryStep::Proceed(head) => break Lsn(head),
@@ -573,9 +584,8 @@ impl Writes<'_> {
 
     /// Settles the appends whose outcome is unknown, by a roll or on the segment the writer keeps.
     async fn settle_append(&mut self, run: &mut SeatRun) -> Result<StepOutcome> {
-        let seat = run.seat.as_ref().ok_or_else(no_writer)?;
-        let from = run.from.ok_or_else(no_writer)?;
-        let recovered = match seat.writer.recover_append(&seat.log, from, run.epoch.epoch.0).await {
+        let RecoveryTarget { seat, opening } = run.target.as_ref().ok_or_else(no_writer)?;
+        let recovered = match resolve_claims(seat, opening.cursor(), run.epoch.epoch).await {
             Ok(recovered) => recovered.ok_or_else(no_writer)?,
             Err(error) => {
                 let error = self.unsettled_write(error).await?;
@@ -590,12 +600,12 @@ impl Writes<'_> {
         };
         let (end, settled) = match recovered {
             rtdb_log::seat::Recovered::Rolled { end } => (end, Settled::Rolled {
-                recorded: seat.stand().rolled_end(from).map(|recorded| recorded.0), end: end.end(),
+                recorded: seat.stand().rolled_end(opening.segment.id).map(|recorded| recorded.0), end: end.end(),
             }),
-            // A quorum held every batch sent: the writer stays on `from`, and the fresh head it reads must
+            // A quorum held every batch sent: the writer stays on the original installation, and the fresh head it reads must
             // reach the end it resumed through.
             rtdb_log::seat::Recovered::Resumed { through } => {
-                (through, Settled::Resumed { same_segment: seat.segment().id == from })
+                (through, Settled::Resumed { same_segment: seat.stand().cursor() == opening.cursor() })
             }
         };
         let rolled = answers::settled_here(settled).ok_or_else(no_writer)?;
@@ -629,9 +639,9 @@ impl Writes<'_> {
     }
 
     async fn roll_segment(&mut self, run: &mut SeatRun) -> Result<StepOutcome> {
-        let SeatRun { seat, from, roll_error, .. } = run;
-        let seat = seat.as_ref().ok_or_else(no_writer)?;
-        let from = from.ok_or_else(no_writer)?;
+        let SeatRun { target, roll_error, .. } = run;
+        let RecoveryTarget { seat, opening } = target.as_ref().ok_or_else(no_writer)?;
+        let from = opening.segment.id;
         let handover = crate::recovery::newest_rooted(self.database.store.as_ref(), self.database.options.database, from).await?;
         let outcome = match seat.writer.roll(from, handover).await {
             Ok(_) => RollOutcome::Rolled,
@@ -1151,6 +1161,17 @@ mod tests {
         assert!(seat.stand().unknown_seen());
         assert!(seat.witnessed.has_unfolded(), "rejected reply must not clear carried pending witness W0");
         assert!(db.seat.phase.recovering());
+
+        let origin = seat.stand().cursor();
+        assert!(matches!(
+            seat.resolution(origin, rtdb_storage_encoding::coord::WriterEpoch::GENESIS).await,
+            Err(RecoveryError::Write(WriteFailure::Definite(Cause::Fenced))),
+        ));
+        let round = seat.resolution(origin, seat.epoch).await.unwrap();
+        assert!(matches!(&round, rtdb_log::seat::Resolution::Live(_)));
+        drop(round);
+        assert!(seat.stand().unknown_seen());
+        assert!(seat.stand().cursor() == origin);
 
         // Authoritative recovery, live here since the keepers hold the batch, discovers committed `seed_lsn + 1`, replays its receipt,
         // independently confirms W0 was folded inside `seed_lsn + 1`, and settles W0.
