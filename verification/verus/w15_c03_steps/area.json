@@ -79,7 +79,7 @@
     "proof::deployment_step::source_named": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::another_cell": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::provider_reached": "rust/crates/deploy/src/deployment/deployment_step.rs",
-    "proof::deployment_step::single_keeper": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::least_zones": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::zones_suffice": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::laws::a_data_table_takes_what_an_index_takes": "verification/verus/w15_c03_steps/laws.rs",
     "proof::laws::kept_bytes_ignore_the_order": "verification/verus/w15_c03_steps/laws.rs",
@@ -1101,19 +1101,19 @@
         }
       ]
     },
-    "w15_c03_deployment_single_keeper": {
+    "w15_c03_deployment_least_zones": {
       "defect": "Runs a cloud cell on one keeper.",
       "mutate": [
         {
           "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
-          "find": "    local && zones == 1\n",
-          "replace": "    zones == 1\n"
+          "find": "    if local && named == 1 { 1 } else { 3 }\n",
+          "replace": "    if named == 1 { 1 } else { 3 }\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
-          "function": "single_keeper",
+          "function": "least_zones",
           "category": "postcondition not satisfied"
         }
       ]

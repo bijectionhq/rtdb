@@ -50,6 +50,8 @@
     "proof::staged_admission::valid_address": "rust/crates/typed-model/src/query/staged/admission.rs",
     "proof::staged_admission::storage_fits": "rust/crates/typed-model/src/query/staged/admission.rs",
     "proof::staged_admission::sample_fits": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "proof::keepers_step::admits_member": "rust/crates/deploy/src/providers/keepers_step.rs",
+    "proof::keepers_step::names_same": "rust/crates/deploy/src/providers/keepers_step.rs",
     "proof::laws::the_act_error_precedes_a_park_error": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::a_released_seat_follows_standing": "verification/verus/w26_c13_steps/laws.rs",
     "proof::laws::each_new_level_reserves_two_ranges_per_cell": "verification/verus/w26_c13_steps/laws.rs",
@@ -412,6 +414,57 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/expiry_step.rs",
           "function": "take_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_keepers_admits_member": {
+      "defect": "Admits a member whose store is nil.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    !repeated && configured_zone && keeper != 0 && store != 0\n",
+          "replace": "    !repeated && configured_zone && keeper != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "admits_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_keepers_admits_member_twice": {
+      "defect": "Admits one keeper twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    !repeated && configured_zone && keeper != 0 && store != 0\n",
+          "replace": "    configured_zone && keeper != 0 && store != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "admits_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_keepers_names_same": {
+      "defect": "Takes the bootstrap of another cell or storage domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    stated == expected\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "function": "names_same",
           "category": "postcondition not satisfied"
         }
       ]

@@ -620,7 +620,7 @@ impl Deployment {
             rtdb_domain::names::AvailabilityZoneId::parse(name)
                 .map(|_| name).ok_or_else(|| invalid("Invalid Availability Zone ID"))
         }).collect::<Result<std::collections::BTreeSet<_>>>()?;
-        let minimum_zones = if step::single_keeper(matches!(self, Self::Local(_)), keepers.zones.len()) { 1 } else { 3 };
+        let minimum_zones = step::least_zones(matches!(self, Self::Local(_)), keepers.zones.len());
         if !step::zones_suffice(zones.len(), minimum_zones) {
             return Err(invalid(format!("keepers.zones must name at least {minimum_zones} distinct zones")));
         }

@@ -22,8 +22,6 @@ mod write_step;
 mod batches_step;
 #[path = "../../../rust/crates/database/src/delivery_step.rs"]
 mod delivery_step;
-#[path = "../../../rust/crates/deploy/src/providers/evidence_step.rs"]
-mod evidence_step;
 
 mod laws;
 

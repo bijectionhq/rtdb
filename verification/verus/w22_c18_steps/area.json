@@ -74,7 +74,7 @@
     "proof::placed_caller_step::covers": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
     "proof::placed_caller_step::covers_only": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
     "proof::registers_step::refuse_move": "rust/crates/deploy/src/providers/registers_step.rs",
-    "proof::registers_step::data_pool": "rust/crates/deploy/src/providers/registers_step.rs",
+    "proof::registers_step::signs_for": "rust/crates/deploy/src/providers/registers_step.rs",
     "proof::laws::replica_requires_all_reviews": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::coverage_never_changes_the_issuer_position": "verification/verus/w22_c18_steps/laws.rs",
     "proof::laws::a_single_position_exhausts_both_searches": "verification/verus/w22_c18_steps/laws.rs",
@@ -1043,19 +1043,19 @@
         }
       ]
     },
-    "w22_c18_registers_data_pool": {
-      "defect": "Admits the keeper pool for data.",
+    "w22_c18_registers_signs_for": {
+      "defect": "Signs for a store that the operator did not name.",
       "mutate": [
         {
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    !reserved",
-          "replace": "    reserved"
+          "find": "        && declared.source == asked.source && declared.store == asked.store\n}",
+          "replace": "        && declared.source == asked.source\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "function": "data_pool",
+          "function": "signs_for",
           "category": "postcondition not satisfied"
         }
       ]

@@ -66,7 +66,11 @@ impl Operator for Declaration {
     async fn destruction_signature(
         &self, cell: &CellName, domain: &DomainName, source: SourceId, store: StoreId,
     ) -> std::result::Result<[u8; 64], OperatorError> {
-        if (&self.cell, &self.domain, self.source, self.store) != (cell, domain, source, store) {
+        let declared = step::Destroyed {
+            cell: self.cell.as_str(), domain: self.domain.as_str(), source: self.source.0, store: self.store.0,
+        };
+        let asked = step::Destroyed { cell: cell.as_str(), domain: domain.as_str(), source: source.0, store: store.0 };
+        if !step::signs_for(declared, asked) {
             return Err(OperatorError::Unauthorized);
         }
         let message = rtdb_log::destruction_message(cell, source, store);
@@ -145,9 +149,14 @@ mod tests {
         };
         let other = "other".to_owned().try_into().unwrap();
         let sign = |domain, store| declaration.destruction_signature(&declaration.cell, domain, declaration.source, store);
+        let another = "another".to_owned().try_into().unwrap();
         assert!(sign(&declaration.domain, declaration.store).await.is_ok());
         assert!(matches!(sign(&other, declaration.store).await, Err(OperatorError::Unauthorized)));
         assert!(matches!(sign(&declaration.domain, StoreId(5)).await, Err(OperatorError::Unauthorized)));
+        for (cell, source) in [(&another, declaration.source), (&declaration.cell, SourceId(4))] {
+            let asked = declaration.destruction_signature(cell, &declaration.domain, source, declaration.store).await;
+            assert!(matches!(asked, Err(OperatorError::Unauthorized)));
+        }
     }
 
     #[tokio::test]

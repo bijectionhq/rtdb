@@ -136,10 +136,11 @@ pub(super) fn provider_reached(owner: bool, place: bool, absolute_token: bool, b
     owner && place && absolute_token && !blank_ca
 }
 
-/// Whether one keeper alone holds the log. Only a local cell of one zone does so.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (local && zones == 1)))]
-pub(super) fn single_keeper(local: bool, zones: usize) -> bool {
-    local && zones == 1
+/// How many distinct zones the keepers of a deployment need. Only the log of a local cell that names one zone is held by one
+/// keeper alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if local && named == 1 { 1usize } else { 3usize })))]
+pub(super) fn least_zones(local: bool, named: usize) -> usize {
+    if local && named == 1 { 1 } else { 3 }
 }
 
 /// Whether the zones that are distinct hold every member of a segment.

@@ -10146,7 +10146,6 @@ rust/crates/deploy/src/deployment.rs	binding	shell	writes the names of the media
 rust/crates/deploy/src/deployment.rs	bucket_roles	shell	lists the buckets of the document with their fields
 rust/crates/deploy/src/deployment.rs	domain	shell	gives the domain of either deployment
 rust/crates/deploy/src/deployment.rs	invalid	shell	makes an anomaly with the code of an invalid deployment
-rust/crates/deploy/src/deployment.rs	keeper_topology	shell	QuietWindow and ClockBounds admit the times; single_keeper and zones_suffice decide the replication
 rust/crates/deploy/src/deployment.rs	keepers	shell	gives the keepers of either deployment
 rust/crates/deploy/src/deployment.rs	own_buckets	shell	looks for an empty or a repeated name in a list of at most six buckets
 rust/crates/deploy/src/deployment.rs	pool_signer_keys	shell	reads each key as an Ed25519 key and refuses one that is named twice
@@ -10163,6 +10162,7 @@ rust/crates/deploy/src/deployment.rs	to_bounds	shell	passes the three bounds to 
 rust/crates/deploy/src/deployment.rs	trust	shell	gives the trust of either deployment
 rust/crates/deploy/src/deployment.rs	try_from	shell	parses a field of the document; epoch_millis, names_key, custom_namespace and spells decide
 rust/crates/deploy/src/deployment.rs	validate	shell	asks each part of the document in turn; shipping_named, periods_hold, source_named, another_cell and spells decide
+rust/crates/deploy/src/deployment.rs	validate_log_policy	shell	asks each part of the keeper settings in turn; QuietWindow and ClockBounds admit the times, least_zones and zones_suffice of the verified deployment_step decide the zones
 rust/crates/deploy/src/operator.rs	activate_due_signing_key	shell	opens the stores; confirm_pool_domain judges the domain before the key is stored and once it is
 rust/crates/deploy/src/operator.rs	asked	shell	parses the database id; AskedHead::new judges the names
 rust/crates/deploy/src/operator.rs	attest_destroyed_store	shell	forwards the deployment, cell, keeper, store and signing inputs to the provider
@@ -10170,9 +10170,9 @@ rust/crates/deploy/src/operator.rs	birth_report	shell	word_of names each answer;
 rust/crates/deploy/src/operator.rs	control_records	shell	opens the register store of a deployment
 rust/crates/deploy/src/operator.rs	dial	shell	opens the operator identity and puts it in a dialer
 rust/crates/deploy/src/operator.rs	give_up_node_logs	shell	passes the statement to ControlRecords with the wall time
+rust/crates/deploy/src/operator.rs	log_admin	shell	opens the connection of the cell before the caller reads the operator seed and hands out its admin client
 rust/crates/deploy/src/operator.rs	look_at_birth	shell	passes the head to the provider; birth_report words what it found
 rust/crates/deploy/src/operator.rs	look_at_head	shell	passes the caller's place to the provider and copies the report with its exit code
-rust/crates/deploy/src/operator.rs	record_destroyed_keeper_store	shell	passes the statement to ControlRecords
 rust/crates/deploy/src/operator/failover_region.rs	certified_cut	shell	copies the certified cut into JSON
 rust/crates/deploy/src/operator/failover_region.rs	execute	shell	sends one order to Control and reports its reply
 rust/crates/deploy/src/operator/failover_region.rs	report	shell	matches the reply to its requested order and renders the outcome
@@ -10195,12 +10195,9 @@ rust/crates/deploy/src/providers.rs	identity	shell	opens the identity from the s
 rust/crates/deploy/src/providers.rs	ingress_providers	shell	opens each provider of the ingress in order
 rust/crates/deploy/src/providers.rs	issuance_port	shell	builds the port of the issuing URL
 rust/crates/deploy/src/providers.rs	key_home	shell	passes the call to key_home::open; open callees: open (this file)
-rust/crates/deploy/src/providers.rs	keyhome_sync_policy	shell	gives the policy of the same name
 rust/crates/deploy/src/providers.rs	local_objects	shell	opens the local objects, and their retirement when asked
 rust/crates/deploy/src/providers.rs	local_providers	shell	local_pair decides; opens both sets of providers in order
-rust/crates/deploy/src/providers.rs	log_key_home	shell	Forwards the bound deployment to key_home::open_log.
 rust/crates/deploy/src/providers.rs	node_providers	shell	opens each provider of a node in order
-rust/crates/deploy/src/providers.rs	object_http	shell	builds the client of one object endpoint
 rust/crates/deploy/src/providers.rs	open	shell	binds the cloud uses of a cloud deployment
 rust/crates/deploy/src/providers.rs	open_operator	shell	opens the operator's identity from the source that is given
 rust/crates/deploy/src/providers.rs	providers	shell	opens the providers of the kind of process; open callees: scale (deploy/src/config.rs)
@@ -10213,55 +10210,34 @@ rust/crates/deploy/src/providers.rs	static_standing	shell	publishes the phase at
 rust/crates/deploy/src/providers.rs	storage_media	shell	holds_retirement decides; opens each medium in order
 rust/crates/deploy/src/providers.rs	worker_providers	shell	opens each provider of a worker in order
 rust/crates/deploy/src/providers.rs	worker_storage_media	shell	storage_media opens the storage of a reader
-rust/crates/deploy/src/providers/evidence.rs	diagnosed	shell	passes the verdict on and asks for a diagnosis only of a refused signature
-rust/crates/deploy/src/providers/evidence.rs	kept_caller	shell	delegates the retained signature check to logkeeper_net::CaEvidenceVerifier
-rust/crates/deploy/src/providers/evidence.rs	kept_identity	shell	delegates the retained signature check to logkeeper_net::CaEvidenceVerifier
-rust/crates/deploy/src/providers/evidence.rs	kept_keeper_node	shell	delegates the retained signature check to logkeeper_net::CaEvidenceVerifier
-rust/crates/deploy/src/providers/evidence.rs	name_missing_ca	shell	checks signer chains and logs an issuer under the bounded naming policy
-rust/crates/deploy/src/providers/evidence.rs	open	shell	logkeeper_net::CaEvidenceVerifier::new checks keys, retirement and certificate begin
-rust/crates/deploy/src/providers/evidence.rs	retired_ca	shell	encodes the anchors for logkeeper_net::RetiredCa::from_pem
-rust/crates/deploy/src/providers/evidence.rs	snapshot	shell	exposes the immutable verifier configuration
-rust/crates/deploy/src/providers/evidence.rs	unchanging	shell	exposes the immutable verifier configuration
-rust/crates/deploy/src/providers/evidence.rs	verify_caller	shell	delegates fresh signature checking to the live verifier
-rust/crates/deploy/src/providers/evidence.rs	verify_identity	shell	delegates fresh signature checking to the live verifier
-rust/crates/deploy/src/providers/evidence.rs	verify_keeper_node	shell	delegates fresh signature checking to the live verifier
 rust/crates/deploy/src/providers/head_look.rs	look_at_head	shell	Opens the requested register store and forwards the head coordinates to look.
 rust/crates/deploy/src/providers/head_look.rs	look_at_signed_birth	shell	Reads the requested signed birth from the scoped register store.
 rust/crates/deploy/src/providers/head_look.rs	registers	shell	Decodes the caller environment, binds AWS and opens S3 with the bucket returned by scoped.
-rust/crates/deploy/src/providers/keepers.rs	ca_verifier	shell	hands the trust roots to the verifier of Logkeeper
-rust/crates/deploy/src/providers/keepers.rs	keeper_zones	shell	Parses regional zone names and delegates normalization to Zones::new.
-rust/crates/deploy/src/providers/keepers.rs	missing	shell	Maps the missing keeper input to its deployment anomaly.
-rust/crates/deploy/src/providers/keepers.rs	node	shell	Reads the current signer identity under its lock and returns its node identifier.
-rust/crates/deploy/src/providers/keepers.rs	open	shell	Builds the directory and connects the transport selected by keepers_step.
-rust/crates/deploy/src/providers/keepers.rs	renew	shell	passes the new identity to the transport
-rust/crates/deploy/src/providers/keepers.rs	sign	shell	asks the present node identity for a signature
-rust/crates/deploy/src/providers/keepers.rs	tier_error	shell	Attaches the I/O message to the tier failure selected by keepers_step.
-rust/crates/deploy/src/providers/keepers.rs	transport_identity	shell	passes the chain, key and roots to the identity of Logkeeper; open callees: trust (deploy/src/deployment.rs)
-rust/crates/deploy/src/providers/key_home.rs	bucket	shell	reads bucket versioning and propagates the admission result
-rust/crates/deploy/src/providers/key_home.rs	bucket	shell	reads the versioning of the bucket; require_unversioned decides; open callees: custody_error (keys/src/keyrings.rs), require_unversioned (this file)
+rust/crates/deploy/src/providers/keepers.rs	connect	shell	connects the pool that serves the scope and maps the refusal
+rust/crates/deploy/src/providers/keepers.rs	members	shell	maps each entry of the bootstrap to its member and source; admits_member of the verified keepers_step decides
+rust/crates/deploy/src/providers/keepers.rs	of_cell	shell	opens the bootstrap; names_same of the verified keepers_step decides whether the cell is the one asked for
+rust/crates/deploy/src/providers/keepers.rs	open	shell	reads the bootstrap document and opens its credentials, log keys and registers in order; names_same of the verified keepers_step decides whether the storage domain is its own
+rust/crates/deploy/src/providers/keepers.rs	pool	shell	looks the scope up among the hosted pools and refuses one that is not hosted
+rust/crates/deploy/src/providers/keepers.rs	registers	shell	opens Logkeeper's register objects, the bucket of a cloud deployment or the directory of a local one
+rust/crates/deploy/src/providers/keepers.rs	sources	shell	copies the configured sources, which are hints and never a complete roster
+rust/crates/deploy/src/providers/key_home.rs	bucket	shell	hands out the objects of the bucket as a key bucket
 rust/crates/deploy/src/providers/key_home.rs	cloud_home	shell	opens both regional buckets and generation clients in route order
-rust/crates/deploy/src/providers/key_home.rs	cloud_keys	shell	names the KMS keys of each holder
-rust/crates/deploy/src/providers/key_home.rs	directory	shell	lies_below of the verified key_home_w41_step decides; joins the directory
 rust/crates/deploy/src/providers/key_home.rs	distinct	shell	step::bucket_conflict decides; reports its refusal
 rust/crates/deploy/src/providers/key_home.rs	generations	shell	wraps a scoped S3 client as a generation bucket
-rust/crates/deploy/src/providers/key_home.rs	home_of	shell	opens the home on the media of the deployment and passes it to distinct; open callees: distinct, local_home, cloud_home (this file)
 rust/crates/deploy/src/providers/key_home.rs	key_service	shell	opens the deployed file or cloud service with the process effects
 rust/crates/deploy/src/providers/key_home.rs	kms_client	shell	builds the client in the region of its key
 rust/crates/deploy/src/providers/key_home.rs	local_home	shell	opens the file KMS and two bucket directories with the selected sync policy
+rust/crates/deploy/src/providers/key_home.rs	log_home	shell	opens the key home of the log on the media of the deployment; bucket_conflict of the verified key_home_step decides through distinct
 rust/crates/deploy/src/providers/key_home.rs	lone_bucket	shell	builds the client of one bucket and refuses a versioned one
 rust/crates/deploy/src/providers/key_home.rs	medium	shell	pairs the bucket client with the client of its key
 rust/crates/deploy/src/providers/key_home.rs	objects	shell	builds the client for the bucket in the region of its key
-rust/crates/deploy/src/providers/key_home.rs	open	shell	obtains the bound storage domain and opens its home
 rust/crates/deploy/src/providers/key_home.rs	open	shell	opens the key home of the deployment's domain; open callees: open_domain (this file), domain (deploy/src/deployment.rs)
 rust/crates/deploy/src/providers/key_home.rs	open_domain	shell	opens the configured medium and maps the bucket conflict to the key home error
-rust/crates/deploy/src/providers/key_home.rs	open_log	shell	opens the home of the log and hands it to LogKeyMedia
 rust/crates/deploy/src/providers/key_home.rs	recovery_history	shell	builds the history over the bucket of the deployment
 rust/crates/deploy/src/providers/key_home.rs	require_unversioned	shell	translates the provider versioning state and reports the verified refusal
 rust/crates/deploy/src/providers/key_home.rs	s3_client	shell	builds the client for the bucket in the region of its key
-rust/crates/deploy/src/providers/key_home/companion.rs	create	shell	issues an absent-only put and passes the lost-write observation to created
 rust/crates/deploy/src/providers/key_home/companion.rs	create	shell	one conditional put; a lost put is the answer false and every other error goes to object_error; open callees: object_error (this file)
 rust/crates/deploy/src/providers/key_home/companion.rs	denied	shell	logkeeper_net::s3_denied decides
-rust/crates/deploy/src/providers/key_home/companion.rs	get	shell	one read of the bucket
 rust/crates/deploy/src/providers/key_home/companion.rs	get	shell	reads the object and copies the payload selected by contents
 rust/crates/deploy/src/providers/key_home/companion.rs	names_missing	shell	the missing-configuration code of a reply that is no denial
 rust/crates/deploy/src/providers/key_home/companion.rs	new	shell	binds the S3 client and bucket name to the companion object store
@@ -10289,19 +10265,15 @@ rust/crates/deploy/src/providers/recovery.rs	session_policy	shell	writes the pol
 rust/crates/deploy/src/providers/recovery.rs	source_keys	shell	opens the key replica bucket of the lost domain under its regional key
 rust/crates/deploy/src/providers/recovery.rs	source_ports	shell	period_micros of the verified loss_step decides over the periods; builds the shipping ports
 rust/crates/deploy/src/providers/recovery.rs	witness	shell	builds the witness over its table and clock
-rust/crates/deploy/src/providers/registers.rs	attest_destroyed_store	shell	creates the signed store attestation idempotently and translates storage errors and conflicts
+rust/crates/deploy/src/providers/registers.rs	attest_destroyed_store	shell	reads the operator seed, refuses a key that is not the deployment's and binds one signer to the declared store
 rust/crates/deploy/src/providers/registers.rs	bind_pool_domain	shell	checks both names and passes the binding to ControlRecords::bind_pool_domain; open callees: data_pool (this file), try_from (deploy/src/deployment.rs), domain (deploy/src/deployment.rs), register_store (deploy/src/providers.rs), binding (deploy/src/deployment.rs)
 rust/crates/deploy/src/providers/registers.rs	bound_domains	shell	reads each durable binding and reports an unbound pool before constructing the domain map
 rust/crates/deploy/src/providers/registers.rs	controls	shell	binds the S3 client to its region, endpoint and credentials and opens the register space
-rust/crates/deploy/src/providers/registers.rs	data_pool	shell	parses the pool and applies the reserved keeper exception through data_pool
-rust/crates/deploy/src/providers/registers.rs	destroyed_word	shell	parses the operator seed and checks the signed statement against the configured operator key
-rust/crates/deploy/src/providers/registers.rs	get	shell	validates the object key and reads the local hint with its digest tag
-rust/crates/deploy/src/providers/registers.rs	log_objects	shell	constructs the shared Logkeeper handle from the SDK client and register bucket
+rust/crates/deploy/src/providers/registers.rs	data_pool	shell	parses the name; PoolName refuses a reserved one
+rust/crates/deploy/src/providers/registers.rs	destruction_signature	shell	signs_for of the verified registers_step decides; signs the message of the declared store
 rust/crates/deploy/src/providers/registers.rs	move_domain_media	shell	checks register identity through refuse_move and delegates the move to control records
 rust/crates/deploy/src/providers/registers.rs	pool_domains	shell	checks the pool names and passes them to bound_domains; open callees: register_store (deploy/src/providers.rs), bound_domains (this file)
-rust/crates/deploy/src/providers/registers.rs	put_if	shell	returns the refusal for writes to locally published keeper hints
 rust/crates/deploy/src/providers/registers.rs	s3	shell	takes the scope of the bucket and passes it to controls
-rust/crates/deploy/src/providers/registers.rs	with_log_objects	shell	opens cloud objects or local file handles for the deployment
 rust/crates/deploy/src/secret.rs	file	shell	refuses an empty path, reads the file once and passes its text to file_value
 rust/crates/deploy/src/secret.rs	from_process	shell	reads the environment of the process
 rust/crates/deploy/src/secret.rs	get	shell	one lookup

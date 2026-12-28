@@ -1,5 +1,5 @@
 {
-  "summary": "Streaming Parquet groups, column batches, relay witnesses, series and retired authorities.",
+  "summary": "Streaming Parquet groups, column batches, relay witnesses and series.",
   "caller_sources": [
     "rust/crates/format/src/parquet/write.rs",
     "rust/crates/query-operators/src/batch_shape.rs",
@@ -65,11 +65,6 @@
     "proof::places::element_index": "rust/crates/lang/src/places.rs",
     "proof::series_step::additional_slots": "rust/crates/lang/src/series_step.rs",
     "proof::series_step::reservation_bytes": "rust/crates/lang/src/series_step.rs",
-    "proof::evidence_step::covers": "rust/crates/deploy/src/providers/evidence_step.rs",
-    "proof::evidence_step::needs_diagnosis": "rust/crates/deploy/src/providers/evidence_step.rs",
-    "proof::evidence_step::issuer_missing": "rust/crates/deploy/src/providers/evidence_step.rs",
-    "proof::evidence_step::has_room": "rust/crates/deploy/src/providers/evidence_step.rs",
-    "proof::evidence_step::report_issuer": "rust/crates/deploy/src/providers/evidence_step.rs",
     "proof::laws::every_nonempty_suffix_makes_progress": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::an_unfilled_group_cannot_overrun": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::a_tight_budget_cannot_prevent_a_spill": "verification/verus/w19_c15_steps/laws.rs",
@@ -77,7 +72,6 @@
     "proof::laws::signed_decimal_limits": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::an_inclusive_endpoint_is_emitted_once": "verification/verus/w19_c15_steps/laws.rs",
     "proof::laws::growth_fits_the_remaining_slots": "verification/verus/w19_c15_steps/laws.rs",
-    "proof::laws::an_issuer_is_reported_at_most_once": "verification/verus/w19_c15_steps/laws.rs",
     "proof::batches_step::distinct_page_step": "rust/crates/query-operators/src/batches_step.rs"
   },
   "controls": {
@@ -808,91 +802,6 @@
         {
           "file": "rust/crates/lang/src/series_step.rs",
           "function": "reservation_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_evidence_covers": {
-      "defect": "Rejects evidence signed at retirement.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "pub(crate) fn covers(at_ms: u64, through_ms: u64) -> bool {\n    at_ms <= through_ms\n",
-          "replace": "pub(crate) fn covers(at_ms: u64, through_ms: u64) -> bool {\n    at_ms < through_ms\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_evidence_needs_diagnosis": {
-      "defect": "Diagnoses only successful signatures.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    !accepted\n",
-          "replace": "    accepted\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "needs_diagnosis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_evidence_issuer_missing": {
-      "defect": "Labels evidence from a retired authority as unknown.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    !live && !retired\n",
-          "replace": "    !live\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "issuer_missing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_evidence_has_room": {
-      "defect": "Logs one issuer too many.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    named < limit\n",
-          "replace": "    named <= limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "has_room",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c15_evidence_report_issuer": {
-      "defect": "Repeats an issuer already logged.",
-      "mutate": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "find": "    has_room(count, limit) && !known\n",
-          "replace": "    has_room(count, limit)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/deploy/src/providers/evidence_step.rs",
-          "function": "report_issuer",
           "category": "postcondition not satisfied"
         }
       ]

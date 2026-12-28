@@ -32686,11 +32686,11 @@
         "rtdb_deploy::deployment::deployment_step::epoch_millis": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::has_letter": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::key_path_step": "rust/crates/deploy/src/deployment/deployment_step.rs",
+        "rtdb_deploy::deployment::deployment_step::least_zones": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::names_key": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::periods_hold": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::provider_reached": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::shipping_named": "rust/crates/deploy/src/deployment/deployment_step.rs",
-        "rtdb_deploy::deployment::deployment_step::single_keeper": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::source_named": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::spells": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::zones_suffice": "rust/crates/deploy/src/deployment/deployment_step.rs",
@@ -32703,6 +32703,8 @@
         "rtdb_deploy::providers::head_look::head_look_step::scoped": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::setting": "rust/crates/deploy/src/providers/head_look_step.rs",
         "rtdb_deploy::providers::head_look::head_look_step::target": "rust/crates/deploy/src/providers/head_look_step.rs",
+        "rtdb_deploy::providers::keepers::keepers_step::admits_member": "rust/crates/deploy/src/providers/keepers_step.rs",
+        "rtdb_deploy::providers::keepers::keepers_step::names_same": "rust/crates/deploy/src/providers/keepers_step.rs",
         "rtdb_deploy::providers::key_home::companion::companion_step::absent_setting": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
         "rtdb_deploy::providers::key_home::companion::companion_step::contents": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
         "rtdb_deploy::providers::key_home::companion::companion_step::created": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
@@ -32734,8 +32736,8 @@
         "rtdb_deploy::providers::recovery::read_step::listed": "rust/crates/deploy/src/providers/recovery/read_step.rs",
         "rtdb_deploy::providers::recovery::read_step::session_seconds": "rust/crates/deploy/src/providers/recovery/read_step.rs",
         "rtdb_deploy::providers::recovery::read_step::unread": "rust/crates/deploy/src/providers/recovery/read_step.rs",
-        "rtdb_deploy::providers::registers::registers_step::data_pool": "rust/crates/deploy/src/providers/registers_step.rs",
         "rtdb_deploy::providers::registers::registers_step::refuse_move": "rust/crates/deploy/src/providers/registers_step.rs",
+        "rtdb_deploy::providers::registers::registers_step::signs_for": "rust/crates/deploy/src/providers/registers_step.rs",
         "rtdb_deploy::providers::standing_step::hand_off_at": "rust/crates/deploy/src/providers/standing_step.rs",
         "rtdb_deploy::providers::standing_step::next_change": "rust/crates/deploy/src/providers/standing_step.rs",
         "rtdb_deploy::providers::standing_step::phase": "rust/crates/deploy/src/providers/standing_step.rs"
@@ -32898,11 +32900,11 @@
           "find": "    pool > 0 && class > 0 && root > 0 && !slash\n",
           "replace": "    pool > 0 && class > 0 && root > 0\n"
         },
-        "w15_c03_deployment_single_keeper": {
-          "function": "rtdb_deploy::deployment::deployment_step::single_keeper",
+        "w15_c03_deployment_least_zones": {
+          "function": "rtdb_deploy::deployment::deployment_step::least_zones",
           "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
-          "find": "    local && zones == 1\n",
-          "replace": "    zones == 1\n"
+          "find": "    if local && named == 1 { 1 } else { 3 }\n",
+          "replace": "    if named == 1 { 1 } else { 3 }\n"
         },
         "w15_c03_deployment_source_named": {
           "function": "rtdb_deploy::deployment::deployment_step::source_named",
@@ -33018,11 +33020,11 @@
           "find": "Some(seconds * 1_000_000)",
           "replace": "Some(seconds)"
         },
-        "w22_c18_registers_data_pool": {
-          "function": "rtdb_deploy::providers::registers::registers_step::data_pool",
+        "w22_c18_registers_signs_for": {
+          "function": "rtdb_deploy::providers::registers::registers_step::signs_for",
           "file": "rust/crates/deploy/src/providers/registers_step.rs",
-          "find": "    !reserved",
-          "replace": "    reserved"
+          "find": "        && declared.source == asked.source && declared.store == asked.store\n}",
+          "replace": "        && declared.source == asked.source\n}"
         },
         "w22_c18_registers_refuse_move": {
           "function": "rtdb_deploy::providers::registers::registers_step::refuse_move",
@@ -33059,6 +33061,12 @@
           "file": "rust/crates/deploy/src/providers/key_home_step.rs",
           "find": "    ((primary, key), (replica, backup))\n}\n",
           "replace": "    ((primary, backup), (replica, key))\n}\n"
+        },
+        "w24_c12_key_home_log_directory": {
+          "function": "rtdb_deploy::providers::key_home::key_home_step::log_directory",
+          "file": "rust/crates/deploy/src/providers/key_home_step.rs",
+          "find": "    \"log\"\n",
+          "replace": "    \"\"\n"
         },
         "w24_c12_key_home_primary_directory": {
           "function": "rtdb_deploy::providers::key_home::key_home_step::primary_directory",
@@ -33174,16 +33182,31 @@
           "find": "    Target { bucket, region }\n",
           "replace": "    Target { bucket: region, region: bucket }\n"
         },
+        "w26_c13_keepers_admits_member": {
+          "function": "rtdb_deploy::providers::keepers::keepers_step::admits_member",
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    !repeated && configured_zone && keeper != 0 && store != 0\n",
+          "replace": "    !repeated && configured_zone && keeper != 0\n"
+        },
+        "w26_c13_keepers_admits_member_twice": {
+          "function": "rtdb_deploy::providers::keepers::keepers_step::admits_member",
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    !repeated && configured_zone && keeper != 0 && store != 0\n",
+          "replace": "    configured_zone && keeper != 0 && store != 0\n"
+        },
+        "w26_c13_keepers_names_same": {
+          "function": "rtdb_deploy::providers::keepers::keepers_step::names_same",
+          "file": "rust/crates/deploy/src/providers/keepers_step.rs",
+          "find": "    stated == expected\n",
+          "replace": "    true\n"
+        },
         "w41-c02-operator-word-of": {
           "function": "rtdb_deploy::operator::operator_w41_step::word_of",
           "file": "rust/crates/deploy/src/operator/operator_w41_step.rs",
           "find": "        Told::Unsigned => \"unsigned\",",
           "replace": "        Told::Unsigned => \"signed\","
         }
-      },
-      "areas_only": [
-        "rust/crates/deploy/src/providers/evidence_step.rs"
-      ]
+      }
     },
     "rust/crates/deploy-config": {
       "required": {

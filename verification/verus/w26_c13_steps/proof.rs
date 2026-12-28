@@ -21,6 +21,8 @@ mod predicates;
 mod spatial_sought;
 #[path = "../../../rust/crates/typed-model/src/query/staged/admission.rs"]
 mod staged_admission;
+#[path = "../../../rust/crates/deploy/src/providers/keepers_step.rs"]
+mod keepers_step;
 
 mod laws;
 

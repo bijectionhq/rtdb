@@ -114,8 +114,7 @@ pub async fn log_admin(
     deployment: &Deployment, file: &Path, cell: &str, effects: &Effects,
 ) -> Result<rtdb_log::StoreAdmin> {
     let bound = Bound::open(deployment, effects.clone()).await?;
-    let (scope, connection) = providers::PoolConnection::open(&bound, file).await?;
-    if scope.cell.as_str() != cell { return Err(rtdb_log::StorageRefusal::Unauthorized.anomaly()); }
+    let connection = providers::PoolConnection::of_cell(&bound, file, cell).await?;
     connection.cluster.admin().await.map_err(rtdb_log::StorageRefusal::anomaly)
 }
 

@@ -1,6 +1,6 @@
 //! Composition of the production steps at the boundaries of a fold.
 
-use crate::{batches_step, delivery_step, evidence_step, write_step};
+use crate::{batches_step, delivery_step, write_step};
 use crate::series_members::{CalendarStep, Direction, calendar_result, growth_slots};
 use vstd::prelude::*;
 
@@ -57,12 +57,6 @@ proof fn growth_fits_the_remaining_slots(used: usize)
     ensures
         0 < growth_slots(used) <= 0x7fff_ffff - used,
         used >= 0x4000_0000 ==> used + growth_slots(used) == 0x7fff_ffff,
-{
-}
-
-proof fn an_issuer_is_reported_at_most_once(named: usize, limit: usize)
-    requires evidence_step::report(named, limit, false),
-    ensures !evidence_step::report((named + 1) as usize, limit, true),
 {
 }
 

@@ -18,6 +18,11 @@ use rtdb_log::{ClusterConnection, RtdbLog, SourceId, StorageRefusal};
 use rtdb_pool_feed::KeeperRoster;
 use rtdb_value::error::Result;
 
+#[path = "keepers_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keepers_step;
+use keepers_step as step;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Bootstrap {
@@ -55,34 +60,50 @@ fn registers(bound: &Bound<'_>) -> Result<Arc<dyn Objects>> {
     }
 }
 
+/// The members of a bootstrap with their sources, in the order of the document. A zone is one of `zones`.
+fn members(entries: Vec<Endpoint>, zones: &[String]) -> Result<(Vec<KeeperEndpoint>, Vec<SourceId>)> {
+    let mut endpoints = Vec::new();
+    let mut sources = Vec::new();
+    for entry in entries {
+        let source = SourceId(entry.keeper.as_u128());
+        let store = entry.store.as_u128();
+        if !step::admits_member(sources.contains(&source), zones.contains(&entry.zone), source.0, store) {
+            return Err(invalid("Invalid or repeated keeper identity or unexpected zone"));
+        }
+        let zone = Zone::new(entry.zone).ok_or_else(|| invalid("Invalid Logkeeper zone"))?;
+        let member = Member { keeper: KeeperId(source.0), store: StoreIncarnation(store), zone };
+        endpoints.push(KeeperEndpoint { member, addresses: entry.addresses });
+        sources.push(source);
+    }
+    Ok((endpoints, sources))
+}
+
 pub struct PoolConnection {
     pub cluster: ClusterConnection,
     pub sources: Vec<SourceId>,
 }
 
 impl PoolConnection {
+    /// The connection of a pool of `cell`. The bootstrap of another cell is refused.
+    pub(crate) async fn of_cell(bound: &Bound<'_>, file: &Path, cell: &str) -> Result<Self> {
+        let (scope, connection) = Self::open(bound, file).await?;
+        if !step::names_same(scope.cell.as_str(), cell) {
+            return Err(StorageRefusal::Unauthorized.anomaly());
+        }
+        Ok(connection)
+    }
+
     pub async fn open(bound: &Bound<'_>, file: &Path) -> Result<(Scope, Self)> {
         let config: Bootstrap = serde_json::from_slice(&super::read(file)?)
             .map_err(|_| invalid("Invalid Logkeeper bootstrap document"))?;
         let scope = config.scope;
-        if scope.pool.domain.as_str() != bound.deployment().domain() {
+        if !step::names_same(scope.pool.domain.as_str(), bound.deployment().domain()) {
             return Err(StorageRefusal::Unauthorized.anomaly());
         }
         let cluster = ClusterId::new(scope.cell.as_str()).ok_or_else(|| invalid("Invalid Logkeeper cluster"))?;
         let domain = ScopeId::new(scope.pool.domain.as_str()).ok_or_else(|| invalid("Invalid Logkeeper scope"))?;
         let settings = bound.deployment().keepers();
-        let mut endpoints = Vec::new();
-        let mut sources = Vec::new();
-        for entry in config.members {
-            let source = SourceId(entry.keeper.as_u128());
-            if sources.contains(&source) || !settings.zones.contains(&entry.zone) || entry.keeper.is_nil() || entry.store.is_nil() {
-                return Err(invalid("Invalid or repeated keeper identity or unexpected zone"));
-            }
-            let zone = Zone::new(entry.zone).ok_or_else(|| invalid("Invalid Logkeeper zone"))?;
-            let member = Member { keeper: KeeperId(source.0), store: StoreIncarnation(entry.store.as_u128()), zone };
-            endpoints.push(KeeperEndpoint { member, addresses: entry.addresses });
-            sources.push(source);
-        }
+        let (endpoints, sources) = members(config.members, &settings.zones)?;
         let mut policy = LogConfig::new(Duration::from_millis(settings.quiet_ms));
         policy.operator_key = settings.resolved_operator_key()?;
         let cluster = ClusterConfig::new(cluster, endpoints, policy);
