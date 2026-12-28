@@ -701,6 +701,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "report_milliseconds_as_microseconds": {
+      "defect": "Reports a value scaled down by a factor of one thousand.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order_time.rs",
+          "find": "i64 { self.0.0 }",
+          "replace": "i64 { self.0.0 / 1_000 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order_time.rs",
+          "function": "as_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clamp_negative_head_time": {
+      "defect": "Creates an epoch order time for a head preceding the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order_time.rs",
+          "find": "Self { Self(time) }",
+          "replace": "Self { Self(if time.0 < 0 { Timestamp(0) } else { time }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order_time.rs",
+          "function": "of_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_the_epoch_as_head_time": {
+      "defect": "Returns the epoch instead of the head timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/order_time.rs",
+          "find": "timestamp(self) -> Timestamp { self.0 }",
+          "replace": "timestamp(self) -> Timestamp { Timestamp(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/order_time.rs",
+          "function": "timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

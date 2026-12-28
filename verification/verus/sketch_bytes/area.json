@@ -144,6 +144,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "hide_borrowed_registers": {
+      "defect": "Exposes an empty slice while the sketch holds register bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
+          "find": "pub fn as_bytes(&self) -> &[u8] { &self.bytes }",
+          "replace": "pub fn as_bytes(&self) -> &[u8] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_owned_registers": {
+      "defect": "Loses the register bytes when consuming the sketch.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
+          "find": "pub fn into_bytes(self) -> Vec<u8> { self.bytes }",
+          "replace": "pub fn into_bytes(self) -> Vec<u8> { Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
+          "function": "into_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1496,6 +1496,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "hide_page_directory": {
+      "defect": "Returns an empty directory for a layout that contains pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "find": "pub fn pages(&self) -> &[Vec<Chunk>] { &self.pages }",
+          "replace": "pub fn pages(&self) -> &[Vec<Chunk>] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "function": "pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_only_the_first_page": {
+      "defect": "Reports a single page for every nonempty layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "find": "{ self.pages.len() }",
+          "replace": "{ if self.pages.is_empty() { 0 } else { 1 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/page_layout/layout_step.rs",
+          "function": "page_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
