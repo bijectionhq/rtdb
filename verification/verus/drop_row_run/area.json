@@ -24,6 +24,23 @@
     "proof::laws::what_cannot_be_judged_stays": "verification/verus/drop_row_run/laws.rs"
   },
   "controls": {
+    "drop_row_run_repeats_without_progress": {
+      "defect": "The sweeper reads an absent row again without advancing its plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/drop_row_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer { Told::Missing => Next::Ask(Act::Read, self), other => self.on(other) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/drop_row_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_pending_delete_is_told_as_seen": {
       "defect": "The settlement of the law tells an absent row as pending.",
       "mutate": [

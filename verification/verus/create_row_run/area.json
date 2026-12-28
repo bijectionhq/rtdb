@@ -21,6 +21,23 @@
     "proof::laws::another_row_means_that_none_was_written": "verification/verus/create_row_run/laws.rs"
   },
   "controls": {
+    "create_row_run_repeats_without_progress": {
+      "defect": "An occupied key triggers another create instead of a read of the winning row.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/create_row_run.rs",
+          "find": "        self.on(answer)",
+          "replace": "        match answer { Told::Occupied => Next::Ask(Act::Create, self), other => self.on(other) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/create_row_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lost_ack_forgets_the_winner": {
       "defect": "A competing create is visible after a lost acknowledgment but its winning row is discarded.",
       "mutate": [
