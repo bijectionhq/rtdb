@@ -62,7 +62,7 @@ http.workspace = true
 async-stream.workspace = true
 
 [dev-dependencies]
-rtdb-adapter-feeds.workspace = true
+rtdb-adapter-feeds = { workspace = true, features = ["writer"] }
 serde_json.workspace = true
 rtdb-auth = { workspace = true, features = ["test-support"] }
 rtdb-outbound.workspace = true

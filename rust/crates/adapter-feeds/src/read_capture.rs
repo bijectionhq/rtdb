@@ -468,6 +468,7 @@ pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -
 }
 
 /// Resolve a seated writer's local cut under the current family masks when the database has predecessors.
+#[cfg(feature = "writer")]
 pub async fn admit_local_write(
     committed: HeadState, writer: &rtdb_writer::WriterHandle, storage: &DatabaseFiles,
 ) -> Result<AdmittedCut> {

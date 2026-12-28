@@ -10,6 +10,7 @@ publish.workspace = true
 verify = true
 
 [features]
+parquet = ["rtdb-format/parquet"]
 test-support = ["rtdb-unit-store/test-support", "rtdb-catalog/test-support", "rtdb-reclaim-ledger/test-support"]
 verus = ["rtdb-format-keys/verus", "bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-frame-evidence/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-tx-contract/verus", "rtdb-typed-model/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
@@ -48,7 +49,7 @@ tokio-util.workspace = true
 rtdb-store.workspace = true
 arrow-schema.workspace = true
 arrow-array.workspace = true
-rtdb-format = { workspace = true, features = ["parquet"] }
+rtdb-format.workspace = true
 rtdb-ipc.workspace = true
 rtdb-history.workspace = true
 rtdb-columnar.workspace = true
@@ -76,6 +77,7 @@ protoc-bin-vendored.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+rtdb-fold-persisted = { path = ".", features = ["parquet"] }
 logkeeper-proto.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-recovery-proof.workspace = true

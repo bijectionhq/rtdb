@@ -21,7 +21,7 @@ rtdb-domain.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-history.workspace = true
 rtdb-local-log.workspace = true
-rtdb-query = { path = "../query", default-features = false }
+rtdb-query.workspace = true
 rtdb-typed-model = { workspace = true, features = ["arrow"] }
 bincode.workspace = true
 imbl.workspace = true

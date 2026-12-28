@@ -19,7 +19,7 @@ rtdb-identity-records.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-cell-ingress.workspace = true
 rtdb-adapter-server.workspace = true
-rtdb-adapter-feeds.workspace = true
+rtdb-adapter-feeds = { workspace = true, features = ["writer"] }
 rtdb-cell-records.workspace = true
 rtdb-seal-history.workspace = true
 rtdb-buggify.workspace = true
@@ -54,7 +54,7 @@ rtdb-observe.workspace = true
 rtdb-trust = { workspace = true, features = ["relay"] }
 rtdb-tx-contract.workspace = true
 rtdb-plan.workspace = true
-rtdb-query.workspace = true
+rtdb-query = { workspace = true, features = ["persisted"] }
 rtdb-typed-model.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true

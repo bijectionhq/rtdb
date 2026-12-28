@@ -239,11 +239,13 @@ pub struct PageReader {
     published: Option<rtdb_blob::ExpectedObject>,
     known_format: Option<rtdb_format_keys::DataFormat>,
     opened: Option<OpenedLayout>,
+    #[cfg(feature = "parquet")]
     parquet: Option<OpenedParquet>,
     /// The leaves of the file's metadata where it records no page directory, as that of a Parquet file.
     leaves: Option<usize>,
 }
 
+#[cfg(feature = "parquet")]
 struct OpenedParquet {
     file: Arc<rtdb_format::parquet::ParquetEventFile>,
     _opening: Arc<MemoryReservation>,
@@ -348,7 +350,8 @@ impl PageReader {
     }
     pub fn clear_layout(&mut self) {
         self.opened = None;
-        self.parquet = None;
+        #[cfg(feature = "parquet")]
+        { self.parquet = None; }
     }
 
     /// Immediately purges every cached decoded page for `key` across all projections in `storage`.
@@ -374,7 +377,11 @@ impl PageReader {
 
     pub fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
         let known_format = rtdb_format_keys::DataFormat::from_key(key.as_str());
-        Self { storage: Arc::clone(storage), key, published_size: None, published: None, known_format, opened: None, parquet: None, leaves: None }
+        Self {
+            storage: Arc::clone(storage), key, published_size: None, published: None, known_format, opened: None, leaves: None,
+            #[cfg(feature = "parquet")]
+            parquet: None,
+        }
     }
 
     pub fn for_trie(storage: &Arc<BufferPool>, trie: &CatalogTrie) -> Result<Self> {
@@ -390,6 +397,13 @@ impl PageReader {
 
     fn published_digest(&self) -> Option<[u8; 32]> { self.published.map(|object| object.sha256) }
 
+    fn parquet_open(&self) -> bool {
+        #[cfg(feature = "parquet")]
+        { self.parquet.is_some() }
+        #[cfg(not(feature = "parquet"))]
+        { false }
+    }
+
     /// Detects whether this persisted data file is Arrow IPC or Apache Parquet.
     /// Already-opened Arrow directories, L0/warm Arrow tries, and explicit `.arrow`/`.parquet` keys
     /// resolve with zero I/O; content-addressed `~objects/...` cold runs peek the leading 6-byte magic and
@@ -399,7 +413,7 @@ impl PageReader {
         #[cfg(test)]
         FORMAT_DETECTIONS.with(|calls| calls.set(calls.get() + 1));
         let size = self.probe_file_size().await?;
-        match reader_step::format_probe_action(self.opened.is_some(), self.parquet.is_some(), self.known_format.is_some(), size) {
+        match reader_step::format_probe_action(self.opened.is_some(), self.parquet_open(), self.known_format.is_some(), size) {
             reader_step::FormatProbeAction::ArrowOpened => Ok(rtdb_format_keys::DataFormat::ArrowIpc),
             reader_step::FormatProbeAction::ParquetOpened => Ok(rtdb_format_keys::DataFormat::Parquet),
             reader_step::FormatProbeAction::Known => self.known_format.ok_or_else(|| unrecognized_magic(&self.key)),
@@ -412,7 +426,7 @@ impl PageReader {
     }
 
     async fn probe_file_size(&self) -> Result<u64> {
-        if self.opened.is_some() || self.parquet.is_some() || self.known_format.is_some() {
+        if self.opened.is_some() || self.parquet_open() || self.known_format.is_some() {
             return Ok(0);
         }
         match self.published_size {
@@ -428,17 +442,19 @@ impl PageReader {
 
     /// Opens and caches this reader's Parquet file iff its data is encoded as Apache Parquet (`PAR1`).
     /// Returns `Ok(None)` for Arrow IPC data files without reading their body.
+    #[cfg(feature = "parquet")]
     pub async fn ensure_parquet(
         &mut self,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Arc<rtdb_format::parquet::ParquetEventFile>>> {
-        match reader_step::parquet_ensure_action(self.parquet.is_some(), self.opened.is_some()) {
+        match reader_step::parquet_ensure_action(self.parquet_open(), self.opened.is_some()) {
             reader_step::ParquetEnsureAction::AlreadyOpen => Ok(self.parquet.as_ref().map(|o| Arc::clone(&o.file))),
             reader_step::ParquetEnsureAction::SkipArrow => Ok(None),
             reader_step::ParquetEnsureAction::Detect => self.open_detected_parquet(memory).await,
         }
     }
 
+    #[cfg(feature = "parquet")]
     async fn open_detected_parquet(
         &mut self, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Arc<rtdb_format::parquet::ParquetEventFile>>> {
@@ -456,6 +472,7 @@ impl PageReader {
         Ok(Some(file))
     }
 
+    #[cfg(feature = "parquet")]
     fn decode_parquet_page(
         &self,
         parquet: &rtdb_format::parquet::ParquetEventFile,
@@ -501,6 +518,9 @@ impl PageReader {
                     memory,
                 )
             }
+            #[cfg(not(feature = "parquet"))]
+            rtdb_format_keys::DataFormat::Parquet => Err(Anomaly::from_code(rtdb_format::errors::PARQUET_UNSUPPORTED, "This reader has no Parquet decoder")),
+            #[cfg(feature = "parquet")]
             rtdb_format_keys::DataFormat::Parquet => {
                 let (file, reservation) = rtdb_format::parquet::ParquetEventFile::from_bytes_reserved(
                     Bytes::from_owner(lease),
@@ -611,6 +631,10 @@ impl PageReader {
 
     pub async fn open(&mut self, memory: &Arc<MemoryBudget>) -> Result<&OpenedLayout> {
         if self.opened.is_none() {
+            #[cfg(not(feature = "parquet"))]
+            if self.is_parquet_data(memory).await? {
+                return Err(Anomaly::from_code(rtdb_format::errors::PARQUET_UNSUPPORTED, "This reader has no Parquet decoder"));
+            }
             let (layout, opening) = self.open_layout(memory).await.map_err(|error| self.told(error))?;
             self.opened = Some(OpenedLayout { layout, _opening: opening });
         }
@@ -622,6 +646,7 @@ impl PageReader {
     }
 
     pub async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {
+        #[cfg(feature = "parquet")]
         if let Some(parquet) = self.ensure_parquet(memory).await? {
             return parquet.page_rows(page);
         }
@@ -639,6 +664,7 @@ impl PageReader {
         &mut self, page: usize, memory: &Arc<MemoryBudget>, projection: DataProjection<'_>, include_builder_bound: bool,
     ) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
         self.storage.record_batch_requested();
+        #[cfg(feature = "parquet")]
         if let Some(parquet) = self.ensure_parquet(memory).await? {
             return self.decode_parquet_page(&parquet, page, memory, projection);
         }
@@ -780,6 +806,7 @@ impl PageReader {
         &self, page: usize, memory: &Arc<MemoryBudget>, prepared: PreparedProjection<'_>,
         include_builder_bound: bool,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
+        #[cfg(feature = "parquet")]
         if let Some(opened) = &self.parquet {
             let (batch, charged) = self.decode_parquet_page(&opened.file, page, memory, prepared.projection)?;
             let built = Arc::new(self.events(batch)?);
@@ -835,6 +862,7 @@ impl PageReader {
         &mut self, page: usize, memory: &Arc<MemoryBudget>, wire: Option<CacheLease>, put_columns: impl FnOnce() -> Vec<String>,
     ) -> Result<Arc<IndexBatch>> {
         self.storage.record_batch_requested();
+        #[cfg(feature = "parquet")]
         if let Some(parquet) = self.ensure_parquet(memory).await? {
             let selected = put_columns();
             let (batch, charged) = self.decode_parquet_page(&parquet, page, memory, DataProjection::PutColumns(&selected))?;
@@ -1612,7 +1640,9 @@ impl RoutedPages {
         &mut self, page: usize, memory: &Arc<MemoryBudget>,
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         let (_, rows) = *self.pages.get(&page).ok_or_else(|| self.file.damaged("A read asks for a page that was not routed"))?;
-        if self.file.ensure_parquet(memory).await?.is_none() { self.file.open(memory).await?; }
+        #[cfg(feature = "parquet")]
+        self.file.ensure_parquet(memory).await?;
+        if !self.file.parquet_open() { self.file.open(memory).await?; }
         self.file.storage().record_batch_requested();
         let read = self.file.admit_event_batch_with_order(page, memory, DataProjection::Full, true).await?;
         self.file.storage().record_page_visit(|| read.0.arrow().get_array_memory_size());
@@ -2464,6 +2494,7 @@ impl KeyedTrie {
     }
 
     pub(crate) async fn ensure_open(&mut self, memory: &Arc<MemoryBudget>) -> Result<()> {
+        #[cfg(feature = "parquet")]
         if self.file.ensure_parquet(memory).await?.is_some() {
             return Ok(());
         }

@@ -39,7 +39,7 @@ rtdb-lang.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
-rtdb-query.workspace = true
+rtdb-query = { workspace = true, features = ["persisted"] }
 rtdb-resolve.workspace = true
 rtdb-scratch.workspace = true
 rtdb-session.workspace = true

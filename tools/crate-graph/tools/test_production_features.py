@@ -47,14 +47,18 @@ class ProductionFeatures(unittest.TestCase):
     def test_directory_reads_share_section_operators_without_the_persisted_executor(self):
         packages = production_features.workspace_packages(metadata(production_features.REPO))
         persisted = {"rtdb-catalog", "rtdb-fold-persisted", "rtdb-query-scan", "rtdb-unit-store"}
+        sections = production_features.closure(packages, "rtdb-query", root_features=())
+        self.assertFalse(sections.reached & (persisted | {"parquet", "keyhome"}))
         for root in ("rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql"):
             with self.subTest(root=root):
                 links = production_features.closure(packages, root)
                 self.assertIn(("rtdb-query", "rtdb-query-operators"), links.active)
-                self.assertFalse(links.reached & (persisted | {"parquet", "keyhome"}))
+                self.assertIn(("rtdb-embedded", "rtdb-tx"), links.active)
+                self.assertNotIn(("rtdb-query", "persisted"), links.requests)
+                self.assertFalse(links.reached & {"rtdb-query-scan", "rtdb-writer", "parquet", "keyhome"})
         hosted = production_features.closure(packages, "rtdb-engine", root_features=())
         self.assertIn(("rtdb-query", "persisted"), hosted.requests)
-        self.assertTrue(persisted <= hosted.reached)
+        self.assertTrue(persisted | {"parquet", "keyhome"} <= hosted.reached)
 
     def test_arrow_is_opt_in_across_the_client_and_model(self):
         packages = clean()

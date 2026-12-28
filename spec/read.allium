@@ -2912,3 +2912,7 @@ entity ReadWithVersions {
 -- A query witness is either absent or a pair of nonempty token and recipe bytes from the same observation.
 -- A count contributor request presents the entire witness, as does a query guard.
 -- A fusion with independent selections carries the witnesses on its components.
+
+
+-- Directory reads use section operators over the shared transaction fold without opening a hosted writer or a snapshot executor.
+-- A reader built without the cold codec refuses a Parquet data file as unsupported.

@@ -5119,6 +5119,7 @@ dependencies = [
  "rtdb-effects",
  "rtdb-erase-ledger",
  "rtdb-fold-core",
+ "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-format-keys",
  "rtdb-frame-evidence",

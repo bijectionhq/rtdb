@@ -165,7 +165,7 @@ def problems(meta):
                 found.append(f"{root} links {package} by default")
         if root == "rtdb-deploy" and ("rtdb-host", "servers") in links.requests:
             found.append("rtdb-deploy enables rtdb-host/servers")
-    for package in ("rtdb-host", "rtdb-arrow-ipc"):
+    for package in ("rtdb-host", "rtdb-arrow-ipc", "rtdb-query", "rtdb-fold-persisted", "rtdb-keys"):
         if packages.get(package, {}).get("features", {}).get("default"):
             found.append(f"{package} has nonempty default features")
     for root in PRODUCTION_ROOTS:

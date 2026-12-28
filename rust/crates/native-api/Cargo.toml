@@ -28,7 +28,7 @@ verus = [
 ]
 
 [dependencies]
-rtdb-adapter-feeds.workspace = true
+rtdb-adapter-feeds = { workspace = true, features = ["writer"] }
 rtdb-grpc-flight.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-database.workspace = true

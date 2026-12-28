@@ -48,7 +48,7 @@ futures.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
-rtdb-fold-persisted.workspace = true
+rtdb-fold-persisted = { workspace = true, features = ["parquet"] }
 rtdb-format.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true

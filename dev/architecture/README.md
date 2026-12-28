@@ -442,7 +442,8 @@ Signed readers repair from retained history inside the capture and propagate adm
 Bound SQL operands requiring exact evaluation keep their candidate IIDs in the signed sections.
 
 `rtdb-query::sections` evaluates section reads and records witnesses for the [read contract](read.md).
-The default `persisted` feature adds snapshot execution over the catalog, fold and unit store.
+Hosted planners enable `persisted` for snapshot execution over the catalog, fold and unit store.
+The directory uses the shared transaction fold and section operators without the snapshot executor or the fold's optional Parquet codec.
 `rtdb-plan` selects section page operators, scan strategies and ranking strategies at the captured cut.
 `rtdb-query` judges writes, registers interests and pages change feeds.
 It reads storage through its own ports and knows no store.

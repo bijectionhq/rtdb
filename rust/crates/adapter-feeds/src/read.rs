@@ -1,8 +1,11 @@
 //! The committed family closure held by a read, issued only through a writer.
 use std::sync::Arc;
-use rtdb_domain::{cut_selection, region_answer::RegionServed};
+use rtdb_domain::cut_selection;
+#[cfg(feature = "writer")]
+use rtdb_domain::region_answer::RegionServed;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_value::error::{Anomaly, Result};
+#[cfg(feature = "writer")]
 use rtdb_writer::WriterHandle;
 use crate::read_capture::{CapturedHead, UnopenedHead};
 
@@ -14,11 +17,13 @@ pub struct ReadAdmission {
 }
 
 impl ReadAdmission {
+    #[cfg(feature = "writer")]
     pub async fn current(writer: &WriterHandle, floor: u64) -> Result<Self> {
         let (masks, _) = writer.read_masks().await?;
         Ok(Self { floor, masks })
     }
 
+    #[cfg(feature = "writer")]
     pub async fn speculative(
         writer: &WriterHandle, generation: rtdb_storage_encoding::coord::SpeculativeGeneration,
         position: u64, epoch: Option<u64>, pool: Option<&str>,

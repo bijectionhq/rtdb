@@ -10,13 +10,13 @@ publish.workspace = true
 verify = true
 
 [features]
-default = ["persisted"]
+default = []
 # Section readers run directly over a supplied source. Only the snapshot executor opens persisted storage.
 persisted = [
     "dep:rtdb-blob",
     "dep:rtdb-catalog",
     "dep:rtdb-fold-core",
-    "dep:rtdb-fold-persisted",
+    "rtdb-fold-persisted/parquet",
     "dep:rtdb-query-scan",
     "dep:rtdb-unit-store",
 ]

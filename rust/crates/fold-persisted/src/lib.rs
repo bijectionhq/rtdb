@@ -8,6 +8,7 @@
 
 #[cfg(test)]
 mod event_input_tests;
+#[cfg(feature = "parquet")]
 pub mod row_groups;
 pub mod derived_kinds;
 pub mod catalog;

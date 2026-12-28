@@ -11,7 +11,8 @@ description = "Passive adapter read, typed changes and admitted feed storage"
 verify = true
 
 [features]
-test-support = ["rtdb-unit-store/test-support", "rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
+writer = ["dep:rtdb-writer"]
+test-support = ["writer", "rtdb-unit-store/test-support", "rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
 verus = [
     "rtdb-format-keys/verus",
     "bijection-effects/verus",
@@ -74,7 +75,7 @@ rtdb-typed-model = { workspace = true, features = ["arrow"] }
 rtdb-unit-store = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true
-rtdb-writer.workspace = true
+rtdb-writer = { workspace = true, optional = true }
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true

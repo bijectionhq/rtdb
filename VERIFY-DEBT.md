@@ -12866,3 +12866,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - fix(read): count suspension and renewal I/O against cache lifetimes (unverified)
   Run `cargo test --locked -p rtdb-client interests::tests` and `cargo test --locked -p rtdb-unit-store lineage::fork_fence::gate`.
   Recheck the read expiry and fork-fence admission proofs against the suspend-aware elapsed inputs and pre-read stamp.
+
+- refactor(read): share incomplete shard evidence below the writer (unverified)
+  Run `cargo test --locked -p rtdb-writer pipeline` and `cargo test --locked -p rtdb-database confirmed_head`.
+- refactor(query): opt hosted readers into snapshot execution and parquet (unverified)
+  Run `cargo check --locked -p rtdb-query --no-default-features`, `cargo check --locked -p rtdb-query --features persisted`, `cargo test --locked -p rtdb-fold-persisted parquet` and `cargo test --locked -p rtdb-adapter-feeds adapter_changes`.
+  Verify Cargo resolution and lockfile, both codec configurations, and the query and fold Verus and Link areas against the new feature boundary.
