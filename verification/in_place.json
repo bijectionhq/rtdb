@@ -138104,8 +138104,11 @@
         "rtdb_cell_custody::head_objects::head_objects_step::lies_below": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
         "rtdb_cell_custody::head_objects::head_objects_step::read_told": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
         "rtdb_cell_custody::head_objects::head_objects_step::write_told": "rust/crates/cell-custody/src/head_objects/head_objects_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::absent_from_pass": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::clear_feed_keys": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::lands": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::next_flight": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
+        "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::remaining_seats": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::still_ends": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
         "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_w49_step::advance": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads/commit_reads_w49_step.rs",
         "rtdb_cell_custody::logkeeper_logs::ended_nodes::ended_nodes_step::assignment_step": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
@@ -138385,6 +138388,20 @@
           "replace": "fn tries_again(end: Option<bool>) -> bool {\n    match end { Some(left) => !left, None => false }\n}",
           "defect": "Ends the watch where no break was told."
         },
+        "w24_c04_commit_reads_absent_from_pass": {
+          "function": "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::absent_from_pass",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
+          "find": "    last_seen < pass\n",
+          "replace": "    last_seen <= pass\n",
+          "defect": "Forgets a database seen in the current pass."
+        },
+        "w24_c04_commit_reads_clear_feed_keys": {
+          "function": "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::clear_feed_keys",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
+          "find": "    count >= capacity\n",
+          "replace": "    count > capacity\n",
+          "defect": "Allows a full feed-key cache to grow on insertion."
+        },
         "w24_c04_commit_reads_lands": {
           "function": "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::lands",
           "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
@@ -138396,6 +138413,13 @@
           "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
           "find": "{ 0 } else { started + 1 }",
           "replace": "{ 0 } else { started }"
+        },
+        "w24_c04_commit_reads_remaining_seats": {
+          "function": "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::remaining_seats",
+          "file": "rust/crates/cell-custody/src/logkeeper_logs/commit_reads_step.rs",
+          "find": "if held <= 1 { None } else { Some(held - 1) }",
+          "replace": "if held <= 2 { None } else { Some(held - 1) }",
+          "defect": "Drops a keeper that still has one seat after the departure."
         },
         "w24_c04_commit_reads_still_ends": {
           "function": "rtdb_cell_custody::logkeeper_logs::commit_reads::commit_reads_step::still_ends",
