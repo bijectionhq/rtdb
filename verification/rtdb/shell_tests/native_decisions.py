@@ -101,8 +101,8 @@ class NativeDecisions(ShellCase):
     def test_opening_and_reservation(self):
         self.check_rejected_replacements(
             "boundary-basis", "the applied prefix selects the segment opening",
-            "SegmentStart::of(&stand.segment.genesis).opening(rtdb_value::coord::Lsn(head.0))",
-            ("SegmentStart::of(&stand.segment.genesis).opening(rtdb_value::coord::Lsn(stand.segment.genesis.base.0))",))
+            "SegmentStart::of(&stand.segment.genesis).opening(rtdb_storage_encoding::coord::Lsn(head.0))",
+            ("SegmentStart::of(&stand.segment.genesis).opening(rtdb_storage_encoding::coord::Lsn(stand.segment.genesis.base.0))",))
         admission = "receipt refresh requires a current prefix before consulting the cold head or replaying"
         self.check_rejected_replacements(
             "multi-replay", admission, "self.refresh_as(Refresh::Current).await.map_err(", ("self.refresh_as(Refresh::Read).await.map_err(",))
@@ -226,7 +226,7 @@ class NativeDecisions(ShellCase):
             ("the sending writer and packet authority survive application",
              "        self.still_owned(database)?;\n        // The served identity", "        // The served identity"),
             ("boundary checks both ends before appending",
-             "let applied = rtdb_value::coord::Lsn(state.head.0);", "let applied = rtdb_value::coord::Lsn(end.0);"),
+             "let applied = rtdb_storage_encoding::coord::Lsn(state.head.0);", "let applied = rtdb_storage_encoding::coord::Lsn(end.0);"),
             ("boundary checks both ends before appending",
              "segment.boundary(applied, promised, live.boundary())", "segment.boundary(applied, applied, live.boundary())"),
             ("unsettled cuts defer policy and refuse park",
@@ -238,8 +238,8 @@ class NativeDecisions(ShellCase):
             ("own seal and completed version share the sampled prefix",
              "seat.writer.committed_seal(head).await", "seat.writer.committed_seal(next(head)?).await"),
             ("own seal and completed version share the sampled prefix",
-             "segment.own_tip(rtdb_value::coord::Lsn(head.0), through_tx)",
-             "segment.own_tip(rtdb_value::coord::Lsn(through_tx.0), through_tx)"),
+             "segment.own_tip(rtdb_storage_encoding::coord::Lsn(head.0), through_tx)",
+             "segment.own_tip(rtdb_storage_encoding::coord::Lsn(through_tx.0), through_tx)"),
             ("own seal and completed version share the sampled prefix",
              "tip.with_seal(&seal)", "tip.with_seal(&another)"),
             ("section append rechecks the supplied authority",
