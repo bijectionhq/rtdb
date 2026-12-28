@@ -13007,3 +13007,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - test(log): drive scoped time consumers from observer clients (unverified)
   Check the writer testkit dependency and lockfile, replica partitions, simulated keeper replacement, monotonic expiry, loss successors and key-lease waits.
   Complete porting the surrounding physical fixtures and memory engine bootstrap before exercising them.
+
+- build(logkeeper): consume the split Logkeeper and Datum sources (unverified)
+  Qualify the product lockfile, release source checks, deployment and proof targets at Logkeeper 4b1c969c9e2aa056ca4ffcb866c83c17d995bb52, contract 38.
+  Check all seven Datum packages at 1db179582bdca45d96302d00c0cc61fe2abb7084 for feature unification across both workspaces.
+  Reconcile the independent benchmark lock during benchmark qualification.

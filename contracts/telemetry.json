@@ -6,7 +6,7 @@
   "external_contracts": {
     "logkeeper": {
       "repository": "https://github.com/bijectionhq/logkeeper.git",
-      "revision": "586564ec9e5e006688abc9d08296316d79fe92c2",
+      "revision": "4b1c969c9e2aa056ca4ffcb866c83c17d995bb52",
       "telemetry": "contracts/telemetry.json",
       "upstream_alerts": "deploy/prometheus/logkeeper-alerts.yml",
       "upstream_alerts_sha256": "0a24a960d9ea5460c60e102d05034fe0ab6015746d4b56ea7f1ba0970a9140bf"

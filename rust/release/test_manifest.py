@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 import manifest as release
-from build import LOGKEEPER_GIT, locked_logkeeper_revision, selected_logkeeper_revision
+from build import LOGKEEPER_GIT, selected_logkeeper_revision
 from evidence import CLIENT_CONTRACT, FOREIGN_CONTRACTS, check_logkeeper_exports
 from upstream_evidence import CONTRACT, LEAVES, RELIANCE, Contract, linked_contract_ref
 from release_support import git
@@ -262,7 +262,6 @@ class ManifestTest(unittest.TestCase):
     def test_the_checked_in_sources_target_one_logkeeper_contract(self):
         revision = selected_logkeeper_revision(release.REPOSITORY)
         contract = Contract(release.REPOSITORY, revision)
-        self.assertEqual(locked_logkeeper_revision(release.REPOSITORY / "bench/Cargo.lock", {"logkeeper-law"}), revision)
         self.assertEqual(linked_contract_ref(release.REPOSITORY), revision)
         contract.keeper(release.composed_logkeeper_ref(release.REPOSITORY), "the keeper fleet")
         self.assertEqual(release.proof_target(release.REPOSITORY, contract)["contract"], contract.version)

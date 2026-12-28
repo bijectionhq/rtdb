@@ -95,14 +95,19 @@ def retain_tzdb(context, override=None):
 
 LOGKEEPER_GIT = "https://github.com/bijectionhq/logkeeper.git"
 LOGKEEPER_CORE = frozenset({"logkeeper"})
-FOUNDATION_PACKAGES = {"bijection-effects", "bijection-outbound", "bijection-object-store", "bijection-sim-wire"}
+DATUM_GIT = "https://github.com/bijectionhq/datum.git"
+DATUM_PACKAGES = {
+    "bijection-effects", "bijection-outbound", "bijection-object-store", "bijection-sim-wire",
+    "keyhome", "dst-engine", "fault-sites",
+}
 
-# The simulation engine and its fault sites come from the same repository at one revision of their own.
-SIMULATION_PACKAGES = {"dst-engine", "fault-sites"}
 
-
-def keeper_package(name):
-    return name in {"keyhome", "logkeeper"} or name.startswith("logkeeper-")
+def package_repository(name):
+    if name in DATUM_PACKAGES:
+        return DATUM_GIT
+    if name == "logkeeper" or name.startswith("logkeeper-"):
+        return LOGKEEPER_GIT
+    return None
 
 
 def workspace_pins(repository):
@@ -111,13 +116,14 @@ def workspace_pins(repository):
     for alias, dependency in dependencies.items():
         spec = dependency if isinstance(dependency, dict) else {}
         name = spec.get("package", alias)
-        if not (keeper_package(alias) or keeper_package(name) or spec.get("git") == LOGKEEPER_GIT):
+        expected = package_repository(name)
+        if not expected and not package_repository(alias) and spec.get("git") not in (LOGKEEPER_GIT, DATUM_GIT):
             continue
-        if spec.get("git") != LOGKEEPER_GIT or (keeper_package(alias) and alias != name):
-            raise ValueError(f"Cargo.toml: {alias} must select its Logkeeper package at {LOGKEEPER_GIT}")
+        if not expected or spec.get("git") != expected or alias != name:
+            raise ValueError(f"Cargo.toml: {alias} must select its package from the owning repository")
         revision = spec.get("rev")
         if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision) or revision == "0" * 40:
-            raise ValueError(f"Cargo.toml: {alias} must pin an exact Logkeeper commit")
+            raise ValueError(f"Cargo.toml: {alias} must pin an exact commit")
         if pins.setdefault(name, revision) != revision:
             raise ValueError(f"Cargo.toml: conflicting pins for {name}")
     return pins
@@ -125,27 +131,31 @@ def workspace_pins(repository):
 
 def locked_pins(lockfile):
     packages = tomllib.loads(lockfile.read_text())["package"]
-    repository = "git+" + LOGKEEPER_GIT
     pins = {}
     for package in packages:
         name = package["name"]
         source = package.get("source", "")
-        if not keeper_package(name) and not source.startswith(repository):
-            continue
+        expected = package_repository(name)
+        if not expected:
+            if not source.startswith("git+" + LOGKEEPER_GIT):
+                continue
+            expected = LOGKEEPER_GIT
+        repository = "git+" + expected
         if name in pins:
             raise ValueError(f"release Cargo.lock must select exactly one {name} package")
         match = re.fullmatch(re.escape(repository) + r"\?rev=([0-9a-f]{40})#\1", source)
         if match is None or match[1] == "0" * 40:
-            raise ValueError(f"release Cargo.lock must pin {name} to its exact Logkeeper commit")
+            raise ValueError(f"release Cargo.lock must pin {name} to its exact commit at {expected}")
         pins[name] = match[1]
     return pins
 
 
 def logkeeper_source(pins, source, required):
-    """Layer-0 crates such as bijection-effects share the repository but have independent pins."""
-    if len({pins[name] for name in SIMULATION_PACKAGES & pins.keys()}) > 1:
-        raise ValueError(f"{source}: dst-engine and fault-sites must name one rev")
-    names = pins.keys() - SIMULATION_PACKAGES - FOUNDATION_PACKAGES
+    """Each upstream supplies a single coherent revision of its own packages."""
+    datum = DATUM_PACKAGES & pins.keys()
+    if len({pins[name] for name in datum}) > 1:
+        raise ValueError(f"{source}: Datum packages {sorted(datum)} must name one rev")
+    names = pins.keys() - DATUM_PACKAGES
     if not required <= names:
         raise ValueError(f"{source} lacks Logkeeper packages {sorted(required - names)}")
     revisions = {pins[name] for name in names}
@@ -171,7 +181,7 @@ def selected_logkeeper_revision(repository):
     resolved, _ = logkeeper_source(locked, "Cargo.lock", names)
     if resolved != revision:
         raise ValueError("Cargo.lock: product Logkeeper resolution differs from Cargo.toml")
-    for name in sorted(FOUNDATION_PACKAGES & declared.keys()):
+    for name in sorted(DATUM_PACKAGES & declared.keys()):
         if locked.get(name) != declared[name]:
             raise ValueError(f"Cargo.lock: {name} resolution differs from Cargo.toml")
     return revision

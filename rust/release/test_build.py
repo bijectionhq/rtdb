@@ -65,11 +65,11 @@ class ExtractionCommands:
 
 class ReleaseSelectionTests(unittest.TestCase):
     def test_logkeeper_revision_requires_every_package_at_the_same_commit(self):
-        names = ("keyhome", "logkeeper-net", "logkeeper-contract", "logkeeper")
+        names = ("logkeeper-net", "logkeeper-contract", "logkeeper")
         revision = "a" * 40
-        url = "git+https://github.com/bijectionhq/logkeeper.git"
 
         def lock_entry(name, selected=revision, resolved=revision):
+            url = "git+" + release.package_repository(name)
             return f'[[package]]\nname = "{name}"\nsource = "{url}?rev={selected}#{resolved}"\n'
 
         with tempfile.TemporaryDirectory() as directory:
@@ -82,7 +82,7 @@ class ReleaseSelectionTests(unittest.TestCase):
                 locked.removesuffix(lock_entry("logkeeper")),
                 locked.replace(lock_entry("logkeeper"), lock_entry("logkeeper", revision, "b" * 40)),
                 locked.replace(lock_entry("logkeeper-net"), lock_entry("logkeeper-net", "b" * 40, "b" * 40)),
-                locked.replace(lock_entry("keyhome"), '[[package]]\nname = "keyhome"\n'),
+                locked + '[[package]]\nname = "keyhome"\n',
             ):
                 lockfile.write_text(invalid)
                 with self.assertRaisesRegex(ValueError, "Cargo.lock"):
@@ -104,10 +104,10 @@ class ReleaseSelectionTests(unittest.TestCase):
         git = "https://github.com/bijectionhq/logkeeper.git"
         packages = ("logkeeper", "logkeeper-contract", "keyhome")
         declarations = [
-            f'{name} = {{ git = "{git}", rev = "{revision}" }}\n' for name in packages
+            f'{name} = {{ git = "{release.package_repository(name)}", rev = "{revision}" }}\n' for name in packages
         ]
         locked = [
-            f'[[package]]\nname = "{name}"\nsource = "git+{git}?rev={revision}#{revision}"\n'
+            f'[[package]]\nname = "{name}"\nsource = "git+{release.package_repository(name)}?rev={revision}#{revision}"\n'
             for name in packages
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -121,7 +121,7 @@ class ReleaseSelectionTests(unittest.TestCase):
             self.assertEqual(release.selected_logkeeper_revision(root), revision)
             for invalid in (
                 header,
-                source.replace(declarations[1], ""),
+                source.replace(declarations[0], ""),
                 source.replace(git, "https://example.invalid/other.git", 1),
                 source.replace(revision, "b" * 40, 1),
                 source.replace(revision, "b" * 40),
@@ -130,10 +130,11 @@ class ReleaseSelectionTests(unittest.TestCase):
                 manifest.write_text(invalid)
                 with self.assertRaises(ValueError):
                     release.selected_logkeeper_revision(root)
-            engine = f'dst-engine = {{ git = "{git}", rev = "{"b" * 40}" }}\n'
+            engine = f'dst-engine = {{ git = "{release.DATUM_GIT}", rev = "{revision}" }}\n'
             manifest.write_text(source + engine + engine.replace("dst-engine", "fault-sites"))
+            lock.write_text("".join(locked) + "".join(locked[2].replace("keyhome", name) for name in ("dst-engine", "fault-sites")))
             self.assertEqual(release.selected_logkeeper_revision(root), revision)
-            manifest.write_text(source + engine + engine.replace("dst-engine", "fault-sites").replace("b" * 40, "c" * 40))
+            manifest.write_text(source + engine + engine.replace("dst-engine", "fault-sites").replace(revision, "c" * 40))
             with self.assertRaisesRegex(ValueError, "fault-sites"):
                 release.selected_logkeeper_revision(root)
             manifest.write_text(source)
@@ -141,23 +142,23 @@ class ReleaseSelectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "keyhome"):
                 release.selected_logkeeper_revision(root)
 
-    def test_layer_zero_pins_are_independent_and_must_match_their_own_lock_entries(self):
+    def test_datum_pin_is_independent_and_must_match_every_declared_lock_entry(self):
         revision = "a" * 40
         pins = {"logkeeper": revision, "logkeeper-contract": revision,
-                "bijection-effects": "b" * 40, "bijection-sim-wire": "c" * 40}
+                "bijection-effects": "b" * 40, "bijection-sim-wire": "b" * 40}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "Cargo.toml").write_text("[workspace.dependencies]\n" + "".join(
-                f'{name} = {{ git = "{release.LOGKEEPER_GIT}", rev = "{pin}" }}\n' for name, pin in pins.items()
+                f'{name} = {{ git = "{release.package_repository(name)}", rev = "{pin}" }}\n' for name, pin in pins.items()
             ))
             lock = root / "Cargo.lock"
-            entries = {name: f'[[package]]\nname = "{name}"\nsource = "git+{release.LOGKEEPER_GIT}?rev={pin}#{pin}"\n'
+            entries = {name: f'[[package]]\nname = "{name}"\nsource = "git+{release.package_repository(name)}?rev={pin}#{pin}"\n'
                        for name, pin in pins.items()}
             locked = "".join(entries.values())
             lock.write_text(locked)
             self.assertEqual(release.selected_logkeeper_revision(root), revision)
             for name in ("bijection-effects", "bijection-sim-wire"):
-                for invalid in (locked.replace(pins[name], revision), locked.replace(entries[name], ""), locked + entries[name]):
+                for invalid in (locked.replace(entries[name], entries[name].replace(pins[name], revision)), locked.replace(entries[name], ""), locked + entries[name]):
                     lock.write_text(invalid)
                     with self.assertRaisesRegex(ValueError, name):
                         release.selected_logkeeper_revision(root)

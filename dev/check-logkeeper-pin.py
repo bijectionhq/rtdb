@@ -14,7 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "rust/release"))
-from build import declared_logkeeper_source, locked_logkeeper_revision
+from build import declared_logkeeper_source, selected_logkeeper_revision
 from manifest import LOGKEEPER_MODULE, composed_logkeeper_ref, proof_target
 from upstream_evidence import CONTRACT, Contract, linked_contract_ref, unique_fields
 
@@ -30,9 +30,9 @@ def check_topology(root):
         raise ValueError("the topology revision must match the keeper fleet")
 
 
-def linked_sites(root, names):
+def linked_sites(root):
     """The sites that describe the code that RTDB links."""
-    yield "Cargo.lock", lambda: locked_logkeeper_revision(root / "Cargo.lock", names)
+    yield "Cargo.lock", lambda: selected_logkeeper_revision(root)
     yield CONTRACT, lambda: linked_contract_ref(root)
 
 
@@ -44,8 +44,8 @@ def contract_sites(root, pin):
     yield "verification/rtdb/lakefile.lean and lake-manifest.json", lambda: proof_target(root, Contract(root, pin))
 
 
-def failures(root, pin, names):
-    for site, revision in linked_sites(root, names):
+def failures(root, pin):
+    for site, revision in linked_sites(root):
         try:
             named = revision()
         except (OSError, KeyError, TypeError, ValueError) as error:
@@ -67,11 +67,11 @@ def repair(root, pin):
 
 def main():
     try:
-        pin, names = declared_logkeeper_source(ROOT)
+        pin, _ = declared_logkeeper_source(ROOT)
     except (OSError, KeyError, TypeError, ValueError) as error:
         print(f"logkeeper-pin: {error}", file=sys.stderr)
         return 1
-    found = list(failures(ROOT, pin, names))
+    found = list(failures(ROOT, pin))
     if not found:
         return 0
     for failure in found:
