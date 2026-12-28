@@ -90863,6 +90863,12 @@
           "find": "} else if now >= expires_at {",
           "replace": "} else if now > expires_at {"
         },
+        "a_stale_loss_retires_a_newer_writer": {
+          "function": "rtdb_recovery_proof::fence_step::fence_step",
+          "file": "rust/crates/recovery-proof/src/fence_step.rs",
+          "find": "if generation == expected { FenceStep::Retire(next) }",
+          "replace": "if generation >= expected { FenceStep::Retire(next) }"
+        },
         "a_window_shorter_than_the_width": {
           "function": "rtdb_recovery_proof::bucket_step::term",
           "file": "rust/crates/recovery-proof/src/bucket_step.rs",
@@ -90881,11 +90887,23 @@
           "find": "let before = epoch - 1;",
           "replace": "let before = epoch;"
         },
+        "an_import_skips_the_certified_position": {
+          "function": "rtdb_recovery_proof::succession_step::takes_over",
+          "file": "rust/crates/recovery-proof/src/succession_step.rs",
+          "find": "named.position == certified.position",
+          "replace": "named.position >= certified.position"
+        },
         "an_instant_is_in_the_epoch_before": {
           "function": "rtdb_recovery_proof::bucket_step::epoch_at",
           "file": "rust/crates/recovery-proof/src/bucket_step.rs",
           "find": "    Some(whole + 1)\n",
           "replace": "    Some(whole)\n"
+        },
+        "an_unnamed_issuer_supplies_the_first_closure": {
+          "function": "rtdb_recovery_proof::fence_step::closure_follows",
+          "file": "rust/crates/recovery-proof/src/fence_step.rs",
+          "find": "named && match previous {",
+          "replace": "(named || previous.is_none()) && match previous {"
         },
         "cell_accepts_changed_publication": {
           "function": "rtdb_recovery_proof::cell::cell_step::manifest_selected",
