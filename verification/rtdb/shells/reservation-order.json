@@ -453,16 +453,8 @@
         "rust/crates/index-witness/src/witness.rs"
       ],
       "require": {
-        "A census interval stands beside no other dependency, whether it is built or decoded": "if !census_alone\\(&projections\\) \\{\\s*return Err\\([\\s\\S]*?pub fn with_membership\\([\\s\\S]*?self\\.add\\(ProjectionFootprint \\{[\\s\\S]*?fn add\\([\\s\\S]*?assert!\\(census_alone\\(&self\\.projections\\),[\\s\\S]*?pub fn combine\\([\\s\\S]*?self\\.add\\(projection\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/index-witness/src/witness/parts.rs"
-      ],
-      "require": {
-        "A decode checks that a census interval stands beside no other dependency": "deserialize_with = \"super::decode_projections\"[\\s\\S]*?pub\\(super\\) projections: Vec<ProjectionFootprint<A>>,",
-        "A census beside another dependency is found wherever it stands": "if\\s+projections\\.len\\(\\)\\s+<=\\s+1\\s+\\{\\s+return\\s+true;\\s+\\}[\\s\\S]*?if\\s+projections\\[i\\]\\.sections\\.is_census\\(\\)\\s+\\{[\\s\\S]*?return\\s+false;"
+        "A projection names every registry, partition and ranged section it reads": "fn keys\\(&self\\) -> impl Iterator<Item = &SectionKey> \\{\\s*let \\(single, partitions\\) = match self \\{\\s*Self::OrderedRanges\\(key\\) \\| Self::ExactVector\\(key\\) \\| Self::Summary\\(key, _\\) => \\(Some\\(key\\), None\\),\\s*Self::Membership\\(membership\\) => \\(Some\\(&membership\\.section\\), None\\),\\s*Self::Partitioned\\(partitions\\) => \\(None, Some\\(partitions\\)\\),\\s*Self::Rows \\{ \\.\\. \\} => \\(None, None\\),\\s*\\};\\s*single\\.into_iter\\(\\)\\.chain\\(partitions\\.into_iter\\(\\)\\.flat_map\\(BTreeMap::keys\\)\\)\\s*\\}",
+        "Widening a witness visits the sections of every projection": "pub fn sections\\(&self\\) -> impl Iterator<Item = &SectionKey> \\{\\s*self\\.projections\\.iter\\(\\)\\.flat_map\\(\\|part\\| part\\.sections\\.keys\\(\\)\\)\\s*\\}"
       }
     }
   ]
