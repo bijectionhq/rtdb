@@ -18534,8 +18534,8 @@ verification/verus/reclaim_kernel/laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim
 verification/verus/reclaim_kernel/laws.rs	segment_collection	verus	retire	r-w3-reclaim	Retired with the segment_collection area	design	retired
 verification/verus/reclaim_kernel/proof.rs	-	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
 verification/verus/reclaim_kernel/proof.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
-verification/verus/reclaim_kernel/provider_laws.rs	-	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
-verification/verus/reclaim_kernel/provider_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
+verification/verus/reclaim_kernel/provider_laws.rs	-	verus	retire	r-w3-reclaim	The S3 version_step was removed. The current null selector check belongs to w47_a04_steps.	design	retired
+verification/verus/reclaim_kernel/provider_laws.rs	reclaim_kernel	verus	retire	r-w3-reclaim	The S3 version_step was removed. The current null selector check belongs to w47_a04_steps.	design	retired
 verification/verus/reclaim_kernel/replay_closure.md	-	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active
 verification/verus/reclaim_kernel_step/area.json	-	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D disposal_step, retire_and_gone_cover_every_ending, gone_only_with_certified_or_excused_evidence, loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears	design	active
 verification/verus/reclaim_kernel_step/area.json	reclaim_kernel_step	verus	keep	pass-D	RTDB.Reclaim.Kernel Pass D disposal_step, retire_and_gone_cover_every_ending, gone_only_with_certified_or_excused_evidence, loss_retirement_takes_roots_once_and_resumes_only_after_lineage_clears	design	active

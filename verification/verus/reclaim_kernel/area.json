@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only once the settled physical prefix reaches the archive bound, and is idempotent on retry. S3 version identity.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only once the settled physical prefix reaches the archive bound, and is idempotent on retry.",
   "flags": [
     "--edition",
     "2024",
@@ -11,11 +11,7 @@
     "--verify-module",
     "production",
     "--verify-module",
-    "laws",
-    "--verify-module",
-    "provider_version",
-    "--verify-module",
-    "provider_laws"
+    "laws"
   ],
   "required_functions": {
     "proof::production::admits_hold": "rust/crates/reclaim/src/history.rs",
@@ -24,10 +20,7 @@
     "proof::laws::replacement_covers_exactly_the_common_prefix": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::certification_is_monotone_and_idempotent": "verification/verus/reclaim_kernel/laws.rs",
     "proof::production::below_history_floor": "rust/crates/reclaim/src/history.rs",
-    "proof::laws::a_cap_below_the_floor_refuses_at_the_floor_cut": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::provider_laws::an_empty_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
-    "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
-    "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs"
+    "proof::laws::a_cap_below_the_floor_refuses_at_the_floor_cut": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
     "replacement_ignores_placement": {
