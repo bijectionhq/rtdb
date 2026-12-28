@@ -16801,7 +16801,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	recount_feed
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	require_room	shell	store_step::root_excess decides; words the refusal
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	retain_addresses	shell	keeps what the caller admits and counts the feed again
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	retire_before	shell	Debits retired events from exact_charge and recounts the surviving feed when the debit has no exact result.
-rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	sample_bytes	shell	budget_step::directory_bytes and store_step price the parts
+rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	sample_bytes	shell	Passes the catalog page width and route charge to sample_storage and folds the label and unit charges with root_add.
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	series_bytes	shell	Passes the name charge and the block routes priced by route_bytes to reserved_bytes.
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	table_changes	shell	Accumulates old and new table and erase charges over the changed keys with root_add.
 rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs	update_catalog	shell	Collects changed charges and installs the catalog_delta result or recounts when it returns None.

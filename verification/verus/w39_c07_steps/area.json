@@ -22,6 +22,7 @@
     "proof::messages_w40_step::accounts_for": "rust/crates/client/src/admin/messages/messages_w40_step.rs",
     "proof::budget_step::total": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
     "proof::budget_step::directory_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+    "proof::budget_step::sample_storage": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
     "proof::budget_step::is_projected": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
     "proof::settled_children_step::is_among": "rust/crates/log/src/settled_children/settled_children_step.rs",
     "proof::settled_children_step::is_exact": "rust/crates/log/src/settled_children/settled_children_step.rs",
@@ -52,6 +53,40 @@
     "proof::laws::no_instant_is_told_of_twice": "verification/verus/w39_c07_steps/laws.rs"
   },
   "controls": {
+    "a_series_directory_omits_an_index": {
+      "defect": "The charge omits one of the five index contributions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "find": "(directory as usize).saturating_mul(5)",
+          "replace": "(directory as usize).saturating_mul(4)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "function": "sample_storage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_partial_sample_page_is_free": {
+      "defect": "A sample that ends in a partial page omits that page from its directory charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "find": "directory_bytes(length / width, length % width != 0)",
+          "replace": "directory_bytes(length / width, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "function": "sample_storage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w39_c07_budget_total": {
       "defect": "Forgets the parts.",
       "mutate": [

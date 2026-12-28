@@ -36305,6 +36305,7 @@
         "rtdb_fold_persisted::persisted::timeseries_store::block_entry::is_sound": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::block_entry::passed": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::budget::budget_step::directory_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::budget::budget_step::sample_storage": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::budget::budget_step::is_projected": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::budget::budget_step::total": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::budget::budget_w43_step::catalog_delta": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
@@ -37045,6 +37046,12 @@
           "find": "255u8 << (first + 8 - end)",
           "replace": "255u8 >> (first + 8 - end)"
         },
+        "a_partial_sample_page_is_free": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::budget::budget_step::sample_storage",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "find": "directory_bytes(length / width, length % width != 0)",
+          "replace": "directory_bytes(length / width, false)"
+        },
         "a_pending_cut_is_read_as_none": {
           "function": "rtdb_fold_persisted::sections::catalog::head_wire::take_optional",
           "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
@@ -37290,6 +37297,12 @@
           "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
           "find": "Evidence::Row(time) => Some(confirms(time, requested))",
           "replace": "Evidence::Row(_) => None"
+        },
+        "a_series_directory_omits_an_index": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::budget::budget_step::sample_storage",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs",
+          "find": "(directory as usize).saturating_mul(5)",
+          "replace": "(directory as usize).saturating_mul(4)"
         },
         "a_series_ignores_the_ordered_history_floor": {
           "function": "rtdb_fold_persisted::history::signed_line::trimmed",

@@ -9,7 +9,7 @@ use rtdb_value::error::{Anomaly, Result};
 mod budget_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod budget_w43_step;
-use budget_step::{directory_bytes, is_projected, total};
+use budget_step::{is_projected, sample_storage, total};
 use budget_w43_step::{ROUTE, catalog_delta, exact_charge, orphaned_time, route_bytes};
 
 fn named(lengths: &[usize]) -> usize {
@@ -19,10 +19,7 @@ fn named(lengths: &[usize]) -> usize {
 // Reserve one directory entry per occurrence, even when two values deduplicate.
 // Include the inverse allocation index as well as the ordered extent list.
 pub(super) fn sample_bytes(row: &Sample, length: u64) -> usize {
-    let width = crate::catalog::SeriesPages::WIDTH as u64;
-    let directory = directory_bytes(length / width, length % width != 0);
-    let directory = usize::try_from(directory).unwrap_or(usize::MAX);
-    let bytes = root_add(128 + ROUTE, directory.saturating_mul(5));
+    let bytes = sample_storage(length, crate::catalog::SeriesPages::WIDTH as u64, ROUTE);
     std::iter::once(&row.label).chain(&row.units)
         .map(|field| root_charge(RootPart::SampleField { bytes: field.len() })).fold(bytes, root_add)
 }
@@ -155,6 +152,18 @@ impl InstantSeriesManifest {
             "The write exceeds the database's instant series metadata budget")
             .with_context("limit", (limit as u64).into()))
     }
+}
+
+#[test]
+fn sample_storage_rounds_only_the_last_page_and_caps_the_whole_charge() {
+    let header = 128 + ROUTE + 5 * 128;
+    assert_eq!(sample_storage(0, 4, ROUTE), header);
+    for length in 1..=4 {
+        assert_eq!(sample_storage(length, 4, ROUTE), header + 5 * 96);
+    }
+    assert_eq!(sample_storage(5, 4, ROUTE), header + 10 * 96);
+    assert_eq!(sample_storage(u64::MAX, 1, ROUTE), usize::MAX);
+    assert_eq!(sample_storage(1, 1, usize::MAX - 128), usize::MAX);
 }
 
 #[test]

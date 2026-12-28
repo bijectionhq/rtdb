@@ -59,6 +59,21 @@ pub(super) fn directory_bytes(full: u64, rest: bool) -> u64 {
     128 + 96 * count
 }
 
+/// Charge the directory and its inverse allocation index once per occurrence, even for a shared value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires width > 0,
+    ensures out as int == capped(
+        128 + route + 5 * (128 + 96 * pages((length / width) as u64, length % width != 0)),
+        usize::MAX as int,
+    ),
+))]
+pub(super) fn sample_storage(length: u64, width: u64, route: usize) -> usize {
+    let directory = directory_bytes(length / width, length % width != 0);
+    if directory > usize::MAX as u64 { return usize::MAX; }
+    let indexes = (directory as usize).saturating_mul(5);
+    route.saturating_add(128).saturating_add(indexes)
+}
+
 /// Whether the values of the version `at` stand beside the manifest, which then holds only references to them.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at <= value_through))]
 pub(super) fn is_projected(at: u64, value_through: u64) -> bool {
