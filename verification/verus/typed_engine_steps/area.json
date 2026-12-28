@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decision state machines carved from typed submit, read, ranked_state, and typed-memory memory engines: submit scoping/sweep/fence/refusal decisions, ranked-state page/seed/partner/join transitions, read admission/paging/seek/membership decisions, and memory-table feed/visibility/purge/receipt transitions.",
+  "summary": "Pure decision state machines carved from typed submit, read, ranked_state, and typed-memory memory engines: submit scoping/sweep/refusal decisions, ranked-state page/seed/partner/join transitions, read admission/paging/seek/membership decisions, and memory-table feed/visibility/purge/receipt transitions.",
   "caller_sources": [
     "rust/crates/client-api/src/schema.rs",
     "rust/crates/typed-model/src/submit.rs",
@@ -97,9 +97,6 @@
     "proof::submit_step::admits_stage_expiry": "rust/crates/typed-model/src/submit/submit_step.rs",
     "proof::submit_step::decision_record_total": "rust/crates/typed-model/src/submit/submit_step.rs",
     "proof::submit_step::delete_coverage": "rust/crates/typed-model/src/submit/submit_step.rs",
-    "proof::submit_step::fence_lineage_matches": "rust/crates/typed-model/src/submit/submit_step.rs",
-    "proof::submit_step::is_fence_only": "rust/crates/typed-model/src/submit/submit_step.rs",
-    "proof::submit_step::requires_actor": "rust/crates/typed-model/src/submit/submit_step.rs",
     "proof::submit_step::valid_seed_page": "rust/crates/typed-model/src/submit/submit_step.rs",
     "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed-model/src/submit/submit_step.rs"
   },
@@ -291,40 +288,6 @@
         }
       ]
     },
-    "submit_fence_lineage_allows_mismatch": {
-      "defect": "A fence write without lineage passes lineage matching.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    has_lineage == has_fence_writes\n}",
-          "replace": ") -> bool {\n    has_lineage || has_fence_writes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "function": "fence_lineage_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "submit_fence_only_allows_guards": {
-      "defect": "A guarded submission passes fence-only check.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    guards_len == 0 && ops_len > 0 && all_fence\n}",
-          "replace": ") -> bool {\n    ops_len > 0 && all_fence\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "function": "is_fence_only",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "submit_decision_record_total_drops_ops": {
       "defect": "The scheduling estimate drops the operation count.",
       "mutate": [
@@ -355,23 +318,6 @@
         {
           "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "delete_coverage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "submit_requires_actor_ignores_counters": {
-      "defect": "Owner counter additions bypass the actor requirement.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "find": ") -> bool {\n    has_fence_lineage || adds_owner_counters\n}",
-          "replace": ") -> bool {\n    has_fence_lineage\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
-          "function": "requires_actor",
           "category": "postcondition not satisfied"
         }
       ]

@@ -15,13 +15,11 @@
     "rust/crates/typed-model/src/submit/decision.rs",
     "rust/crates/typed-model/src/submit/decision/leaf.rs",
     "rust/crates/typed-model/src/submit.rs",
-    "rust/crates/typed-model/src/fence.rs",
     "rust/crates/typed-model/src/model.rs"
   ],
   "required_functions": {
     "proof::leaf::text": "verification/verus/decision_encoding/leaf.rs",
     "proof::leaf::row_key": "verification/verus/decision_encoding/leaf.rs",
-    "proof::leaf::raised": "verification/verus/decision_encoding/leaf.rs",
     "proof::leaf::event": "verification/verus/decision_encoding/leaf.rs",
     "proof::framing::count_word": "rust/crates/value/src/framing.rs",
     "proof::framing::half_binds": "rust/crates/value/src/framing.rs",
@@ -39,13 +37,11 @@
     "proof::layout::RefusalClass::code": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::layout::put_adds": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::layout::put_erasures": "rust/crates/typed-model/src/submit/decision/layout.rs",
-    "proof::layout::put_fences": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::layout::encoding": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
-    "proof::layout::fence_key_binds": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::layout::commitment": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::hashing::Hashing::new": "verification/verus/reply_inputs/hashing.rs",
     "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs"
@@ -81,23 +77,6 @@
         {
           "file": "verification/verus/decision_encoding/leaf.rs",
           "function": "row_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_raised_value_is_written_as_zero": {
-      "defect": "A raised value is told as 0.",
-      "mutate": [
-        {
-          "file": "verification/verus/decision_encoding/leaf.rs",
-          "find": "    ensures out == raised_value(*value),\n{\n    value.0\n",
-          "replace": "    ensures out == raised_value(*value),\n{\n    { let _ = value; 0 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/decision_encoding/leaf.rs",
-          "function": "raised",
           "category": "postcondition not satisfied"
         }
       ]
@@ -217,23 +196,6 @@
         {
           "file": "rust/crates/value/src/framing.rs",
           "function": "tag",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "fence_slot_dropped": {
-      "defect": "A fence is committed without its slot, so two fences of one lineage share a commitment.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "find": "        to.half(*slot);\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
-          "function": "put_fences",
           "category": "assertion failed"
         }
       ]

@@ -96,10 +96,10 @@ theorem link_option_layout {α : Type} (f : Code α) (item : Option α) :
   | none => exact tagged_bytes 0 []
   | some a => exact tagged_bytes 1 (f.enc a)
 
-theorem link_applied_layout (batch : List Byte) (adds erasures fences : List (List Byte)) :
+theorem link_applied_layout (batch : List Byte) (adds erasures : List (List Byte)) :
     applied_layout (lift batch) ((adds.map (fixed 12).enc).map lift)
-      ((erasures.map (fixed 16).enc).map lift) ((fences.map (fixed 80).enc).map lift) =
-      lift (1 :: applied.enc (batch, adds, erasures, fences)) := by
+      ((erasures.map (fixed 16).enc).map lift) =
+      lift (1 :: applied.enc (batch, adds, erasures)) := by
   rw [applied_layout]
   simp only [link_many_layout, ← lift_append]
   refine (tagged_bytes 1 _).trans (congrArg lift ?_)

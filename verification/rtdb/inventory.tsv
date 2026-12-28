@@ -10005,7 +10005,6 @@ rust/crates/typed-model/src/erase/row_ends.rs	w46_a11_steps	verus	keep	r-w1-core
 rust/crates/typed-model/src/errors.rs	w26_c19_steps	verus	keep	r-w1-core	W26-C19: Seat job lifetime, float list layout, CloudWatch batches, secondary metrics, read admission and page refusals. (w26_c19_steps)	inferred	active
 rust/crates/typed-model/src/errors_step.rs	w26_c19_steps	verus	keep	r-w1-core	W26-C19: Seat job lifetime, float list layout, CloudWatch batches, secondary metrics, read admission and page refusals. (w26_c19_steps)	design	active
 rust/crates/typed-model/src/expiry.rs	contributor_page	verus	keep	r-w4-query	RTDB.Read.Contributors.Cursor (follows_strict, through_iff, progress_iff, spend_iff, measured_error_iff, measured_fill, greedy_iff, greedy_minimum, drain_exact, redeemed)	design	active
-rust/crates/typed-model/src/fence.rs	decision_encoding	verus	keep	r-w10-system	RTDB.Transaction.DecisionEncoding.commitment_binds: a decision commitment binds the salt, request, receipt key and every field of the outcome	inferred	active
 rust/crates/typed-model/src/fence.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
 rust/crates/typed-model/src/fence.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	inferred	active
 rust/crates/typed-model/src/fence.rs	w7_typed_mem_steps	verus	keep	r-w1-core	Pure decision steps carved from typed and typed-memory (w7_typed_mem_steps)	inferred	active

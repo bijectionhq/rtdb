@@ -125,10 +125,9 @@ def Code.many (f : Code α) : Code (List α) where
 
 /-! ## The statement -/
 
-/-- The batch digest followed by counted lists of add results, erasure ids and fences.
-Each fence records its namespace, key, value and the version that raised it. -/
+/-- The batch digest followed by counted lists of add results and erasure ids. -/
 abbrev applied :=
-  (fixed 32).pair ((fixed 12).many.pair ((fixed 16).many.pair (fixed 80).many))
+  (fixed 32).pair ((fixed 12).many.pair (fixed 16).many)
 
 /-- Applied under tag 1, or refused under tag 2 with the class. -/
 abbrev outcome := Code.either 1 2 (by decide) applied (fixed 1)

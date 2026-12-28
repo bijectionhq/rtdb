@@ -54,7 +54,6 @@
     "proof::leaf_step::utf8": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
     "proof::leaf_step::row_bytes": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
     "proof::leaf_step::event_bytes": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
-    "proof::leaf_step::raised_word": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
     "proof::laws::tokens_of_two_terms_commute": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::a_token_never_lowers_a_count": "verification/verus/w26_c08_steps/laws.rs",
     "proof::laws::the_active_prefix_counts_the_same_token": "verification/verus/w26_c08_steps/laws.rs",
@@ -727,23 +726,6 @@
         {
           "file": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
           "function": "event_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c08_leaf_raised_word": {
-      "defect": "Encodes a raised fence as sealed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
-          "find": "    value\n}",
-          "replace": "    0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/submit/decision/leaf_step.rs",
-          "function": "raised_word",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_history;
+extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
@@ -16,19 +16,6 @@ mod leaf;
 
 // The declarations of the parts `layout.rs` reads, with the names and types of production. Only a leaf's carrier differs.
 mod hash { pub type Digest = [u8; 32]; }
-mod fence {
-    pub struct FenceNamespace(pub crate::hash::Digest);
-    pub struct FenceLineage { pub ledger: crate::coord::DatabaseId, pub marker: u64, pub epoch: u32 }
-    pub struct FenceKey { pub lineage: FenceLineage, pub slot: u32 }
-    pub struct FenceId { pub namespace: FenceNamespace, pub key: FenceKey }
-    pub enum FenceValue { At(crate::leaf::Raised), Sealed }
-    pub struct FenceState { pub fence: FenceId, pub value: FenceValue, pub raised_at: crate::coord::Version }
-}
-mod coord {
-    pub struct DatabaseId(pub [u8; 16]);
-    pub struct Version(pub u64);
-}
-mod id { pub struct TableRef { pub schema: crate::leaf::Text, pub table: crate::leaf::Text } }
 mod submit {
     pub use crate::evidence::Evidence;
 
