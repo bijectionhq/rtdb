@@ -947,11 +947,16 @@ variables {
   }
   storage = { domain = "main", legal_erasure_bound = "P30D" }
   ingress = { dns = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" } }
-  # What the `monitoring` module of this revision puts out.
+  # The upstream rule file is opaque to the cell.
   alert_definitions = {
     processes = file("../../../monitoring/rtdb-alerts.yml")
     pools     = file("../../../monitoring/rtdb-pool-alerts.yml.tftpl")
-    keepers   = file("../../../monitoring/logkeeper-alerts.yml")
+    keepers = yamlencode({
+      groups = [{
+        name  = "external"
+        rules = [{ alert = "ExternalAlert", expr = "vector(0) == 1" }]
+      }]
+    })
   }
 }
 
@@ -1058,7 +1063,7 @@ run "the_cell_composes_logkeeper_by_zone" {
   command = apply
   assert {
     condition     = strcontains(local.pool_contract.process.deployment, "zones: [eun1-az1, eun1-az2, eun1-az3]")
-    error_message = "Nodes read keeper hints in the zones of the composed keeper groups."
+    error_message = "The deployment lists the regional AZ IDs of the composed keeper groups."
   }
   assert {
     condition = (

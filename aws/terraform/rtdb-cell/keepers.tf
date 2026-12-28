@@ -1,10 +1,6 @@
-# The cell's keeper fleet places one keeper
-# group per availability zone, mints each keeper's identity from the cell CA at first boot and advertises it under
-# `hint/<cell>/` in Logkeeper's registers bucket. There is no roster: nodes choose a segment's members from those hints,
-# one keeper per zone. Logkeeper owns the keepers' role and grants it its hints. Keepers hold no keys: they
-# only ask both buckets of the log's key home whether a segment's key is retired before they drop the segment.
-# They hold no right in RTDB's own registers bucket and know no pool: a pool is an owner group, which a keeper meets in a
-# node's certificate.
+# Logkeeper owns placement and keeper membership. The cell supplies private subnets,
+# the client security groups, the log's registers and the key homes for its scopes.
+# Keepers have no access to RTDB's registers or KMS keys.
 # The cell's ingress precondition checks these same keeper subnets for private IPv6 in the serving VPC.
 #
 # The fleet and its image (`keepers.image_digest`) have a Logkeeper revision of their own. The release manifest names
@@ -57,6 +53,6 @@ module "keepers" {
 }
 
 locals {
-  # The zones the keepers run in, one group each: where nodes read keeper hints (the deployment's `keepers.zones`).
+  # The deployment names the regional AZ IDs of the keeper groups.
   keeper_zones = sort(keys(module.keepers.keeper_groups))
 }

@@ -12653,3 +12653,15 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run `cargo check --locked -p rtdb-plan -p rtdb-adapter-services`, `cargo test --locked -p rtdb-adapter-services protocol::native`, and the admission, retry, erasure and incarnation cases in the adapter and host.
     Check direct and ordered bindings against each other, including malformed keys, stale logs, speculative generation and oversized requests.
   - [ ] Run crate graph, static, build, type, lint, code generation, Verus and mutation gates and reconcile the submit authority, judge, reader scope, decision and suspension shell assertions with the current writer.
+
+- [ ] refactor(monitoring): consume Logkeeper's pinned rules and telemetry contract (Wave 38 Lane 4, unverified)
+  - [ ] Update dev/lint-telemetry-contract.py and verification/rtdb/queue_estate.py outside this lane.
+    They still expect a local keeper rules file or the old keeper_upstream key.
+    Check the external contract paths, revision and digest against the Logkeeper checkout and run telemetry lint, Prometheus rule checks and the upstream rule tests.
+  - [ ] Run Terraform formatting, initialization, validation and cell tests.
+    Check the monitoring output with matching, absent and changed rules, verify both namespaces and pool rendering, and exercise the read-only Compose mount and Prometheus rule loading.
+  - [ ] The fleet cutover needs a compatible upstream module.
+    Logkeeper f1d2d1eca6bffb64ab8ca9eddd64ad346c8b4401 still uses S3 placement grants, direct Private CA enrollment and AZ names as group keys.
+    It has no scope_key_buckets, issuer hook, metrics input or output, retained alarm topic or leave limit.
+    Reconcile the client and IAM generator, release pin checks, topology and storage-rights checks, zone proofs and verification queue with the upstream interface before retiring the fleet.
+    Build, test, typecheck, lint, code generation, inventory, shell, mutation and formal checks (Lean, Verus and TLA+) remain deferred.

@@ -1,5 +1,24 @@
 = Monitoring RTDB
 
+== Logkeeper checkout
+
+The `external_contracts.logkeeper` entry in link:../contracts/telemetry.json[RTDB's telemetry contract] pins Logkeeper's repository, revision, metric contract and Prometheus rules.
+Use a checkout at that revision for both Compose and Terraform.
+For example, from this directory, with Git access to Logkeeper and `jq` installed, prepare a separate checkout.
+
+[source,shell]
+----
+export LOGKEEPER_ROOT="$(mktemp -d)"
+git clone --no-checkout "$(jq -r '.external_contracts.logkeeper.repository' ../contracts/telemetry.json)" "$LOGKEEPER_ROOT"
+git -C "$LOGKEEPER_ROOT" checkout --detach "$(jq -r '.external_contracts.logkeeper.revision' ../contracts/telemetry.json)"
+----
+
+Compose mounts the upstream rules read-only at the path in link:prometheus.yml[Prometheus's configuration].
+Keep `LOGKEEPER_ROOT` set for all Compose commands.
+Pass the same absolute path as `logkeeper_root` to the Terraform monitoring module.
+It checks the rule file against the SHA-256 digest in the contract before returning the YAML.
+When changing the pin, update the revision and digest together and review the upstream telemetry contract.
+
 == Local dashboard
 
 From this directory, run `docker compose up -d` to start Prometheus, Grafana and Tempo.
@@ -33,34 +52,14 @@ Set `keepers.metrics` of the link:../aws/terraform/rtdb-cell/README.adoc#_keeper
 Each keeper host then runs a Prometheus agent that scrapes its keeper as `job="logkeeper"`, with the labels `cell`, `zone` (the Availability Zone ID) and `instance` (the keeper's UUID), and sends the samples there over HTTPS.
 With `keepers.metrics` unset, which is the default, no keeper metric leaves its host.
 
-Load both link:rtdb-alerts.yml[the RTDB rules] and link:logkeeper-alerts.yml[the keeper rules] in that workspace, and configure its alert manager with a destination that a person reads.
-The cell module does neither, but its `alert_rules` output is the text of both.
-This directory is a Terraform module without a resource. Pass its `alert_definitions` output to the input of that name of the cell module, both at one revision.
-Load that in place of the files: its `RtdbPoolSilent` is link:rtdb-pool-alerts.yml.tftpl[rendered for the pools of the cell].
-Use one workspace per cell, because the keeper rules count zones without regard to the cell.
-Every rule of both files has the label `severity`, so one route of the alert manager can page on `severity="critical"`.
-`critical` means that data, an erase deadline, a key or the service of a database is at stake, and that a person has to act now.
-`warning` means that work is late, slow or refused and that a person has to look at it.
-The group `logkeeper-space` warns before a keeper refuses segments and then appends for want of disk or memory.
-
-Once keepers refuse appends (`LogkeeperAppendsStopped`), two things still help:
-
-* Segments that a published flush already covers can still be dropped, and each drop frees space.
-A keeper goes on serving reads, fences and drops.
-* Otherwise, add keepers or disk.
-A database whose quorum refuses its appends can publish no flush, so it cannot release more log by itself.
-With new keepers its writer opens the next segment on keepers that have space, publishes a flush there and then drops the old segment.
-
-Do not free space by deleting a keeper's files: that can lose acknowledged writes.
-These two points are read from the source and the operator guide of Logkeeper. No test or drill of RTDB has run them.
-
-`LogkeeperSpaceUnreported` means that the keeper's build does not export its space, so none of the other space alerts can fire for it.
-No rule of RTDB reads a series of a keeper: keepers and their alerts are Logkeeper's.
-A lost keeper host ends its `up` series instead of reading 0, and the copied rules count only an `up` that reads 0. So watch the instances of the keeper groups in Auto Scaling as well, which replaces an instance that fails its health check.
-What a lost quorum does to RTDB shows in RTDB's own series, first in `RtdbTransactionErrors`.
-No rule here covers a keeper whose instance stays retained after a refused termination, because Auto Scaling counts those in CloudWatch only.
-Set `keepers.retained_alarm_topic_arn` to hear that alarm and the one for a new keeper that does not serve, as link:../aws/terraform/rtdb-cell/README.adoc#_keepers[the cell module] says.
-The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at the revision that `Cargo.toml` pins. The header of the copy names the path and the revision. Change the rules there, and copy them again and update the header with each new pin.
+Pass this module's `alert_definitions` output to the cell at the same RTDB revision.
+The cell returns the upstream keeper YAML unchanged in `alert_rules.logkeeper` and the RTDB rules with link:rtdb-pool-alerts.yml.tftpl[pool-specific alerts] in `alert_rules.rtdb`.
+Load both namespaces in one workspace per cell and configure an alert manager destination for critical and warning alerts.
+The upstream rules count zones across the workspace.
+Consult `docs/operator-guide.md` in the same checkout for keeper incidents.
+Deleting keeper files to free space can lose acknowledged writes.
+RTDB reports the effect of lost quorum on transactions through `RtdbTransactionErrors`.
+Set `keepers.retained_alarm_topic_arn` for Auto Scaling alarms as described in the link:../aws/terraform/rtdb-cell/README.adoc#_keepers[cell guide].
 
 == Metrics of a cloud pool
 
@@ -92,7 +91,7 @@ Cloud deployments also publish to the CloudWatch namespace in `deployment.cloud.
 Listener accept series distinguish `probe`, `local_pgwire` and `local_grpc` where present.
 
 Prometheus translates dotted names with unit and counter suffixes.
-link:../contracts/telemetry.json[The telemetry contract] lists every series by its translated name, with the closed values of its labels.
+link:../contracts/telemetry.json[The telemetry contract] lists each RTDB series by its translated name, with the closed values of its labels.
 The resource sets `job="rtdb"` and the member ID supplies `instance`.
 The promoted labels are `rtdb_node_id`, `rtdb_role`, `rtdb_cell` and `rtdb_pool`.
 Process series also carry the registry's `node_id` label.

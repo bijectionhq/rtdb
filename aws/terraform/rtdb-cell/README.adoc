@@ -8,7 +8,8 @@ A caller names pools and their classes. It sees no load balancer, no storage and
 [source,hcl]
 ----
 module "monitoring" {
-  source = "git::https://github.com/bijectionhq/rtdb.git//monitoring?ref=<revision>"
+  source         = "git::https://github.com/bijectionhq/rtdb.git//monitoring?ref=<revision>"
+  logkeeper_root = var.logkeeper_root
 }
 
 module "cell" {
@@ -492,11 +493,10 @@ The cell composes its issuer-backed `keeper-fleet` module in `keepers.tf`.
 The fleet's role has no right in RTDB's own registers bucket, and a keeper knows no pool: it takes the pool of a node from the node's certificate.
 The release manifest records that module's upstream Logkeeper commit alongside the keeper image and pins the effective fleet source through the cell module tree.
 The fleet places one group per regional Availability Zone ID of `keepers.subnet_ids`, at least three.
-Those IDs are the deployment's `keepers.zones` and select the hint prefixes the nodes read under `hint/<cell>/`.
-Each zone's keepers provision its hint trie root before their first round, so every zone in `keepers.zones` must run keepers.
-A node refresh fails, and keeps its last placement, while any configured zone's root is missing or still in the retired v1 hint format; each keeper rewrites a v1 root as v2 on its first round.
-A node also reads `hint/<cell>/_admission`, the keeper builds the cell admits, for every segment it places, and places none while that read fails.
-The node role's read grant on `hint/<cell>/*` covers it; only the keepers' role and an operator write it.
+The deployment lists those IDs in `keepers.zones`.
+Every listed zone must run keepers.
+Logkeeper manages placement and build admission in its registers bucket.
+For the layout, permissions and admission procedure, see `docs/operator-guide.md` in the link:../../../monitoring/README.adoc#_logkeeper_checkout[pinned Logkeeper checkout].
 Each keeper asks the RTDB issuer to certify its local key on first boot and at renewal, using its IMDSv2 credentials and AZ ID.
 An external `identity` provider must implement the same keeper issuance contract.
 Before a keeper drops a segment it asks both buckets of the log's key home whether the segment's key is retired, so its role reads `keys/<storage.domain>/log/*/seg/*` there and nothing else of the key home.
@@ -579,18 +579,12 @@ A keeper that starts copies its last log to a new file before it replays it, bec
 The copy takes up to 68 MiB of memory and of free disk, and up to 136 MiB in the buffered mode this fleet runs.
 The file `reserve` in the keeper's data directory holds that disk space.
 Do not delete it: without it a keeper on a full disk does not start until space is freed.
-Each start claims the keeper's entry under `hint/<cell>/` before it answers.
-After a quick restart it waits until the last entry expires, up to `hint_ttl_secs` (30 seconds), within the 240 seconds that its unit has to start. The host extends that time while the keeper says that it waits.
-A running keeper that cannot reach that entry for `hint_ttl_secs` answers nobody, neither appends nor reads nor fences, until it reaches it again.
-So an outage of Logkeeper's registers bucket that lasts longer stops the databases of the cell until it ends, also for reads that need a keeper.
-Little of the cell would work without that bucket anyway: each data call looks up the binding and the access of its database there and fails at once, a read of the newest state needs the head, and a node stops appending by its own judgement 15 seconds after it last read the store admission.
-If only the keepers cannot reach the bucket, appends stop within 30 seconds, and it is the silence that stops the reads.
-An instance refresh that meets such an outage stops as described above: its replacement waits for the bucket and is not in service, and no old keeper goes for it.
-An old keeper that Auto Scaling was already terminating gets no permission, because `logkeeper leave` fails, and is retained after 1800 seconds.
-Once the bucket is back, terminate such an instance again as described above.
-A keeper that starts in the outage publishes `logkeeper_up` 0 and names the bucket, also while its host cannot read the pools of the cell. It serves by itself once the bucket answers.
-Nothing has to be done by hand: once the bucket answers, each keeper writes its entry again within about 10 seconds and answers, and the nodes retry by themselves.
-`LogkeeperHintBucketFailing` warns while the entries still stand, and `LogkeeperHintBucketOutage` fires when they run out in two zones. Both name the bucket and count a keeper that waits for it at its start.
+A keeper waits for Logkeeper's registers bucket at startup and stops serving if it loses contact for a full lease.
+This blocks appends and reads that need a keeper.
+During an instance refresh Auto Scaling keeps the old instance while the replacement waits for the bucket.
+If termination has already started and `logkeeper leave` fails, Auto Scaling retains the instance after 1800 seconds.
+Once the bucket answers, the keepers and nodes retry automatically.
+Repeat the termination request for retained instances as described above.
 A keeper process that ends with any status but 0 has failed, and the `logkeeper` unit starts it again on the same disk after 15 seconds.
 RTDB gives no status a meaning of its own: what counts is whether the unit gets ready within its start time and answers its watchdog.
 The host's journal has the status and the keeper's last words, and Logkeeper's operator guide says what they mean.
@@ -608,7 +602,7 @@ Give the keeper that authority again.
 Delete the entry only if this is certainly the disk that the keeper last ran on; otherwise give it an empty data directory.
 Before you take an authority out of the keepers' trust, start every stopped keeper once (<<_rotate_the_cells_ca>>).
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
-Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.
+Each keeper listens on IPv6 TCP port 5448.
 The fleet consumes the Cell's trusted IPv6 prefix list and owns the rule on the keeper security group.
 Logkeeper authenticates the connecting pool certificate.
 `keepers.image_digest` must be the keeper image digest the release manifest names.
@@ -624,18 +618,9 @@ The release notes name what a release needs of the policies, and which releases 
 
 === Updating Logkeeper
 
-Change `keepers.image_digest` alone, apply, and refresh the keepers of every zone. Change `image` after that, because the keepers come before the first pool process of the new release.
-A node sends its fences, repairs and drops to a path of their own, and a keeper that is older than this path refuses them, so such a node could not take over from a lost writer.
-To go back, go back with `image` first.
-A keeper that stops leaves an entry under `hint/<cell>/` that says so, which Logkeeper builds before 42b38c20 cannot read.
-A release that resets the cell replaces every keeper and deletes these entries, so there the order does not matter.
-
-*Logkeeper builds from 60566e64 on need such a reset.* They state themselves in the format `LK-PRESENCE5`, earlier ones in `LK-PRESENCE4`, and neither reads the other's entry.
-In a cell that runs both, nodes still place segments, because they read the hint tries and not these entries. But:
-
-* A keeper does not learn the addresses of a keeper of the other build, so neither forwards a request to the other.
-* A keeper gets no permission to leave while a segment of it names a keeper of the other build. The refresh of the second zone then retains its old instances.
-* A new build takes the entry of an old one for none and does not wait for it. So never start it as a keeper whose old process may still run: stop that process, and then wait the 30 s that its last entry can still count.
+Use the keeper image and client from the same release manifest.
+Check Logkeeper's operator guide at that revision for the build admission policy and restart requirements.
+If the release changes the stored format, reset the affected deployment before starting the new release.
 
 === Changing the writer silence
 
@@ -727,14 +712,15 @@ The control replicas have the same agent, so what only a control process finds i
 Without `keepers.metrics` a control process exports nothing, and its incidents stand in its log only.
 Changing `keepers.metrics` changes the launch template, so refresh the keepers one zone at a time, as for any launch-template change.
 This module creates no workspace, loads no rule and configures no alert destination.
-The rules are the files of link:../../../monitoring/README.adoc[`monitoring`], which is a module without a resource.
-Your root passes its `alert_definitions` to this module, which reads no file outside its own tree but the pool module's.
-The root that owns the workspace loads the rules from the output `alert_rules`, and changes and copies none:
+Set `var.logkeeper_root` in the root module to the absolute path of the link:../../../monitoring/README.adoc#_logkeeper_checkout[pinned Logkeeper checkout] on the Terraform runner.
+The monitoring module reads the keeper rules from that checkout and combines them with RTDB's rule files in `alert_definitions`.
+The cell passes the keeper rules through unchanged.
+Load both namespaces from `alert_rules` in the root that owns the workspace.
 
 [source,hcl]
 ----
 resource "aws_prometheus_rule_group_namespace" "rtdb" {
-  for_each     = module.rtdb_cell.alert_rules
+  for_each     = module.cell.alert_rules
   name         = each.key
   workspace_id = aws_prometheus_workspace.cell.id
   data         = each.value

@@ -1,11 +1,24 @@
-# The alert definitions of this revision, for a root that deploys a cell (README, "Keeper metrics"). The module has no resource
-# and no input: a root passes its output to the `alert_definitions` of `rtdb-cell`, which adds what only the cell knows.
+variable "logkeeper_root" {
+  description = "Path to a Logkeeper checkout at the revision in contracts/telemetry.json."
+  type        = string
+  nullable    = false
+}
+
+locals {
+  logkeeper = jsondecode(file("${path.module}/../contracts/telemetry.json")).external_contracts.logkeeper
+  rules     = file("${var.logkeeper_root}/${local.logkeeper.upstream_alerts}")
+}
 
 output "alert_definitions" {
-  description = "The texts of the alert rules: `processes` for RTDB's processes, `pools` the template of the rules over the pools that a cell declares, and `keepers` for Logkeeper's keepers."
+  description = "RTDB process rules, the pool rule template and Logkeeper's unmodified upstream rules for rtdb-cell."
   value = {
     processes = file("${path.module}/rtdb-alerts.yml")
     pools     = file("${path.module}/rtdb-pool-alerts.yml.tftpl")
-    keepers   = file("${path.module}/logkeeper-alerts.yml")
+    keepers   = local.rules
+  }
+
+  precondition {
+    condition     = sha256(local.rules) == local.logkeeper.upstream_alerts_sha256
+    error_message = "Use the Logkeeper rules from revision ${local.logkeeper.revision}."
   }
 }

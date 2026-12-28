@@ -181,7 +181,7 @@ variable "keepers" {
     The release manifest names the fleet module's upstream source and the keeper image.
     - `subnet_ids`: private IPv6-enabled subnets in `serving_network.vpc_id`, one per availability zone and at least three.
       Each regional AZ ID gets a keeper group and appears in the deployment's `keepers.zones`.
-      Each keeper obtains its identity from the RTDB issuer and advertises its IPv6 address under its certified AZ ID in `hint/<cell>/`.
+      Each keeper obtains its identity from the RTDB issuer, which checks its AZ ID against EC2 placement.
     - `per_zone`, `instance_type`, `ami_id`: the keeper groups' size and hosts (Logkeeper's README). The capacity tier
       gives the first two where they are null.
     - `image_repository_name`, `image_digest`: the account's private ECR repository holding the Logkeeper keeper image

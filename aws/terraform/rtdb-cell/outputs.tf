@@ -38,7 +38,7 @@ output "operator_endpoint" {
 }
 
 output "alert_rules" {
-  description = "The Prometheus alert rules of this cell, for the workspace of `keepers.metrics`: `rtdb` for its processes, with a RtdbPoolSilent for each that has to report, and `logkeeper` for the keepers. Each is the YAML text that the `data` of an `aws_prometheus_rule_group_namespace` takes. Load it as it is."
+  description = "The Prometheus alert rules of this cell, for the workspace of `keepers.metrics`: `rtdb` for its processes, with a RtdbPoolSilent for each that has to report, and `logkeeper` for Logkeeper's unmodified upstream rules. Each is the YAML text that the `data` of an `aws_prometheus_rule_group_namespace` takes. Load it as it is."
   value = {
     rtdb      = local.rtdb_alerts
     logkeeper = var.alert_definitions.keepers
