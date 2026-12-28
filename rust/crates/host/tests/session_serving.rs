@@ -4795,8 +4795,8 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     follower.handle().admitted_head(page.cut.basis.position(), until).await.unwrap();
     let head = follower.adapter_witness_head().await.unwrap();
     let mut charge = cell.memory.reserve(0).unwrap();
-    let (witness, _) = follower.read_tokens().open_held_answer_witness(
-        &sealed.sealed, Some(&sealed.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+    let (witness, _) = follower.read_tokens().open_query_witness(
+        &sealed, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
     ).await.unwrap();
     assert_eq!(witness.cut(), observed.witness().cut());
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, None, DecisionScope::unrestricted(), &cancel);
@@ -6941,8 +6941,8 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         assert_eq!(late.cut, first.cut);
         let head = driver.adapter_witness_head().await.unwrap();
         let mut charge = cell.memory.reserve(0).unwrap();
-        let (live, _) = tokens.open_held_answer_witness(
-            &sealed.sealed, Some(&sealed.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        let (live, _) = tokens.open_query_witness(
+            &sealed, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
         assert_eq!(live.cut(), first.recorded_answers[0].as_ref().unwrap().witness().cut());
 
@@ -6974,8 +6974,8 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let record = during.recorded_answers[0].clone().unwrap();
         let stale = during.hold_answer(&tokens, &record).await.unwrap_err();
         assert_eq!(stale.code, AnswerReadToken::invalid().code);
-        let missing = tokens.open_held_answer_witness(
-            &sealed.sealed, Some(&sealed.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        let missing = tokens.open_query_witness(
+            &sealed, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.err().expect("a late producer must not repopulate the retired answer");
         assert_eq!(missing.code, AnswerReadToken::invalid().code);
 
@@ -7006,8 +7006,8 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let record = fresh.recorded_answers[0].clone().unwrap();
         let stale = fresh.hold_answer(&tokens, &record).await.unwrap_err();
         assert_eq!(stale.code, AnswerReadToken::invalid().code);
-        let missing = tokens.open_held_answer_witness(
-            &replacement.sealed, Some(&replacement.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        let missing = tokens.open_query_witness(
+            &replacement, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.err().expect("restore resurrected a purged witness");
         assert_eq!(missing.code, AnswerReadToken::invalid().code);
         let record = restored.recorded_answers[0].clone().unwrap();
@@ -7015,8 +7015,8 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         restored.confirm_answers(&tokens).await.unwrap();
         let current_head = driver.adapter_witness_head().await.unwrap();
         assert_eq!(current_head.cut().system_time, receipt.system_time, "a witness is judged at the time that the restore went back to");
-        let (opened, _) = tokens.open_held_answer_witness(
-            &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        let (opened, _) = tokens.open_query_witness(
+            &current, &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
         assert_eq!(opened.cut(), restored.recorded_answers[0].as_ref().unwrap().witness().cut());
 
@@ -7062,8 +7062,8 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let (mut delayed, _) = read(None).await.unwrap();
         let replacement_tokens = reader.read_tokens();
         // Keep the original question and incarnation fixed across disposal.
-        let (before, _) = replacement_tokens.open_held_answer_witness(
-            &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        let (before, _) = replacement_tokens.open_query_witness(
+            &current, &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
         assert_eq!(before.cut(), opened.cut());
         cell.purge_held_answers(id, |_| {
@@ -7074,8 +7074,8 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let record = delayed.recorded_answers[0].clone().unwrap();
         let stale = delayed.hold_answer(&replacement_tokens, &record).await.unwrap_err();
         assert_eq!(stale.code, AnswerReadToken::invalid().code);
-        let missing = replacement_tokens.open_held_answer_witness(
-            &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        let missing = replacement_tokens.open_query_witness(
+            &current, &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.err().expect("pre-replacement witness survived purge");
         assert_eq!(missing.code, AnswerReadToken::invalid().code);
         let validate = |retry, guard| {
@@ -7095,8 +7095,8 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let (accepted, _) = validate(6, held.clone().guard()).await.unwrap();
         assert!(matches!(accepted.adapter, Some(Evidence::Validated { .. })));
         let head = reader.adapter_witness_head().await.unwrap();
-        let (reopened, _) = replacement_tokens.open_held_answer_witness(
-            &held.sealed, Some(&held.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        let (reopened, _) = replacement_tokens.open_query_witness(
+            &held, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
         assert_eq!(reopened.cut(), fresh.recorded_answers[0].as_ref().unwrap().witness().cut());
     });

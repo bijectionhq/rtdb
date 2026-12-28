@@ -69,8 +69,8 @@ impl Model {
         self.0.changes(cursor, through, limits, selection, scope)
     }
 
-    pub fn watch(&self, sealed: &[u8], recipe: &[u8], scope: &ScopeFilter) -> Result<Watch, Anomaly> {
-        self.0.register_held_witness(sealed, Some(recipe), scope, false).map(Watch)
+    pub fn watch(&self, dependency: &QueryWitness, scope: &ScopeFilter) -> Result<Watch, Anomaly> {
+        self.0.register_query_witness(dependency, scope, false).map(Watch)
     }
 
     pub fn verdict(&self, watch: &Watch, scope: &ScopeFilter, now: Timestamp) -> Result<Result<Option<Timestamp>, u64>, Anomaly> {

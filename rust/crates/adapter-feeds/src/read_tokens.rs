@@ -9,12 +9,12 @@ use {
 };
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_tx::transact::AnswerHolds as _;
-use rtdb_typed_model::{query::SectionCursor, recorded_answer::AnswerErasure, read::QueryWitness};
+use rtdb_typed_model::{query::SectionCursor, read::QueryWitness};
 use rtdb_typed_engine::recorded_answer::RecordedAnswer;
 use rtdb_token_issuer::{self as tokens, TokenIssuer};
 use rtdb_unit_store::ephemeral::EphemeralCustody;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
-use {rtdb_storage_encoding::coord::{Cut as Basis, PageToken, Version}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
+use {rtdb_storage_encoding::coord::{Cut as Basis, PageToken}, rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 use uuid::Uuid;
 
 mod custody;
@@ -83,25 +83,18 @@ impl ReadTokens {
         Ok(witness)
     }
 
-    pub async fn open_held_answer_witness(
-        &self, token: &[u8], recipe: Option<&[u8]>, head: &crate::read_capture::AdapterWitnessHead, scope: &ScopeFilter,
+    pub async fn open_query_witness(
+        &self, dependency: &QueryWitness, head: &crate::read_capture::AdapterWitnessHead, scope: &ScopeFilter,
         charge: &mut rtdb_budget::memory::MemoryReservation,
     ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<Filter>)> {
-        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(token)?).await?;
+        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(&dependency.sealed)?).await?;
         let handle = AnswerHandle::from_bytes(&address)?;
         let body = self.answers.redeem(handle).await?;
         charge.extend(body.len().saturating_mul(4))?;
-        let check_erasure = |erasure: &AnswerErasure, at: Version| head.check_answer_erasure(erasure, at);
-        let recipe = match recipe {
-            Some(recipe) => Some(tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?),
-            None => None,
-        };
-        if let Some(recipe) = &recipe {
-            charge.extend(recipe.len().saturating_mul(4))?;
-        }
-        let (witness, filter) = RecordedAnswer::open_live_witness(
-            handle, &body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
-        )?;
+        let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &dependency.recipe).await?;
+        charge.extend(recipe.len().saturating_mul(4))?;
+        let replay = RecordedAnswer::open_recorded(handle, &body, &recipe)?;
+        let (witness, filter) = replay.into_live_witness(|erasure, at| head.check_answer_erasure(erasure, at))?;
         witness.check_context(*self.database_id.as_bytes(), head.incarnation(), scope)?;
         Ok((witness, filter))
     }

@@ -869,29 +869,6 @@ impl RecordedAnswer {
         }
         Ok((self.witness, self.query.predicate.filter))
     }
-
-    /// Validates the live dependency after its custody and optional recipe have been authenticated.
-    pub fn open_live_witness(
-        handle: AnswerHandle, body: &[u8], recipe: Option<&[u8]>, check_erasure: impl FnOnce(&AnswerErasure, Version) -> Result<()>,
-    ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<rtdb_typed_model::filter::Filter>)> {
-        match recipe {
-            Some(recipe) => Self::open_recorded(handle, body, recipe)?.into_live_witness(check_erasure),
-            None => Ok((Self::open_held_membership_witness(handle, body, check_erasure)?, None)),
-        }
-    }
-
-    /// An indexed IN can register its committed ranges directly from its handle.
-    fn open_held_membership_witness(
-        handle: AnswerHandle, body: &[u8], check_erasure: impl FnOnce(&AnswerErasure, Version) -> Result<()>,
-    ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
-        let (held, kind) = RecordedBody::open(handle, body)?;
-        if kind == RecordedKind::LiveAggregate || held.witness.footprint().memberships().next().is_none()
-        {
-            return Err(AnswerReadToken::invalid());
-        }
-        check_erasure(&held.erasure, held.witness.cut().basis.version())?;
-        Ok(held.witness)
-    }
 }
 
 // The execution route is physical. A distance exclusion is observable even
@@ -1037,16 +1014,14 @@ mod tests {
         };
         let (handle, body, recipe) = answer.record_parts().unwrap();
         assert_eq!(RecordedAnswer::open_recorded(handle, &body, &recipe).unwrap(), answer);
-        for supplied_recipe in [Some(recipe.as_slice()), None] {
-            assert_eq!(RecordedAnswer::open_live_witness(handle, &body, supplied_recipe, |_, _| Ok(())).unwrap().0.cut(), cut);
-            for presented in [
-                AnswerHandle::from_body(handle.position, b"other body"),
-                AnswerHandle::from_body(handle.position + 1, &body),
-            ] {
-                let invalid = AnswerReadToken::invalid().code;
-                assert_eq!(RecordedAnswer::open_recorded(presented, &body, &recipe).unwrap_err().code, invalid);
-                assert_eq!(RecordedAnswer::open_live_witness(presented, &body, supplied_recipe, |_, _| Ok(())).unwrap_err().code, invalid);
-            }
+        let replay = RecordedAnswer::open_recorded(handle, &body, &recipe).unwrap();
+        assert_eq!(replay.into_live_witness(|_, _| Ok(())).unwrap().0.cut(), cut);
+        for presented in [
+            AnswerHandle::from_body(handle.position, b"other body"),
+            AnswerHandle::from_body(handle.position + 1, &body),
+        ] {
+            let invalid = AnswerReadToken::invalid().code;
+            assert_eq!(RecordedAnswer::open_recorded(presented, &body, &recipe).unwrap_err().code, invalid);
         }
     }
 

@@ -2052,8 +2052,9 @@ mod tests {
                 (&separate.components[1].witness, "notes"),
             ] {
                 let dependency = dependency.as_ref().unwrap();
-                let (witness, _) = tokens.open_held_answer_witness(
-                    &dependency.token, Some(&dependency.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+                let dependency = rtdb_typed_model::read::QueryWitness { sealed: dependency.token.to_vec(), recipe: dependency.recipe.to_vec() };
+                let (witness, _) = tokens.open_query_witness(
+                    &dependency, &head, &scope, Arc::get_mut(&mut charge).unwrap(),
                 ).await.unwrap();
                 assert_eq!(witness.cut().basis.position(), position);
                 assert_eq!(witness.selection().table, TableName::new("app", table).unwrap());

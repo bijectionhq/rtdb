@@ -1614,7 +1614,7 @@ rust/crates/adapter-feeds/src/read_tokens.rs	confirm_answers	shell	passes the ca
 rust/crates/adapter-feeds/src/read_tokens.rs	issuer	shell	wraps the issuer of the current key
 rust/crates/adapter-feeds/src/read_tokens.rs	open_claim	shell	passes the claim to tokens::open_claim, which decides
 rust/crates/adapter-feeds/src/read_tokens.rs	open_count_answer	shell	opens both tokens, charges the bytes and leaves the binding to open_recorded
-rust/crates/adapter-feeds/src/read_tokens.rs	open_held_answer_witness	shell	opens both tokens, charges the bytes and leaves the binding to open_live_witness and check_context
+rust/crates/adapter-feeds/src/read_tokens.rs	open_query_witness	shell	opens both tokens, charges the bytes and leaves the binding to into_live_witness and check_context
 rust/crates/adapter-feeds/src/read_tokens.rs	open_section_cursor	shell	open_read_token decides whether the token is authentic; compares the cut
 rust/crates/adapter-feeds/src/read_tokens.rs	open_witness	shell	open_derived_witness decides whether the token is authentic and check_context whether it fits the reader; open callees: check_context (index-witness/src/witness.rs)
 rust/crates/adapter-feeds/src/read_tokens.rs	reserve_answers	shell	passes the call to the custody
@@ -36972,8 +36972,6 @@ rust/crates/typed-engine/src/recorded_answer.rs	is_ranked_or_fuse_shape	shell	th
 rust/crates/typed-engine/src/recorded_answer.rs	is_spatial_shape	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-engine/src/recorded_answer.rs	logical_position	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-engine/src/recorded_answer.rs	observed	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	open_held_membership_witness	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
-rust/crates/typed-engine/src/recorded_answer.rs	open_live_witness	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-engine/src/recorded_answer.rs	open_recorded	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-engine/src/recorded_answer.rs	reads_ordered_candidates	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed-engine/src/recorded_answer.rs	recipe_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
@@ -37651,7 +37649,7 @@ rust/crates/typed-memory/src/memory.rs	record	shell	thin collection traversal sh
 rust/crates/typed-memory/src/memory.rs	record_images	shell	records the ended and the new images
 rust/crates/typed-memory/src/memory.rs	record_series	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	reflect_into	shell	replaces the carries when the family gives new ones
-rust/crates/typed-memory/src/memory.rs	register_held_witness	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed-memory/src/memory.rs	register_query_witness	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	register_indexed_interest	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	register_positioned_witness	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	register_witness	shell	thin constructor or default accessor returning a fixed structural value
