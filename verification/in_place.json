@@ -60451,6 +60451,7 @@
         "rtdb_index::derive::derive_step::vector_width": "rust/crates/index/src/derive_step.rs",
         "rtdb_index::derive::derive_w35_step::delta_sides": "rust/crates/index/src/derive/derive_w35_step.rs",
         "rtdb_index::derive::derive_w35_step::holds_instant": "rust/crates/index/src/derive/derive_w35_step.rs",
+        "rtdb_index::derive::ended::Ended::replacement": "rust/crates/index/src/derive/ended.rs",
         "rtdb_index::derive::ended::Ended::whole": "rust/crates/index/src/derive/ended.rs",
         "rtdb_index::derive::ended::ended": "rust/crates/index/src/derive/ended.rs",
         "rtdb_index::derive::ended::ended_step::survivors": "rust/crates/index/src/derive/ended_step.rs",
@@ -60941,6 +60942,12 @@
           "file": "rust/crates/index/src/section/clock.rs",
           "find": "earliest(earliest(admission, removal), expiry_boundary(expiry))",
           "replace": "{ let _ = removal; earliest(admission, expiry_boundary(expiry)) }"
+        },
+        "replacement_reverses_surviving_fragments": {
+          "function": "rtdb_index::derive::ended::Ended::replacement",
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "find": "ended_step::survivors(self.left, self.right)",
+          "replace": "ended_step::survivors(self.right, self.left)"
         },
         "the_part_before_an_edit_reaches_past_it": {
           "function": "rtdb_index::derive::ended::ended",

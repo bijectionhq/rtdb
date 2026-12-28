@@ -20614,7 +20614,7 @@ rust/crates/index/src/coverage.rs	plan_index_coverage	shell	entries_answer and r
 rust/crates/index/src/coverage.rs	resolve_covered	shell	gives each system column to held_time and any other name to declared_column
 rust/crates/index/src/derive.rs	assert_put	shell	entry_changes::put decides the change; a put over no instant shows nothing
 rust/crates/index/src/derive.rs	carries_valid_slices	shell	Dispatches projection kinds and slice changes by derive_step policy
-rust/crates/index/src/derive.rs	derive_event	shell	ended::ended and entry_changes::edited decide what each version keeps; assert_put shows the new one
+rust/crates/index/src/derive.rs	derive_event	shell	Writes the signed changes when a stamp is present, splices the range and fragments from Ended::replacement, then calls assert_put.
 rust/crates/index/src/derive.rs	entry_row	shell	Decodes ordered fields and applies the derive_step suffix and duplicate decisions
 rust/crates/index/src/derive.rs	holding	shell	Dispatches projection kinds and slice changes by derive_step policy
 rust/crates/index/src/derive.rs	new	shell	Constructs a section key and attaches the supplied projection
@@ -20628,7 +20628,6 @@ rust/crates/index/src/derive.rs	whole_slices	shell	Dispatches projection kinds a
 rust/crates/index/src/derive.rs	with_router	shell	Adapts committed router scope and vector width to derive_step
 rust/crates/index/src/derive.rs	write_changes	shell	carries_valid_slices and derive_w35_step::delta_sides decide; takes the routing of the place
 rust/crates/index/src/derive.rs	write_slices	shell	derive_w35_step::holds_instant decides over each slice; appends the slice and the expiry to each derived entry
-rust/crates/index/src/derive/ended.rs	surviving	shell	iterates over the parts that survivors puts in order
 rust/crates/index/src/encoding.rs	decode_filter_payload	shell	Splits the payload at step::tail_start and reads its filter fields and expiry.
 rust/crates/index/src/encoding.rs	decode_ordered_entry	shell	Joins the decoded key and payload of an entry whose version step::agrees admits.
 rust/crates/index/src/encoding.rs	decode_ordered_key	shell	Splits the temporal suffix, place, partitions, key values and id in order; step::is_spent refuses a rest.

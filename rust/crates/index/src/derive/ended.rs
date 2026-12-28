@@ -44,11 +44,19 @@ pub open spec fn after(slices: Seq<(i64, i64)>, ended: Ended) -> Seq<(i64, i64)>
 }
 
 impl Ended {
-    /// The surviving slices in ascending order.
-    #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-    pub fn surviving(self) -> impl Iterator<Item = (i64, i64)> + Clone {
-        ended_step::survivors(self.left, self.right).into_iter().flatten()
+    /// The range to splice out and the two possible fragments to put back, in order.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.0.start == self.start,
+            out.0.end == self.end,
+            out.1@[0] == self.left,
+            out.1@[1] == self.right,
+            forall|slices: Seq<(i64, i64)>| self.start <= self.end <= slices.len() ==>
+                #[trigger] after(slices, self) == slices.subrange(0, out.0.start as int)
+                    + one(out.1@[0]) + one(out.1@[1]) + slices.subrange(out.0.end as int, slices.len() as int),
+    ))]
+    pub fn replacement(self) -> (core::ops::Range<usize>, [Option<(i64, i64)>; 2]) {
+        (self.start..self.end, ended_step::survivors(self.left, self.right))
     }
 
     /// The edit ends all of a version that held `slices` slices.
@@ -128,8 +136,11 @@ mod tests {
                 let (mut minus, mut plus) = (Vec::new(), Vec::new());
                 if let Some(ended) = ended(&slices, lo, hi) {
                     minus = slices[ended.start..ended.end].to_vec();
-                    plus = ended.surviving().collect();
-                    left.splice(ended.start..ended.end, ended.surviving());
+                    let (range, fragments) = ended.replacement();
+                    assert_eq!(range, ended.start..ended.end);
+                    assert_eq!(fragments, [ended.left, ended.right]);
+                    plus = fragments.into_iter().flatten().collect();
+                    left.splice(range, fragments.into_iter().flatten());
                     assert_eq!(ended.whole(slices.len()), left.is_empty());
                 }
                 for at in -11..=11 {

@@ -6,7 +6,7 @@
       ],
       "require": {
         "a slice replacement selects the original overlapping assertions and preserves their outside fragments": "(?s)let remaining = &mut version\\.remaining;.*?let Some\\(ended\\) = ended::ended\\(remaining, lo, hi\\) else \\{ return true; \\};\\s*if let Some\\(stamp\\) = stamp \\{\\s*for target in indexes \\{\\s*let changes = entry_changes::edited\\(holding\\(&target\\.projection\\), remaining, ended, lo, hi, stamp\\.1\\);",
-        "original retractions and surviving fragments carry the source image at the replacing position": "(?s)for &Change \\{ asserts, slice: \\(from, to\\) \\} in changes \\{.*?sign: if asserts \\{ Sign::Plus \\} else \\{ Sign::Minus \\}.*?write_changes\\(target, stamp, &version\\.image, &changes, delta\\.entry\\(target\\.key\\.clone\\(\\)\\)\\.or_default\\(\\)\\);.*?remaining\\.splice\\(ended\\.start\\.\\.ended\\.end, ended\\.surviving\\(\\)\\);",
+        "original retractions and surviving fragments carry the source image at the replacing position": "(?s)for &Change \\{ asserts, slice: \\(from, to\\) \\} in changes \\{.*?sign: if asserts \\{ Sign::Plus \\} else \\{ Sign::Minus \\}.*?write_changes\\(target, stamp, &version\\.image, &changes, delta\\.entry\\(target\\.key\\.clone\\(\\)\\)\\.or_default\\(\\)\\);.*?let \\(range, fragments\\) = ended\\.replacement\\(\\);\\s*remaining\\.splice\\(range, fragments\\.into_iter\\(\\)\\.flatten\\(\\)\\);",
         "a put over no instant asserts nothing": "(?s)if let Some\\(image\\) = put\\.filter\\(\\|_\\| lo < hi\\) \\{.*?entry_changes::put\\(holding\\(&target\\.projection\\), replaced\\);.*?remaining: vec!\\[replaced\\] \\}\\);"
       }
     },

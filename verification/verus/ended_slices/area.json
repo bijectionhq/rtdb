@@ -8,11 +8,29 @@
   ],
   "required_functions": {
     "proof::ended::ended": "rust/crates/index/src/derive/ended.rs",
+    "proof::ended::Ended::replacement": "rust/crates/index/src/derive/ended.rs",
     "proof::ended::Ended::whole": "rust/crates/index/src/derive/ended.rs",
     "proof::laws::an_edit_takes_exactly_what_it_covers": "verification/verus/ended_slices/laws.rs",
     "proof::laws::a_version_ends_when_nothing_is_left": "verification/verus/ended_slices/laws.rs"
   },
   "controls": {
+    "replacement_keeps_the_ended_range": {
+      "defect": "Insert the surviving fragments without removing any of the slices they replace.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "find": "self.start..self.end, ended_step::survivors",
+          "replace": "self.start..self.start, ended_step::survivors"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/ended.rs",
+          "function": "replacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_edit_takes_nothing": {
       "defect": "An edit that covers a slice is told to take nothing.",
       "mutate": [

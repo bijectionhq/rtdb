@@ -253,7 +253,8 @@ pub fn derive_event<I: ProjectableImage>(
                 write_changes(target, stamp, &version.image, &changes, delta.entry(target.key.clone()).or_default());
             }
         }
-        remaining.splice(ended.start..ended.end, ended.surviving());
+        let (range, fragments) = ended.replacement();
+        remaining.splice(range, fragments.into_iter().flatten());
         !remaining.is_empty()
     });
     assert_put(held, replaced, put, stamp, indexes, delta);
