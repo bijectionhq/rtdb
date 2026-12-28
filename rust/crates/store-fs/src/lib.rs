@@ -11,6 +11,8 @@
 
 pub mod blob_store;
 pub mod bucket;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bucket_step;
 mod directory_io;
 mod names;
 mod object_metadata;

@@ -17,7 +17,7 @@ use futures::future::BoxFuture;
 use rtdb_blob::durable::{Barriers, Written, sync_entry};
 use sha2::{Digest, Sha256};
 
-use crate::durability::{AppleSync, Publication};
+use crate::{bucket_step, durability::{AppleSync, Publication}};
 
 pub struct FileBucket {
     name: String,
@@ -32,22 +32,18 @@ fn invalid() -> io::Error { io::ErrorKind::InvalidData.into() }
 
 fn tag(bytes: &[u8]) -> Tag { Tag(format!("{:x}", Sha256::digest(bytes))) }
 
-fn component(part: &str) -> bool {
-    !part.is_empty() && !part.starts_with('.') && !part.ends_with(".obj") && !part.contains(['\\', ':', '\0'])
-}
-
-fn hex(text: &str, width: usize) -> bool {
-    text.len() == width && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-}
-
 // The shared local key directory uses one level per byte of a pair of fixed-width identifiers.
 fn relative(key: &str) -> io::Result<PathBuf> {
-    if !key.split('/').all(component) { return Err(invalid()); }
+    if !key.split('/').all(|part| bucket_step::component(part.as_bytes())) { return Err(invalid()); }
     let mut parts = key.split('/');
-    if let (Some("keys"), Some(scope), Some("log")) = (parts.next(), parts.next(), parts.next()) {
-        let (Some(row), Some("seg"), Some(column), None) = (parts.next(), parts.next(), parts.next(), parts.next())
+    if let (Some(keys), Some(scope), Some(log)) = (parts.next(), parts.next(), parts.next())
+        && bucket_step::log_prefix(keys == "keys", log == "log")
+    {
+        let (Some(row), Some(segment), Some(column)) = (parts.next(), parts.next(), parts.next())
             else { return Err(invalid()); };
-        if !hex(row, 32) || !hex(column, 32) { return Err(invalid()); }
+        if !bucket_step::log_pair(row.as_bytes(), segment == "seg", column.as_bytes(), parts.next().is_some()) {
+            return Err(invalid());
+        }
         let mut path = PathBuf::from("keys").join(scope).join("log");
         for byte in row.as_bytes().chunks_exact(2).chain(column.as_bytes().chunks_exact(2)) {
             path.push(std::str::from_utf8(byte).map_err(|_| invalid())?);
@@ -60,9 +56,10 @@ fn relative(key: &str) -> io::Result<PathBuf> {
 
 fn name_of(parts: &[String]) -> io::Result<String> {
     match parts {
-        [keys, scope, log, digits @ ..] if keys == "keys" && log == "log" => {
-            if digits.len() != 32 || !digits.iter().all(|s| hex(s, 2)) { return Err(invalid()); }
-            let (row, column) = digits.split_at(16);
+        [keys, scope, log, digits @ ..] if bucket_step::log_prefix(keys == "keys", log == "log") => {
+            let pairs = digits.iter().all(|s| bucket_step::hex(s.as_bytes(), 2));
+            let mid = bucket_step::log_midpoint(digits.len(), pairs).ok_or_else(invalid)?;
+            let (row, column) = digits.split_at(mid);
             Ok(format!("keys/{scope}/log/{}/seg/{}", row.concat(), column.concat()))
         }
         _ => Ok(parts.join("/")),
@@ -215,6 +212,32 @@ impl Bucket for FileBucket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bucket_paths_reserve_hidden_names_and_the_exact_log_layout() {
+        for key in ["", "/a", "a/", "a//b", "a/.tmp", "a.obj/b", "a:b", "a\\b", "a\0b"] {
+            assert!(relative(key).is_err(), "{key:?}");
+        }
+        assert_eq!(relative("keys/é/logs/item.objx").unwrap(), PathBuf::from("keys/é/logs/item.objx.obj"));
+        let row = "0123456789abcdef0123456789abcdef";
+        let column = "fedcba9876543210fedcba9876543210";
+        let key = format!("keys/d/log/{row}/seg/{column}");
+        for bad in [
+            "keys/d/log".to_owned(), key.replace("/seg/", "/other/"), format!("{key}/tail"),
+            key.replace('a', "A"), key.replace(row, "00"), format!("{key}0"),
+        ] {
+            assert!(relative(&bad).is_err(), "{bad}");
+        }
+        let mut path = relative(&key).unwrap();
+        assert_eq!(path.file_name().unwrap(), "10.obj");
+        path.set_extension("");
+        let mut parts: Vec<_> = path.iter().map(|s| s.to_str().unwrap().to_owned()).collect();
+        assert_eq!(name_of(&parts).unwrap(), key);
+        *parts.last_mut().unwrap() = "fg".to_owned();
+        assert!(name_of(&parts).is_err());
+        parts.pop();
+        assert!(name_of(&parts).is_err());
+    }
 
     #[tokio::test]
     async fn independent_handles_compare_the_same_tag_and_list_in_name_order() {

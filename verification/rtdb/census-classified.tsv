@@ -32306,6 +32306,8 @@ rust/crates/store-fs/src/blob_store.rs	transfer_fork	shell	stages fork payload, 
 rust/crates/store-fs/src/blob_store.rs	visit_ordered_entries	shell	walks sorted entries using settled::should_skip_inventory_entry up to page bound
 rust/crates/store-fs/src/blob_store.rs	write_ephemeral_replacement	shell	writes ephemeral metadata and persists replacement file without barrier
 rust/crates/store-fs/src/blob_store.rs	write_stage	shell	writes payload bytes or copies source file into temp stage file with object metadata
+rust/crates/store-fs/src/bucket.rs	name_of	shell	joins path components or reconstructs the log key at the midpoint checked by bucket_step
+rust/crates/store-fs/src/bucket.rs	relative	shell	splits the key, delegates component and log checks to bucket_step, and builds the relative .obj path
 rust/crates/store-fs/src/directory_io.rs	open_for_sync	shell	opens a directory handle for fsync and validates non-symlink directory via settled::is_sync_dir_valid on Windows
 rust/crates/store-fs/src/durability.rs	from	shell	maps AppleSync enum to logkeeper_durable::SyncPolicy
 rust/crates/store-fs/src/durability.rs	from_setting	shell	delegates policy parsing to settled::parse_sync_setting and maps None to APPLE_SYNC error

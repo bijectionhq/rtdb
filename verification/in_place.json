@@ -106988,6 +106988,11 @@
     },
     "rust/crates/store-fs": {
       "required": {
+        "rtdb_store_fs::bucket_step::component": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::bucket_step::hex": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::bucket_step::log_midpoint": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::bucket_step::log_pair": "rust/crates/store-fs/src/bucket_step.rs",
+        "rtdb_store_fs::bucket_step::log_prefix": "rust/crates/store-fs/src/bucket_step.rs",
         "rtdb_store_fs::settled::Unsettled::new": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::Unsettled::settled": "rust/crates/store-fs/src/settled.rs",
         "rtdb_store_fs::settled::ascii_lower": "rust/crates/store-fs/src/settled.rs",
@@ -107014,6 +107019,36 @@
         "rtdb_store_fs::settled::unpack_object_metadata": "rust/crates/store-fs/src/settled.rs"
       },
       "controls": {
+        "bucket_hex_rejects_pairs": {
+          "function": "rtdb_store_fs::bucket_step::hex",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "if text.len() != width {",
+          "replace": "if text.len() != width || width == 2 {"
+        },
+        "bucket_hidden_component": {
+          "function": "rtdb_store_fs::bucket_step::component",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "if n == 0 || part[0] == b'.' {",
+          "replace": "if n == 0 {"
+        },
+        "bucket_log_extra_tail": {
+          "function": "rtdb_store_fs::bucket_step::log_pair",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "segment && !extra && hex(row, 32)",
+          "replace": "segment && hex(row, 32)"
+        },
+        "bucket_log_outside_keys": {
+          "function": "rtdb_store_fs::bucket_step::log_prefix",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "    keys && log\n",
+          "replace": "    log\n"
+        },
+        "bucket_short_row": {
+          "function": "rtdb_store_fs::bucket_step::log_midpoint",
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "if levels == 32 && all_pairs { Some(16) }",
+          "replace": "if levels == 32 && all_pairs { Some(15) }"
+        },
         "checked_range_len_allows_past_eof": {
           "function": "rtdb_store_fs::settled::checked_range_len",
           "file": "rust/crates/store-fs/src/settled.rs",

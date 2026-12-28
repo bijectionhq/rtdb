@@ -1,6 +1,7 @@
 {
-  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name. The file system shows the eight bytes of a count, written in one call, as a whole.",
+  "summary": "When what a directory of a storage root shows may be told to a caller, and which directories a handle remembers as durable. Premises: RootGuard::settle passes the sync of the directory of the answer, every change of a name goes through RootGuard::announce under the exclusive lock of the root, and no operation removes a directory of objects. A read without the lock looks before it compares the count, and a writer stores the count before it changes a name. The file system shows the eight bytes of a count, written in one call, as a whole. Local buckets reserve hidden and object-suffixed components and store log identifiers as lowercase byte pairs.",
   "caller_sources": [
+    "rust/crates/store-fs/src/bucket.rs",
     "rust/crates/store-fs/src/names.rs"
   ],
   "flags": [
@@ -42,7 +43,12 @@
     "proof::laws::a_synced_directory_is_remembered": "verification/verus/settled_names/laws.rs",
     "proof::laws::a_count_that_stands_covers_what_was_seen": "verification/verus/settled_names/laws.rs",
     "proof::laws::metadata_pack_unpack_roundtrips": "verification/verus/settled_names/laws.rs",
-    "proof::laws::fs_durability_and_path_guards": "verification/verus/settled_names/laws.rs"
+    "proof::laws::fs_durability_and_path_guards": "verification/verus/settled_names/laws.rs",
+    "proof::bucket_step::component": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::bucket_step::hex": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::bucket_step::log_prefix": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::bucket_step::log_pair": "rust/crates/store-fs/src/bucket_step.rs",
+    "proof::bucket_step::log_midpoint": "rust/crates/store-fs/src/bucket_step.rs"
   },
   "controls": {
     "an_answer_follows_a_failed_sync": {
@@ -568,6 +574,91 @@
         {
           "file": "rust/crates/store-fs/src/settled.rs",
           "function": "is_xattr_length_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_hidden_component": {
+      "defect": "A hidden component can address a private file.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "if n == 0 || part[0] == b'.' {",
+          "replace": "if n == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_hex_rejects_pairs": {
+      "defect": "Every two-digit directory component is rejected even when valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "if text.len() != width {",
+          "replace": "if text.len() != width || width == 2 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "hex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_log_outside_keys": {
+      "defect": "An ordinary path outside keys is decoded as a log.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "    keys && log\n",
+          "replace": "    log\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "log_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_log_extra_tail": {
+      "defect": "An extra component aliases the same stored log entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "segment && !extra && hex(row, 32)",
+          "replace": "segment && hex(row, 32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "log_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_short_row": {
+      "defect": "The last byte of the row is attributed to the column.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "find": "if levels == 32 && all_pairs { Some(16) }",
+          "replace": "if levels == 32 && all_pairs { Some(15) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/bucket_step.rs",
+          "function": "log_midpoint",
           "category": "postcondition not satisfied"
         }
       ]
