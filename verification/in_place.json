@@ -69465,6 +69465,30 @@
           "find": "if !birth_page(got, from, segment, at) {",
           "replace": "if !birth_page(got, from, got, at) {"
         },
+        "log_frame_collapses_witness_interval": {
+          "function": "rtdb_log::segment_log::record_frame::encode",
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "big_endian::encode(witness.2 as u64)",
+          "replace": "big_endian::encode(witness.1 as u64)"
+        },
+        "log_frame_loses_restored_rows": {
+          "function": "rtdb_log::segment_log::record_frame::decode",
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "    Ok((masking, epoch, items, bytes))\n",
+          "replace": "    let mut items = items;\n    items.clear();\n    Ok((masking, epoch, items, bytes))\n"
+        },
+        "log_frame_mislabels_refused_witness": {
+          "function": "rtdb_log::segment_log::record_frame::split",
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "let Some(item) = item else { return Err(Issue::Entry) };",
+          "replace": "let Some(item) = item else { return Err(Issue::Compression) };"
+        },
+        "log_frame_permits_short_expansion": {
+          "function": "rtdb_log::segment_log::record_frame::unpack",
+          "file": "rust/crates/log/src/segment_log/record_frame.rs",
+          "find": "if body.len() != length { return None; }",
+          "replace": "if body.len() > length { return None; }"
+        },
         "log_incomplete_birth_page": {
           "function": "rtdb_log::segment_log::frame_step::birth_page",
           "file": "rust/crates/log/src/segment_log/frame_step.rs",
@@ -69549,6 +69573,12 @@
           "find": "Some(through) => through >= last",
           "replace": "Some(through) => through > last"
         },
+        "log_packet_discards_opened_prefix": {
+          "function": "rtdb_log::segment_log::packet::append",
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "iter.next() else { return Ok(items); }",
+          "replace": "iter.next() else { return Ok(Vec::new()); }"
+        },
         "log_packet_reuses_predecessor": {
           "function": "rtdb_log::segment_log::packet::first_page",
           "file": "rust/crates/log/src/segment_log/packet.rs",
@@ -69604,11 +69634,23 @@
           "replace": "        Ok(_head) => None,",
           "defect": "Discards the head that would settle a retirement."
         },
+        "log_roll_returns_excluded_prefix": {
+          "function": "rtdb_log::seat::selection::between",
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "find": "Some(tail.split_at(i).1)",
+          "replace": "Some(tail.split_at(i).0)"
+        },
         "log_same_opening": {
           "function": "rtdb_log::seat::opening_step::same_opening",
           "file": "rust/crates/log/src/seat/opening_step.rs",
           "find": "    segment == other && same_fence\n",
           "replace": "    segment == other\n"
+        },
+        "log_select_excludes_active_base": {
+          "function": "rtdb_log::seat::selection::select",
+          "file": "rust/crates/log/src/seat/selection.rs",
+          "find": "if next <= at { return Some((active, None)); }",
+          "replace": "if next < at { return Some((active, None)); }"
         },
         "log_single_reply": {
           "function": "rtdb_log::segment_log::record_step::single_reply",
@@ -69627,6 +69669,12 @@
           "file": "rust/crates/log/src/segment_log/record_step.rs",
           "find": "    bytes >= append / 2\n",
           "replace": "    bytes > append / 2\n"
+        },
+        "log_unchanged_ignores_advanced_floor": {
+          "function": "rtdb_log::segment_log::replay_order::unchanged",
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "head != applied || floor != held_floor || records.len() != 1",
+          "replace": "head != applied || floor < held_floor || records.len() != 1"
         },
         "log_uncommitted_at": {
           "function": "rtdb_log::database_scope::boundary_step::uncommitted_at",
