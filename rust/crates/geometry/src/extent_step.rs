@@ -109,3 +109,51 @@ pub(crate) fn drawn_band(rings: usize, west: bool, east: bool, hole_east: bool, 
         _ => DrawnBand::None,
     }
 }
+
+/// Each vertex can contribute a singleton and each edge can cross the seam once.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if vertices + 2 * edges > usize::MAX { usize::MAX as int } else { vertices + 2 * edges },
+))]
+pub(crate) fn span_batch(vertices: usize, edges: usize) -> usize {
+    vertices.saturating_add(edges.saturating_mul(2))
+}
+
+/// A crossing edge occupies two closed spans, one on each side of the seam.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 is Some <==> crosses,
+    crosses ==> out == ((west, positive), Some((negative, east))),
+    !crosses ==> out == ((west, east), None),
+))]
+pub(crate) fn arc_spans<T>(
+    crosses: bool, west: T, east: T, negative: T, positive: T,
+) -> ((T, T), Option<(T, T)>) {
+    if crosses { ((west, positive), Some((negative, east))) } else { ((west, east), None) }
+}
+
+/// Restore the observed spelling of a seam endpoint except on a complete turn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if at_seam && !full_turn { observed } else { endpoint },
+))]
+pub(crate) fn seam_endpoint<T>(at_seam: bool, full_turn: bool, endpoint: T, observed: T) -> T {
+    if full_turn || !at_seam { endpoint } else { observed }
+}
+
+/// A pole at either latitude extreme keeps the full longitude interval from the arc.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (south || north)))]
+pub(crate) fn polar_arc_step(south: bool, north: bool) -> bool {
+    south || north
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn spans_split_at_the_seam_and_keep_its_spelling() {
+    assert_eq!(span_batch(3, 2), 7);
+    assert_eq!(span_batch(1, usize::MAX), usize::MAX);
+    assert_eq!(span_batch(usize::MAX, 1), usize::MAX);
+    assert_eq!(arc_spans(true, 170, -170, -180, 180), ((170, 180), Some((-180, -170))));
+    assert_eq!(arc_spans(false, -10, 10, -180, 180), ((-10, 10), None));
+    assert_eq!(seam_endpoint(true, false, -180, 180), 180);
+    assert_eq!(seam_endpoint(true, true, -180, 180), -180);
+    assert_eq!(seam_endpoint(false, false, 170, 180), 170);
+    assert!(polar_arc_step(true, false) && polar_arc_step(false, true) && !polar_arc_step(false, false));
+}

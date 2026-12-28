@@ -66,7 +66,8 @@ The final SQL sort evaluates exact distances, ties, offset and fetch.
 All three share the null-on-empty distance rule.
 `ST_Disjoint` tests the complement of intersection and has no narrowing cover.
 `ST_Centroid` computes the centre of the highest-dimensional support.
-`ST_Envelope` uses circular longitude bounds and great elliptic latitude extrema.
+`ST_Envelope` uses circular longitude bounds and great elliptic latitude extrema, and is `ST_Extent` of one member.
+Both take their bounds from `extent::State` and their areas from `BoxRegion::cover` in the geometry crate.
 Its area edges cover the box even where arcs bend toward a pole.
 A band has no artificial meridian edge, and the whole Earth uses two hemispheres in a geometry collection.
 `ST_GeomFromWKB` admits ISO WKB as WGS84 XY and `ST_AsWKB` returns canonical bytes, dropping observation metadata.

@@ -33,40 +33,15 @@ pub(super) fn bound_ordinate<T: Copy>(bound: Bound, bounds: Option<[T; 4]>) -> O
     })
 }
 
-/// A crossing edge occupies two closed spans, one on each side of the seam.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.1 is Some <==> crosses,
-    crosses ==> out == ((west, positive), Some((negative, east))),
-    !crosses ==> out == ((west, east), None),
-))]
-pub(super) fn arc_spans<T>(
-    crosses: bool, west: T, east: T, negative: T, positive: T,
-) -> ((T, T), Option<(T, T)>) {
-    if crosses { ((west, positive), Some((negative, east))) } else { ((west, east), None) }
-}
-
-/// Restore the observed spelling of a seam endpoint except on a complete turn.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if at_seam && !full_turn { observed } else { endpoint },
-))]
-pub(super) fn seam_endpoint<T>(at_seam: bool, full_turn: bool, endpoint: T, observed: T) -> T {
-    if full_turn || !at_seam { endpoint } else { observed }
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
-fn directed_bounds_and_split_edges_preserve_both_sides_of_the_seam() {
+fn directed_bounds_preserve_both_sides_of_the_seam() {
     let bounds = Some([170, -10, -170, 20]);
     assert_eq!(bound_ordinate(Bound::West, bounds), Some(170));
     assert_eq!(bound_ordinate(Bound::East, bounds), Some(-170));
     assert_eq!(bound_ordinate(Bound::South, bounds), Some(-10));
     assert_eq!(bound_ordinate(Bound::North, bounds), Some(20));
     assert_eq!(bound_ordinate::<i32>(Bound::West, None), None);
-    assert_eq!(arc_spans(true, 170, -170, -180, 180), ((170, 180), Some((-180, -170))));
-    assert_eq!(arc_spans(false, -10, 10, -180, 180), ((-10, 10), None));
-    assert_eq!(seam_endpoint(true, false, -180, 180), 180);
-    assert_eq!(seam_endpoint(true, true, -180, 180), -180);
-    assert_eq!(seam_endpoint(false, false, 170, 180), 170);
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -94,14 +69,6 @@ pub(super) fn region_and_operation<T>(distance: bool, within_first: bool, second
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Envelope { Point, Meridian, Parallel, Area }
-
-/// Each vertex can contribute a singleton and each edge can cross the seam once.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if vertices + 2 * edges > usize::MAX { usize::MAX as int } else { vertices + 2 * edges },
-))]
-pub(super) fn span_batch(vertices: usize, edges: usize) -> usize {
-    vertices.saturating_add(edges.saturating_mul(2))
-}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> used + count <= capacity,
@@ -145,9 +112,6 @@ pub(super) fn batch_charge(slots: usize, width: usize, charged: usize) -> Option
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn extent_batches_compact_before_growth_and_charge_only_new_bytes() {
-    assert_eq!(span_batch(3, 2), 7);
-    assert_eq!(span_batch(1, usize::MAX), usize::MAX);
-    assert_eq!(span_batch(usize::MAX, 1), usize::MAX);
     assert!(batch_fits(5, 3, 8));
     assert!(!batch_fits(usize::MAX, 1, usize::MAX));
     assert!(matches!(compacted_batch(4, 4, 8), Batch::Reuse));
@@ -161,29 +125,6 @@ fn extent_batches_compact_before_growth_and_charge_only_new_bytes() {
     assert_eq!(batch_charge(16, 8, 128), Some((128, 0)));
     assert_eq!(batch_charge(16, 8, 256), Some((128, 0)));
     assert_eq!(batch_charge(usize::MAX, 2, 0), None);
-}
-
-/// A path ending at a pole only occupies the longitude of its other vertex.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (first_interior && last_interior),
-))]
-pub(super) fn bounded_arc(first_interior: bool, last_interior: bool) -> bool {
-    first_interior && last_interior
-}
-
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Vertex { Pole, Covered, Span(bool) }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Pole <==> pole,
-    out is Covered <==> (!pole && full),
-    out is Span <==> (!pole && !full),
-    out matches Vertex::Span(seam) ==> seam == negative_seam,
-))]
-pub(super) fn vertex_step(pole: bool, full: bool, negative_seam: bool) -> Vertex {
-    if pole { Vertex::Pole }
-    else if full { Vertex::Covered }
-    else { Vertex::Span(negative_seam) }
 }
 
 /// Only a level parallel away from the equator needs its original vertices.
@@ -219,12 +160,7 @@ pub(super) fn part_coords<T>(count: usize, populated: T, empty: T) -> T {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
-fn pole_endpoints_and_level_samples_use_distinct_longitude_rules() {
-    assert!(!bounded_arc(true, false) && !bounded_arc(false, true) && bounded_arc(true, true));
-    assert!(matches!(vertex_step(true, true, false), Vertex::Pole));
-    assert!(matches!(vertex_step(false, true, true), Vertex::Covered));
-    assert!(matches!(vertex_step(false, false, true), Vertex::Span(true)));
-    assert!(matches!(vertex_step(false, false, false), Vertex::Span(false)));
+fn only_level_lines_off_the_equator_keep_samples() {
     assert!(keep_samples(true, false) && !keep_samples(true, true) && !keep_samples(false, false));
 }
 
@@ -259,22 +195,6 @@ pub(super) fn envelope_step(short: bool, aligned: bool, level: bool) -> Envelope
     }
 }
 
-/// A completed parallel includes the closing position after the last step.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (if equator && count == 5 { Some(4usize) }
-        else if !equator && count == 73 { Some(72usize) } else { None }),
-))]
-pub(super) fn band_length_step(equator: bool, count: usize) -> Option<usize> {
-    let steps = if equator { 4usize } else { 72usize };
-    if count == steps + 1 { Some(steps) } else { None }
-}
-
-/// A pole at either latitude extreme keeps the full longitude interval from the arc.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (south || north)))]
-pub(super) fn polar_arc_step(south: bool, north: bool) -> bool {
-    south || north
-}
-
 /// A complete turn needs both seam endpoints even though they name the same meridian.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (negative && positive && !full_turn)))]
 pub(super) fn merge_seam_step(negative: bool, positive: bool, full_turn: bool) -> bool {
@@ -301,7 +221,6 @@ pub(super) fn member_step(count: usize, capacity: usize) -> Option<usize> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn shared_endpoints_and_initial_member_growth_are_charged() {
-    assert!(polar_arc_step(true, false) && polar_arc_step(false, true));
     assert!(merge_seam_step(true, true, false) && !merge_seam_step(true, true, true));
     assert!(split_fits_step(7, 3, 9) && !split_fits_step(7, 3, 8));
     assert!(!split_fits_step(usize::MAX, 2, usize::MAX));

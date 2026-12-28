@@ -587,15 +587,42 @@ mod aggregate_tests {
             ("(0 -30,120 -30,-120 -30,0 -30)", -90.0), ("(0 30,-120 30,120 30,0 30)", 90.0),
         ] {
             let cap = geometry(&format!("POLYGON({ring})"));
-            for extent in [reduce(Extent, &[cap.clone()]).unwrap(), call("st_envelope", &[cap.clone()]).unwrap()] {
-                assert_eq!(call("st_covers", &[extent.clone(), cap.clone()]).unwrap(), Value::Bool(true), "{ring}");
-                let outside = call("st_makepoint", &[Value::F64(0.0), Value::F64(pole)]).unwrap();
-                assert_eq!(call("st_covers", &[extent, outside]).unwrap(), Value::Bool(false), "{ring}");
-            }
+            let extent = reduce(Extent, &[cap.clone()]).unwrap();
+            assert_eq!(call("st_envelope", &[cap.clone()]).unwrap(), extent, "{ring}");
+            assert_eq!(call("st_covers", &[extent.clone(), cap]).unwrap(), Value::Bool(true), "{ring}");
+            let outside = call("st_makepoint", &[Value::F64(0.0), Value::F64(pole)]).unwrap();
+            assert_eq!(call("st_covers", &[extent, outside]).unwrap(), Value::Bool(false), "{ring}");
         }
         let cap = geometry("POLYGON((0 -45,120 -45,-120 -45,0 -45))");
         let Value::F64(south) = call("st_ymin", &[reduce(Extent, &[cap]).unwrap()]).unwrap() else { panic!() };
         assert!(south <= -63.4349 && south > -63.6, "{south}");
+    }
+
+    #[test]
+    fn the_extent_of_one_member_is_its_envelope() {
+        let regions = [(10.0, 20.0), (80.0, 90.0), (-90.0, -80.0), (-90.0, 90.0)];
+        let bands = regions.map(|(south, north)| {
+            let region = rtdb_geometry::predicates::BoxRegion { west: -180.0, south, east: 180.0, north };
+            super::tagged(&region.geometry()).unwrap()
+        });
+        for band in bands {
+            assert_eq!(reduce(Extent, &[band.clone()]).unwrap(), band);
+            assert_eq!(call("st_envelope", &[band.clone()]).unwrap(), band);
+        }
+        for (member, expected) in [
+            ("POINT(180 0)", "POINT(180 0)"),
+            ("MULTIPOINT((180 2),(-180 2))", "POINT(-180 2)"),
+            ("MULTIPOINT((10 90),(20 -90))", "LINESTRING(10 -90,10 0,10 90)"),
+        ] {
+            let extent = reduce(Extent, &[geometry(member)]).unwrap();
+            assert_eq!(call("st_envelope", &[geometry(member)]).unwrap(), extent, "{member}");
+            assert_eq!(extent, geometry(expected), "{member}");
+        }
+        for member in ["MULTIPOINT((170 0),(-170 0),(-0.1 0))", "MULTIPOINT((170 30),(-170 30),(-0.1 40))", "POLYGON((-60 -45,60 -45,60 10,-60 10,-60 -45))"] {
+            let extent = reduce(Extent, &[geometry(member)]).unwrap();
+            assert_eq!(call("st_envelope", &[geometry(member)]).unwrap(), extent, "{member}");
+            assert_eq!(call("st_covers", &[extent, geometry(member)]).unwrap(), Value::Bool(true), "{member}");
+        }
     }
 
     #[test]

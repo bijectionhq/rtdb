@@ -407,164 +407,6 @@ fn eastward_span(west: f64, east: f64) -> f64 {
     if east < west { (180.0 - west) + (east + 180.0) } else { east - west }
 }
 
-const LATITUDE_PADDING: f64 = 1e-12;
-
-/// At the midpoint of a great elliptic edge, tan(latitude) is multiplied by
-/// sec(half the longitude span). Move inward-bowing sides toward the equator
-/// enough that even the summit stays outside the box.
-fn envelope_side(west: f64, east: f64, latitude: f64, south: bool) -> Vec<Pos> {
-    if latitude.abs() == 90.0 { return vec![[west, latitude]]; }
-    let span = eastward_span(west, east);
-    let inward = if south { latitude > 0.0 } else { latitude < 0.0 };
-    let subdivisions = |limit: f64| (span / limit).ceil().max(1.0) as usize;
-    let y = if inward {
-        let step = span / subdivisions(5.0) as f64;
-        let angle = latitude.to_radians();
-        let tangent = libm::atan2(libm::sin(angle) * libm::cos((step / 2.0).to_radians()), libm::cos(angle));
-        (tangent.to_degrees().abs() - LATITUDE_PADDING).max(0.0).copysign(latitude)
-    } else { latitude };
-    let (steps, y) = if y == 0.0 { (subdivisions(90.0), 0.0) } else { (subdivisions(5.0), y) };
-    let step = span / steps as f64;
-    let mut side = Vec::with_capacity(steps + 1);
-    side.push([west, y]);
-    side.extend((1..steps).map(|k| [longitude(west + k as f64 * step), y]));
-    side.push([east, y]);
-    if !south { side.reverse(); }
-    side
-}
-
-fn full_band(south: f64, north: f64) -> (Kind, Coords) {
-    // A band has no meridian seam. Its boundary consists of two closed
-    // parallels, one for a cap, or two complementary hemispheres for Earth.
-    let boundary = |latitude, lower| {
-        let mut ring = envelope_side(-180., 180., latitude, lower);
-        // WKB requires coordinate equality at closure, even at the seam.
-        for point in &mut ring { point[0] = longitude(point[0]); }
-        ring
-    };
-    if south == -90.0 && north == 90.0 {
-        let hemispheres = [true, false].map(|lower| Geometry::new(
-            Kind::Polygon, Coords::Lines(vec![boundary(0., lower)]), GeometrySpace::wgs84_xy(),
-        ));
-        return (Kind::GeometryCollection, Coords::Collection(hemispheres.into()));
-    }
-    let mut rings = Vec::new();
-    if south > -90.0 { rings.push(boundary(south, true)); }
-    if north < 90.0 { rings.push(boundary(north, false)); }
-    (Kind::Polygon, Coords::Lines(rings))
-}
-
-fn envelope_area([west, south, east, north]: [f64; 4]) -> (Kind, Coords) {
-    if west == -180.0 && east == 180.0 {
-        return full_band(south, north);
-    }
-    let mut ring = envelope_side(west, east, south, true);
-    let both_poles = south == -90.0 && north == 90.0;
-    if both_poles { ring.push([east, 0.0]); }
-    ring.extend(envelope_side(west, east, north, false));
-    if both_poles { ring.push([west, 0.0]); }
-    if let Some(&first) = ring.first() { ring.push(first); }
-    (Kind::Polygon, Coords::Lines(vec![ring]))
-}
-
-fn polygon_poles(rings: &[Vec<Pos>], work: &mut GeometryWork) -> Result<(bool, bool)> {
-    if rings.is_empty() { return Ok((false, false)); }
-    // Geographic rings put polygon material on their left. A pole must
-    // be inside the shell and on the material side of every hole.
-    let (mut n, mut s) = (true, true);
-    for positions in rings.iter() {
-        (n, s) = work.scoped(|work| {
-            let ring = arcs::Ring::new(positions, work)?;
-            Ok::<_, rtdb_geometry::GeometryRefusal>((
-                n && ring.locate([0., 90.], work)? == rtdb_geometry::Rel::Inside,
-                s && ring.locate([0., -90.], work)? == rtdb_geometry::Rel::Inside,
-            ))
-        }).map_err(geometry_error)?;
-        if !n && !s { break; }
-    }
-    Ok((n, s))
-}
-
-fn include_poles(
-    polygons: &[&Vec<Vec<Pos>>], south: &mut f64, north: &mut f64, work: &mut GeometryWork,
-) -> Result<bool> {
-    let mut full_turn = false;
-    for rings in polygons {
-        let (n, s) = polygon_poles(rings, work)?;
-        if n {
-            *north = 90.0;
-            full_turn = true;
-        }
-        if s {
-            *south = -90.0;
-            full_turn = true;
-        }
-    }
-    Ok(full_turn)
-}
-
-fn extend_arcs(
-    path: &[Pos], spans: &mut Vec<(f64, f64)>, south: &mut f64, north: &mut f64,
-    full_turn: bool, work: &mut GeometryWork,
-) -> Result<()> {
-    work.charge(path.len()).map_err(geometry_error)?;
-    for [a, b] in path.array_windows::<2>() {
-        if spatial_step::bounded_arc(a[1].abs() < 90.0, b[1].abs() < 90.0) {
-            let [lo, bottom, hi, top] = arcs::covering_arc_bounds(*a, *b);
-            *south = (*south).min(bottom);
-            *north = (*north).max(top);
-            if full_turn { continue; }
-            if spatial_step::polar_arc_step(bottom == -90.0, top == 90.0) {
-                spans.push((lo, hi));
-            } else {
-                // covering_arc_bounds unwraps its eastern endpoint. Recover the original
-                // ordinate from the edge before splitting it at the seam.
-                let west = longitude(lo);
-                let east = longitude(if lo == a[0] { b[0] } else { a[0] });
-                let (first, second) = spatial_step::arc_spans(east < west, west, east, -180.0, 180.0);
-                spans.push(first);
-                spans.extend(second);
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Take the complement of the widest gap. Only widths use arithmetic:
-/// both ends of the result come directly from the ordered spans.
-fn longitude_cover(mut spans: Vec<(f64, f64)>, full_turn: bool, pole_x: f64) -> (f64, f64) {
-    if full_turn { return (-180., 180.); }
-    spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    let Some((&(first, mut end), rest)) = spans.split_first() else { return (pole_x, pole_x); };
-    let mut widest = 0.0;
-    let mut cover = (-180., 180.);
-    for &(start, stop) in rest {
-        if start - end > widest {
-            widest = start - end;
-            cover = (start, end);
-        }
-        end = end.max(stop);
-    }
-    if (180.0 - end) + (first + 180.0) > widest { (first, end) } else { cover }
-}
-
-/// A group needs the union of the occupied longitude intervals until the
-/// widest gap is known. A level, non-equatorial line also needs its vertices.
-struct ExtentState {
-    south: f64,
-    north: f64,
-    pole_x: f64,
-    seam: f64,
-    full_turn: bool,
-    collect_samples: bool,
-    samples_overflowed: bool,
-    samples_compact_at: usize,
-    spans: Vec<(f64, f64)>,
-    spans_bytes: usize,
-    samples: Vec<f64>,
-    samples_bytes: usize,
-}
-
 /// Compact at capacity and leave room for another batch. In particular,
 /// repeated or overlapping inputs do not grow the retained allocation.
 fn reserve_batch<T>(
@@ -591,136 +433,6 @@ fn reserve_batch<T>(
     }
     values.reserve_exact(target.saturating_sub(values.len()));
     Ok(())
-}
-
-fn merge_spans(spans: &mut Vec<(f64, f64)>) {
-    spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    spans.dedup_by(|next, prior| {
-        if next.0 > prior.1 { return false; }
-        prior.1 = prior.1.max(next.1);
-        true
-    });
-}
-
-impl ExtentState {
-    fn new(collect_samples: bool) -> Self {
-        Self {
-            south: 90., north: -90., pole_x: 0., seam: 180., full_turn: false, collect_samples,
-            samples_overflowed: false, samples_compact_at: LARGE.coordinates + 1,
-            spans: Vec::new(), spans_bytes: 0, samples: Vec::new(), samples_bytes: 0,
-        }
-    }
-
-    fn record_vertex(&mut self, [x, y]: Pos) {
-        use spatial_step::Vertex;
-        self.south = self.south.min(y);
-        self.north = self.north.max(y);
-        match spatial_step::vertex_step(y.abs() == 90.0, self.full_turn, x == -180.0) {
-            Vertex::Pole => self.pole_x = longitude(x),
-            Vertex::Covered => {}
-            Vertex::Span(seam) => {
-                if seam { self.seam = x; }
-                let x = longitude(x);
-                self.spans.push((x, x));
-            }
-        }
-    }
-
-    fn extend(&mut self, geometry: &Geometry, work: &mut GeometryWork) -> Result<()> {
-        let count = geometry.position_count();
-        if count == 0 { return Ok(()); }
-        work.charge(count).map_err(geometry_error)?;
-        let polygons = geometry.polygons();
-        self.full_turn |= include_poles(&polygons, &mut self.south, &mut self.north, work)?;
-        let paths = geometry.lines().into_iter().chain(polygons.into_iter().flatten());
-        let edges: usize = paths.clone().map(|path| path.len().saturating_sub(1)).sum();
-        if !self.full_turn {
-            let batch = spatial_step::span_batch(count, edges);
-            reserve_batch(&mut self.spans, &mut self.spans_bytes, batch, work, merge_spans)?;
-        }
-        geometry.for_each(|&point| self.record_vertex(point));
-        for path in paths {
-            extend_arcs(path, &mut self.spans, &mut self.south, &mut self.north, self.full_turn, work)?;
-        }
-        if self.full_turn {
-            work.release(std::mem::take(&mut self.spans_bytes));
-            self.spans = Vec::new();
-        }
-        if self.collect_samples {
-            self.update_samples(geometry, count, work)?;
-        }
-        Ok(())
-    }
-
-    fn update_samples(&mut self, geometry: &Geometry, count: usize, work: &mut GeometryWork) -> Result<()> {
-        if self.samples_overflowed {
-            return Ok(());
-        }
-        let level = arcs::direction([0., self.south]);
-        if spatial_step::keep_samples(level == arcs::direction([0., self.north]), level == arcs::direction([0., 0.])) {
-            reserve_batch(&mut self.samples, &mut self.samples_bytes, count, work, |xs| {
-                xs.sort_unstable_by(f64::total_cmp);
-                xs.dedup();
-            })?;
-            geometry.for_each(|&[x, _]| self.samples.push(x));
-            if self.samples.len() >= self.samples_compact_at {
-                work.charge(self.samples.len()).map_err(geometry_error)?;
-                self.samples.sort_unstable_by(f64::total_cmp);
-                self.samples.dedup();
-                if self.samples.len() > LARGE.coordinates {
-                    work.release(std::mem::take(&mut self.samples_bytes));
-                    self.samples = Vec::new();
-                    self.samples_overflowed = true;
-                } else {
-                    self.samples_compact_at = LARGE.coordinates.saturating_add(4096);
-                }
-            }
-        } else {
-            work.release(std::mem::take(&mut self.samples_bytes));
-            self.samples = Vec::new();
-        }
-        Ok(())
-    }
-
-    fn bounds(&mut self, work: &mut GeometryWork) -> Option<[f64; 4]> {
-        if self.south > self.north { return None; }
-        let spans = std::mem::take(&mut self.spans);
-        let bytes = std::mem::take(&mut self.spans_bytes);
-        let (west, east) = longitude_cover(spans, self.full_turn, self.pole_x);
-        work.release(bytes);
-        // Keep a lone +180 sample as written. When both spellings occur
-        // prefer -180, except for the two distinct ends of a full turn.
-        let original = |x| spatial_step::seam_endpoint(x == -180.0, east == 180.0, x, self.seam);
-        Some([original(west), self.south, original(east), self.north])
-    }
-}
-
-fn envelope_bounds(geometry: &Geometry, work: &mut GeometryWork) -> Result<Option<[f64; 4]>> {
-    let mut state = ExtentState::new(false);
-    state.extend(geometry, work)?;
-    Ok(state.bounds(work))
-}
-
-fn band_parallel(ring: &[Pos], eastward: bool) -> Option<f64> {
-    let &[_, y] = ring.first()?;
-    if y.abs() >= 90.0 { return None; }
-    let steps = spatial_step::band_length_step(y == 0.0, ring.len())?;
-    ring.iter().enumerate().all(|(i, p)| {
-        let k = if eastward { i } else { steps - i };
-        *p == [longitude(-180.0 + 360.0 * k as f64 / steps as f64), y]
-    }).then_some(y)
-}
-
-/// The sides of a completed band or polar cap already include the outward bow
-/// of each edge. Rebuilding them from arc extrema would add that bow on every call.
-fn is_envelope_band(geometry: &Geometry) -> bool {
-    if geometry.kind != Kind::Polygon { return false; }
-    let Coords::Lines(rings) = &geometry.coords else { return false; };
-    match rings.as_slice() {
-        [ring] => band_parallel(ring, true).is_some() || band_parallel(ring, false).is_some(),
-        [lower, upper] => matches!((band_parallel(lower, true), band_parallel(upper, false)), (Some(south), Some(north)) if south < north),
-        _ => false,
-    }
 }
 
 fn parallel_samples(
@@ -750,14 +462,9 @@ fn parallel_samples(
 fn envelope_parallel(
     samples: &[f64], samples_overflowed: bool, west: f64, east: f64, latitude: f64, work: &mut GeometryWork,
 ) -> Result<(Kind, Coords)> {
-    if arcs::direction([west, latitude]) == arcs::direction([west, 0.0]) {
-        return Ok((Kind::LineString, Coords::Points(envelope_side(west, east, 0.0, true))));
-    }
-    if samples_overflowed {
-        let south = (latitude - LATITUDE_PADDING).max(-90.0);
-        let north = (latitude + LATITUDE_PADDING).min(90.0);
-        return Ok(envelope_area([west, south, east, north]));
-    }
+    let cover = |latitude| box_cover([west, latitude, east, latitude]);
+    if arcs::direction([west, latitude]) == arcs::direction([west, 0.0]) { return Ok(cover(0.0)); }
+    if samples_overflowed { return Ok(cover(latitude)); }
     let line = parallel_samples(samples, west, east, latitude, work)?;
     if line.len() <= LARGE.ring_coordinates {
         return Ok((Kind::LineString, Coords::Points(line)));
@@ -767,10 +474,7 @@ fn envelope_parallel(
     let parts = (line.len() - 1).div_ceil(stride);
     if !spatial_step::split_fits_step(line.len(), parts, LARGE.coordinates) {
         // A connected line would exceed the aggregate position bound.
-        // Use the same outward allowance as the bowed sides of an area.
-        let south = (latitude - LATITUDE_PADDING).max(-90.0);
-        let north = (latitude + LATITUDE_PADDING).min(90.0);
-        return Ok(envelope_area([west, south, east, north]));
+        return Ok(cover(latitude));
     }
     let parts = (0..line.len() - 1).step_by(stride)
         .map(|start| line.iter().skip(start).take(LARGE.ring_coordinates).copied().collect())
@@ -778,11 +482,17 @@ fn envelope_parallel(
     Ok((Kind::MultiLineString, Coords::Lines(parts)))
 }
 
+/// The extent of one member.
 pub(super) fn envelope(geometry: &Geometry, work: &mut GeometryWork) -> Result<Geometry> {
-    if is_envelope_band(geometry) { return Ok(geometry.clone()); }
-    let mut state = ExtentState::new(true);
+    if extent::is_drawn_band(geometry, work).map_err(geometry_error)? { return Ok(geometry.clone()); }
+    let mut state = StreamingExtent::new();
     state.extend(geometry, work)?;
-    finish_extent(state, geometry.space.clone(), work)
+    state.finish_streaming(geometry.space.clone(), work)
+}
+
+fn box_cover([west, south, east, north]: [f64; 4]) -> (Kind, Coords) {
+    let cover = predicates::BoxRegion { west, south, east, north }.cover();
+    (cover.kind, cover.coords)
 }
 
 fn finish_extent_bounds(
@@ -805,25 +515,14 @@ fn finish_extent_bounds(
                     (Kind::LineString, Coords::Points(line))
                 }
                 Envelope::Parallel => work.scoped(|work| envelope_parallel(samples, samples_overflowed, west, east, south, work))?,
-                Envelope::Area => envelope_area([west, south, east, north]),
+                Envelope::Area => box_cover([west, south, east, north]),
             }
         }
     })
 }
 
-fn finish_extent(mut state: ExtentState, space: GeometrySpace, work: &mut GeometryWork) -> Result<Geometry> {
-    let bounds = state.bounds(work);
-    let (kind, coords) = finish_extent_bounds(bounds, &state.samples, state.samples_overflowed, work)?;
-    work.release(std::mem::take(&mut state.samples_bytes));
-    drop(state);
-    let result = Geometry::new(kind, coords, space);
-    work.allocate(result.retained_bytes()).map_err(geometry_error)?;
-    wkb::decode_with_work(&result.wkb(), &result.space, &LARGE, work).map_err(geometry_error)
-}
-
-/// Streaming SQL `ST_Extent` state backed by `rtdb_geometry::extent::State`
-/// for geographic span accumulation, ring-pole detection, band preservation
-/// and periodic compaction, alongside parallel sample tracking for SQL envelope parity.
+/// The state of `ST_Extent` and, for one member, of `ST_Envelope`: `rtdb_geometry::extent::State` for the bounds, and the
+/// longitudes of a level line, which lose the positions between the ends of its arcs otherwise.
 struct StreamingExtent {
     inner: Option<extent::State>,
     south: f64,
@@ -850,7 +549,8 @@ impl StreamingExtent {
     fn add_extent(&mut self, band: &mut Option<Geometry>, geometry: Geometry, work: &mut GeometryWork) -> Result<()> {
         let duplicate = band.as_ref().map(|first| first == &geometry);
         let pristine = self.inner.as_ref().is_none_or(extent::State::is_empty);
-        match band_step(duplicate, pristine, || is_envelope_band(&geometry)) {
+        let drawn = duplicate.is_none() && pristine && extent::is_drawn_band(&geometry, work).map_err(geometry_error)?;
+        match band_step(duplicate, pristine, || drawn) {
             Band::Hold => *band = Some(geometry),
             Band::Repeat => work.release(geometry.retained_bytes()),
             Band::Fold => {
@@ -912,8 +612,7 @@ impl StreamingExtent {
         let bounds = self.inner.as_ref()
             .map(|state| state.bounds(work).map_err(geometry_error))
             .transpose()?
-            .flatten()
-            .map(|[west, south, east, north]| [west, south, extent::wrapped_east(east), north]);
+            .flatten();
         let (kind, coords) = finish_extent_bounds(bounds, &self.samples, self.samples_overflowed, work)?;
         work.release(std::mem::take(&mut self.samples_bytes));
         drop(self);
@@ -1059,7 +758,7 @@ impl GeometryInput<'_> {
                 if south >= north || eastward_span(west, east) == 0.0 {
                     return Err(invalid("ST_MakeEnvelope requires positive width and height"));
                 }
-                let (kind, coords) = envelope_area(bounds);
+                let (kind, coords) = box_cover(bounds);
                 let candidate = Geometry::new(kind, coords, space);
                 work.allocate(candidate.retained_bytes()).map_err(geometry_error)?;
                 wkb::decode_with_work(&candidate.wkb(), &candidate.space, &LARGE, work).map_err(geometry_error)?
@@ -1105,7 +804,7 @@ pub(super) fn eval_ordinate(args: &[Value], ctx: &EvalContext<'_>, axis: spatial
 
 pub(super) fn eval_bound(args: &[Value], ctx: &EvalContext<'_>, bound: spatial_step::Bound) -> Result<Value> {
     eval_st_unary(args, ctx, |g, work| {
-        let bounds = envelope_bounds(g, work)?;
+        let bounds = extent::bounds(g, work).map_err(geometry_error)?;
         Ok(spatial_step::bound_ordinate(bound, bounds).map_or(Value::Null, Value::F64))
     })
 }
@@ -1398,7 +1097,7 @@ pub(super) mod tests {
         ]));
         let equator = envelope_of(turn);
         assert_eq!(equator.kind, Kind::LineString);
-        assert_eq!(equator.coords, Coords::Points(envelope_side(-180., 180., 0., true)));
+        assert_eq!(equator.coords, Coords::Points([-180., -90., 0., 90., 180.].map(|x| [x, 0.]).to_vec()));
     }
 
     #[test]
@@ -1574,7 +1273,7 @@ pub(super) mod tests {
     fn extent_state_drops_overflowed_parallel_samples_and_keeps_duplicate_parallels() {
         let space = GeometrySpace::wgs84_xy();
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-        let mut state = ExtentState::new(true);
+        let mut state = StreamingExtent::new();
         let count = LARGE.coordinates + 1;
         let west = -50.0_f64;
         let step = 0.002_f64;
@@ -1587,20 +1286,20 @@ pub(super) mod tests {
         assert!(state.samples.is_empty());
         assert_eq!(state.samples.capacity(), 0);
         assert_eq!(state.samples_bytes, 0);
-        let result = finish_extent(state, space.clone(), &mut work).unwrap();
-        let (expected_kind, expected_coords) = envelope_area([west, 30.0 - LATITUDE_PADDING, east, 30.0 + LATITUDE_PADDING]);
+        let result = state.finish_streaming(space.clone(), &mut work).unwrap();
+        let (expected_kind, expected_coords) = box_cover([west, 30.0 - 1e-12, east, 30.0 + 1e-12]);
         assert_eq!(result.kind, expected_kind);
         assert_eq!(result.coords, expected_coords);
 
         // Duplicate longitudes at a constant non-equatorial latitude compact without overflowing.
-        let mut dup_state = ExtentState::new(true);
+        let mut dup_state = StreamingExtent::new();
         for i in 0..LARGE.coordinates + 10 {
             let x = if i % 2 == 0 { 0.0 } else { 1.0 };
             let pt = Geometry::new(Kind::Point, Coords::Point([x, 30.0]), space.clone());
             dup_state.extend(&pt, &mut work).unwrap();
         }
         assert!(!dup_state.samples_overflowed);
-        let dup_line = finish_extent(dup_state, space, &mut work).unwrap();
+        let dup_line = dup_state.finish_streaming(space, &mut work).unwrap();
         assert_eq!(dup_line.kind, Kind::LineString);
         assert_eq!(dup_line.coords, Coords::Points(vec![[0.0, 30.0], [1.0, 30.0]]));
     }

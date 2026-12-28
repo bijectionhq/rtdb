@@ -20,7 +20,9 @@ use crate::{
 #[path = "centroid_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod centroid_step;
+mod double;
 use centroid_step::{Meridian, Support, Weighing};
+use double::Double;
 
 /// The highest dimension of which `value` holds a part, unless it is empty.
 #[allow(clippy::unreachable, reason = "A geometry of this kind holds `Coords::Collection`, which has returned.")]
@@ -188,77 +190,17 @@ fn planar_key(point: Pos) -> [u64; 2] {
     [(point[0] + 0.0).to_bits(), (point[1] + 0.0).to_bits()]
 }
 
-fn vec_add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn vec_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn vec_scale(a: [f64; 3], s: f64) -> [f64; 3] {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-
 fn vec_norm(a: [f64; 3]) -> f64 {
     libm::hypot(libm::hypot(a[0], a[1]), a[2])
-}
-
-/// `a - anchor` on the unit sphere without `cos(ε) - 1` radial cancellation
-/// when `a` lies in `anchor`'s open hemisphere.
-fn unit_delta(a: [f64; 3], anchor: [f64; 3]) -> [f64; 3] {
-    if crate::vector::dot(a, anchor) <= 0.0 {
-        return vec_sub(a, anchor);
-    }
-    let raw = vec_sub(a, anchor);
-    let proj = crate::vector::dot(raw, anchor);
-    let perp = vec_sub(raw, vec_scale(anchor, proj));
-    let perp_sq = crate::vector::dot(perp, perp);
-    let par = -perp_sq / (1.0 + libm::sqrt((1.0 - perp_sq).max(0.0)));
-    vec_add(perp, vec_scale(anchor, par))
-}
-
-/// One edge's exact contribution to the unit-sphere area moment anchored at
-/// `anchor`: over any closed loop, `∑ (a - anchor) × (b - anchor) == ∑ a × b`,
-/// so subtracting `anchor` eliminates O(ε) tangential cancellation while
-/// keeping `½ ∑ ω n = ½ ∑ [(a - anchor) × (b - anchor) + (ω / sin ω - 1)(a × b)]`
-/// exact at every scale.
-fn sector_term(
-    anchor: [f64; 3], a: [f64; 3], b: [f64; 3],
-) -> Result<[f64; 3], GeometryRefusal> {
-    let ab = unit_delta(b, a);
-    let chord = vec_norm(ab);
-    if chord == 0.0 {
-        return Ok([0.0; 3]);
-    }
-    let du = unit_delta(a, anchor);
-    let du_x_dv = crate::vector::cross(du, ab);
-    let a_x_b = crate::vector::cross(a, ab);
-    if a_x_b == [0.0; 3] {
-        if crate::vector::dot(a, b) < 0.0 {
-            return Err(crate::invalid(
-                "An edge joins antipodal vertices, which fix no unique arc",
-            ));
-        }
-        return Ok([0.0; 3]);
-    }
-    let omega = 2.0 * libm::asin((chord / 2.0).min(1.0));
-    let curved = if omega < 1e-2 {
-        let w2 = omega * omega;
-        let g = w2 * (1.0 / 6.0 + w2 * (7.0 / 360.0 + w2 * (31.0 / 15120.0)));
-        vec_scale(a_x_b, g)
-    } else {
-        vec_scale(crate::arcs::unit(a_x_b), omega - libm::sin(omega))
-    };
-    Ok(vec_scale(vec_add(du_x_dv, curved), 0.5))
 }
 
 /// A moment on the sphere up to this share of the mass beside it names no
 /// direction: the mass cancels.
 const CANCELLED: f64 = 1e-9;
 
-/// The share of the terms of a loop up to which its moment is their rounding.
-const TERM_ROUNDING: f64 = 1e-14;
+/// The share of the terms of a loop up to which its moment is the rounding of its vertices: they are off by a few 1e-16, and
+/// a strip less wide than some fifty of that has no sides to tell apart. The terms themselves are summed beyond binary64.
+const VERTEX_ROUNDING: f64 = 1e-14;
 
 /// The exact name of a vertex on the sphere, and its direction.
 fn sector_vertex(point: Pos) -> ([u64; 3], [f64; 3]) {
@@ -336,37 +278,32 @@ fn anchor<K: Eq, P: Copy>(walk: &[Edge<K, P>]) -> Option<P> {
 }
 
 /// The moment of an area on the sphere. A loop weighs what its moment does: along a thin strip the terms of opposite
-/// sides cancel, and its area does not. Only a moment within the rounding of its terms is no moment.
+/// sides cancel, and its area does not. Only a moment within the rounding of its vertices is no moment.
 fn sector_mass(
     mut walks: Walks<[u64; 3], [f64; 3]>, work: &mut GeometryWork,
 ) -> Result<Mass, GeometryRefusal> {
     let mut mass = Mass::default();
     while let Some(walk) = walks.next(work)? {
-        match anchor(&walk) {
-            Some(anchor) => {
-                let (moment, length) = sector_sum(anchor, &walk)?;
-                mass.add(moment, vec_norm(moment).max(length * (TERM_ROUNDING / CANCELLED)));
-            },
-            None => {
-                let (moment, _) = sector_sum([0.0; 3], &walk)?;
-                mass.add(moment, vec_norm(moment));
-            },
-        }
+        let (moment, length) = sector_sum(&walk)?;
+        mass.add(moment, vec_norm(moment).max(length * (VERTEX_ROUNDING / CANCELLED)));
     }
     Ok(mass)
 }
 
-/// The sum of what the edges of a walk add, and of the lengths of it.
-fn sector_sum(
-    anchor: [f64; 3], walk: &[Edge<[u64; 3], [f64; 3]>],
-) -> Result<([f64; 3], f64), GeometryRefusal> {
-    let (mut moment, mut length) = ([0.0; 3], 0.0);
+/// The sum of what the edges of a walk add, and of the lengths of it. The sum is half that of each edge's angle times its
+/// unit normal, which needs no origin.
+fn sector_sum(walk: &[Edge<[u64; 3], [f64; 3]>]) -> Result<([f64; 3], f64), GeometryRefusal> {
+    let (mut moment, mut length) = ([Double::default(); 3], 0.0);
     for edge in walk {
-        let term = sector_term(anchor, edge.start, edge.end)?;
-        moment = vec_add(moment, term);
-        length += vec_norm(term);
+        let Some(term) = double::arc_moment(edge.start, edge.end) else {
+            return Err(crate::invalid("An edge joins antipodal vertices, which fix no unique arc"));
+        };
+        for (sum, part) in moment.iter_mut().zip(term) {
+            *sum = sum.plus(part);
+        }
+        length += vec_norm(term.map(Double::rounded));
     }
-    Ok((moment, length))
+    Ok((moment.map(Double::rounded), length))
 }
 
 /// A walk on the plane, measured in units of its own size to prevent cancellation far from the origin and overflow.
@@ -910,6 +847,38 @@ mod tests {
             assert!((p[0] - length / 2.0).abs() < 1e-3 && p[1].abs() < 1e-3, "{length} x {width}: {p:?}");
         }
         assert!(centroid(&strip(60.0, 1e-300), &mut GeometryWork::default()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_centre_of_a_strip_lies_within_its_width() -> anyhow::Result<()> {
+        let space = crate::GeometrySpace::wgs84_xy();
+        let strip = |west: Pos, east: Pos, width: f64| Geometry::new(
+            Kind::Polygon,
+            Coords::Lines(vec![vec![west, east, [east[0], east[1] + width], [west[0], west[1] + width], west]]),
+            space.clone(),
+        );
+        let centre = |value: &Geometry| -> anyhow::Result<Pos> {
+            let Coords::Point(p) = centroid(value, &mut GeometryWork::default())?.coords else {
+                anyhow::bail!("expected point")
+            };
+            Ok(p)
+        };
+        for width in [5e-9, 1e-10, 1e-12] {
+            let p = centre(&strip([0.0, 0.0], [60.0, 0.0], width))?;
+            assert!((p[0] - 30.0).abs() < 1e-9 && p[1] > 0.0 && p[1] < width, "{width}: {p:?}");
+        }
+        // Narrower than the rounding of its vertices, it has no centre instead of one far away.
+        let refusal = centroid(&strip([0.0, 0.0], [60.0, 0.0], 1e-13), &mut GeometryWork::default())
+            .expect_err("too thin");
+        assert!(refusal.message.contains("cancels on the sphere"), "{refusal:?}");
+
+        // Away from the equator the centre stays within a width of the plane of a long side.
+        let (west, east, width) = ([-20.0, 12.0], [35.0, 51.0], 5e-9_f64);
+        let p = centre(&strip(west, east, width))?;
+        let normal = crate::arcs::unit(crate::vector::cross(crate::arcs::direction(west), crate::arcs::direction(east)));
+        let away = crate::vector::dot(normal, crate::arcs::unit(crate::arcs::direction(p)));
+        assert!(p[0] > -20.0 && p[0] < 35.0 && away.abs() < width.to_radians(), "{p:?} {away}");
         Ok(())
     }
 }

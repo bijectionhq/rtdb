@@ -804,6 +804,20 @@ fn a_covering_box_moves_only_summits_outward() {
 }
 
 #[test]
+fn a_bow_below_one_rounding_still_moves_a_summit_outward() {
+    for side in [1.0, -1.0] {
+        let (p, q) = ([4.995, 89.999999 * side], [5.005, 89.999999 * side]);
+        let [west, south, east, north] = covering_arc_bounds(p, q);
+        assert_eq!((west, east), (4.995, 5.005));
+        let (near, far) = if side > 0.0 { (south, north) } else { (north, south) };
+        assert_eq!(near, 89.999999 * side);
+        assert!(far.abs() > 89.999999 && far.abs() < 90.0, "{far}");
+        let turn = exact_sign(direction(p), direction(q), direction([5.0, far]), &mut work()).expect("sign");
+        assert_eq!(turn, side as i8, "{side}");
+    }
+}
+
+#[test]
 fn the_gnomonic_order_never_contradicts_an_exact_turn() {
     use std::cmp::Ordering;
     let mut w = work();

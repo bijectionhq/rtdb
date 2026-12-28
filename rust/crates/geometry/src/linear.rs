@@ -228,16 +228,22 @@ pub fn line_locate_point(
     })
 }
 
+/// A power of two under which the distance between any two of `positions` is finite. Distances are only compared, so one
+/// scale for all of them suffices. A quarter is enough, and it keeps the length of a segment far shorter than the
+/// distances, which a smaller scale rounds to zero. A geographic coordinate is never near the end of binary64.
+fn distance_scale(positions: impl Iterator<Item = Pos>) -> f64 {
+    let largest = positions.flatten().fold(0.0_f64, |most, value| most.max(value.abs()));
+    if largest > 1e300 { 0.25 } else { 1.0 }
+}
+
 fn locate(
     line: &Geometry,
     points: &[Pos],
     target: Pos,
     work: &mut GeometryWork,
 ) -> Result<f64, GeometryRefusal> {
-    // Distances are only compared, so one scale for all of them suffices.
-    // A geographic coordinate is never near the end of binary64.
     work.charge(points.len())?;
-    let scale = measure::headroom(points.iter().copied().chain([target]));
+    let scale = distance_scale(points.iter().copied().chain([target]));
     let scaled = |p: Pos| [p[0] * scale, p[1] * scale];
     let mut accumulated = 0.0_f64;
     let mut best = (f64::INFINITY, 0.0_f64);
@@ -364,6 +370,12 @@ mod tests {
         for (x, expected) in [(1e308, 1.0), (f64::MAX, 1.0), (-f64::MAX, 0.0)] {
             let point = Geometry::new(Kind::Point, Coords::Point([x, 0.0]), cartesian());
             assert_eq!(line_locate_point(&line, &point, &mut work)?, Some(expected), "{x}");
+        }
+        // The distant point must not scale the line away.
+        let short = Geometry::new(Kind::LineString, Coords::Points(vec![[0.0, 0.0], [1e-305, 0.0]]), cartesian());
+        for (x, expected) in [(1e308, 1.0), (-1e308, 0.0)] {
+            let point = Geometry::new(Kind::Point, Coords::Point([x, 0.0]), cartesian());
+            assert_eq!(line_locate_point(&short, &point, &mut work)?, Some(expected), "{x}");
         }
         Ok(())
     }

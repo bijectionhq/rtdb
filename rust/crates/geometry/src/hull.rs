@@ -100,7 +100,9 @@ fn rounded_hull<T: Copy>(
     turn: impl Fn(T, T, T, &mut GeometryWork) -> Result<i8, GeometryRefusal>,
 ) -> Result<Vec<T>, GeometryRefusal> {
     let mut ring = half_hull(sorted.iter().copied(), work, &turn)?;
-    ring.extend(half_hull(sorted.iter().rev().copied(), work, &turn)?);
+    let above = half_hull(sorted.iter().rev().copied(), work, &turn)?;
+    work.allocate(above.len().saturating_mul(std::mem::size_of::<T>()))?;
+    ring.extend(above);
     Ok(ring)
 }
 
@@ -110,6 +112,7 @@ fn half_hull<T: Copy>(
     work: &mut GeometryWork,
     turn: impl Fn(T, T, T, &mut GeometryWork) -> Result<i8, GeometryRefusal>,
 ) -> Result<Vec<T>, GeometryRefusal> {
+    work.allocate(points.len().saturating_mul(std::mem::size_of::<T>()))?;
     let mut chain = Vec::with_capacity(points.len());
     for point in points {
         while let [.., from, middle] = chain.as_slice()
@@ -274,6 +277,7 @@ fn capped_hull(
     }
     let projected = plane.sort(projected, work)?;
     let ring = rounded_hull(&projected, work, |a, b, c, work| arcs::exact_sign(a.dir, b.dir, c.dir, work))?;
+    work.allocate(ring.len().saturating_mul(std::mem::size_of::<Pos>()))?;
     let ring: Vec<Pos> = ring.into_iter().map(|v| v.pos).collect();
     hull_geometry(&ring, value.space.clone(), work)
 }

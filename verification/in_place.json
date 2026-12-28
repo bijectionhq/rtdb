@@ -65976,6 +65976,10 @@
         "rtdb_geometry::extent_step::names_pole": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::extent_step::still_holds": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::extent_step::drawn_band": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::polar_arc_step": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::seam_endpoint": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::arc_spans": "rust/crates/geometry/src/extent_step.rs",
+        "rtdb_geometry::extent_step::span_batch": "rust/crates/geometry/src/extent_step.rs",
         "rtdb_geometry::line_step::is_fraction": "rust/crates/geometry/src/line_step.rs",
         "rtdb_geometry::line_step::end_of": "rust/crates/geometry/src/line_step.rs",
         "rtdb_geometry::line_step::lies_on": "rust/crates/geometry/src/line_step.rs",
@@ -69398,6 +69402,34 @@
           "find": "{ finite && !behind }",
           "replace": "{ finite }",
           "defect": "A direction behind the plane projects to the other side."
+        },
+        "spatial_omit_split_span": {
+          "function": "rtdb_geometry::extent_step::span_batch",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "vertices.saturating_add(edges.saturating_mul(2))",
+          "replace": "vertices.saturating_add(edges)",
+          "defect": "Reserves only one interval for an edge crossing the antimeridian."
+        },
+        "spatial_discard_crossing_tail": {
+          "function": "rtdb_geometry::extent_step::arc_spans",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "if crosses { ((west, positive), Some((negative, east))) }",
+          "replace": "if crosses { ((west, positive), None) }",
+          "defect": "Drops the portion of a crossing arc east of the negative seam."
+        },
+        "spatial_collapse_full_turn": {
+          "function": "rtdb_geometry::extent_step::seam_endpoint",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "if full_turn || !at_seam { endpoint }",
+          "replace": "if !at_seam { endpoint }",
+          "defect": "Restores the observed seam spelling even when a full turn needs distinct endpoints."
+        },
+        "arc_both_poles": {
+          "function": "rtdb_geometry::extent_step::polar_arc_step",
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "    south || north\n}",
+          "replace": "    south && north\n}",
+          "defect": "Loses the interval for a single pole."
         },
         "an_empty_extent_takes_the_place": {
           "function": "rtdb_geometry::extent_step::merge",
@@ -81388,15 +81420,10 @@
         "rtdb_lang::functions::session_info::session_info_step::relation": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::setting": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
         "rtdb_lang::functions::session_info::session_info_step::visible": "rust/crates/lang/src/functions/session_info/session_info_step.rs",
-        "rtdb_lang::functions::spatial::spatial_step::span_batch": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::batch_fits": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::compacted_batch": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::batch_charge": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::bound_ordinate": "rust/crates/lang/src/functions/spatial_step.rs",
-        "rtdb_lang::functions::spatial::spatial_step::arc_spans": "rust/crates/lang/src/functions/spatial_step.rs",
-        "rtdb_lang::functions::spatial::spatial_step::seam_endpoint": "rust/crates/lang/src/functions/spatial_step.rs",
-        "rtdb_lang::functions::spatial::spatial_step::bounded_arc": "rust/crates/lang/src/functions/spatial_step.rs",
-        "rtdb_lang::functions::spatial::spatial_step::vertex_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::keep_samples": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::simple_count": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::part_index": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -81405,12 +81432,10 @@
         "rtdb_lang::functions::spatial::spatial_step::region_and_operation": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::min_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::distance_pair": "rust/crates/lang/src/functions/spatial_step.rs",
-        "rtdb_lang::functions::spatial::spatial_step::polar_arc_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::merge_seam_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::split_fits_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::member_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::envelope_step": "rust/crates/lang/src/functions/spatial_step.rs",
-        "rtdb_lang::functions::spatial::spatial_step::band_length_step": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::ordered": "rust/crates/lang/src/functions/spatial_step.rs",
         "rtdb_lang::functions::spatial::spatial_step::pair_null": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -81778,13 +81803,6 @@
           "replace": "count >= min_arguments(true)",
           "defect": "Routes calls with a metric to the two-argument distance kernel."
         },
-        "arc_both_poles": {
-          "function": "rtdb_lang::functions::spatial::spatial_step::polar_arc_step",
-          "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "    south || north\n}",
-          "replace": "    south && north\n}",
-          "defect": "Loses the interval for a single pole."
-        },
         "merge_full_turn": {
           "function": "rtdb_lang::functions::spatial::spatial_step::merge_seam_step",
           "file": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -81812,13 +81830,6 @@
           "find": "Some(if count == 0 { 1 } else { count })",
           "replace": "Some(count)",
           "defect": "Reserves no space for the first collection member."
-        },
-        "spatial_omit_split_span": {
-          "function": "rtdb_lang::functions::spatial::spatial_step::span_batch",
-          "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "vertices.saturating_add(edges.saturating_mul(2))",
-          "replace": "vertices.saturating_add(edges)",
-          "defect": "Reserves only one interval for an edge crossing the antimeridian."
         },
         "spatial_reject_exact_fit": {
           "function": "rtdb_lang::functions::spatial::spatial_step::batch_fits",
@@ -81862,34 +81873,6 @@
           "replace": "Bound::North => b[1],",
           "defect": "Answers ST_YMax with the southern endpoint."
         },
-        "spatial_discard_crossing_tail": {
-          "function": "rtdb_lang::functions::spatial::spatial_step::arc_spans",
-          "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "if crosses { ((west, positive), Some((negative, east))) }",
-          "replace": "if crosses { ((west, positive), None) }",
-          "defect": "Drops the portion of a crossing arc east of the negative seam."
-        },
-        "spatial_collapse_full_turn": {
-          "function": "rtdb_lang::functions::spatial::spatial_step::seam_endpoint",
-          "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "if full_turn || !at_seam { endpoint }",
-          "replace": "if !at_seam { endpoint }",
-          "defect": "Restores the observed seam spelling even when a full turn needs distinct endpoints."
-        },
-        "spatial_pole_edge": {
-          "function": "rtdb_lang::functions::spatial::spatial_step::bounded_arc",
-          "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "    first_interior && last_interior\n",
-          "replace": "    first_interior || last_interior\n",
-          "defect": "Admits a polar endpoint to the arc extrema calculation."
-        },
-        "spatial_forget_seam": {
-          "function": "rtdb_lang::functions::spatial::spatial_step::vertex_step",
-          "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "else { Vertex::Span(negative_seam) }",
-          "replace": "else { Vertex::Span(false) }",
-          "defect": "Forgets the negative spelling of the seam."
-        },
         "spatial_equator_samples": {
           "function": "rtdb_lang::functions::spatial::spatial_step::keep_samples",
           "file": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -81924,13 +81907,6 @@
           "find": "match (short && aligned, level)",
           "replace": "match (aligned, level)",
           "defect": "Collapse a full turn when both endpoints have the same direction."
-        },
-        "envelope_unclosed_parallel": {
-          "function": "rtdb_lang::functions::spatial::spatial_step::band_length_step",
-          "file": "rust/crates/lang/src/functions/spatial_step.rs",
-          "find": "if count == steps + 1 { Some(steps) }",
-          "replace": "if count == steps { Some(steps) }",
-          "defect": "Accept a parallel missing its closing position."
         },
         "replacement_capture_span": {
           "function": "rtdb_lang::regex_step::capture_span_step",

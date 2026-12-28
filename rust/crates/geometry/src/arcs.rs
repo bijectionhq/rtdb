@@ -1571,24 +1571,25 @@ pub fn nearest_on_arc(p: Vector, a: Vector, b: Vector) -> (f64, f64) {
     }
 }
 
-fn arc_pole_extrema(a: Vector, b: Vector, mut south: f64, mut north: f64) -> (f64, f64) {
+/// The lowest and the highest latitude of an arc between its ends, each where the arc turns there. An arc turns at most
+/// once. A turn can round to the latitude of an end, or below it.
+fn arc_summits(a: Vector, b: Vector) -> (Option<f64>, Option<f64>) {
     let normal = arc_normal(a, b);
     let horizontal = libm::hypot(normal[0], normal[1]);
     if horizontal == 0.0 {
-        return (south, north);
+        return (None, None);
     }
     // The tangent n × v rises or falls with its z component. At a summit
     // the reduced latitude has tangent |n_xy| / |n_z|.
     let start = cross(normal, a)[2];
     let end = cross(normal, b)[2];
     let summit = libm::atan2(horizontal, F1 * normal[2].abs()).to_degrees();
-    if start > 0.0 && end < 0.0 {
-        north = north.max(summit);
-    }
-    if start < 0.0 && end > 0.0 {
-        south = south.min(-summit);
-    }
-    (south, north)
+    ((start < 0.0 && end > 0.0).then_some(-summit), (start > 0.0 && end < 0.0).then_some(summit))
+}
+
+fn arc_pole_extrema(a: Vector, b: Vector, south: f64, north: f64) -> (f64, f64) {
+    let (lowest, highest) = arc_summits(a, b);
+    (lowest.map_or(south, |summit| south.min(summit)), highest.map_or(north, |summit| north.max(summit)))
 }
 
 /// `a + b` rounded outward toward +∞ via Knuth's error-free TwoSum.
@@ -1648,24 +1649,26 @@ pub fn arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
     [west, south, east, north]
 }
 
-/// How far, in degrees, a summit is moved outward. Rounding the summit and
-/// then the direction of a position at its latitude moves neither by as much.
-const SUMMIT_PADDING: f64 = 1e-12;
+/// How far, in degrees, a summit is moved outward: a tenth of a millimetre on the ground. Rounding the summit and then the
+/// direction of a position at its latitude moves neither by as much, and the filter of [`exact_sign`] tells the arc from
+/// that position without exact arithmetic.
+const SUMMIT_PADDING: f64 = 1e-9;
 
 /// The bounds of an arc for a region that has to cover it: [`arc_bounds`]
 /// with a summit between the ends moved outward, so a position at that
 /// latitude never falls short of the arc. The latitudes of ends stay exact.
+/// Whether there is a summit is read from the arc: one less than a rounding
+/// beyond an end has the latitude of that end.
 pub fn covering_arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
-    let [west, mut south, east, mut north] = arc_bounds(p, q);
-    if south < p[1].min(q[1]) {
-        south -= SUMMIT_PADDING;
-    }
-    if north > p[1].max(q[1]) {
-        north += SUMMIT_PADDING;
-    }
+    let (a, b) = (direction(p), direction(q));
+    let (lowest, highest) = arc_summits(a, b);
+    let (south, north) = (p[1].min(q[1]), p[1].max(q[1]));
+    let south = lowest.map_or(south, |summit| south.min(summit) - SUMMIT_PADDING);
+    let north = highest.map_or(north, |summit| north.max(summit) + SUMMIT_PADDING);
     if north >= 90.0 || south <= -90.0 {
         return [-180.0, south.max(-90.0), 180.0, north.min(90.0)];
     }
+    let (west, east) = arc_lon_bounds(p, q, a, b);
     [west, south, east, north]
 }
 

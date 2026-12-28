@@ -16,10 +16,14 @@
     "silent"
   ],
   "required_functions": {
+    "proof::extent_step::arc_spans": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::drawn_band": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::longitudes": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::merge": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::names_pole": "rust/crates/geometry/src/extent_step.rs",
+    "proof::extent_step::polar_arc_step": "rust/crates/geometry/src/extent_step.rs",
+    "proof::extent_step::seam_endpoint": "rust/crates/geometry/src/extent_step.rs",
+    "proof::extent_step::span_batch": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::still_holds": "rust/crates/geometry/src/extent_step.rs",
     "proof::extent_step::widens": "rust/crates/geometry/src/extent_step.rs",
     "proof::hull_step::is_in_front": "rust/crates/geometry/src/hull_step.rs",
@@ -39,6 +43,74 @@
     "proof::surface_step::neighbours": "rust/crates/geometry/src/surface_step.rs"
   },
   "controls": {
+    "arc_both_poles": {
+      "defect": "Loses the interval for a single pole.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "    south || north\n}",
+          "replace": "    south && north\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "function": "polar_arc_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_omit_split_span": {
+      "defect": "Reserves only one interval for an edge crossing the antimeridian.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "vertices.saturating_add(edges.saturating_mul(2))",
+          "replace": "vertices.saturating_add(edges)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "function": "span_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_discard_crossing_tail": {
+      "defect": "Drops the portion of a crossing arc east of the negative seam.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "if crosses { ((west, positive), Some((negative, east))) }",
+          "replace": "if crosses { ((west, positive), None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "function": "arc_spans",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spatial_collapse_full_turn": {
+      "defect": "Restores the observed seam spelling even when a full turn needs distinct endpoints.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "find": "if full_turn || !at_seam { endpoint }",
+          "replace": "if !at_seam { endpoint }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/extent_step.rs",
+          "function": "seam_endpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "two_corners_of_an_area_span_it": {
       "defect": "An area with two corners has a line as its hull.",
       "mutate": [

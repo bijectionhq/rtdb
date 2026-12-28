@@ -42,7 +42,8 @@
 -- Every longitude at a pole names that pole, and -180 and 180 name one meridian.
 -- ST_Centroid and ST_Envelope return tagged geometry in the input space.
 -- ST_Envelope takes the shortest circular longitude span covering the geometry and includes great elliptic edge extrema and enclosed poles.
--- An edge extremum between two vertices moves 1e-12 degrees outward, so rounding never leaves the edge outside its envelope.
+-- An edge extremum between two vertices moves 1e-9 degrees outward, also where it rounds to the latitude of a vertex, so rounding never leaves the edge outside its envelope.
+-- The antimeridian is written as 180 unless a member is written at -180, and of several poles the first gives the longitude.
 -- Empty input yields an empty polygon, and dimensions that coincide on the auxiliary sphere collapse to a line or a point.
 -- An equatorial span uses arcs of at most ninety degrees.
 -- Circular ordering preserves the original longitudes of samples and bounding meridians across the antimeridian.
@@ -284,6 +285,8 @@
 -- All four admit an explicit ALL or DISTINCT on an unordered argument.
 -- ST_Collect and ST_MakeLine also accept argument ORDER BY without an explicit quantifier and keep members in that order.
 -- ST_Extent and ST_Union reject argument ordering.
+-- The ST_Extent of one member is its ST_Envelope.
+-- A band that ST_MakeEnvelope or a box region draws around every longitude is its own envelope.
 -- ST_Extent applies the ST_Envelope rules to all original samples, edge extrema and enclosed poles together.
 -- It chooses the longitude gap once across the group, preserves identical nonempty envelope bands without re-bowing and returns POLYGON EMPTY when every present input is empty.
 -- ST_Union dissolves overlapping interiors and shared boundaries across the group under the binary overlay rounding budget, returning GEOMETRYCOLLECTION EMPTY when every present input is empty.
