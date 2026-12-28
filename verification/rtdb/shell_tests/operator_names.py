@@ -11,6 +11,8 @@ class OperatorAdmissionTests(ShellCase):
             ("cell admission wraps the original segment or its cell refusal",
              "from_code(rtdb_value::errors::INVALID_CELL_NAME", "from_code(rtdb_value::errors::INVALID_DOMAIN_NAME"),
             ("pool admission uses the complete data pool grammar",
+             "bool { valid_data_pool(name) }", "bool { valid_segment(name) }"),
+            ("pool admission uses the complete data pool grammar",
              "if !valid_data_pool(name.as_str())", "if !valid_segment(name.as_str())"),
             ("domain admission wraps the original segment or its domain refusal",
              "from_code(rtdb_value::errors::INVALID_DOMAIN_NAME", "from_code(rtdb_value::errors::INVALID_CELL_NAME"),

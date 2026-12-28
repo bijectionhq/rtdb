@@ -1223,6 +1223,8 @@ class HistoryShellTests(ShellCase):
             ("a relay hop carries the witness forward by the most true time its count can stand for",
              "logkeeper_law::rate_max_elapsed_us(micros_up(counted), HOST_SLOWEST_RATE_PPM)",
              ("Some(micros_up(counted))",)),
+            ("the relay uses the shared host rate",
+             "pub use crate::lapse::HOST_SLOWEST_RATE_PPM;", ("pub const HOST_SLOWEST_RATE_PPM: u32 = 0;",)),
             ("the slowest clock rate X-5 admits is just under two thirds of true time",
              "pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;",
              ("pub const HOST_SLOWEST_RATE_PPM: u32 = 0;",)),
