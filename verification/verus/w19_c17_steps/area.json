@@ -17,6 +17,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::io_lane_step::QueueLoad::incoming": "rust/crates/blob/src/io_lane_step.rs",
+    "proof::io_lane_step::QueueLoad::including": "rust/crates/blob/src/io_lane_step.rs",
+    "proof::io_lane_step::QueueLoad::admits": "rust/crates/blob/src/io_lane_step.rs",
+    "proof::io_lane_step::Head::earlier": "rust/crates/blob/src/io_lane_step.rs",
+    "proof::io_lane_step::Head::fits_reserve": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Capacity::new": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Capacity::remaining": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::Capacity::after_reservation": "rust/crates/blob/src/io_lane_step.rs",
@@ -95,6 +100,91 @@
     "proof::laws::named_entries_never_use_a_marker": "verification/verus/w19_c17_steps/laws.rs"
   },
   "controls": {
+    "blob_lane_free_arrival": {
+      "defect": "Leaves the incoming request out of the deployment count.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "Capacity::new(1, charge)",
+          "replace": "Capacity::new(0, charge)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "incoming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_lane_credits_unrelated_waiters": {
+      "defect": "Counts requests of other deployments against the incoming deployment.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "if matches!(same, Some(true))",
+          "replace": "if same.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "including",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_lane_bypasses_deployment_limit": {
+      "defect": "Accepts a queue that fits only one of its two limits.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "&& deployment_queue_fits(self.deployment.requests",
+          "replace": "|| deployment_queue_fits(self.deployment.requests"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_lane_reverses_priority": {
+      "defect": "Breaks equal virtual finish times in favor of a lower priority class.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "other.class < self.class",
+          "replace": "other.class > self.class"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_lane_spends_used_reserve": {
+      "defect": "Lets an already spent class reservation pay for another request.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "let spare = reserved.remaining(used);",
+          "replace": "let spare = reserved;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "function": "fits_reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "blob_lane_loses_byte_limit": {
       "defect": "Builds a capacity with no byte allowance.",
       "mutate": [

@@ -7759,6 +7759,11 @@
     },
     "rust/crates/blob": {
       "required": {
+        "rtdb_blob::io_lane::io_lane_step::QueueLoad::incoming": "rust/crates/blob/src/io_lane_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::QueueLoad::including": "rust/crates/blob/src/io_lane_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::QueueLoad::admits": "rust/crates/blob/src/io_lane_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::Head::earlier": "rust/crates/blob/src/io_lane_step.rs",
+        "rtdb_blob::io_lane::io_lane_step::Head::fits_reserve": "rust/crates/blob/src/io_lane_step.rs",
         "rtdb_blob::contract::contract_step::first_abort_holds": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::contract::contract_step::second_abort_holds": "rust/crates/blob/src/contract_step.rs",
         "rtdb_blob::error::error_step::either_is_unknown": "rust/crates/blob/src/error/error_step.rs",
@@ -7954,6 +7959,41 @@
         "rtdb_blob::upload::upload_step::settle_staged_upload": "rust/crates/blob/src/upload/upload_step.rs"
       },
       "controls": {
+        "blob_lane_free_arrival": {
+          "function": "rtdb_blob::io_lane::io_lane_step::QueueLoad::incoming",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "Capacity::new(1, charge)",
+          "replace": "Capacity::new(0, charge)",
+          "defect": "Leaves the incoming request out of the deployment count."
+        },
+        "blob_lane_credits_unrelated_waiters": {
+          "function": "rtdb_blob::io_lane::io_lane_step::QueueLoad::including",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "if matches!(same, Some(true))",
+          "replace": "if same.is_some()",
+          "defect": "Counts requests of other deployments against the incoming deployment."
+        },
+        "blob_lane_bypasses_deployment_limit": {
+          "function": "rtdb_blob::io_lane::io_lane_step::QueueLoad::admits",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "&& deployment_queue_fits(self.deployment.requests",
+          "replace": "|| deployment_queue_fits(self.deployment.requests",
+          "defect": "Accepts a queue that fits only one of its two limits."
+        },
+        "blob_lane_reverses_priority": {
+          "function": "rtdb_blob::io_lane::io_lane_step::Head::earlier",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "other.class < self.class",
+          "replace": "other.class > self.class",
+          "defect": "Breaks equal virtual finish times in favor of a lower priority class."
+        },
+        "blob_lane_spends_used_reserve": {
+          "function": "rtdb_blob::io_lane::io_lane_step::Head::fits_reserve",
+          "file": "rust/crates/blob/src/io_lane_step.rs",
+          "find": "let spare = reserved.remaining(used);",
+          "replace": "let spare = reserved;",
+          "defect": "Lets an already spent class reservation pay for another request."
+        },
         "a_directory_ends_with_two_slashes": {
           "function": "rtdb_blob::key::path::delimited",
           "file": "rust/crates/blob/src/key/path.rs",

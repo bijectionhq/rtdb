@@ -3349,8 +3349,8 @@ rust/crates/blob/src/error.rs	unit_detail	shell	pairs each unit diagnostic with 
 rust/crates/blob/src/error.rs	write_end	shell	names for each kind of error what it says of the write, with no arm for the rest
 rust/crates/blob/src/io_lane.rs	admit	shell	holds the queue lock through immediate admission or enqueue and awaits delivery outside it
 rust/crates/blob/src/io_lane.rs	cell	shell	constructs the cell lane with its class reservations
-rust/crates/blob/src/io_lane.rs	check_queue	shell	prunes canceled receivers and folds charges before applying both queue limits
-rust/crates/blob/src/io_lane.rs	choose	shell	selects the earliest eligible head and uses reserved capacity when needed
+rust/crates/blob/src/io_lane.rs	check_queue	shell	Prunes canceled receivers and folds the live charges through QueueLoad before applying QueueLoad::admits.
+rust/crates/blob/src/io_lane.rs	choose	shell	Reads eligible queue heads under the lane lock and reduces them with Head::earlier, restricting the second scan to Head::fits_reserve.
 rust/crates/blob/src/io_lane.rs	deployment_fits	shell	looks up the deployment count for the active limit decision
 rust/crates/blob/src/io_lane.rs	dispatch	shell	delivers admissions and releases those whose recipients left
 rust/crates/blob/src/io_lane.rs	drop	shell	releases an admission or cancels a waiter and dispatches again

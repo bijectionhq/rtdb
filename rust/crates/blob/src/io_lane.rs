@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
 use crate::error::{Error, Result};
-use io_lane_step::Capacity;
+use io_lane_step::{Capacity, Head, QueueLoad};
 
 pub use bijection_object_store::IoClass;
 
@@ -143,19 +143,10 @@ impl IoLane {
         queue: &mut VecDeque<Request>, charge: u64, deployment: Option<&Arc<str>>, maximum: u64,
     ) -> Result<()> {
         queue.retain(|request| !request.ready.is_closed());
-        let mut waiting_bytes = charge;
-        let mut deployment_bytes = charge;
-        let mut deployment_requests = 1;
-        for request in &*queue {
-            waiting_bytes = io_lane_step::queued_bytes(waiting_bytes, request.charge);
-            if deployment.is_some() && request.deployment.as_ref() == deployment {
-                deployment_bytes = io_lane_step::queued_bytes(deployment_bytes, request.charge);
-                deployment_requests += 1;
-            }
-        }
-        if !io_lane_step::queue_fits(queue.len(), waiting_bytes, maximum, MAX_WAITING)
-            || !io_lane_step::deployment_queue_fits(deployment_requests, deployment_bytes, maximum, MAX_WAITING_PER_DEPLOYMENT)
-        {
+        let load = queue.iter().fold(QueueLoad::incoming(charge), |load, request| {
+            load.including(request.charge, deployment.map(|key| request.deployment.as_ref() == Some(key)))
+        });
+        if !load.admits(queue.len(), maximum, MAX_WAITING, MAX_WAITING_PER_DEPLOYMENT) {
             return Err(Error::IoLaneFull);
         }
         Ok(())
@@ -213,26 +204,23 @@ impl IoLane {
                     !request.ready.is_closed()
                         && self.deployment_fits(state, request.deployment.as_ref())
                 })?;
-                Some((
-                    Self::finish(state, class, request.bytes, request.arrived),
+                Some(Head {
+                    finish: Self::finish(state, class, request.bytes, request.arrived),
                     class,
                     index,
-                    request.charge,
-                ))
+                    charge: request.charge,
+                })
             })
         };
-        let (_, preferred, index, charge) = heads().min()?;
-        if self.fits(state, preferred, charge) {
-            Some((preferred, index))
+        let preferred = heads().reduce(Head::earlier)?;
+        let selected = if self.fits(state, preferred.class, preferred.charge) {
+            preferred
         } else {
-            let (_, class, index, _) = heads()
-                .filter(|&(_, class, _, charge)| {
-                    let reserve = self.reserved[class].remaining(state.classes[class].used);
-                    io_lane_step::has_space(reserve.requests, reserve.bytes, charge)
-                })
-                .min()?;
-            Some((class, index))
-        }
+            heads()
+                .filter(|head| head.fits_reserve(self.reserved[head.class], state.classes[head.class].used))
+                .reduce(Head::earlier)?
+        };
+        Some((selected.class, selected.index))
     }
 
     fn next(self: &Arc<Self>) -> Option<(oneshot::Sender<Admission>, Admission)> {
@@ -311,5 +299,62 @@ impl Drop for Waiting<'_> {
             .waiting
             .retain(|request| !request.ready.is_closed());
         self.lane.dispatch();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queue_charges_only_the_matching_deployment_and_skips_canceled_requests() {
+        let tenant: Arc<str> = "tenant".into();
+        let other: Arc<str> = "other".into();
+        let (ready, waiting) = oneshot::channel();
+        let mut queue = VecDeque::from([Request {
+            deployment: Some(tenant.clone()), bytes: 6, charge: 6, arrived: 0, ready,
+        }]);
+
+        assert!(IoLane::check_queue(&mut queue, 4, Some(&tenant), 10).is_ok());
+        assert!(matches!(IoLane::check_queue(&mut queue, 5, Some(&tenant), 10), Err(Error::IoLaneFull)));
+        assert!(IoLane::check_queue(&mut queue, 5, Some(&other), 10).is_ok());
+        assert!(IoLane::check_queue(&mut queue, 5, None, 10).is_ok());
+        drop(waiting);
+        assert!(IoLane::check_queue(&mut queue, 5, Some(&tenant), 10).is_ok());
+        assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn equal_finishes_keep_the_higher_priority_request_and_its_charge() {
+        let foreground = Head { finish: 12, class: 0, index: 3, charge: 19 };
+        let replay = Head { finish: 12, class: 1, index: 0, charge: 5 };
+        for winner in [foreground.earlier(replay), replay.earlier(foreground)] {
+            assert_eq!((winner.class, winner.index, winner.charge), (0, 3, 19));
+        }
+    }
+
+    #[test]
+    fn a_blocked_head_yields_only_to_a_request_with_enough_reserve() {
+        let lane = IoLane::new(
+            Capacity::new(4, 100),
+            [Capacity::new(1, 20), Capacity::default(), Capacity::new(1, 30)],
+        );
+        let mut state = State::default();
+        let (foreground, _first) = oneshot::channel();
+        let (background, _second) = oneshot::channel();
+        state.classes[0].waiting.push_back(Request {
+            deployment: None, bytes: 30, charge: 30, arrived: 0, ready: foreground,
+        });
+        state.classes[2].waiting.push_back(Request {
+            deployment: None, bytes: 30, charge: 30, arrived: 0, ready: background,
+        });
+
+        assert_eq!(lane.choose(&state), Some((0, 0)));
+        state.used = Capacity::new(1, 70);
+        state.classes[1].used = state.used;
+        assert_eq!(lane.choose(&state), Some((2, 0)));
+        state.classes[2].used = Capacity::new(1, 1);
+        state.used = Capacity::new(2, 71);
+        assert_eq!(lane.choose(&state), None);
     }
 }

@@ -53,6 +53,86 @@ impl Capacity {
     }
 }
 
+/// The class pays for every waiter. A deployment pays only for its own requests.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct QueueLoad {
+    pub(super) bytes: u64,
+    pub(super) deployment: Capacity,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl QueueLoad {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.bytes == charge, out.deployment.requests == 1, out.deployment.bytes == charge,
+    ))]
+    pub(super) fn incoming(charge: u64) -> Self {
+        Self { bytes: charge, deployment: Capacity::new(1, charge) }
+    }
+
+    /// None means the incoming request has no deployment to match.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.deployment.requests < usize::MAX,
+        ensures
+            out.bytes == capped(self.bytes + charge),
+            same == Some(true) ==> out.deployment.requests == self.deployment.requests + 1,
+            same == Some(true) ==> out.deployment.bytes == capped(self.deployment.bytes + charge),
+            same != Some(true) ==> out.deployment == self.deployment,
+    ))]
+    pub(super) fn including(self, charge: u64, same: Option<bool>) -> Self {
+        let deployment = if matches!(same, Some(true)) {
+            Capacity::new(self.deployment.requests + 1, queued_bytes(self.deployment.bytes, charge))
+        } else {
+            self.deployment
+        };
+        Self { bytes: queued_bytes(self.bytes, charge), deployment }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (waiting < class_limit && self.bytes <= 2 * maximum
+            && self.deployment.requests <= deployment_limit && self.deployment.bytes <= maximum),
+    ))]
+    pub(super) fn admits(self, waiting: usize, maximum: u64, class_limit: usize, deployment_limit: usize) -> bool {
+        queue_fits(waiting, self.bytes, maximum, class_limit)
+            && deployment_queue_fits(self.deployment.requests, self.deployment.bytes, maximum, deployment_limit)
+    }
+}
+
+/// The first eligible request of one class, with its position in that queue.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Head {
+    pub(super) finish: u128,
+    pub(super) class: usize,
+    pub(super) index: usize,
+    pub(super) charge: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Head {
+    /// Each scan presents at most one head per class. Class priority breaks a finish tie.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.finish < other.finish || (self.finish == other.finish && self.class <= other.class) {
+            self
+        } else { other },
+    ))]
+    pub(super) fn earlier(self, other: Self) -> Self {
+        if other.finish < self.finish || (other.finish == self.finish && other.class < self.class) {
+            other
+        } else {
+            self
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (used.requests < reserved.requests && self.charge <= left(reserved.bytes as int, used.bytes as int)),
+    ))]
+    pub(super) fn fits_reserve(&self, reserved: Capacity, used: Capacity) -> bool {
+        let spare = reserved.remaining(used);
+        has_space(spare.requests, spare.bytes, self.charge)
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == left(limit as int, used as int),
 ))]
