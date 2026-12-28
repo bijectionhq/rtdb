@@ -309,14 +309,13 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("head-annex-budget", law, original, (changed,))
 
     def test_the_head_annex_has_one_layout_inside_the_limit_of_a_head(self):
-        tag = "the annex has one layout behind one closed v11 tag"
+        tag = "the annex has one layout behind one closed v12 tag"
         limit = "the reader and the writer hold the annex to the limit of a head"
         reads = "the reader takes every section in one order and leaves no byte over"
         writes = "the writer puts every section in the order of the reader"
-        pair = "a deadline pair is read and written in slots and fired order"
         agrees = "an annex whose sections disagree is neither read nor written"
         for law, original, changed in (
-            (tag, 'b"rtdb/head-annex/v11\\0"', 'b"rtdb/head-annex/v11"'),
+            (tag, 'b"rtdb/head-annex/v12\\0"', 'b"rtdb/head-annex/v12"'),
             (tag, "bytes.strip_prefix(TAG)?", "bytes.strip_prefix(TAG).unwrap_or(bytes)"),
             (limit, "if bytes.len() > MAX_HEAD_ANNEX { return None; }", ""),
             (limit, "if out.len() > MAX_HEAD_ANNEX { return Err(too_large()); }", ""),
@@ -324,13 +323,13 @@ class LogShellTests(ShellCase):
             (reads, "collection::read(input, position, flags)?", "collection::read(input, u64::MAX, flags)?"),
             (reads, "control::complete(input.len(),", "control::complete(0,"),
             (writes, "self.collected_before, self.collection_candidate) as u8", "self.collected_before, None) as u8"),
-            (writes, "put_optional(&mut out, self.retained_deadline_slots);", ""),
+            (writes, "put_optional(&mut out, self.end_order.map(|order| *order.bytes()));", ""),
             (writes, "succession::put(&mut out, self.succession.as_ref());", "succession::put(&mut out, None);"),
-            (pair, "slots: read_optional(input)?, fired: read_optional(input)?", "fired: read_optional(input)?, slots: read_optional(input)?"),
-            (pair, "    put_optional(bytes, roots.slots);\n    put_optional(bytes, roots.fired);",
-             "    put_optional(bytes, roots.fired);\n    put_optional(bytes, roots.slots);"),
+            (reads, "let end_order = read_optional(input)?.map(EndOrder::named);", "let end_order = None;"),
+            (reads, "let succession = succession::read(input)?;", "let succession = None;"),
+            (writes, "out.extend_from_slice(&self.last_masking.0.to_be_bytes());", ""),
             (agrees, "value.admissible() && value != Self::default()", "true"),
-            (agrees, "is_none_or(|next| ending && succession::admissible(next))", "is_none_or(succession::admissible)"),
+            (agrees, "is_none_or(|_| ending)", "is_none_or(|_| true)"),
             (agrees, "if !self.admissible() { return Err(Cause::InvalidBasis); }", ""),
         ):
             self.check_rejected_replacements("head-annex-budget", law, original, (changed,))
