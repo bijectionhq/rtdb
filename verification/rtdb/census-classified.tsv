@@ -35691,9 +35691,9 @@ rust/crates/typed-model/src/operators/maintained.rs	consolidated_side	shell	join
 rust/crates/typed-model/src/operators/maintained.rs	emit_peers	shell	join side and peer traversal over admitted multiplicities and join_change moves
 rust/crates/typed-model/src/operators/maintained.rs	emit_single	shell	join side and peer traversal over admitted multiplicities and join_change moves
 rust/crates/typed-model/src/operators/maintained.rs	extreme	shell	accumulator variant dispatch over checked numeric and bag operations
-rust/crates/typed-model/src/operators/maintained.rs	finish	shell	calls finish_checked without a budget; open callees: finish_checked (this file)
+rust/crates/typed-model/src/operators/maintained.rs	finish	shell	Passes the global group and publication callback to finish_checked without a byte budget.
 rust/crates/typed-model/src/operators/maintained.rs	finish_checked	shell	group admission and publication adapter over maintained_step and checked counts
-rust/crates/typed-model/src/operators/maintained.rs	finish_with_budget	shell	calls finish_checked with the budget; open callees: finish_checked (this file)
+rust/crates/typed-model/src/operators/maintained.rs	finish_with_budget	shell	Passes the byte counter, ceiling and measurement callbacks to finish_checked alongside the publication callback.
 rust/crates/typed-model/src/operators/maintained.rs	group_bytes	shell	group admission and publication adapter over maintained_step and checked counts
 rust/crates/typed-model/src/operators/maintained.rs	install_updates	shell	group admission and publication adapter over maintained_step and checked counts
 rust/crates/typed-model/src/operators/maintained.rs	key_count	shell	join side and peer traversal over admitted multiplicities and join_change moves
@@ -35738,7 +35738,7 @@ rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	invalidate_with	
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	is_complete	shell	asks the held leg
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	is_first	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	is_partner_complete	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
-rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	is_poisoned	shell	asks the held leg; open callees: is_poisoned (this file)
+rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	is_poisoned	shell	Dispatches to the vector, text or spatial leg, or reads whether the fused operator holds a poison reason.
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	joined_output_bytes	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	keyset_held_bytes	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	left_keys_bytes	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
@@ -35770,7 +35770,7 @@ rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_guard_only_
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_one_fused_leg	shell	Pairs a batch with the matching operator and returns into_changed alongside ceiling_batch for vector legs. Mismatched kinds refuse the seed.
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_partner_changes	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	step_repaired_partner_changes	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
-rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	truncated	shell	asks the held leg; open callees: pre_require_all_truncated (this file)
+rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	truncated	shell	Dispatches to the held leg or forwards to pre_require_all_truncated, which passes poison and truncation flags to fused_top_k_step::fused_truncated_flag.
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	update_guard_left_keys	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	validate_partner_buckets	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
 rust/crates/typed-model/src/operators/maintained/fused_top_k.rs	verify_one_partner_prior	shell	thin fused top-K and partner-join wrapper delegating seed/leg validation, completion/truncation flags, batch recompute gating, RRF rank conversion, own-byte subtraction, and partner fanout/total bounds to fused_top_k_step
@@ -36113,7 +36113,7 @@ rust/crates/typed-model/src/operators/maintained/text_top_k.rs	stored_entry_byte
 rust/crates/typed-model/src/operators/maintained/text_top_k.rs	stored_text_entry_extra_size	shell	beside of the verified text_step subtracts the sizes
 rust/crates/typed-model/src/operators/maintained/text_top_k.rs	tell	shell	gives the step of the operator its text form, and keeps the statistics that belong to it
 rust/crates/typed-model/src/operators/maintained/text_top_k.rs	text_candidate_overhead_bytes	shell	terms_bytes of the verified text_step decides
-rust/crates/typed-model/src/operators/maintained/text_top_k.rs	top_entries	shell	lists what the operator holds; open callees: top_entries (typed/src/maintained/top_k.rs)
+rust/crates/typed-model/src/operators/maintained/text_top_k.rs	top_entries	shell	Borrows each row from the underlying top_entries iterator and preserves its key, score and order.
 rust/crates/typed-model/src/operators/maintained/top_k.rs	apply_batch	shell	applies the changes of a commit unless none is seen
 rust/crates/typed-model/src/operators/maintained/top_k.rs	apply_consolidated	shell	offers the new entries and tells the change
 rust/crates/typed-model/src/operators/maintained/top_k.rs	checked_entry_bytes	shell	hands the sizes of an entry to `entry_bytes`
@@ -38792,12 +38792,12 @@ rust/crates/typed-model/src/changes.rs	range_completeness	shell	thin changes wra
 rust/crates/typed-model/src/changes.rs	reads_erased_row	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed-model/src/changes.rs	reads_erased_sample	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed-model/src/changes.rs	retain_latest_rows	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	select_valid	shell	calls select_valid_with without shared images; open callees: select_valid_with (this file)
+rust/crates/typed-model/src/changes.rs	select_valid	shell	Forwards to select_valid_with without a shared image map.
 rust/crates/typed-model/src/changes.rs	select_valid_with	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed-model/src/changes.rs	series_event_bytes	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed-model/src/changes.rs	series_label	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed-model/src/changes.rs	settles	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
-rust/crates/typed-model/src/changes.rs	shared_selection	shell	calls select_valid_with with one map of images; open callees: select_valid_with (this file)
+rust/crates/typed-model/src/changes.rs	shared_selection	shell	Captures one projected image map and lends it to select_valid_with on each call.
 rust/crates/typed-model/src/changes.rs	span	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed-model/src/changes.rs	surviving_slices	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
 rust/crates/typed-model/src/changes.rs	tag	shell	thin changes wrapper delegating series byte sizing, erase-reader/remains tags, coalescing/matching admission, incomplete-history guards, cell validation, valid end bounds, and history limit clamping to changes_step
@@ -38835,7 +38835,7 @@ rust/crates/typed-model/src/changes/transition.rs	transition_columns	shell	write
 rust/crates/typed-model/src/changes/transition.rs	transition_image	shell	borrows the address and ordered columns for transition_columns
 rust/crates/typed-model/src/client_write.rs	keeps_version	shell	client_write_w41_step::is_versioned decides over the owner of the table
 rust/crates/typed-model/src/client_write.rs	owner	shell	Projects schema and table facts into gate::owner_of.
-rust/crates/typed-model/src/client_write.rs	posts_units	shell	asks gate::posts_units about the owner of the table; open callees: owner (this file)
+rust/crates/typed-model/src/client_write.rs	posts_units	shell	Projects the table reference through owner and passes the result to gate::posts_units.
 rust/crates/typed-model/src/count_contributors.rs	framed	shell	Delegates measured frame admission to cursor::whole.
 rust/crates/typed-model/src/count_contributors.rs	frames	shell	Encodes projected contributors and compares their measured charge to the page.
 rust/crates/typed-model/src/count_contributors.rs	open	shell	Checks the whole frame budget before decoding contributors in order.
@@ -39746,7 +39746,7 @@ rust/crates/typed-model/src/read/series/range.rs	branch	shell	joins two children
 rust/crates/typed-model/src/read/series/range.rs	commit	shell	folds what is pending and hashes the key and the root
 rust/crates/typed-model/src/read/series/range.rs	contains	shell	passes both ranges to range_step::contains
 rust/crates/typed-model/src/read/series/range.rs	cover	shell	walks the gaps; Node::policy judges each run and range_step::precedes places the staged rows
-rust/crates/typed-model/src/read/series/range.rs	depth	shell	counts the bits that the two ends share; open callees: shared (this file)
+rust/crates/typed-model/src/read/series/range.rs	depth	shell	Passes the span endpoints to shared for their common prefix length.
 rust/crates/typed-model/src/read/series/range.rs	ends	shell	reads both ends
 rust/crates/typed-model/src/read/series/range.rs	excludes	shell	passes both ranges to range_step::excludes
 rust/crates/typed-model/src/read/series/range.rs	field	shell	hashes one length-prefixed field
@@ -39760,7 +39760,7 @@ rust/crates/typed-model/src/read/series/range.rs	new	shell	range_step::is_range 
 rust/crates/typed-model/src/read/series/range.rs	ordered	shell	stores the direction
 rust/crates/typed-model/src/read/series/range.rs	policy	shell	range_step::asked and range_step::asks_units decide; judged reads the run
 rust/crates/typed-model/src/read/series/range.rs	predecessor	shell	takes the later of the last staged sample and the last of the tree
-rust/crates/typed-model/src/read/series/range.rs	push	shell	appends the leaf of one sample; open callees: append (this file)
+rust/crates/typed-model/src/read/series/range.rs	push	shell	Hashes the sample value and passes the digest, version and sample to push_value for insertion.
 rust/crates/typed-model/src/read/series/range.rs	push_value	shell	complements the instant of a descending leaf and appends it
 rust/crates/typed-model/src/read/series/range.rs	put	shell	walks down to the place of the leaf; range_step::place and range_step::goes_left decide each turn
 rust/crates/typed-model/src/read/series/range.rs	put_value	shell	builds the leaf of one sample and puts it
