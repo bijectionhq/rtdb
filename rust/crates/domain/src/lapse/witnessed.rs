@@ -113,7 +113,7 @@ impl WitnessedUpper {
 /// lapsed(Timestamp(100), Some(Timestamp(100)));
 /// ```
 ///
-/// The judgement is Logkeeper's "past" at the floor (`logkeeper_law::witness_passed`, Lean
+/// The judgement is Logkeeper's "past" at the floor (`Logkeeper.WitnessedTime.passed`, Lean
 /// `Logkeeper.WitnessedTime.Witness.passed`, laws `PassedSound` and `PassedComplete`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == WitnessedLower::passed(deadline, witnessed_lo)))]
 pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<WitnessedLower>) -> bool {
@@ -138,7 +138,7 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<WitnessedLower>) -> bool
 /// before(Timestamp(100), WitnessedLower::from_persisted_widened(Timestamp(99)));
 /// ```
 ///
-/// The judgement is Logkeeper's "not yet" at the ceiling (`logkeeper_law::witness_before`).
+/// The judgement is Logkeeper's "not yet" at the ceiling (`Logkeeper.WitnessedTime.before`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> witnessed_upper.ceiling().0 < deadline.0))]
 pub fn before(deadline: Timestamp, witnessed_upper: WitnessedUpper) -> bool {
     deadline::before(deadline, witnessed_upper.0)

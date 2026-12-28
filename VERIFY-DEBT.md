@@ -13018,3 +13018,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - Check lost-log collection pending counts for unreleased, busy, pending and completed records, including last-word passes.
 - Finish replacing the held-trim writer fixture and run the affected writer and cell suites. No executable verification ran in the implementation-only pass.
 - Check move identity for canonical and malformed fences, including repeated quarantine amendment after adoption and settlement after an intervening standing write.
+
+## RTDB clock policy and relay callers
+- Verify widening once, bound codec rejection, policy joins on replay, exact stamp assignment, deadline saturation/refusal, elapsed-time rounding and suspend-count failures in domain, frame evidence, cell, transaction and held-answer callers.
+- Recheck the Verus deadline, relay and idle-bound mounts against the RTDB arithmetic and validated policy types, including checked unsigned addition, holder rate doubling and all overflow cases.
+- Replay delivery, due-runner and time fault cases after the host probes and private frame fixtures have been converted. No tests or proof commands ran.

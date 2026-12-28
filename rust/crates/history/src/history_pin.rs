@@ -293,7 +293,7 @@ impl SettlesOn {
 /// Whether an armed request is past its fence at the folded keeper-witnessed lower bound `witnessed_lo`: no grant orders
 /// it any more, so the register settles it as refused (`PinFenceSettlement`). Judged only at a folded bound: a bound a
 /// caller fetched may pass the fence while a grant below it is still unfolded. It is the end's half of the lease armed at
-/// the fence ([`rtdb_domain::lapse::lapsed`], `rtdb_domain::lapse::Lease::expire`; RTDB.Core.PinSettlement `fence_is_lease_end`).
+/// the fence ([`rtdb_domain::lapse::lapsed`], `Logkeeper.Lease.expire`; RTDB.Core.PinSettlement `fence_is_lease_end`).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == WitnessedLower::passed(settling.fence, witnessed_lo)))]
 pub fn past_fence(settling: PinSettling, witnessed_lo: Option<WitnessedLower>) -> bool {
     rtdb_domain::lapse::lapsed(settling.fence, witnessed_lo)

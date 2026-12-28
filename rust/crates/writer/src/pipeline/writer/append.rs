@@ -2181,7 +2181,7 @@ mod tests {
             Some(9_300_000),
         );
 
-        let stricter = rtdb_log::ClockBounds::new(1_000_000, 2_000_000, 500).unwrap();
+        let stricter = rtdb_domain::lapse::ClockBounds::new(1_000_000, 2_000_000, 500).unwrap();
         seat.log.widen_policy_floor(stricter);
         let predicted = seat
             .witnessed

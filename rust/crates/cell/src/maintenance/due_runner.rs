@@ -219,7 +219,7 @@ pub struct DueRunnerConfig {
     pub escalation_ceiling: Duration,
     pub max_wake_concurrency: usize,
     /// Explicit X-7 clock uncertainty envelope governing claim rate-drift and cross-node skew budgets.
-    pub clock_bounds: rtdb_log::ClockBounds,
+    pub clock_bounds: rtdb_domain::lapse::ClockBounds,
 }
 
 impl DueRunnerConfig {
@@ -230,7 +230,7 @@ impl DueRunnerConfig {
         initial_backoff: Duration,
         escalation_ceiling: Duration,
         max_wake_concurrency: usize,
-        clock_bounds: rtdb_log::ClockBounds,
+        clock_bounds: rtdb_domain::lapse::ClockBounds,
     ) -> Result<Self> {
         if escalation_ceiling.is_zero() || initial_backoff.is_zero() {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_CONFIG, "DueRunner backoff and escalation ceiling must be non-zero"));
@@ -249,7 +249,7 @@ impl DueRunnerConfig {
 
     /// The standard cadence (five attempts, from one second to a one-minute ceiling, sixteen wakes at once) under
     /// `clock_bounds`.
-    pub fn standard(clock_bounds: rtdb_log::ClockBounds) -> Result<Self> {
+    pub fn standard(clock_bounds: rtdb_domain::lapse::ClockBounds) -> Result<Self> {
         Self::new(5, Duration::from_secs(1), Duration::from_secs(60), 16, clock_bounds)
     }
 }

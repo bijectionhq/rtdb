@@ -633,7 +633,7 @@ pub fn node(
         node: node_id.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
-        config: DueRunnerConfig::standard(logkeeper_law::ClockBounds::DEFAULT).unwrap(),
+        config: DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(),
         registers: registers.clone(),
         executor,
         ownership: Arc::new(EveryShard),

@@ -589,7 +589,7 @@ impl ControlPlane {
         instance: Uuid,
         effects: &rtdb_effects::Effects,
         legal_erasure_bound: Duration,
-        clock_bounds: logkeeper_law::ClockBounds,
+        clock_bounds: rtdb_domain::lapse::ClockBounds,
         home_account: Option<rtdb_domain::cell_account::AccountId>,
     ) -> Result<(Arc<Self>, RouteAppender)> {
         let wall = effects.wall().clone();
@@ -650,7 +650,7 @@ impl ControlPlane {
         instance: Uuid,
         effects: &rtdb_effects::Effects,
         legal_erasure_bound: Duration,
-        clock_bounds: logkeeper_law::ClockBounds,
+        clock_bounds: rtdb_domain::lapse::ClockBounds,
         dispatcher: Arc<dyn ActDispatcher>,
     ) -> Result<(Arc<Self>, RouteAppender)> {
         let wall = effects.wall().clone();

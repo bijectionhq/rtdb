@@ -291,7 +291,7 @@ fn keeper_restart_retained_with_skew_and_node_kill_preserve_assembled_cell_lifec
         let mut control_spec = sim_control_spec(101);
         if let Role::Control(ref mut sections) = control_spec.role {
             sections.genesis_databases.clear();
-            sections.clock_bounds = logkeeper_law::ClockBounds::DEFAULT;
+            sections.clock_bounds = rtdb_domain::lapse::ClockBounds::DEFAULT;
         }
         let (control, control_driver) = assemble(
             control_spec,
@@ -617,12 +617,12 @@ fn sim_worker_spec(zone: &str) -> ProcessSpec {
     }
 }
 
-fn sim_clock_bounds() -> logkeeper_law::ClockBounds {
+fn sim_clock_bounds() -> rtdb_domain::lapse::ClockBounds {
     // Simulated keepers advance strictly on the deterministic virtual monotonic and wall clocks
     // (`SimKeeperStore` passes `clock = None`), so production `ClockBounds::DEFAULT` (500ms behind,
     // 1.5s ahead, 500 ppm) enforces the real X-7 envelope without inflating `Witnessed` intervals
     // and `Seat::settle_live` undecided deadlines to hundreds of virtual seconds.
-    logkeeper_law::ClockBounds::DEFAULT
+    rtdb_domain::lapse::ClockBounds::DEFAULT
 }
 
 fn sim_control_spec(seed: u64) -> ProcessSpec {

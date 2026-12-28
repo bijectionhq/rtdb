@@ -415,20 +415,20 @@ impl CellMedia {
     /// A cell on `seed` under `faults`; a fault-free scenario passes `FaultPlan::empty()`.
     pub fn new(seed: Seed, faults: FaultPlan) -> Result<Self> {
         let scheduler = DeterministicEffects::new(seed, faults)?;
-        let media = MemoryMedia::simulated(scheduler.effects(), logkeeper_law::ClockBounds::DEFAULT)?;
+        let media = MemoryMedia::simulated(scheduler.effects(), rtdb_domain::lapse::ClockBounds::DEFAULT)?;
         Ok(Self { scheduler, media })
     }
 
     /// A cell on `seed` anchored at `epoch` under `faults`.
     pub fn with_epoch(seed: Seed, epoch: bijection_effects::WallTime, faults: FaultPlan) -> Result<Self> {
-        Self::with_epoch_and_clock_bounds(seed, epoch, logkeeper_law::ClockBounds::DEFAULT, faults)
+        Self::with_epoch_and_clock_bounds(seed, epoch, rtdb_domain::lapse::ClockBounds::DEFAULT, faults)
     }
 
     /// A cell on `seed` anchored at `epoch` with explicit keeper X-7 `clock_bounds` under `faults`.
     pub fn with_epoch_and_clock_bounds(
         seed: Seed,
         epoch: bijection_effects::WallTime,
-        clock_bounds: logkeeper_law::ClockBounds,
+        clock_bounds: rtdb_domain::lapse::ClockBounds,
         faults: FaultPlan,
     ) -> Result<Self> {
         let scheduler = DeterministicEffects::with_epoch(seed, epoch, faults)?;

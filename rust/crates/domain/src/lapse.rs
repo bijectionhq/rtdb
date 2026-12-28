@@ -8,17 +8,9 @@
 //! `rtdb_reclaim::kernel_step::retention_hold_step` states the same law for a dropped database's hold over plain
 //! integers, because its proof mount imports nothing; the two must agree (PROOF-TASKS "One lapse law").
 //!
-//! A leased claim is an instance of Logkeeper's lease composition (`logkeeper_law::Lease`, Lean `Logkeeper.Lease`): its
-//! deadline is the first arming ([`arm`], `Lease::grant`), a holder uses it only while the holder's half holds
-//! ([`before`], `Lease::usable`), and its lapse is the end's half on a witnessed floor ([`lapsed`], `Lease::expire`).
-//! [`arm`] is RTDB's one arming rule: every deadline (a lease, an erase's legal and in-flight bounds, a receipt's
-//! retention, a review) arms through it and is refused, never saturated, past the timestamp range; each caller states
-//! what a refusal means for it (Phase 20 G3, owner decision 3 of Phase 21).
-//!
-//! Every scalar rule here is Logkeeper's (`logkeeper_law::lease`, `logkeeper_law::clock`), the one copy of each X-7
-//! lease and clock judgment (Kernel8 lane 01, C15-02). This module only converts RTDB's [`Timestamp`] and
-//! [`Duration`] to microseconds and delegates: `Timestamp(t)` is `t` µs, elapsed times and budgets round up to whole
-//! microseconds, and a lease length or notice window rounds down, so no conversion lengthens a lease.
+//! RTDB applies Logkeeper.Lease and Logkeeper.WitnessedTime to local claims.
+//! Elapsed times and budgets round up to whole microseconds.
+//! Lease lengths and notice windows round down so conversion cannot lengthen a lease.
 //!
 //! A reading of keeper time has a side, and each judgement takes one side only:
 //! - [`WitnessedLower`], "it is certainly later than this", ends a claim ([`lapsed`], [`answering`], [`expired_deadline`]).
@@ -41,17 +33,112 @@ pub use deadline::{Answering, arm_less};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod clock_step;
 
-/// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
-/// cut: `rtdb_reclaim_ledger::held_answers`).
-pub use logkeeper_law::{Lease, WitnessedTime};
-
 use rtdb_value::timestamp::Timestamp;
 
-pub use logkeeper_law::{
-    BoundedInterval, ClockBounds, DEFAULT_MAX_AHEAD_US, DEFAULT_MAX_BEHIND_US, DEFAULT_MAX_RATE_PPM,
-    DurableTimeFact, EvidenceOrigin, LEASE_PRECISION_US,
-    OfflineBounds, SafeLowerBound, SignedReading,
-};
+pub const DEFAULT_MAX_AHEAD_US: u64 = 1_500_000;
+pub const DEFAULT_MAX_BEHIND_US: u64 = 500_000;
+pub const DEFAULT_MAX_RATE_PPM: u32 = 500;
+pub const MAX_CLOCK_RATE_PPM: u32 = 5_000;
+pub const LEASE_PRECISION_US: u64 = 1_002;
+
+/// RTDB policy on raw signed readings. A public trusted-time observation is already widened.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct ClockBounds {
+    pub max_behind_us: u64,
+    pub max_ahead_us: u64,
+    pub max_rate_ppm: u32,
+}
+
+impl ClockBounds {
+    pub const DEFAULT: Self = Self {
+        max_behind_us: DEFAULT_MAX_BEHIND_US, max_ahead_us: DEFAULT_MAX_AHEAD_US, max_rate_ppm: DEFAULT_MAX_RATE_PPM,
+    };
+    pub const EXACT: Self = Self { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 };
+
+    pub const fn new(max_behind_us: u64, max_ahead_us: u64, max_rate_ppm: u32) -> Option<Self> {
+        let bounds = Self { max_behind_us, max_ahead_us, max_rate_ppm };
+        if bounds.is_valid() { Some(bounds) } else { None }
+    }
+
+    pub const fn is_valid(self) -> bool {
+        self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= 600_000_000 && self.max_rate_ppm <= MAX_CLOCK_RATE_PPM
+    }
+
+    pub const fn covers(self, other: Self) -> bool {
+        self.max_ahead_us >= other.max_ahead_us && self.max_behind_us >= other.max_behind_us && self.max_rate_ppm >= other.max_rate_ppm
+    }
+
+    pub const fn join(self, other: Self) -> Self {
+        Self {
+            max_behind_us: if self.max_behind_us > other.max_behind_us { self.max_behind_us } else { other.max_behind_us },
+            max_ahead_us: if self.max_ahead_us > other.max_ahead_us { self.max_ahead_us } else { other.max_ahead_us },
+            max_rate_ppm: if self.max_rate_ppm > other.max_rate_ppm { self.max_rate_ppm } else { other.max_rate_ppm },
+        }
+    }
+
+    pub const fn union(self, other: Self) -> Option<Self> {
+        if self.is_valid() && other.is_valid() { Some(self.join(other)) } else { None }
+    }
+
+    pub fn to_be_bytes(self) -> [u8; 20] {
+        let mut bytes = [0; 20];
+        bytes[..8].copy_from_slice(&self.max_behind_us.to_be_bytes());
+        bytes[8..16].copy_from_slice(&self.max_ahead_us.to_be_bytes());
+        bytes[16..].copy_from_slice(&self.max_rate_ppm.to_be_bytes());
+        bytes
+    }
+
+    pub fn from_be_bytes(bytes: [u8; 20]) -> Option<Self> {
+        Self::new(
+            u64::from_be_bytes(bytes[..8].try_into().ok()?),
+            u64::from_be_bytes(bytes[8..16].try_into().ok()?),
+            u32::from_be_bytes(bytes[16..].try_into().ok()?),
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SafeLowerBound {
+    at_us: i64,
+    bounds: ClockBounds,
+}
+
+impl SafeLowerBound {
+    pub const fn from_widened(at_us: i64, bounds: ClockBounds) -> Option<Self> {
+        if bounds.is_valid() { Some(Self { at_us, bounds }) } else { None }
+    }
+
+    pub const fn as_micros(self) -> i64 { self.at_us }
+    pub const fn clock_bounds(self) -> ClockBounds { self.bounds }
+
+    pub fn max_floor(self, other: Self) -> Self {
+        Self { at_us: self.at_us.max(other.at_us), bounds: self.bounds.join(other.bounds) }
+    }
+}
+
+/// A persisted observation cannot acquire a later floor through a policy change.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DurableTimeFact {
+    lower: SafeLowerBound,
+    upper: Option<i64>,
+}
+
+impl DurableTimeFact {
+    pub fn from_persisted(lo: i64, upper: Option<i64>, bounds: ClockBounds) -> Option<Self> {
+        if upper.is_some_and(|hi| hi < lo) { return None; }
+        Some(Self { lower: SafeLowerBound::from_widened(lo, bounds)?, upper })
+    }
+
+    pub const fn safe_lower_us(self) -> i64 { self.lower.as_micros() }
+    pub const fn safe_upper_us(self) -> Option<i64> { self.upper }
+    pub const fn widened_under(self) -> ClockBounds { self.lower.clock_bounds() }
+
+    pub fn max_floor(self, next: Self) -> Self {
+        let lower = self.lower.max_floor(next.lower);
+        let upper = next.upper.or(self.upper).map(|hi| hi.max(lower.as_micros()));
+        Self { lower, upper }
+    }
+}
 
 /// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.
 pub(crate) fn micros_up(duration: Duration) -> u64 {
@@ -75,14 +162,12 @@ impl RawSignedLower {
     }
 
     /// Single one-way widening under validated X-7 [`ClockBounds`]: subtracts
-    /// `bounds.max_ahead_us` once via [`SignedReading::lower_bound`].
+    /// `bounds.max_ahead_us` once.
     pub const fn widen_once(self, bounds: ClockBounds) -> Option<WitnessedLower> {
-        let Some(reading) = SignedReading::new(self.0.0, bounds) else {
-            return None;
-        };
-        match reading.lower_bound() {
-            Ok(safe) => Some(WitnessedLower::from_safe_lower(safe)),
-            Err(_) => None,
+        if !bounds.is_valid() { return None; }
+        match self.0.0.checked_sub_unsigned(bounds.max_ahead_us) {
+            Some(lo) => Some(WitnessedLower(Timestamp(lo))),
+            None => None,
         }
     }
 }
@@ -104,11 +189,10 @@ impl WitnessedLower {
 }
 
 /// The deadline `duration` after `ceiling`, a keeper-witnessed upper bound on the start of the span it arms from:
-/// `logkeeper_law::arm_deadline` (Lean `Logkeeper.WitnessedTime.Witness.arm`, law `ArmSound`), so it lies at least
+/// (Lean `Logkeeper.WitnessedTime.Witness.arm`, law `ArmSound`), so it lies at least
 /// `duration` after every start the witness admits and cannot expire early. `duration` rounds up to whole microseconds.
 /// `None` past the timestamp range: refused, never wrapped or clamped.
 ///
-/// It is the lease's first arming (`logkeeper_law::Lease::grant`, law `grant_fence_sound`); `None` is a lease never granted.
 pub fn arm(ceiling: Timestamp, duration: Duration) -> Option<Timestamp> {
     deadline::arm(ceiling, parts(duration))
 }
@@ -119,14 +203,22 @@ pub fn answering(last: Timestamp, retention: Duration, witnessed: Option<Witness
     deadline::answering(last, parts(retention), witnessed.map(WitnessedLower::as_timestamp))
 }
 
-pub use logkeeper_law::Stamp;
+/// An erase stamp is exactly the observed ceiling.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Stamp(Timestamp);
 
-/// Logkeeper's witnessed origin (`logkeeper_law::stamp`, Lean `Logkeeper.WitnessedTime.Stamp.assign`): the instant a
+impl Stamp {
+    pub fn time(self) -> i64 { self.0.0 }
+    pub fn ceiling(self) -> i64 { self.0.0 }
+    pub fn arm(self, length_us: u64) -> Option<i64> { self.time().checked_add_unsigned(length_us) }
+}
+
+/// Logkeeper's witnessed origin (Lean `Logkeeper.WitnessedTime.Stamp.assign`): the instant a
 /// stamp takes under a keeper witness whose upper bound is `ceiling`, above `floor`. It is `ceiling` itself, carrying it
 /// (`stamp_le_ceiling`), or `None` when `floor` passes the ceiling or there is none. `floor` (a predecessor, a census
 /// moment, an ordering sample, a hint) decides only whether a stamp is given, never which (`Stamp.assign_host_inert`).
 pub fn stamp(ceiling: Option<Timestamp>, floor: Timestamp) -> Option<Stamp> {
-    logkeeper_law::stamp(ceiling.map(|ceiling| ceiling.0), floor.0)
+    ceiling.filter(|at| *at >= floor).map(Stamp)
 }
 
 /// Return the exact armed deadline only when the folded witness reaches
@@ -140,16 +232,27 @@ pub fn expired_deadline(time: Timestamp, retention: Duration, witnessed: Option<
 /// for less true time than it may have taken.
 pub const HOST_SLOWEST_RATE_PPM: u32 = 333_334;
 
+/// Maximum true time represented by a local count under a one-sided rate bound.
+pub fn elapsed_ceiling_us(counted_us: u64, rate_ppm: u32) -> Option<u64> {
+    let rate = 1_000_000u128.checked_sub(u128::from(rate_ppm))?;
+    if rate == 0 { return None; }
+    u64::try_from((u128::from(counted_us) * 1_000_000).div_ceil(rate)).ok()
+}
+
+fn wait_us(length: u64, rate: u32) -> Option<u64> {
+    elapsed_ceiling_us(length, rate)?.checked_add(LEASE_PRECISION_US)
+}
+
 /// The true-time wait covering a local monotonic/boot clock duration `duration` (rounded up to whole microseconds):
-/// inflated by `max_rate_ppm` plus [`LEASE_PRECISION_US`] (`logkeeper_law::key_lease_wait_us`), saturating at
+/// inflated by `max_rate_ppm` plus [`LEASE_PRECISION_US`], saturating at
 /// `u64::MAX` µs. Invalid `max_rate_ppm >= 1_000_000` fails closed to `Duration::from_micros(u64::MAX)`.
 pub fn rate_inflated(duration: Duration, max_rate_ppm: u32) -> Duration {
-    Duration::from_micros(logkeeper_law::key_lease_wait_us(micros_up(duration), max_rate_ppm))
+    Duration::from_micros(wait_us(micros_up(duration), max_rate_ppm).unwrap_or(u64::MAX))
 }
 
 /// Expiry deadline for a local-clock lease of `duration` started at or before true-time upper bound `start_upper`
-/// (`t_begin <= start_upper`): the X-7 rate wait ([`rate_inflated`], `logkeeper_law::key_lease_wait_us`) armed on
-/// `start_upper` (`logkeeper_law::arm_deadline`, Lean `Logkeeper.WitnessedTime.Witness.arm`). `None` past the
+/// (`t_begin <= start_upper`): the X-7 rate wait ([`rate_inflated`]) armed on
+/// `start_upper` (Lean `Logkeeper.WitnessedTime.Witness.arm`). `None` past the
 /// timestamp range.
 pub fn deadline_with_rate_margin(start_upper: Timestamp, duration: Duration, max_rate_ppm: u32) -> Option<Timestamp> {
     deadline::with_rate_margin(start_upper, parts(duration), max_rate_ppm)
@@ -157,28 +260,31 @@ pub fn deadline_with_rate_margin(start_upper: Timestamp, duration: Duration, max
 
 /// Whether a lease holder whose confirmed lease runs for `lease` still safely excludes any successor `elapsed`
 /// monotonic/boot time after the local send of its last confirmed claim or renewal, reserving two-sided rate drift
-/// (`2 * max_rate_ppm`), [`LEASE_PRECISION_US`], and `skew_budget` (`logkeeper_law::holder_lease_holds_us`). Immune to
+/// (`2 * max_rate_ppm`), [`LEASE_PRECISION_US`], and `skew_budget`. Immune to
 /// host wall-clock backwards jumps. `elapsed` and `skew_budget` round up, `lease` rounds down.
 pub fn holder_lease_holds(elapsed: Duration, lease: Duration, skew_budget: Duration, max_rate_ppm: u32) -> bool {
     let (elapsed, lease, skew_budget) = clock_step::holder_terms(
         deadline::checked_micros_up(parts(elapsed)), parts(lease), deadline::checked_micros_up(parts(skew_budget)),
     );
-    logkeeper_law::holder_lease_holds_us(elapsed, lease, skew_budget, max_rate_ppm)
+    let Some(rate) = max_rate_ppm.checked_mul(2) else { return false };
+    let Some(available) = lease.checked_sub(skew_budget) else { return false };
+    available <= i64::MAX as u64 && wait_us(elapsed, rate).is_some_and(|held| held < available)
 }
 
 /// How long a holder has held something since it read its two clocks: the larger of the scheduling `ticks` since then,
-/// which stop during a host suspend, and the time between the suspend counts `counted_from` and `counted`
-/// (`logkeeper_law::held_ns`). A count that was there at the start and is missing or reversed now bounds nothing, so
+/// which stop during a host suspend, and the time between the suspend counts `counted_from` and `counted`.
+/// A missing or reversed count bounds nothing, so
 /// the holder has held it for the longest time there is.
 pub fn held_for(ticks: Duration, counted_from: Option<Duration>, counted: Option<Duration>) -> Duration {
     let count = |counted: Option<Duration>| clock_step::count_nanoseconds(counted.map(parts));
-    let held = logkeeper_law::held_ns(clock_step::nanoseconds(parts(ticks)), count(counted_from), count(counted));
-    clock_step::held_nanoseconds(held.as_ns()).map_or(Duration::MAX, Duration::from_nanos)
+    let (Some(from), Some(now)) = (count(counted_from), count(counted)) else { return Duration::MAX };
+    let Some(span) = now.checked_sub(from) else { return Duration::MAX };
+    clock_step::held_nanoseconds(span.max(clock_step::nanoseconds(parts(ticks)))).map_or(Duration::MAX, Duration::from_nanos)
 }
 
 /// Progress-side check (strictly separated from safety): whether a pre-expiry renewal warning window `notice` (rounded
 /// down) strictly exceeds the X-7 uncertainty band (`max_behind_us + max_ahead_us`) plus `min_renewal_budget` (rounded
-/// up) (`logkeeper_law::renewal_notice_sufficient`).
+/// up).
 pub fn renewal_notice_sufficient(
     notice: Duration,
     max_behind_us: u64,
@@ -186,12 +292,25 @@ pub fn renewal_notice_sufficient(
     min_renewal_budget: Duration,
 ) -> bool {
     let (notice, budget) = clock_step::notice_terms(parts(notice), deadline::checked_micros_up(parts(min_renewal_budget)));
-    logkeeper_law::renewal_notice_sufficient(notice, max_behind_us, max_ahead_us, budget)
+    u128::from(notice) > u128::from(max_behind_us) + u128::from(max_ahead_us) + u128::from(budget)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_joins_policy_without_widening_a_floor_twice() {
+        let wide = ClockBounds::new(1_000_000, 3_000_000, 100).unwrap();
+        assert_eq!(ClockBounds::from_be_bytes(wide.to_be_bytes()), Some(wide));
+        assert_eq!(ClockBounds::from_be_bytes([255; 20]), None);
+        let earlier = DurableTimeFact::from_persisted(10, Some(11), wide).unwrap();
+        let later = DurableTimeFact::from_persisted(20, None, ClockBounds::DEFAULT).unwrap();
+        let folded = earlier.max_floor(later);
+        assert_eq!(folded.safe_lower_us(), 20);
+        assert_eq!(folded.widened_under(), ClockBounds::new(1_000_000, 3_000_000, 500).unwrap());
+        assert!(DurableTimeFact::from_persisted(21, Some(20), wide).is_none());
+    }
 
     const fn lower(micros: i64) -> Option<WitnessedLower> {
         Some(WitnessedLower::from_persisted_widened(Timestamp(micros)))
@@ -327,7 +446,7 @@ mod tests {
         let second = Duration::from_secs(1);
         assert_eq!(held_for(second, Some(second), Some(60 * second)), 59 * second);
         assert_eq!(held_for(3 * second, Some(second), Some(2 * second)), 3 * second);
-        assert_eq!(held_for(second, None, Some(60 * second)), second, "a host without the count has only ticks");
+        assert_eq!(held_for(second, None, Some(60 * second)), Duration::MAX);
         assert_eq!(held_for(second, Some(2 * second), Some(second)), Duration::MAX, "a reversed count bounds nothing");
         assert_eq!(held_for(second, Some(second), None), Duration::MAX, "a lost count bounds nothing");
     }

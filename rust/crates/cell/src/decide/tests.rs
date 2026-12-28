@@ -242,7 +242,7 @@ fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
     let fence = |keeper: u128, of: SegmentId| {
         SignedPosition::sign(
             &ids.issue(KeeperId(keeper), zone(keeper)), logkeeper_contract::StoreIncarnation::volatile(KeeperId(keeper)), of, PositionState::Fenced, Lsn(10),
-            logkeeper_contract::chain_base(of), 1_000_000, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
+            logkeeper_contract::chain_base(of), 1_000_000, rtdb_domain::lapse::ClockBounds::DEFAULT, [0; 32],
         )
         .unwrap()
     };
@@ -269,7 +269,7 @@ fn a_declared_loss_is_admitted_only_under_its_own_certificate() {
     );
     let replacement = SignedPosition::sign(
         &ids.issue(KeeperId(3), zone(3)), logkeeper_contract::StoreIncarnation(!3), segment.id, PositionState::Fenced, Lsn(10),
-        logkeeper_contract::chain_base(segment.id), 1_000_000, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
+        logkeeper_contract::chain_base(segment.id), 1_000_000, rtdb_domain::lapse::ClockBounds::DEFAULT, [0; 32],
     )
     .unwrap();
     assert_eq!(

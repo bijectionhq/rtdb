@@ -1915,7 +1915,7 @@ pub(super) mod tests {
         assert!(next.0.upper() > first.0.upper());
         assert!(next.0.lower() > first.0.lower());
         let seat = writer.db_log.seat().unwrap();
-        let wider = rtdb_log::ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
+        let wider = rtdb_domain::lapse::ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
         seat.log.widen_policy_floor(wider);
         let fresh = GroupTime::acquire(&mut group, &writer, &put(5, 5, "wider"), epoch, None).await.unwrap();
         assert!(fresh.0.policy_floor().covers(wider));

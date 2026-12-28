@@ -171,7 +171,7 @@ impl EraseInflight {
     /// [`crate::errors::ERASE_ACKNOWLEDGED_LATE`] otherwise: the erase stands, but no receipt states a bound that was
     /// not met.
     ///
-    /// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before_reserve`], `logkeeper_law::witness_before`),
+    /// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before_reserve`], `Logkeeper.WitnessedTime.before`),
     /// and link area `erase_acknowledgement` ties it to Lean `RTDB.Erase.Inflight.acknowledgeable`.
     pub fn require_acknowledged(self, t_e: Timestamp, witnessed_upper: WitnessedUpper) -> Result<()> {
         if lapse::before_reserve(t_e, self.recorded_micros(), Self::MARGIN_MICROS, witnessed_upper) { return Ok(()); }
@@ -199,7 +199,7 @@ fn micros(duration: Duration) -> u64 { bound_step::bounded_micros(duration.as_mi
 /// faulty, so served work was judged in a round that began before the cutoff. A lower bound gives no such bound: one
 /// slow faulty answer drags it arbitrarily far back, and work would be served long after its deadline.
 ///
-/// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before`], `logkeeper_law::witness_before`, Lean
+/// The judgement is Logkeeper's "not yet" at the ceiling ([`lapse::before`], `Logkeeper.WitnessedTime.before`, Lean
 /// `RTDB.System.Assumptions.inflightServed`). It is true only at its witness (`before_forget_false`), so every serve
 /// judges a fresh one.
 pub fn require_within(deadline: Timestamp, witnessed_upper: WitnessedUpper) -> Result<()> {

@@ -19,7 +19,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// `logkeeper_law::witness_passed`'s contract, verbatim (Lean `Logkeeper.WitnessedTime` `Witness.passed`): a
+/// The contract of `Logkeeper.WitnessedTime.Witness.passed`: a
 /// deadline is passed only at a keeper-witnessed floor at or past it, and silence never passes. This kernel imports
 /// nothing, so it states the law's contract instead of calling it: the foreign contract `logkeeper-witness-passed`
 /// (`verification/verus/foreign_contracts/leaves.json`), proved over the shipped rule by Logkeeper's `witnessed_time`
@@ -456,7 +456,7 @@ pub open spec fn live_through_of(durable: int, end: int) -> int {
 
 /// The retention hold still in force: only a drop's (`dropped_until`), released early by its tombstone or a
 /// whole-database destroy, and otherwise only once a keeper-witnessed lower bound reaches the deadline (law 7): the
-/// `logkeeper_law::witness_passed` instance on a floor-only witness.
+/// `Logkeeper.WitnessedTime.Witness.passed` instance on a floor-only witness.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == hold_until(dropped_until, tombstone_present, lineage_destroyed, witness_lower),
 ))]

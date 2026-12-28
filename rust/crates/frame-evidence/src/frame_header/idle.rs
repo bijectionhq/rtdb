@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use {logkeeper_law::{ClockBounds, SafeLowerBound}, logkeeper_contract::{
+use {rtdb_domain::lapse::{ClockBounds, SafeLowerBound}, logkeeper_contract::{
     EvidenceVerifier, SignerCredential, IdentitySignature, IdentityVerifier, KeeperId, Lsn, MEMBERS, PositionState, SegmentHeader, SegmentId,
     SignedPosition, StoreIncarnation, ZERO_NONCE,
 }, logkeeper_proto::{ReadResult, Stamps}};

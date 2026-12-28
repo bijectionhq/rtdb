@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use {logkeeper_law::{ClockBounds, SafeLowerBound}, logkeeper_contract::{Lsn, PositionState, SegmentId, SignedPosition, ZERO_NONCE}};
+use {rtdb_domain::lapse::{ClockBounds, SafeLowerBound}, logkeeper_contract::{Lsn, PositionState, SegmentId, SignedPosition, ZERO_NONCE}};
 
 use super::idle::IdleRound;
 

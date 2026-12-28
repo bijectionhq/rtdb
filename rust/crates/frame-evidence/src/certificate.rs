@@ -623,7 +623,7 @@ mod tests {
     IdentitySignature, IdentitySigner, EvidenceVerifier, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
     PlainCommitmentPath, GroupId, OwnerGroup, PositionState, Replication, SegmentHeader, SegmentId, SignKind, SignedPosition,
     Signer, ZERO_NONCE, Zone, plain_root, verify_signature,
-}, logkeeper_law::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis, Stamps}};
+}, rtdb_domain::lapse::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis, Stamps}};
     use rtdb_domain::cell::CellRange;
     use rtdb_storage_encoding::coord::{HOME_OWNER, Lsn as HomeLsn, Version};
     use rtdb_value::timestamp::Timestamp;

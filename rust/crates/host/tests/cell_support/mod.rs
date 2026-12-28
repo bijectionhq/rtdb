@@ -484,7 +484,7 @@ impl Cell {
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
-            clock_bounds: logkeeper_law::ClockBounds::DEFAULT,
+            clock_bounds: rtdb_domain::lapse::ClockBounds::DEFAULT,
             legal_erasure_bound: Duration::from_secs(60), modules: Vec::new(), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }) };
         let providers = Providers::Control(ControlProviders {

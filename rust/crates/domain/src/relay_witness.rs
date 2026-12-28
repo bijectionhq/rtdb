@@ -1,18 +1,21 @@
-//! The witness that a relayed answer carries on the wire, and what a hop may conclude from it. The rules for one witness are
-//! Logkeeper's (`logkeeper_law`: `judge_witness`, `arm_deadline`, `witness_before`). What crosses a hop is RTDB's.
+//! The origin supplies both endpoints. Each hop advances only the ceiling by a bound on elapsed time.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use logkeeper_law::{DeadlineVerdict, arm_deadline, judge_witness, witness_before};
-#[cfg(verus_keep_ghost)]
-use logkeeper_law::judge_spec;
+use crate::time::DeadlineVerdict;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-/// The ceiling [`arm_deadline`] returns for `Some(ceiling)` (Lean `Relay.carry`).
+pub open spec fn judge_spec(floor: Option<i64>, ceiling: Option<i64>, deadline: i64) -> DeadlineVerdict {
+    if floor matches Some(lo) && lo >= deadline { DeadlineVerdict::Past }
+    else if ceiling matches Some(hi) && hi < deadline { DeadlineVerdict::NotYet }
+    else { DeadlineVerdict::Undetermined }
+}
+
+/// The ceiling [`i64::checked_add_unsigned`] returns for `Some(ceiling)` (Lean `Relay.carry`).
 // lean-link: peer_expiry = Logkeeper.WitnessedTime.Relay.carry
 pub open spec fn carry_spec(ceiling: i64, n: u64) -> Option<i64> {
     if ceiling as int + n as int > i64::MAX as int { None } else { Some((ceiling as int + n as int) as i64) }
@@ -44,7 +47,7 @@ pub struct RelayWitness {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RelayWitness {
     /// The origin's witness of a fresh round with the deadline `remaining_us`
-    /// after its floor, refused past `i64` (Lean `Relay.cap`: [`arm_deadline`]
+    /// after its floor, refused past `i64` (Lean `Relay.cap`: [`i64::checked_add_unsigned`]
     /// of the floor, never of the ceiling). A deadline capped from the floor of
     /// a round that ended by `s` is no later than `s + remaining_us`
     /// (`Relay.cap_le`): an origin never lengthens its own window by putting it
@@ -58,21 +61,21 @@ impl RelayWitness {
     ))]
     #[cfg_attr(not(verus_keep_ghost), allow(clippy::manual_map, reason = "A closure would hide the value from its contract."))]
     pub fn capped(floor_us: i64, ceiling_us: i64, remaining_us: u64) -> Option<RelayWitness> {
-        match arm_deadline(Some(floor_us), remaining_us) {
+        match floor_us.checked_add_unsigned(remaining_us) {
             Some(deadline_us) => Some(RelayWitness { floor_us, ceiling_us, deadline_us }),
             None => None,
         }
     }
 
-    /// `Relay.judge`: [`judge_witness`] of the witness carried forward by
+    /// `Relay.judge`: [`DeadlineVerdict::at`] of the witness carried forward by
     /// `elapsed_us` (Lean `Relay.carry`: the floor unchanged, the ceiling armed
-    /// by [`arm_deadline`]). A ceiling carried past `i64` is no ceiling, so it
+    /// by [`i64::checked_add_unsigned`]). A ceiling carried past `i64` is no ceiling, so it
     /// never judges `NotYet`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == judge_spec(Some(self.floor_us), carry_spec(self.ceiling_us, elapsed_us), self.deadline_us)
     ))]
     pub fn judge(&self, elapsed_us: u64) -> DeadlineVerdict {
-        judge_witness(Some(self.floor_us), arm_deadline(Some(self.ceiling_us), elapsed_us), self.deadline_us)
+        DeadlineVerdict::at(Some(self.floor_us), self.ceiling_us.checked_add_unsigned(elapsed_us), self.deadline_us)
     }
 
     /// The true time left before the deadline at the carried ceiling, `None`
@@ -87,7 +90,7 @@ impl RelayWitness {
     #[cfg_attr(not(verus_keep_ghost), allow(clippy::manual_map, reason = "A closure would hide the value from its contract."))]
     pub fn left_us(&self, elapsed_us: u64) -> Option<u64> {
         match self.judge(elapsed_us) {
-            DeadlineVerdict::NotYet => match arm_deadline(Some(self.ceiling_us), elapsed_us) {
+            DeadlineVerdict::NotYet => match self.ceiling_us.checked_add_unsigned(elapsed_us) {
                 Some(hi) => Some((self.deadline_us as i128 - hi as i128) as u64),
                 None => None,
             },
@@ -112,9 +115,9 @@ impl RelayWitness {
         out is None ==> !(carry_spec(self.ceiling_us, elapsed_us) matches Some(hi) && hi < fence_us),
     ))]
     pub fn credential_margin_us(&self, elapsed_us: u64, fence_us: i64) -> Option<u64> {
-        match arm_deadline(Some(self.ceiling_us), elapsed_us) {
+        match self.ceiling_us.checked_add_unsigned(elapsed_us) {
             Some(hi) => {
-                if witness_before(Some(hi), fence_us) {
+                if hi < fence_us {
                     Some((fence_us as i128 - hi as i128 - 1) as u64)
                 } else {
                     None
@@ -179,7 +182,7 @@ mod tests {
         assert_eq!(RelayWitness { floor_us: 9, ceiling_us: 0, deadline_us: 7 }.judge(5), DeadlineVerdict::Past);
         // `Relay.dropped_witness_refused`: a ceiling carried out of range is none.
         assert_eq!(RelayWitness { floor_us: 0, ceiling_us: i64::MAX, deadline_us: i64::MAX }.judge(1), DeadlineVerdict::Undetermined);
-        assert_eq!(judge_witness(Some(0), None, 7), DeadlineVerdict::Undetermined);
+        assert_eq!(DeadlineVerdict::at(Some(0), None, 7), DeadlineVerdict::Undetermined);
     }
 
     #[test]

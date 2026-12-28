@@ -451,7 +451,7 @@ mod tests {
     IdentitySignature, IdentitySigner, IdentityVerifier, KeeperId, LOG_FORMAT, Lsn, Member, NO_ROOT, NodeId, PlainBatch, GroupId,
     OwnerGroup, PositionState, Role, SignKind, SignedPosition, Signer, StoreIncarnation, ZERO_NONCE, Zone, chain_base, plain_root,
     verify_signature,
-}, logkeeper_law::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis}};
+}, rtdb_domain::lapse::ClockBounds, logkeeper_proto::{Predecessor, SegmentGenesis}};
     use rtdb_value::timestamp::Timestamp;
 
     fn test_db() -> [u8; 16] {

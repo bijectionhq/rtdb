@@ -278,7 +278,7 @@ pub struct Committed {
     /// The newest already-widened durable time fact an applied entry's header folded, from which a writer seated on
     /// this state resumes its offline floor (`WitnessedTime::resume`). A replay from a later root read fewer frames and knows
     /// an older one or none, so its reader takes [`Self::witnessed_bound`] with it.
-    pub witnessed: Option<rtdb_log::physical::DurableTimeFact>,
+    pub witnessed: Option<rtdb_domain::lapse::DurableTimeFact>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
     /// The last signed packet whose records this state consumed, read from the log or acknowledged to its writer.
@@ -676,7 +676,7 @@ struct PreparedFold {
     opened_before_publish: bool,
     unrooted_publication: Option<LedgerMark>,
     since_root: SinceRoot,
-    witnessed: Option<rtdb_log::physical::DurableTimeFact>,
+    witnessed: Option<rtdb_domain::lapse::DurableTimeFact>,
 }
 
 impl<'a> ApplyCandidate<'a> {
@@ -865,10 +865,10 @@ fn observed_roots(
 /// Folds one witness of a frame into the `newest` fact and answers the bound of a head that held `bound` before
 /// ([`newest_fact::fold`]). The already-widened lower bound never falls, as the writer that folded it kept it.
 fn fold_fact(
-    newest: &mut Option<rtdb_log::physical::DurableTimeFact>, bound: Option<Timestamp>, folded: &rtdb_log::FoldedWitness,
+    newest: &mut Option<rtdb_domain::lapse::DurableTimeFact>, bound: Option<Timestamp>, folded: &rtdb_log::FoldedWitness,
 ) -> Timestamp {
     let fact = folded.durable_fact();
-    newest_fact::fold(newest, bound, fact, fact.safe_lower_us(), rtdb_log::physical::DurableTimeFact::max_floor)
+    newest_fact::fold(newest, bound, fact, fact.safe_lower_us(), rtdb_domain::lapse::DurableTimeFact::max_floor)
 }
 
 /// The publication of another root than the one that this prefix holds or builds.

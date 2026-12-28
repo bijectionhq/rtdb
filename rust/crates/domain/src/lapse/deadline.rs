@@ -4,7 +4,6 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::timestamp::Timestamp;
-use logkeeper_law::{Lease, WitnessedTime};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -20,7 +19,8 @@ pub open spec fn fence(ceiling: Timestamp, duration: (u64, u32)) -> int {
 }
 
 pub open spec fn covering_wait(duration: (u64, u32), rate: u32) -> int {
-    logkeeper_law::inflated((nanoseconds(duration) + 999) / 1_000, rate as int) + 1_002
+    let factor = 1_000_000 - rate as int;
+    (((nanoseconds(duration) + 999) / 1_000) * 1_000_000 + factor - 1) / factor + 1_002
 }
 
 /// The same checked arming rule now covers a database drop as well as an erase.
@@ -82,8 +82,7 @@ pub(super) fn checked_micros_up(duration: (u64, u32)) -> Option<u64> {
 ))]
 pub(super) fn arm(ceiling: Timestamp, duration: (u64, u32)) -> Option<Timestamp> {
     let length = checked_micros_up(duration)?;
-    let lease = Lease::<()>::grant(Some(ceiling.0), length)?;
-    Some(Timestamp(lease.fence))
+    ceiling.0.checked_add_unsigned(length).map(Timestamp)
 }
 
 /// The instant `reserve` before the deadline that is `recorded` after `ceiling`, both in whole microseconds. `None` where
@@ -95,9 +94,8 @@ pub(super) fn arm(ceiling: Timestamp, duration: (u64, u32)) -> Option<Timestamp>
 ))]
 pub fn arm_less(ceiling: Timestamp, recorded: u64, reserve: u64) -> Option<Timestamp> {
     if recorded < reserve { return None; }
-    Lease::<()>::grant(Some(ceiling.0), recorded)?;
-    let lease = Lease::<()>::grant(Some(ceiling.0), recorded - reserve)?;
-    Some(Timestamp(lease.fence))
+    ceiling.0.checked_add_unsigned(recorded)?;
+    ceiling.0.checked_add_unsigned(recorded - reserve).map(Timestamp)
 }
 
 /// Whether a witnessed upper bound leaves more than `reserve` before the deadline that is `recorded` after `ceiling`.
@@ -125,12 +123,9 @@ pub(super) fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, wi
 pub(super) fn with_rate_margin(
     ceiling: Timestamp, duration: (u64, u32), rate: u32,
 ) -> Option<Timestamp> {
-    #[cfg(verus_keep_ghost)]
-    proof! { logkeeper_law::timer_precision(); }
     let length = checked_micros_up(duration)?;
-    let wait = logkeeper_law::checked_key_lease_wait_us(length, rate)?;
-    let lease = Lease::<()>::grant(Some(ceiling.0), wait)?;
-    Some(Timestamp(lease.fence))
+    let wait = super::wait_us(length, rate)?;
+    ceiling.0.checked_add_unsigned(wait).map(Timestamp)
 }
 
 /// Whether kept evidence can still be asked for.
@@ -166,8 +161,7 @@ pub(super) fn answering(last: Timestamp, duration: (u64, u32), witnessed: Option
     ensures out == match witnessed_lo { Some(t) => deadline.0 <= t.0, None => false },
 ))]
 pub(super) fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
-    let floor = match witnessed_lo { Some(t) => Some(t.0), None => None };
-    logkeeper_law::witness_passed(floor, deadline.0)
+    witnessed_lo.is_some_and(|lo| lo.0 >= deadline.0)
 }
 
 /// The holder half of Logkeeper's lease. A use is allowed only at a
@@ -176,7 +170,7 @@ pub(super) fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bo
     ensures out == (witnessed_upper.0 < deadline.0),
 ))]
 pub(super) fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
-    Lease::<()>::pending_at(deadline.0).usable(WitnessedTime::at_most(witnessed_upper.0))
+    witnessed_upper.0 < deadline.0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

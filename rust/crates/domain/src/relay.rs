@@ -7,9 +7,6 @@
 //! and may deliver only for a count within the true time left ([`hop_allowance`]). No host wall clock is an input:
 //! X-19 is not a premise of the hop's judgement, which rests on the wire carrying the origin's witness.
 //!
-//! The judgement of one witness and the arithmetic of rates are Logkeeper's (`logkeeper_law::{judge_witness,
-//! rate_max_elapsed_us, counted_within_us}`). RTDB owns the witness that crosses a hop, the rate X-5 admits and the units.
-
 #[path = "relay_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relay_step;
@@ -30,11 +27,13 @@ pub use crate::lapse::HOST_SLOWEST_RATE_PPM;
 
 /// The true time, µs, that `counted` on this host's clock can stand for (X-5), rounded up; `None` past `u64` µs.
 pub fn elapsed_bound_us(counted: Duration) -> Option<u64> {
-    logkeeper_law::rate_max_elapsed_us(micros_up(counted), HOST_SLOWEST_RATE_PPM)
+    crate::lapse::elapsed_ceiling_us(micros_up(counted), HOST_SLOWEST_RATE_PPM)
 }
 
 fn available_us(true_us: u64) -> Option<u64> {
-    logkeeper_law::counted_within_us(step::after_handoff(true_us)?, HOST_SLOWEST_RATE_PPM)
+    let remaining = u128::from(step::after_handoff(true_us)?);
+    let factor = 1_000_000 - u128::from(HOST_SLOWEST_RATE_PPM);
+    u64::try_from(remaining * factor / 1_000_000).ok()
 }
 
 /// The longest count after reserving the final pause in true time.
@@ -100,7 +99,7 @@ mod tests {
     fn a_relay_that_forwards_past_the_keeper_deadline_is_refused_whatever_its_wall_clock_says() {
         // Scenario 2: the origin's floor is already past the deadline; no count makes it deliverable.
         let late = RelayWitness { floor_us: 40_000_000, ceiling_us: 41_000_000, deadline_us: 35_000_000 };
-        assert_eq!(late.judge(0), logkeeper_law::DeadlineVerdict::Past);
+        assert_eq!(late.judge(0), crate::time::DeadlineVerdict::Past);
         assert_eq!(hop_allowance(&late, Duration::ZERO), None);
     }
 

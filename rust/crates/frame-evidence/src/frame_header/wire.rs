@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use {logkeeper_law::ClockBounds, logkeeper_contract::{SegmentHeader, SegmentId}};
+use {rtdb_domain::lapse::ClockBounds, logkeeper_contract::{SegmentHeader, SegmentId}};
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::{error::Result, framing::Framing, timestamp::Timestamp};
 

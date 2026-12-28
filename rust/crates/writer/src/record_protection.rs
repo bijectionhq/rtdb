@@ -394,7 +394,7 @@ mod tests {
 
     #[tokio::test]
     async fn both_votes_of_a_split_history_are_kept_and_counted() {
-        use {rtdb_log::ClockBounds, rtdb_log::physical::{IdentitySignature, KeeperId, PositionState, SegmentId, SignedPosition, StoreIncarnation, ZERO_NONCE}};
+        use {rtdb_domain::lapse::ClockBounds, rtdb_log::physical::{IdentitySignature, KeeperId, PositionState, SegmentId, SignedPosition, StoreIncarnation, ZERO_NONCE}};
 
         let primary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("primary");
         let secondary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("secondary");

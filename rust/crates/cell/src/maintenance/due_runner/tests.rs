@@ -68,7 +68,7 @@ pub(super) fn standard_runner() -> DueRunner {
 }
 
 fn runner(exec: Arc<MockExecutor>) -> (DueStore, DueRunner) {
-    runner_with(exec, DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(), Arc::new(Owner(Mutex::new(true))))
+    runner_with(exec, DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(), Arc::new(Owner(Mutex::new(true))))
 }
 
 impl Default for HeadFireState {
@@ -218,14 +218,14 @@ async fn a_condemned_rewrite_is_due_at_the_readers_current_pool() {
 async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
     let exec = Arc::new(MockExecutor::default());
     let old_owner = Arc::new(Owner(Mutex::new(true)));
-    let (registers, old) = runner_with(exec.clone(), DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(), old_owner.clone());
+    let (registers, old) = runner_with(exec.clone(), DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(), old_owner.clone());
     let new = DueRunner::new(DueRunnerParts {
         budget: Default::default(),
         cell: Cell::new("cell"), pool: Pool::new("p"),
         node: NodeId::new("m"),
         monotonic: rtdb_effects::system::monotonic(),
         wall: rtdb_effects::system::wall(),
-        config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
+        config: DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(),
         registers: registers.clone(),
         executor: exec.clone(),
         ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
@@ -281,7 +281,7 @@ async fn a_runner_that_stops_mid_fire_leaves_the_due_to_the_next_owner_at_its_cl
 
     let successor = registers.timers().markers_of(&Pool::new("p"), &db.to_string()).await.unwrap().pop()
         .expect("a dropped fire leaves its claim's successor queued");
-    let ceiling = i64::try_from(DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap().escalation_ceiling.as_millis()).unwrap();
+    let ceiling = i64::try_from(DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap().escalation_ceiling.as_millis()).unwrap();
     let now = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     assert!(successor.at > now + ceiling / 2, "the successor comes due only when the claim lapses");
     let rebuilt = registers.timers().repair_page(&Pool::new("p"), &successor.prefix(), None, QueueScan::Acquire, &mut String::new()).await.unwrap().work;
@@ -368,7 +368,7 @@ async fn an_act_that_fails_because_its_node_drains_is_given_back_and_not_counted
 async fn a_runner_fires_only_the_shards_it_owns_and_reconciles_a_shard_when_it_acquires_it() {
     let exec = Arc::new(MockExecutor::default());
     let owner = Arc::new(Owner(Mutex::new(false)));
-    let (registers, runner) = runner_with(exec.clone(), DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(), owner.clone());
+    let (registers, runner) = runner_with(exec.clone(), DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(), owner.clone());
     let runner = Arc::new(runner);
     let db = Db(Uuid::from_u128(79));
     registers.timers().arm_in_pool(&DueMarker::of_db(Pool::new("p"), 0, DueKind::Collect, db), "elsewhere", None).await.unwrap();
@@ -391,8 +391,8 @@ async fn a_runner_fires_only_the_shards_it_owns_and_reconciles_a_shard_when_it_a
 
 #[test]
 fn t34_escalation_requires_non_zero_ceiling_and_caps_attempts() {
-    assert!(DueRunnerConfig::new(3, Duration::from_secs(1), Duration::ZERO, 4, rtdb_log::ClockBounds::DEFAULT).is_err());
-    let cfg = DueRunnerConfig::new(2, Duration::from_secs(1), Duration::from_secs(30), 4, rtdb_log::ClockBounds::DEFAULT).unwrap();
+    assert!(DueRunnerConfig::new(3, Duration::from_secs(1), Duration::ZERO, 4, rtdb_domain::lapse::ClockBounds::DEFAULT).is_err());
+    let cfg = DueRunnerConfig::new(2, Duration::from_secs(1), Duration::from_secs(30), 4, rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap();
     let exec = Arc::new(MockExecutor::default());
     let (_registers, runner) = runner_with(exec, cfg, Arc::new(Owner(Mutex::new(true))));
 
@@ -543,7 +543,7 @@ async fn consumed_collect_and_interrupted_archive_claim_leave_exact_work_on_rest
         budget: Default::default(),
         cell: Cell::new("cell"), pool: pool.clone(), node: NodeId::new("next"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: rtdb_effects::system::wall(),
-        config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(), executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
+        config: DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(), executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
     });
     let mut recovered = Vec::new();
     for bucket in DueBucket::roots() {
@@ -808,7 +808,7 @@ async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_cou
     }
     assert_eq!(counted(&runner), 0);
 
-    let ceiling = millis(DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap().escalation_ceiling);
+    let ceiling = millis(DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap().escalation_ceiling);
     for waiting in [FireOutcome::Deferred, FireOutcome::NotYet, FireOutcome::NotYet] {
         *exec.outcome.lock() = waiting;
         let before = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
@@ -841,7 +841,7 @@ async fn a_due_that_a_clock_far_ahead_postponed_waits_no_longer_than_it_was_mean
         budget: Default::default(),
         cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
-        config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
+        config: DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(),
         executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
     });
     let timers = registers.timers();
@@ -924,7 +924,7 @@ async fn a_due_that_fails_for_an_hour_without_a_success_counts_as_overdue() {
             budget: Default::default(),
             cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
             monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
-            config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
+            config: DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(),
             executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
         });
         let mut marker = DueMarker::of_db(Pool::new("p"), 0, kind, Db(Uuid::from_u128(98)));
@@ -965,7 +965,7 @@ async fn an_unbound_database_that_cannot_end_tells_after_a_day_and_then_once_a_w
         budget: Default::default(),
         cell: Cell::new("cell"), pool: Pool::new("p"), node: NodeId::new("n"), registers: registers.clone(),
         monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
-        config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
+        config: DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(),
         executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
     });
     *exec.outcome.lock() = FireOutcome::Failed { error: "outage".into() };
@@ -1002,7 +1002,7 @@ async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_r
     let rerouted = fired_once(&registers, &runner, &marker).await;
     assert_eq!(exec.disposals.lock().len(), 1);
     assert!(rerouted.at >= before + millis(BUCKET_REVIEW_EVERY));
-    assert!(rerouted.at < before + millis(DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap().escalation_ceiling), "re-routed after a shard review, not backed off");
+    assert!(rerouted.at < before + millis(DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap().escalation_ceiling), "re-routed after a shard review, not backed off");
     assert_eq!(counted(&runner), 0);
     assert_eq!(registers.timers().invitation(&rerouted).await.unwrap(), crate::maintenance::due_queue::Invitation::Armed { claim: None });
 }
@@ -1011,7 +1011,7 @@ async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_r
 async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_the_claim() {
     let exec = Arc::new(MockExecutor::default());
     let ceiling = Duration::from_millis(200);
-    let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4, rtdb_log::ClockBounds::DEFAULT).unwrap();
+    let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4, rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap();
     let (registers, runner) = runner_with(exec.clone(), config, Arc::new(Owner(Mutex::new(true))));
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(97));
@@ -1053,7 +1053,7 @@ async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_th
 async fn an_act_whose_claim_is_retired_while_it_runs_stops_and_settles_nothing() {
     let exec = Arc::new(MockExecutor::default());
     let ceiling = Duration::from_millis(200);
-    let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4, rtdb_log::ClockBounds::DEFAULT).unwrap();
+    let config = DueRunnerConfig::new(5, Duration::from_millis(10), ceiling, 4, rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap();
     let (registers, runner) = runner_with(exec.clone(), config, Arc::new(Owner(Mutex::new(true))));
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(98));
@@ -1110,7 +1110,7 @@ async fn one_slow_claim_yields_the_shard_but_two_fill_both_slots() {
 async fn rank_churn_carries_one_stall_and_never_opens_a_third_slot() {
     let exec = Arc::new(MockExecutor::default());
     let owner = Arc::new(Owner(Mutex::new(true)));
-    let config = DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap();
+    let config = DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap();
     let (registers, runner) = runner_with(exec.clone(), config, owner.clone());
     let pool = Pool::new("p");
     let marker = |id, kind| DueMarker::of_db(pool.clone(), 0, kind, Db(Uuid::from_u128(id)));
@@ -1170,7 +1170,7 @@ async fn rank_churn_carries_one_stall_and_never_opens_a_third_slot() {
 async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
     let exec = Arc::new(MockExecutor::default());
     let owner = Arc::new(Owner(Mutex::new(true)));
-    let (registers, runner) = runner_with(exec.clone(), DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(), owner.clone());
+    let (registers, runner) = runner_with(exec.clone(), DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(), owner.clone());
     let runner = Arc::new(runner);
     let pool = Pool::new("p");
     let first = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(99)));
@@ -1473,7 +1473,7 @@ async fn sixty_four_unreturned_collections_yield_scanners_to_waiting_maintenance
 async fn parked_parent_survives_rank_loss_split_and_subscription_gap() {
     let exec = Arc::new(MockExecutor::default());
     let owner = Arc::new(Owner(Mutex::new(true)));
-    let config = DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap();
+    let config = DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap();
     let (store, mut due) = runner_with(exec.clone(), config, owner.clone());
     due.budget.capacity = Arc::new(Semaphore::new(1));
     due.budget.promotions = Arc::new(Semaphore::new(1));
@@ -1888,7 +1888,7 @@ async fn a_due_that_its_databases_pool_refuses_fails_and_is_told_whatever_its_ki
             budget: Default::default(),
             cell, pool: here.clone(), node: NodeId::new("n"), registers: registers.clone(),
             monotonic: rtdb_effects::system::monotonic(), wall: wall.clone(),
-            config: DueRunnerConfig::standard(rtdb_log::ClockBounds::DEFAULT).unwrap(),
+            config: DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap(),
             executor: exec.clone(), ownership: Arc::new(Owner(Mutex::new(true))), claims: Arc::default(),
         });
         let after = rtdb_history::attachment::due::AfterErase::router_retirement(db.0, 0x2a);

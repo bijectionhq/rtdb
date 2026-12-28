@@ -225,7 +225,7 @@ pub fn run<T>(
     let effects = runtime.effects();
     let consultation = runtime.consultation();
     runtime.block_on(async move {
-        let media = MemoryMedia::simulated(effects.clone(), rtdb_log::ClockBounds::DEFAULT)?;
+        let media = MemoryMedia::simulated(effects.clone(), rtdb_domain::lapse::ClockBounds::DEFAULT)?;
         let anchors = anchors(&media)?;
         let auth = AuthConfig::SingleRootUser { password: Secret::new(PASSWORD) };
         let mut control = start_control(&media, &auth).await?;

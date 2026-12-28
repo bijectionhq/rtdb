@@ -87,7 +87,7 @@ impl Mem {
 
     /// Node `key`'s log of `db`.
     fn log(&self, cell: &Cell, key: KeyDigest, db: Uuid) -> DatabaseLog {
-        self.log_with_bounds(cell, key, db, rtdb_log::ClockBounds::DEFAULT)
+        self.log_with_bounds(cell, key, db, rtdb_domain::lapse::ClockBounds::DEFAULT)
     }
 
     fn log_with_bounds(
@@ -95,7 +95,7 @@ impl Mem {
         cell: &Cell,
         key: KeyDigest,
         db: Uuid,
-        clock_bounds: rtdb_log::ClockBounds,
+        clock_bounds: rtdb_domain::lapse::ClockBounds,
     ) -> DatabaseLog {
         let (keys, verifier) = self.roles();
         let monotonic = rtdb_effects::system::monotonic();
@@ -131,8 +131,8 @@ impl Mem {
     fn holds_key(&self, segment: SegmentId) -> bool { self.world().holds_key(segment) }
     fn lose_member(&self, segment: SegmentId) { self.world().lose_member(segment) }
     fn set_time(&self, micros: i64) { self.world().set_time(micros) }
-    fn set_clock_bounds(&self, bounds: rtdb_log::ClockBounds) { self.world().set_clock_bounds(bounds) }
-    fn set_keeper_clock_bounds(&self, keeper: rtdb_log::physical::KeeperId, bounds: rtdb_log::ClockBounds) {
+    fn set_clock_bounds(&self, bounds: rtdb_domain::lapse::ClockBounds) { self.world().set_clock_bounds(bounds) }
+    fn set_keeper_clock_bounds(&self, keeper: rtdb_log::physical::KeeperId, bounds: rtdb_domain::lapse::ClockBounds) {
         self.world().set_keeper_clock_bounds(keeper, bounds)
     }
     fn skew(&self, keeper: rtdb_log::physical::KeeperId, micros: i64) { self.world().skew(keeper, micros) }
@@ -4849,7 +4849,7 @@ async fn n1_idle_floor_bounds_the_first_commit_of_a_fork_at_an_older_cut() {
 #[tokio::test(start_paused = true)]
 async fn n1_idle_floor_and_receipt_witness_progress_under_differing_policies_and_failover() {
     use crate::pipeline::writer::ReceiptWitness;
-    use rtdb_log::ClockBounds;
+    use rtdb_domain::lapse::ClockBounds;
 
     let configured_3s = ClockBounds { max_behind_us: 3_000_000, max_ahead_us: 3_000_000, max_rate_ppm: 500 };
     let configured_500ms = ClockBounds { max_behind_us: 500_000, max_ahead_us: 500_000, max_rate_ppm: 500 };
@@ -4921,7 +4921,7 @@ async fn n1_idle_floor_and_receipt_witness_progress_under_differing_policies_and
 #[tokio::test(start_paused = true)]
 async fn receipt_witness_closes_c05_9_mixed_fleet_exact_horizon_and_unpublished_root() {
     use crate::pipeline::writer::ReceiptWitness;
-    use rtdb_log::ClockBounds;
+    use rtdb_domain::lapse::ClockBounds;
 
     let tight = ClockBounds::DEFAULT; // behind 500ms, ahead 1.5s, 500ppm
     let wide_10s = ClockBounds::new(500_000, 10_000_000, 500).unwrap();

@@ -241,7 +241,7 @@ fn ended(db: Db) -> Anomaly {
 /// Logkeeper's wait before a fence can land as its `retry_after`: the wake decides from where the head is whether that
 /// writer is another node's or a process of this node's own ([`crate::decide::wake_refused`]).
 pub fn seat_refused(db: Db, refusal: Cause) -> Anomaly {
-    seat_refused_with_rate(db, refusal, logkeeper_law::DEFAULT_MAX_RATE_PPM)
+    seat_refused_with_rate(db, refusal, rtdb_domain::lapse::DEFAULT_MAX_RATE_PPM)
 }
 
 fn log_refusal_tag(refusal: &Cause) -> seats_step::LogRefusalTag {

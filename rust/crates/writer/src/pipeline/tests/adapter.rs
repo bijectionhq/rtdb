@@ -1653,7 +1653,7 @@ async fn an_atomic_add_changes_its_counter_column_and_dates_the_census_by_its_co
     let mut dated = Timestamp::MIN;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
         cell.logs.set_time(keeper_ts);
-        let upper = keeper_ts + i64::try_from(rtdb_log::ClockBounds::DEFAULT.max_behind_us).unwrap();
+        let upper = keeper_ts + i64::try_from(rtdb_domain::lapse::ClockBounds::DEFAULT.max_behind_us).unwrap();
         let marker = submission_with_current_clocks(&writer, retry + 10, vec![], vec![put_value(&[retry], b"clock")]);
         assert_eq!(submit(&mut writer, epoch, marker).await.system_time, Timestamp(upper));
         let request = submission_with_current_clocks(&writer, retry, vec![], vec![add(b"account", delta, -10, 10)]);

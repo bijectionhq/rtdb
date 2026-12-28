@@ -155,7 +155,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
             Lsn(3),
             three,
             0,
-            logkeeper_law::ClockBounds::DEFAULT,
+            rtdb_domain::lapse::ClockBounds::DEFAULT,
             [0; 32],
         )
         .unwrap()
@@ -234,7 +234,7 @@ fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is
     let identities = TestIdentities::new();
     let replies = prior.members.iter().take(2).map(|member| {
         SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), member.store, prior.id(),
-            logkeeper_contract::PositionState::Fenced, Lsn(3), prior_chain, 0, logkeeper_law::ClockBounds::DEFAULT, [0; 32]).unwrap()
+            logkeeper_contract::PositionState::Fenced, Lsn(3), prior_chain, 0, rtdb_domain::lapse::ClockBounds::DEFAULT, [0; 32]).unwrap()
     }).collect();
     let segment = genesis(&writer, 4, Predecessor::Segment {
         id: prior.id(), base: Lsn(1), end: Lsn(3), header: Box::new(prior.header()), members: prior.members, chain: prior_chain,
@@ -332,7 +332,7 @@ fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain
 
     let stamps = segment.members.iter().take(2).map(|member| SignedPosition::sign(
         &trust.issue(member.keeper, member.zone.clone()), member.store, segment.id(), PositionState::Open, at, chain,
-        0, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
+        0, rtdb_domain::lapse::ClockBounds::DEFAULT, [0; 32],
     ).unwrap()).collect();
     let round = Stamps { segment: segment.id(), nonce: None, stamps };
     let held = HeldVotes::for_end(&round, &[], at, 2).unwrap();
@@ -1119,7 +1119,7 @@ fn keeper_votes_and_the_links_to_them_share_one_proof_limit() {
         let voted = &batches[split];
         let stamps = segment.members.iter().zip([voted, tip]).map(|(member, batch)| SignedPosition::sign(
             &trust.issue(member.keeper, member.zone.clone()), member.store, segment.id(), PositionState::Open,
-            batch.last, batch.chain, 0, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
+            batch.last, batch.chain, 0, rtdb_domain::lapse::ClockBounds::DEFAULT, [0; 32],
         ).unwrap()).collect();
         let round = Stamps { segment: segment.id(), nonce: None, stamps };
         let held = HeldVotes::for_end(&round, &batches[split + 1..], voted.last, 2).unwrap();
@@ -1157,7 +1157,7 @@ fn a_batch_counts_as_committed_under_the_votes_of_a_quorum_that_held_it() {
     let later = seal(&signer, &segment, 2, 3, first, second, 0);
     let vote = |member: &Member, segment: &SegmentGenesis, state, accepted, chain| SignedPosition::sign(
         &trust.issue(member.keeper, member.zone.clone()), member.store, segment.id(), state, Lsn(accepted), chain,
-        0, logkeeper_law::ClockBounds::DEFAULT, [0; 32],
+        0, rtdb_domain::lapse::ClockBounds::DEFAULT, [0; 32],
     ).unwrap();
     let round = |stamps| Stamps { segment: segment.id(), nonce: None, stamps };
     let votes = |accepted, chain| {

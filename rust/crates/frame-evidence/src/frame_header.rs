@@ -13,7 +13,7 @@ pub enum HeaderInput {
     Genesis { birth: Birth },
     Idle {
         time: Timestamp,
-        floor: logkeeper_law::ClockBounds,
+        floor: rtdb_domain::lapse::ClockBounds,
         rounds: Vec<IdleRound>,
         tail: BTreeMap<SegmentId, SegmentHeader>,
     },
@@ -173,7 +173,7 @@ pub use control::{ControlCommitment, ControlKind, mark_fold_digest, xact_control
 /// bounds). Neither process state nor node deployment configuration participates
 /// in the derivation during verification or replay, so writer sealing, log
 /// reopen/replay, and offline certificate verification derive the exact same
-/// [`logkeeper_law::SafeLowerBound`].
+/// [`rtdb_domain::lapse::SafeLowerBound`].
 ///
 /// The writer that seals a Beacon judges its rounds as fresh evidence, and a reader of the frame as kept evidence.
 /// `judge` says which.
@@ -183,8 +183,8 @@ pub fn derive_idle_witness(
     rounds: &[IdleRound],
     at: Lsn,
     judge: RoundJudge<'_>,
-    floor: logkeeper_law::ClockBounds,
-) -> Option<logkeeper_law::SafeLowerBound> {
+    floor: rtdb_domain::lapse::ClockBounds,
+) -> Option<rtdb_domain::lapse::SafeLowerBound> {
     let (fresh, appends) = rounds.split_last()?;
     if !floor.is_valid() || !idle_bound::is_whole(rounds, at) {
         return None;
@@ -218,10 +218,10 @@ impl FrameHeader {
     }
 
     /// Componentwise union of the authenticated widening floor and every
-    /// keeper-signed [`logkeeper_law::ClockBounds`] across
+    /// keeper-signed [`rtdb_domain::lapse::ClockBounds`] across
     /// [`Self::idle_rounds`], or `None` if no idle rounds or invalid bounds
     /// are present.
-    pub fn idle_rounds_clock_bounds(&self) -> Option<logkeeper_law::ClockBounds> {
+    pub fn idle_rounds_clock_bounds(&self) -> Option<rtdb_domain::lapse::ClockBounds> {
         let Self::Continuing(next) = self else { return None };
         idle_bound::signed_bounds(next.idle_floor(), &next.idle_rounds)
     }
@@ -235,7 +235,7 @@ impl FrameHeader {
     }
 
     /// Verifies an idle Beacon header's signed rounds under its durable widening
-    /// floor and returns its authenticated [`logkeeper_law::SafeLowerBound`]
+    /// floor and returns its authenticated [`rtdb_domain::lapse::SafeLowerBound`]
     /// (carrying the union of the signed keeper bounds and widening floor) iff
     /// `ContinuingTime::Idle` equals the exact derived lower bound from
     /// [`derive_idle_witness`]. The refusal carries what the rounds prove about their keepers. Kept evidence.
@@ -244,21 +244,21 @@ impl FrameHeader {
         genesis: &SegmentHeader,
         at: Lsn,
         verifier: &dyn EvidenceVerifier,
-    ) -> std::result::Result<logkeeper_law::SafeLowerBound, IdleRefusal> {
+    ) -> std::result::Result<rtdb_domain::lapse::SafeLowerBound, IdleRefusal> {
         self.judged_idle_witness(genesis, at, RoundJudge::Kept(verifier))
     }
 
     /// [`Self::checked_idle_witness_bound`] for the writer that seals this header now. Fresh evidence.
     pub fn sealed_idle_witness(
         &self, genesis: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier,
-    ) -> Option<logkeeper_law::SafeLowerBound> {
+    ) -> Option<rtdb_domain::lapse::SafeLowerBound> {
         self.judged_idle_witness(genesis, at, RoundJudge::Fresh(verifier)).ok()
     }
 
     /// The rule of both.
     fn judged_idle_witness(
         &self, genesis: &SegmentHeader, at: Lsn, judge: RoundJudge<'_>,
-    ) -> std::result::Result<logkeeper_law::SafeLowerBound, IdleRefusal> {
+    ) -> std::result::Result<rtdb_domain::lapse::SafeLowerBound, IdleRefusal> {
         let Self::Continuing(next) = self else { return Err(IdleRefusal::Unproven) };
         let lo = self.idle_witness().ok_or(IdleRefusal::Unproven)?;
         if self.segment() != genesis.id() {
