@@ -82,7 +82,7 @@ ADDRESS_ONLY = re.compile(
 EFFECTS = {
     # Before `runtime`, which matches the same path.
     'timer': re.compile(
-        r'\b(?:use\s+)?tokio\s*::\s*(?:\{[^;]*?\b)?time\s*::\s*(?:\{[^}]*?\b)?(?:sleep(?:_until)?|timeout(?:_at)?)\b'
+        r'\b(?:use\s+)?tokio\s*::\s*(?:\{[^;]*?\b)?time\s*::\s*(?:\{[^}]*?\b)?(?:sleep(?:_until)?|timeout(?:_at)?|interval(?:_at)?)\b'
     ),
     'runtime_access': re.compile(r'\bHandle\s*::\s*(?:try_)?current\b|\.\s*spawn(?:_local|_blocking)\s*\('),
     # A bare method can also be the injected task port, a JoinSet or a scoped thread.
@@ -353,7 +353,7 @@ def selftest():
     ]
 
     for crate in ('rtdb-recovery-proof', 'rtdb-cell', 'rtdb-net'):
-        for method in ('sleep', 'sleep_until', 'timeout', 'timeout_at'):
+        for method in ('sleep', 'sleep_until', 'timeout', 'timeout_at', 'interval', 'interval_at'):
             mutants.append((f'{crate} uses {method}', crate, 'src/lib.rs', f'tokio::time::{method}(d);', 'timer'))
         mutants.append(('timer import', crate, 'src/lib.rs', 'use tokio::time::{Duration, timeout as wait};', 'timer'))
         mutants.append(('nested timer import', crate, 'src/lib.rs', 'use tokio::{sync::Notify, time::sleep};', 'timer'))

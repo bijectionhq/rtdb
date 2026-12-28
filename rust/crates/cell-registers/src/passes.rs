@@ -10,11 +10,30 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use futures::{FutureExt, future::BoxFuture};
-use bijection_effects::Monotonic;
+use bijection_effects::{Monotonic, Tick};
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 
 use cadence::{Cadence, CadenceAct, CadenceNews, CadenceSource};
 pub use due_step::Due;
+
+/// A periodic wakeup on the caller's timeline. The first pass is ready at once.
+/// A late pass starts a new period. Dropping a pending wait preserves its deadline.
+pub struct Ticks<'a> {
+    clock: &'a dyn Monotonic,
+    period: Duration,
+    next: Tick,
+}
+
+impl<'a> Ticks<'a> {
+    pub fn new(clock: &'a dyn Monotonic, period: Duration) -> Self {
+        Self { clock, period, next: clock.now() }
+    }
+
+    pub async fn tick(&mut self) {
+        if self.clock.now() < self.next { self.clock.sleep_until(self.next).await; }
+        self.next = self.clock.now().saturating_add(self.period);
+    }
+}
 
 /// One job, and what it carries from one pass to the next.
 pub trait Job: Send {

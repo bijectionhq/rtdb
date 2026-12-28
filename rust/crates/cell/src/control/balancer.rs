@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use crate::lifecycle::desk::{move_order::{Judge, Settled}};
 use rtdb_cell_registers::passes::{Due, Job, Unfinished, run_job};
-use crate::passes::ticks;
+use rtdb_cell_registers::passes::Ticks;
 use rtdb_cell_records::records::ControlFamily;
 use rtdb_cell_registers::records::{MoveAuthority, Relocation, RouteGeneration, RouteRecord, UnfinishedMove, undecoded};
 use rtdb_cell_registers::records::move_claim::{LeftMove, left_move};
@@ -110,7 +110,7 @@ impl Job for MembershipBalance<'_> {
 /// Where the scan of the cell's unfinished Moves stands.
 struct MoveRecovery<'a> {
     plane: &'a ControlPlane,
-    recovery: tokio::time::Interval,
+    recovery: Ticks<'a>,
     after: Option<String>,
     waiting: Waiting,
     /// When each stopped Move first failed, or was last reported to an operator.
@@ -250,7 +250,7 @@ impl ControlPlane {
     /// this, and the steps are safe side by side.
     async fn recover_moves(&self) {
         let recovery = MoveRecovery {
-            plane: self, recovery: ticks(MOVE_RECOVERY_INTERVAL), after: None, waiting: Waiting::default(),
+            plane: self, recovery: Ticks::new(self.dialer.monotonic().as_ref(), MOVE_RECOVERY_INTERVAL), after: None, waiting: Waiting::default(),
             failing: BTreeMap::new(),
         };
         run_job(recovery, std::future::pending()).await;

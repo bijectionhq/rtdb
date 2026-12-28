@@ -1461,8 +1461,10 @@ fn build_census_request(adverts: &Adverts, recovering: Option<&NodeId>) -> Membe
     }
 }
 
+use rtdb_cell_registers::passes::Ticks;
+
 pub async fn run_pool(membership: &Membership, registers: &Registers, client: &MembershipClient, pool: &Pool, reader: &str, wall: &dyn WallClock, cancellation: CancellationToken) {
-    let mut ticks = interval(POLL_EVERY);
+    let mut ticks = Ticks::new(client.monotonic(), POLL_EVERY);
     cancellation.run_until_cancelled(async {
         loop {
             ticks.tick().await;
@@ -1481,7 +1483,8 @@ pub async fn run_cell(
     let reader = uuid::Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?).to_string();
     let reader = CellReader { membership, registers, client, wall, reader, pools: Mutex::default() };
     let reader = &reader;
-    let timers = (interval(DISCOVER_EVERY), interval(Duration::from_millis(100)), interval(POLL_EVERY));
+    let clock = client.monotonic();
+    let timers = (Ticks::new(clock, DISCOVER_EVERY), Ticks::new(clock, Duration::from_millis(100)), Ticks::new(clock, POLL_EVERY));
     let due = stream::unfold(timers, |(mut discovery, mut bootstrap, mut ticks)| async move {
         let needs_bootstrap = reader.needs_bootstrap();
         let round = tokio::select! {
@@ -1557,12 +1560,6 @@ impl CellReader<'_> {
             }
         }).await;
     }
-}
-
-pub fn interval(every: Duration) -> tokio::time::Interval {
-    let mut ticks = tokio::time::interval(every);
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    ticks
 }
 
 #[cfg(feature = "test-fixtures")]

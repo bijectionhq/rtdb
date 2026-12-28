@@ -7,7 +7,7 @@ use rtdb_effects::HeldSince;
 
 use super::*;
 use rtdb_cell_registers::passes::{Due, Job, Unfinished, run_job};
-use crate::passes::ticks;
+use rtdb_cell_registers::passes::Ticks;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod revocation_carry_step;
@@ -20,7 +20,7 @@ const _: () = assert!(revocation_carry_step::tries_again_first(CARRY_EVERY.as_se
 
 struct RevocationCarry<'a> {
     plane: &'a ControlPlane,
-    ticks: tokio::time::Interval,
+    ticks: Ticks<'a>,
     /// What `failing` is reckoned from. It counts through a suspend of the host, and no change of the wall clock moves it.
     began: HeldSince,
     failing: Unfinished<()>,
@@ -55,7 +55,7 @@ impl ControlPlane {
     /// Only a cell with an active authority epoch has the roots.
     pub async fn run_revocation_carry(&self, cancellation: CancellationToken) {
         let job = RevocationCarry {
-            plane: self, ticks: ticks(CARRY_EVERY), began: HeldSince::now(self.dialer.monotonic()),
+            plane: self, ticks: Ticks::new(self.dialer.monotonic().as_ref(), CARRY_EVERY), began: HeldSince::now(self.dialer.monotonic()),
             failing: Unfinished::told_after(CARRY_FAILS_FOR),
         };
         run_job(job, cancellation.cancelled()).await;

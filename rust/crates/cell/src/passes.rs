@@ -3,7 +3,8 @@
 use std::time::Duration;
 use futures::{Stream, stream};
 use rtdb_cell_registers::passes::{Due, Job};
-use tokio::time::{Interval, MissedTickBehavior};
+use bijection_effects::Monotonic;
+use rtdb_cell_registers::passes::Ticks;
 use tokio_util::sync::CancellationToken;
 
 /// Ends once either token is cancelled.
@@ -15,32 +16,25 @@ pub(crate) async fn stopped_by(cancellation: &CancellationToken, exit: &Cancella
     }
 }
 
-/// Ticks at once, and then every `period`. A tick that was read late moves the later ones.
-pub(crate) fn ticks(period: Duration) -> Interval {
-    let mut ticks = tokio::time::interval(period);
-    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    ticks
-}
-
-/// Due at each of the [`ticks`] of `period`.
-pub(crate) fn every(period: Duration) -> impl Stream<Item = ()> {
-    stream::unfold(ticks(period), |mut ticks| async move {
+/// Due immediately and then once per period.
+pub(crate) fn every(clock: &dyn Monotonic, period: Duration) -> impl Stream<Item = ()> + '_ {
+    stream::unfold(Ticks::new(clock, period), |mut ticks| async move {
         ticks.tick().await;
         Some(((), ticks))
     })
 }
 
 /// A job that carries nothing, with a pass at each tick.
-pub(crate) struct Ticked<F> {
-    ticks: Interval,
+pub(crate) struct Ticked<'a, F> {
+    ticks: Ticks<'a>,
     pass: F,
 }
 
-impl<F> Ticked<F> {
-    pub(crate) fn new(period: Duration, pass: F) -> Self { Self { ticks: ticks(period), pass } }
+impl<'a, F> Ticked<'a, F> {
+    pub(crate) fn new(clock: &'a dyn Monotonic, period: Duration, pass: F) -> Self { Self { ticks: Ticks::new(clock, period), pass } }
 }
 
-impl<F, P> Job for Ticked<F>
+impl<F, P> Job for Ticked<'_, F>
 where
     F: FnMut() -> P + Send,
     P: Future<Output = ()> + Send,
@@ -67,10 +61,26 @@ mod tests {
     const fn seconds(seconds: u64) -> Duration { Duration::from_secs(seconds) }
 
     #[tokio::test(start_paused = true)]
+    async fn a_cancelled_wait_keeps_its_deadline_and_a_late_tick_does_not_burst() {
+        let clock = rtdb_effects::system::monotonic();
+        let mut ticks = Ticks::new(clock.as_ref(), seconds(10));
+        ticks.tick().await;
+        assert!(tokio::time::timeout(seconds(3), ticks.tick()).await.is_err());
+        let began = Instant::now();
+        ticks.tick().await;
+        assert_eq!(began.elapsed(), seconds(7));
+        sleep(seconds(25)).await;
+        ticks.tick().await;
+        let late = Instant::now();
+        ticks.tick().await;
+        assert_eq!(late.elapsed(), seconds(10));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn passes_start_at_once_and_then_each_period_until_the_stop() {
         let began = Instant::now();
         let starts = Mutex::new(Vec::new());
-        run_passes(every(seconds(10)), sleep(seconds(25)), || {
+        run_passes(every(rtdb_effects::system::monotonic().as_ref(), seconds(10)), sleep(seconds(25)), || {
             starts.lock().push(began.elapsed().as_secs());
             sleep(seconds(1))
         }).await;
@@ -80,7 +90,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_stop_wins_over_a_pass_that_is_due_at_the_same_time() {
         let passes = AtomicU64::new(0);
-        run_job(Ticked::new(seconds(10), || async { passes.fetch_add(1, Ordering::Relaxed); }), sleep(seconds(10))).await;
+        run_job(Ticked::new(rtdb_effects::system::monotonic().as_ref(), seconds(10), || async { passes.fetch_add(1, Ordering::Relaxed); }), sleep(seconds(10))).await;
         assert_eq!(passes.into_inner(), 1);
     }
 
@@ -88,7 +98,8 @@ mod tests {
     async fn a_stop_drops_the_pass_where_it_stands() {
         let began = Instant::now();
         let ended = AtomicU64::new(0);
-        let job = Ticked::new(seconds(10), || async {
+        let clock = rtdb_effects::system::monotonic();
+        let job = Ticked::new(clock.as_ref(), seconds(10), || async {
             sleep(seconds(5)).await;
             ended.fetch_add(1, Ordering::Relaxed);
         });

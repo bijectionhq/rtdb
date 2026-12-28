@@ -34,7 +34,8 @@ use rtdb_identity::issuer_records::StorageBinding;
 use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::{sync::watch::Receiver, time::Interval};
+use tokio::sync::watch::Receiver;
+use rtdb_cell_registers::passes::Ticks;
 use tokio_util::sync::CancellationToken;
 
 use crate::{databases::{MemberWorkers, WriterDatabases}, maintenance::executor::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
@@ -279,8 +280,8 @@ impl NodePresence {
         let heartbeat = self.heartbeat();
         let refresh = MembershipRefresh {
             presence: self, client, heartbeat,
-            ticks: membership::interval(heartbeat.min(membership::POLL_EVERY)),
-            bootstrap: membership::interval(Duration::from_millis(200)),
+            ticks: Ticks::new(self.monotonic.as_ref(), heartbeat.min(membership::POLL_EVERY)),
+            bootstrap: Ticks::new(self.monotonic.as_ref(), Duration::from_millis(200)),
         };
         run_job(refresh, cancellation.cancelled()).await;
     }
@@ -291,8 +292,8 @@ struct MembershipRefresh<'a> {
     presence: &'a NodePresence,
     client: &'a MembershipClient,
     heartbeat: Duration,
-    ticks: Interval,
-    bootstrap: Interval,
+    ticks: Ticks<'a>,
+    bootstrap: Ticks<'a>,
 }
 
 impl Job for MembershipRefresh<'_> {
@@ -613,7 +614,7 @@ impl Agent {
     /// Reports X-7 keeper-witnessed lower bounds to Control even when zero databases, writers, forks,
     /// or installations are held on this pool node.
     async fn run_idle_reclamation(&self, cancellation: CancellationToken) {
-        run_passes(every(IDLE_RECLAMATION_INTERVAL), stopped_by(&cancellation, &self.exit), || async move {
+        run_passes(every(self.monotonic.as_ref(), IDLE_RECLAMATION_INTERVAL), stopped_by(&cancellation, &self.exit), || async move {
             if self.presence.is_draining() { return; }
             if let Err(error) = self.report_keeper_floor().await {
                 tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");

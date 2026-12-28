@@ -4,17 +4,17 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_adapter_api::v1::tables::{self as proto, history_pin_order::{Action, Hold}, history_pin_receipt::Outcome};
 use rtdb_client_api::{Anomaly, Cut, Database, DatabaseId, Pin, PinClass, PinStore};
-use tokio::runtime::Handle;
+use rtdb_effects::task::Executor;
 
 use super::{HostedDatabase, answers, database_w40_step as step, malformed};
 
 struct HostedPins {
     database: Arc<HostedDatabase>,
-    runtime: Handle,
+    runtime: Executor,
 }
 
 pub(super) fn capture(database: Arc<HostedDatabase>) -> Result<Arc<dyn PinStore>, Anomaly> {
-    let runtime = Handle::try_current().map_err(|_| answers::invalid("A hosted lease needs a runtime for release"))?;
+    let runtime = Executor::capture().ok_or_else(|| answers::invalid("A hosted lease needs a runtime for release"))?;
     Ok(Arc::new(HostedPins { database, runtime }))
 }
 
@@ -62,14 +62,14 @@ impl PinStore for HostedPins {
     }
 }
 
-fn spawn_release(runtime: Handle, release: impl Future<Output = Result<(), Anomaly>> + Send + 'static) {
-    let _entered = runtime.enter();
-    drop(rtdb_effects::task::spawn(release));
+fn spawn_release(runtime: Executor, release: impl Future<Output = Result<(), Anomaly>> + Send + 'static) {
+    drop(runtime.start(release));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::runtime::Handle;
 
     #[test]
     fn only_a_matching_receipt_after_the_pinned_version_counts() {
@@ -84,7 +84,7 @@ mod tests {
 
     #[tokio::test]
     async fn release_from_another_thread_runs_on_the_captured_runtime() {
-        let runtime = Handle::current();
+        let runtime = Executor::capture().unwrap();
         let (send, receive) = tokio::sync::oneshot::channel();
         std::thread::spawn(move || {
             assert!(Handle::try_current().is_err());

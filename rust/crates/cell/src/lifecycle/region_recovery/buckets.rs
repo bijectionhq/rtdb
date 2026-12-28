@@ -112,7 +112,7 @@ impl RecoveryBuckets {
 
     pub async fn run(self, cancel: CancellationToken) {
         let this = &self;
-        run_job(Ticked::new(this.period, || async move {
+        run_job(Ticked::new(this.monotonic.as_ref(), this.period, || async move {
             match bijection_effects::within(this.monotonic.as_ref(), this.period, this.pass()).await.ok_or(()) {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => tracing::warn!(cell = %this.ledger.cell.as_str(), code = %error.code.name, "recovery bucket pass did not settle"),

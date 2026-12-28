@@ -26,24 +26,41 @@ async fn dropping_a_join_handle_does_not_cancel_its_task() {
     assert_eq!(answer.await.unwrap(), 7);
 }
 
+/// The runtime that must receive a release even when the owner is dropped on a different thread.
+#[derive(Clone)]
+pub struct Executor(tokio::runtime::Handle);
+
+impl Executor {
+    pub fn capture() -> Option<Self> { tokio::runtime::Handle::try_current().ok().map(Self) }
+
+    pub fn start<F>(&self, future: F) -> JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        let _entered = self.0.enter();
+        spawn(future)
+    }
+}
+
 /// The runtime opening a resource also drives its background work, including
 /// when a caller later submits work from a thread outside that runtime.
 /// Dropping the group aborts all its tasks. Tasks must not own the group.
 pub struct TaskGroup {
-    executor: tokio::runtime::Handle,
+    executor: Executor,
     tasks: std::sync::Mutex<tokio::task::JoinSet<()>>,
 }
 
 impl TaskGroup {
     pub fn capture() -> Option<Self> {
-        let executor = tokio::runtime::Handle::try_current().ok()?;
+        let executor = Executor::capture()?;
         Some(Self { executor, tasks: std::sync::Mutex::new(tokio::task::JoinSet::new()) })
     }
 
     pub fn start(&self, work: impl Future<Output = ()> + Send + 'static) {
         let mut tasks = self.tasks.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         while tasks.try_join_next().is_some() {}
-        tasks.spawn_on(work, &self.executor);
+        tasks.spawn_on(work, &self.executor.0);
     }
 }
 

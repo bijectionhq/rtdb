@@ -801,8 +801,7 @@ impl DueRunner {
     async fn direct(
         self: &Arc<Self>, cancellation: &CancellationToken, director: Arc<tokio::sync::OwnedSemaphorePermit>,
     ) {
-        let mut review = tokio::time::interval(BUCKET_REVIEW_EVERY);
-        review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let review = rtdb_cell_registers::passes::Ticks::new(self.monotonic.as_ref(), BUCKET_REVIEW_EVERY);
         let news = stream::unfold(review, |mut review| async move {
             tokio::select! {
                 biased;

@@ -236,7 +236,7 @@ impl ImageShipper {
 
     pub async fn run(self, cancel: CancellationToken) {
         let this = &self;
-        run_job(Ticked::new(this.period, || async move {
+        run_job(Ticked::new(this.ports.monotonic.as_ref(), this.period, || async move {
             // The rest of the period confirms and publishes what arrived.
             let pass = this.ship_once(this.period * 3 / 4);
             match this.timeout(pass).await {
