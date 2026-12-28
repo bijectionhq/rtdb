@@ -265,25 +265,27 @@ class LogShellTests(ShellCase):
     def test_the_remains_of_a_loss_wait_for_a_decision_about_exactly_that_loss(self):
         for law, original, replacement in (
             ("a loss whose start nobody can read is told by each pass",
-             "self.read_loss(log.database(), log.surviving(head, lost).await) {", "log.surviving(head, lost).await {"),
+             "self.time.verify_loss(DatabaseId::from(database), &proof)", "self.time.verify_loss(DatabaseId::from(successor), &proof)"),
             ("a loss whose start nobody can read is told by each pass",
-             "if super::owed_erase::start_is_lost(&error) { self.settle_lost_issuer(lost).await?; }", ""),
+             "self.settle_lost_issuer(lost).await?;\n        match self.release_lost(lost).await {", "match self.release_lost(lost).await {"),
             ("a loss whose start nobody can read is told by each pass",
-             "if lost.is_none_or(|lost| lost.durable().is_some()) { return read; }", "return read;"),
+             "ContinuedLoss::new(&cut, successor)", "ContinuedLoss::new(&cut, database)"),
             ("a loss whose start nobody can read is told by each pass",
-             "            Err(error) => Some(error.code.name.to_string()),\n        };", "            Err(_) => return read,\n        };"),
+             "let code = Some(error.code.name.to_string());", "return read.map(Some);"),
             ("the end of a loss is where its successor starts, and a loss that does not say it is refused",
-             "lost.durable().ok_or_else(malformed_retirement) }", "Ok(lost.end()) }"),
+             "end: cut.cursor().through(), successor", "end: Lsn(0), successor"),
+            ("the end of a loss is where its successor starts, and a loss that does not say it is refused",
+             "if successor == database { return Err(malformed_retirement()); }", ""),
             ("a cut names the version of the end on the line of the lost log",
-             "let end_version = line.version(rtdb_storage_encoding::coord::Lsn(end_at))?;", "let end_version = Version(end_at);"),
+             "root.version_line()?.version(lost.end())", "Ok(Version(lost.end().0))"),
             ("a cut compares durable positions, and corroborates the version of the end",
              "self.successor.as_u128(), self.end_at),", "self.successor.as_u128(), self.end_version.0),"),
             ("a cut compares durable positions, and corroborates the version of the end",
-             "lost.sealed_at_end(), self.sealed_at_end, self.end_version.0,", "self.sealed_at_end, self.sealed_at_end, self.end_version.0,"),
+             "step::corroborates(self.end_version.0, end_version.map(|version| version.0))", "true"),
             ("the first cut stands, and one of another loss is refused",
-             "Some(recorded) if recorded.is_of(lost, Some(end_version))? => Ok(()),", "Some(_) => Ok(()),"),
+             "Some(recorded) if recorded.is_of(lost, Some(end_version)) => Ok(()),", "Some(_) => Ok(()),"),
             ("the first cut stands, and one of another loss is refused",
-             "Some(cut) if !cut.is_of(lost, None)? => Err(malformed_retirement()),", ""),
+             "Some(cut) if !cut.is_of(lost, None) => Err(malformed_retirement()),", ""),
             ("a list of lost pins is complete only where every record was read and all of them fit",
              "step::names_every_pin(self.complete, readable, pin_ids.len(), MAX_LOST_PINS)", "step::names_every_pin(self.complete, true, pin_ids.len(), MAX_LOST_PINS)"),
             ("nothing of a lost database goes before its cut is recorded",
@@ -296,6 +298,11 @@ class LogShellTests(ShellCase):
              "        if !records.has_lost_cut(lost).await? { records.record_lost_cut(lost, self.version_at_loss(lost).await?).await?; }\n", ""),
             ('the log of a lost database goes only after its cut is recorded and its pins are released',
              "        records.release_lost_pins(lost.database()).await?;\n", ""),
+            ('a loss ends the log at the cut that the birth of its successor records',
+             "intent.successor == successor, intent.order == bytes, intent.through, through,",
+             "intent.successor == successor, intent.order == bytes, through, through,"),
+            ('a loss ends the log at the cut that the birth of its successor records',
+             "if cursor != cut.cursor() || !loss_step::ends_at_cut", "if !loss_step::ends_at_cut"),
             ('a loss ends the log at the cut that the birth of its successor records',
              '!loss_step::ends_at_cut(root.cursor().database() == id, root.cursor().through().0, through)',
              '!loss_step::ends_at_cut(root.cursor().database() == id, through, through)'),
@@ -312,7 +319,7 @@ class LogShellTests(ShellCase):
             ("the unrooted successor refusal comes strictly from reclaim disposal_verdict",
              "records.has_published_root(lost.successor()).await?", "true"),
             ("a checked drop releases only the predecessor that names it",
-             "lost.successor() != dropped.db() || ", ""),
+             "lost.successor() != dropped.database() || ", ""),
             ("a checked drop releases only the predecessor that names it",
              "CollectionRecords::new(store).has_final_retirement(db_id).await?", "false"),
         ):
@@ -398,20 +405,22 @@ class LogShellTests(ShellCase):
 
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
         safety = "if let DisposalVerdict::Retire(plan) = verdict"
-        absent = "Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),"
+        absent = "Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),"
         self.check_rejected_replacements(
             "lost-roots", "a released loss enters disposal only after its children and edges leave",
             safety, ("if let Some(plan) = unchecked_retirement",),
         )
         self.check_rejected_replacements(
             "lost-roots", "a collected loss cannot restart the release",
-            absent, ("Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),",),
+            absent, ("Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),",),
         )
 
     def test_loss_collection_requires_the_marker_under_either_head_observation(self):
         for law, original, replacement in (
             ("a fresh lost head waits on the release marker",
-             'collected.pending += usize::from(self.lost_retirement_pending(log, lost).await?);', ""),
+             "let lost = matches!(seen.state, State::Lost { .. });", "let lost = false;"),
+            ("a fresh lost head waits on the release marker",
+             'collected.pending += usize::from(self.lost_retirement_pending(lost).await?);', ""),
             ("no log of a lost database goes before its release marker",
              'let Some(released) = records.released_loss(lost).await? else { return Ok(false) };',
              "let released = lost.released();"),
@@ -422,28 +431,28 @@ class LogShellTests(ShellCase):
              "match self.release_lost(lost).await {",
              "match Ok(Collected::default()) {"),
             ("a fresh lost head waits on the release marker",
-             "if !matches!(head.value, Head::Ended { .. }) {\n"
-             "            match self.ship_recovery_checkpoint(log).await {",
-             "{\n            match self.ship_recovery_checkpoint(log).await {"),
+             "if !seen.ended() {\n"
+             "            match self.ship_recovery_checkpoint(seen.database).await {",
+             "{\n            match self.ship_recovery_checkpoint(seen.database).await {"),
             ("a fresh lost head waits on the release marker",
-             "                    self.let_late_erases_go(log, head, &error).await?;\n                    return Err(error);",
-             "                    self.let_late_erases_go(log, head, &error).await?;"),
+             "                    self.let_late_erases_go(seen, &error).await?;\n                    return Err(error);",
+             "                    self.let_late_erases_go(seen, &error).await?;"),
             ("a fresh lost head waits on the release marker",
              "Err(error) if error.code == crate::errors::RECOVERY_POINT_INCOMPLETE => {",
              "Err(error) => {"),
             ("a fresh lost head waits on the release marker",
              ")) => Ok(Collected { deleted: 0, pending: 1, revisit: None }),\n"
-             "            Err(error) => Err(error.into_anomaly(log.database())),",
-             ")) => self.collect_after_head(log.database(), false, Some(head), Some(log)).await,\n"
-             "            Err(error) => Err(error.into_anomaly(log.database())),"),
+             "            Err(error) => Err(error.into_anomaly(database)),",
+             ")) => self.collect_after_head(database, false, Some(seen)).await,\n"
+             "            Err(error) => Err(error.into_anomaly(database)),"),
             ("the collector locates the declared predecessor and obtains its checked log witness",
-             "let Some(ended) = reclamation.read_loss(lost, pool.lost_end(lost).await)? else { return Ok(collected) };",
-             "let Some(ended) = reclamation.read_loss(lost, pool.lost_end(db).await)? else { return Ok(collected) };"),
+             "let Some(loss) = reclamation.read_loss(lost).await? else { return Ok(collected) };",
+             "let Some(loss) = reclamation.read_loss(db).await? else { return Ok(collected) };"),
             ("the retirement snapshot settles ordinary records before final retirement",
              "self.settle_records(&mut family, db, records).await?",
              "self.settle_records(&mut family, db, collection.retirements(db).await?).await?"),
             ("a checked drop releases only the predecessor that names it",
-             "lost.successor() != dropped.db() || ", ""),
+             "self.admit_loss(lost, Some(dropped)).await", "self.admit_loss(lost, None).await"),
         ):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 

@@ -3486,7 +3486,14 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             "custody-destroy", law, remaining, (f"{finish}\n            {remaining}",),
         )
+        self.check_rejected_replacements(
+            "custody-destroy", law, "if self.awaits_lost_cut(db_id).await? {", ("if false {",),
+        )
         for shell in ("staging-disposal", "custody-destroy"):
+            self.check_rejected_replacements(
+                shell, "disposal refuses outstanding owner references before removing the root register",
+                "self.retire_disposed_log(db_id).await?;", ("",),
+            )
             self.check_rejected_replacements(
                 shell, "disposal refuses outstanding owner references before removing the root register",
                 "refuse_owner_references(store, db_id).await?;\n        self.delete_root_register_with_leases(db_id).await?;",
