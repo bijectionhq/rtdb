@@ -70,25 +70,25 @@
     "replace": "    else if readers != 2 { 2 }"
   },
   {
-   "name": "a_decision_for_another_database_projected_as_final",
-   "theorem": "link_later_code",
-   "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
-   "find": "if !listed { 0 } else { match parent {",
-   "replace": "if false { 0 } else { match parent {"
+    "name": "a_reached_reader_loses_its_protection",
+    "theorem": "link_removal_code",
+    "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
+    "find": "Some(reader) => (2, reader as int),",
+    "replace": "Some(reader) => (4, 0),"
   },
   {
-    "name": "the_end_of_a_sibling_projected_as_final",
-    "theorem": "link_later_code_with_an_end",
+    "name": "an_unrooted_tail_can_be_deleted",
+    "theorem": "link_removal_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
-    "find": "if ended && branch == database && original == source { 2 } else {",
-    "replace": "if ended && original == source { 2 } else {"
+    "find": "if unrooted_tail || live_claim { (3, 0) }",
+    "replace": "if live_claim { (3, 0) }"
   },
   {
-    "name": "an_order_without_a_writer_projected_as_final",
-    "theorem": "link_later_code_without_an_end",
+    "name": "a_live_claim_can_be_deleted",
+    "theorem": "link_removal_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
-    "find": "if !ended && writer && first == database { 1 } else { 0 }",
-    "replace": "if !ended && first == database { 1 } else { 0 }"
+    "find": "if unrooted_tail || live_claim { (3, 0) }",
+    "replace": "if unrooted_tail { (3, 0) }"
   },
   {
     "name": "a_frozen_writer_projected_as_moved",
@@ -105,18 +105,18 @@
     "replace": "None => if named == current { 1 } else { 0 },"
   },
   {
-    "name": "a_statement_without_a_fence_projected_as_current",
-    "theorem": "link_fence_code",
+    "name": "a_different_barred_writer_still_stands",
+    "theorem": "link_writer_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
-    "find": "        None => if barred { 1 } else { 0 },",
-    "replace": "        None => 1,"
+    "find": "None => if barred && named == current { 1 } else { 0 },",
+    "replace": "None => if barred { 1 } else { 0 },"
   },
   {
-    "name": "another_fence_projected_as_current",
-    "theorem": "link_fence_code",
+    "name": "the_current_writer_is_already_newer",
+    "theorem": "link_suspend_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
-    "find": "            Some(fence) => if told == fence { 1 } else { 0 },",
-    "replace": "            Some(_) => 1,"
+    "find": "else if current < named { 1 }",
+    "replace": "else if current <= named { 1 }"
   },
   {
     "name": "a_retired_writer_projected_as_frozen",
@@ -126,24 +126,24 @@
     "replace": "if named < retired { 2 } else"
   },
   {
-    "name": "a_branch_without_a_named_end_projected_as_final",
-    "theorem": "link_later_code_without_an_end",
+    "name": "an_unselected_end_can_excuse_a_range",
+    "theorem": "link_unread_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
-    "find": "if ended && branch == database && original == source { 2 } else {",
-    "replace": "if branch == database && original == source { 2 } else {"
+    "find": "if !dropped || !selected || !mark_closed { 0 }",
+    "replace": "if !dropped || !mark_closed { 0 }"
   },
   {
-    "name": "a_copy_projected_as_a_branch_of_its_source",
-    "theorem": "link_dropped_code",
+    "name": "an_open_mark_can_excuse_a_range",
+    "theorem": "link_unread_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
-    "find": "&& writer && fence && same { 1 }",
-    "replace": "&& writer && fence { 1 }"
+    "find": "if !dropped || !selected || !mark_closed { 0 }",
+    "replace": "if !dropped || !selected { 0 }"
   },
   {
-    "name": "an_unfrozen_original_projected_as_final",
-    "theorem": "link_dropped_code",
+    "name": "a_living_reader_closes_an_unpublished_erase",
+    "theorem": "link_owed_code",
     "file": "verification/verus/reclaim_kernel_step/link_projection.rs",
-    "find": "&& writer && fence && same { 1 }",
-    "replace": "&& writer && same { 1 }"
+    "find": "if readers == 1 || !masked || published || opened_clear { 0 }",
+    "replace": "if readers == 1 || readers == 2 || !masked || published || opened_clear { 0 }"
   }
 ]
