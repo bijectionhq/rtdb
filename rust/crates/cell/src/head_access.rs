@@ -60,7 +60,6 @@ pub use remote_idle_beacon::RemoteIdleBeacon;
 pub(crate) mod head_access_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_access_w34_step;
-pub(crate) mod observed_line;
 mod route_view;
 pub use route_view::RouteViewFollower;
 use route_view::RouteView;
@@ -200,7 +199,7 @@ pub enum CommittedEnd {
     Ended { address: DbRef, observed: Box<HeadObservation> },
 }
 
-pub(crate) use observed_line::observed_line;
+use crate::observed_line::observed_line;
 
 impl HeadAccess {
     async fn ended_or_moved(&self, here: &Pool, db: Db, head: &Versioned<Head>) -> Result<()> {

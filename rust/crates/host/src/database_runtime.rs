@@ -35,7 +35,8 @@ impl Installation {
         &self, registers: &DueStore, cell: &Cell, pool: &Pool, node: &NodeId, domain: &StorageDomain,
         lease: Arc<dyn KeyLeaseTime>,
     ) -> PoolPorts {
-        rtdb_cell::databases::pool_ports(registers, cell, pool, node, domain, lease)
+        let due_reporter = rtdb_cell::maintenance::due_runner::CellDueReporter::new(registers.clone(), cell.clone(), pool.clone(), node.as_str());
+        rtdb_cell::databases::pool_ports(registers.directory(), due_reporter, domain, lease)
     }
 
     pub fn interpreters(&self) -> OpenerInterpreters {

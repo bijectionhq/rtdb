@@ -311,7 +311,7 @@ impl HeadAuthority for Trace {
             }
             SealOp::Seat { expected_version, permit, writer_epoch, next_standing } => {
                 let hot = match self.place.lock().as_ref() { Some(Place::Writer(writer)) => Some(*writer), _ => None };
-                if crate::lifecycle::tenure::SealOver::admit(&[0xff; 32], state.0, hot, permit).is_none() {
+                if crate::tenure::SealOver::admit(&[0xff; 32], state.0, hot, permit).is_none() {
                     return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "the permit covers another head").into());
                 }
                 let not_silent = { let mut refusals = self.not_silent_seats.lock(); (!refusals.is_empty()).then(|| refusals.remove(0)) };
@@ -2644,7 +2644,7 @@ async fn stale_park_seat_and_roll_seat_leave_replacement_seat_untouched_across_s
 
     let tenancy = residency.tenancy(db);
     tenancy.swap_state(TenancyState::Held(Seated {
-        tenure: crate::lifecycle::tenure::Tenure::fixture(7),
+        tenure: crate::tenure::Tenure::fixture(7),
         grant: SeatGrant::Serving { retired_through: 0 },
         seat: Arc::clone(&old_seat),
         opened: Opened { feed_key: Vec::new(), rolled: false },
@@ -2652,7 +2652,7 @@ async fn stale_park_seat_and_roll_seat_leave_replacement_seat_untouched_across_s
     }));
     // Simulate A -> B -> A replacement: the node now holds a brand-new Seat at epoch 9.
     tenancy.swap_state(TenancyState::Held(Seated {
-        tenure: crate::lifecycle::tenure::Tenure::fixture(9),
+        tenure: crate::tenure::Tenure::fixture(9),
         grant: SeatGrant::Serving { retired_through: 0 },
         seat: Arc::clone(&new_seat),
         opened: Opened { feed_key: Vec::new(), rolled: false },
@@ -2704,7 +2704,7 @@ async fn the_tick_parks_no_writer_between_its_seat_and_its_serving_region() {
         let mut tick = std::pin::pin!(acts.park_left(db));
         assert!(futures::poll!(&mut tick).is_pending(), "the tick waits for the turn of the wake");
         wake.swap_state(TenancyState::Held(Seated {
-            tenure: crate::lifecycle::tenure::Tenure::fixture(4),
+            tenure: crate::tenure::Tenure::fixture(4),
             grant: rtdb_writer::SeatGrant::Serving { retired_through: 0 },
             seat: Arc::clone(&seat),
             opened: Opened { feed_key: Vec::new(), rolled: false },

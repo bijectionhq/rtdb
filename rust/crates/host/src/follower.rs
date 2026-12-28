@@ -221,7 +221,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         follower_step::view_bytes(opener.settings().cache_bytes), max_followed,
     );
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
-        cell: cell.clone(), registers: registers.clone(), views, max_followed,
+        cell: cell.clone(), records: registers.control_records(), views, max_followed,
     }));
     let grpc = server.grpc().map(|handle| Arc::new(PoolGrpc(handle.clone())) as Arc<dyn AdapterIngress>);
     let listener = network.bind(peer.into()).await?;

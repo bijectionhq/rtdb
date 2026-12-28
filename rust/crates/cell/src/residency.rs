@@ -11,6 +11,7 @@ mod held_driver;
 pub(crate) mod held_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod residency_step;
+mod deadlines;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod visit_step;
 
@@ -23,13 +24,13 @@ use rtdb_maintenance::jobs::JobRoot;
 use rtdb_storage_encoding::coord::DatabaseId;
 use tokio::{sync::Notify, time::Instant};
 
-use crate::maintenance::due_runner::Deadlines;
 use crate::databases::catalog_name;
+use deadlines::Deadlines;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Overload, Result};
 use rtdb_writer::{EquivocationReport, SeatGrant};
 
-use crate::lifecycle::tenure::Tenure;
+use crate::tenure::Tenure;
 use crate::seat::{Seat, SeatKind};
 
 pub use admission_step::ResidencyOverload;
@@ -138,7 +139,7 @@ impl Tenancy {
         let wait = rtdb_effects::act::waits_for_turn();
         let turn = self.turn.as_ref().expect("live tenancy owns its turn").lock().await;
         wait.taken();
-        crate::lifecycle::begun();
+        crate::act_begun::begun();
         turn
     }
 

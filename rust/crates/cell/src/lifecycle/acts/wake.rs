@@ -30,7 +30,7 @@ use rtdb_history::attachment::due::ReportPosition;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::head_evidence::{self, NameGone};
 use crate::lifecycle::dispatch_unavailable;
-use crate::lifecycle::tenure::Permit;
+use crate::tenure::Permit;
 use crate::lifecycle::seat_types::{KeptLook, Reopening, Rolled};
 pub use crate::lifecycle::seat_types::Handed;
 use crate::lifecycle::seats::{Seats, seat_grant, seat_kind, standing_floor};

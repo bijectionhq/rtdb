@@ -20,13 +20,12 @@ use rtdb_history::attachment::read_bound::ReplicaRead;
 use crate::cut_views::CutViews;
 use crate::followers::{Followers, StandingScope, open_pool_follower};
 use crate::fresh::FreshProbes;
-use crate::lifecycle::placed_caller::covers_pool;
+use crate::pool_ceiling::covers_pool;
 use rtdb_adapter_feeds::read_capture::{CapturedHead, UnopenedHead};
 use rtdb_cell_membership::membership::{HomeWriter, Membership};
 use rtdb_history::attachment::access::AttachmentAccess;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
-use rtdb_cell_registers::records::{NamePlace, NameRecord, RouteRecord, under_way};
-use crate::maintenance::due_store::DueStore;
+use rtdb_cell_registers::records::{ControlRecords, NamePlace, NameRecord, RouteRecord, under_way};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
@@ -42,7 +41,7 @@ use still_head::{Found, still_head};
 /// What a pool member's reads are built over.
 pub struct PoolReadsParts {
     pub cell: Cell,
-    pub registers: DueStore,
+    pub records: ControlRecords,
     /// The pool's one cut-view opener: its pool, its log, whose databases the reads follow, and the opener of their
     /// read-only seats. A family member's one-off read opens a view through it.
     pub views: CutViews,
@@ -53,7 +52,7 @@ pub struct PoolReadsParts {
 pub struct PoolReads {
     cell: Cell,
     pool: Pool,
-    registers: DueStore,
+    records: ControlRecords,
     log: PoolLog,
     opener: DatabaseOpener,
     views: CutViews,
@@ -63,10 +62,10 @@ pub struct PoolReads {
 
 impl PoolReads {
     pub fn new(parts: PoolReadsParts) -> Self {
-        let PoolReadsParts { cell, registers, views, max_followed } = parts;
+        let PoolReadsParts { cell, records, views, max_followed } = parts;
         let (pool, log, opener) = (views.pool().clone(), views.log().clone(), views.opener().clone());
         let probes = FreshProbes::new(log.clone());
-        Self { cell, pool, registers, log, opener, views, followers: Followers::new(max_followed), probes }
+        Self { cell, pool, records, log, opener, views, followers: Followers::new(max_followed), probes }
     }
 
     pub fn pool(&self) -> &Pool { &self.pool }
@@ -104,7 +103,7 @@ impl PoolReads {
     /// The database that a name belongs to which serves nothing in this pool, unless that database ended.
     async fn left(&self, name: &str) -> Result<Option<Db>> {
         if named_id(name).is_some() { return Ok(None); }
-        Ok(match self.registers.control_records().name_place(&self.cell, name).await? {
+        Ok(match self.records.name_place(&self.cell, name).await? {
             NamePlace::Bound { db, .. } | NamePlace::Moving(db) | NamePlace::Unserved { db, .. } => Some(db),
             NamePlace::Dropped { .. } | NamePlace::Unrouted => None,
         })
@@ -118,7 +117,7 @@ impl PoolReads {
         &self, db: Db, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
         capability: Option<&rtdb_trust::session::DatabaseSession>,
     ) -> Result<Anomaly> {
-        let records = self.registers.control_records();
+        let records = &self.records;
         let route = self.route_elsewhere(db).await?;
         let Some(binding) = records.binding(&self.cell, db).await? else { return Ok(not_bound()) };
         let birth_key = rtdb_domain::feed_key::at_birth(&binding.birth.feed_key, db.0);
@@ -131,14 +130,14 @@ impl PoolReads {
     }
 
     async fn route_elsewhere(&self, db: Db) -> Result<Option<RouteRecord>> {
-        let route = self.registers.control_records().read_route(&self.cell, db).await?;
+        let route = self.records.read_route(&self.cell, db).await?;
         Ok(route.map(|route| route.value).filter(|route| step::leads_away(route.pool == self.pool)))
     }
 
     /// [`Self::unserved`] for a caller of this node, which asks by id and needs no permission to hear the answer.
     pub(crate) async fn unplaced(&self, db: Db) -> Result<Anomaly> {
         let route = self.route_elsewhere(db).await?;
-        if self.registers.control_records().named(&self.cell, db).await?.is_none() { return Ok(not_bound()); }
+        if self.records.named(&self.cell, db).await?.is_none() { return Ok(not_bound()); }
         self.left_here(db, route).await
     }
 
@@ -172,14 +171,14 @@ impl PoolReads {
         if let Some(id) = named_id(name) {
             return Ok(by_capability.then_some(id));
         }
-        Ok(self.registers.control_records().name(&self.pool, name).await?
+        Ok(self.records.name(&self.pool, name).await?
             .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0)))
     }
 
     /// The birth feed key of `db_id`, which a feed-key capability must cover to reach it.
     pub async fn feed_key(&self, db_id: DatabaseId) -> Result<Vec<u8>> {
         let db = Db(db_id.uuid());
-        let named = self.registers.control_records().named(&self.cell, db).await?
+        let named = self.records.named(&self.cell, db).await?
             .ok_or_else(not_bound)?;
         Ok(rtdb_domain::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
     }
@@ -255,7 +254,7 @@ impl PoolReads {
 
     /// Principal grants apply only while the published database is placed in this pool.
     pub async fn attachment_access(&self, db: Db) -> Result<AttachmentAccess> {
-        let records = self.registers.control_records();
+        let records = &self.records;
         let Some(binding) = records.binding(&self.cell, db).await? else {
             return Ok(AttachmentAccess::default());
         };
@@ -382,7 +381,7 @@ mod tests {
     fn pool_reads(cell: &HostedCell) -> PoolReads {
         let scope = CellLogs::scope();
         PoolReads::new(PoolReadsParts {
-            cell: Cell::new(scope.cell.as_str()), registers: DueStore::in_memory(),
+            cell: Cell::new(scope.cell.as_str()), records: DueStore::in_memory().control_records(),
             views: views(Pool::new(scope.pool.name.as_str()), cell.logs().observer_pool(), cell.storage()), max_followed: 2,
         })
     }
@@ -450,7 +449,7 @@ mod tests {
 
         let log = cell.logs().observer(id);
         let observed = log.observe_head().await.unwrap();
-        let line = crate::head_access::observed_line(&log, &observed, Some(cell.store().as_ref())).await.unwrap().unwrap();
+        let line = crate::observed_line::observed_line(&log, &observed, Some(cell.store().as_ref())).await.unwrap().unwrap();
         let cut = SuspensionCut {
             head_position: observed.head.value.recorded().0, cut_version: line.version(observed.head.value.recorded()).unwrap(), head_version: observed.head.version.0, time_micros: None, frame_digest: None,
         };
@@ -534,7 +533,7 @@ mod tests {
             records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         }
         let reads = PoolReads::new(PoolReadsParts {
-            cell, registers, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
+            cell, records, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
         });
         let absent = reads.admit("absent", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err();
         assert!(absent.is_gone());
@@ -561,7 +560,7 @@ mod tests {
             records.claim_route(&cell, name, &pool, db, true).await.unwrap();
         }
         let reads = PoolReads::new(PoolReadsParts {
-            cell: cell.clone(), registers, views: views(pool.clone(), host.logs().observer_pool(), host.storage()), max_followed: 1,
+            cell: cell.clone(), records, views: views(pool.clone(), host.logs().observer_pool(), host.storage()), max_followed: 1,
         });
         let refused = |name: &'static str| { let reads = &reads; async move { reads.admit(name, None, None).await.unwrap_err() } };
         assert_eq!(refused("open").await.code, rtdb_cell_registers::errors::DATABASE_UNDER_WAY, "a birth binds the name last");
@@ -600,7 +599,7 @@ mod tests {
         records.create_named(&cell, db, &birth).await.unwrap();
         records.claim_route(&cell, "stopped", &pool, db, true).await.unwrap();
         let reads = PoolReads::new(PoolReadsParts {
-            cell, registers, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
+            cell, records, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
         });
         let under_way = rtdb_cell_registers::errors::DATABASE_UNDER_WAY;
         assert_eq!(reads.admit("stopped", None, None).await.unwrap_err().code, under_way, "no head stands yet");
@@ -639,7 +638,7 @@ mod tests {
         }
         let cell_name = cell.clone();
         let reads = PoolReads::new(PoolReadsParts {
-            cell, registers, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
+            cell, records, views: views(pool, host.logs().observer_pool(), host.storage()), max_followed: 1,
         });
         for db in [unnamed, named] {
             let id = DatabaseId::from(db.0);
@@ -667,7 +666,7 @@ mod tests {
         let scope = CellLogs::scope();
         let reads = PoolReads::new(PoolReadsParts {
             cell: Cell::new(scope.cell.as_str()),
-            registers: DueStore::new(RegisterStore::in_memory().space().clone()),
+            records: DueStore::new(RegisterStore::in_memory().space().clone()).control_records(),
             views: views(Pool::new(scope.pool.to_string()), cell.logs().observer_pool(), cell.storage()),
             max_followed: 2,
         });

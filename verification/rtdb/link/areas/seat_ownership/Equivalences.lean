@@ -4,7 +4,7 @@ import RTDB.System.Multi.SeatOwnership
 import RTDB.System.Multi.Succession
 import RTDB.System.PrivateRestore
 
-/-! Seat ownership. `cell/src/lifecycle/tenure.rs` and `cell-membership/src/membership/absence_step.rs` decide which writer
+/-! Seat ownership. `cell/src/tenure.rs` and `cell-membership/src/membership/absence_step.rs` decide which writer
 a residency installs, keeps, parks or replaces, and `log/src/scoped_head/ownership.rs` which seat a head names, which epoch
 a seal records and which seal passes a quarantined one. `RTDB.System.Multi.SeatOwnership` composes the same decisions with the
 register's tenures. -/

@@ -16,7 +16,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_cell_records::outcome::Outcome;
 
 use crate::lifecycle::succession::{LossRoute, Stage, Stand, loss_route, stand};
-use crate::lifecycle::tenure::Permit;
+use crate::tenure::Permit;
 use crate::lifecycle::wake_step::{HeadAt, RefusedStep, WakeStep, refused_step, wake_step};
 pub use crate::lifecycle::wake_step::{Reseal, keeps_writer, reseal};
 

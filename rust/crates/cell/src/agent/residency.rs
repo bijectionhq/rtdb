@@ -26,7 +26,8 @@ use tokio_util::sync::CancellationToken;
 use rtdb_value::timestamp::Timestamp;
 
 use crate::{databases::{WriterDatabases, catalog_name}, decide::Place, peer::Verdict, seat::{Seat, SeatKind}};
-use crate::lifecycle::{dispatch_unavailable, tenure::Serving, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
+use crate::tenure::Serving;
+use crate::lifecycle::{dispatch_unavailable, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, Seats, erase_only_refusal}};
 use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
 use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
@@ -228,7 +229,7 @@ impl NodeServing {
     ) -> Self {
         let admission = Admission::new(options.admission, Arc::clone(&monotonic));
         let reads = Arc::new(crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
-            cell: seats.cell().clone(), registers: seats.registers().clone(), views,
+            cell: seats.cell().clone(), records: seats.registers().control_records(), views,
             max_followed: options.admission.max_followed,
         }));
         Self {
@@ -1517,7 +1518,7 @@ fn attach_for_test(
     use crate::residency::{Opened, Seated, TenancyState};
 
     residency.tenancy(Db(db.uuid())).swap_state(TenancyState::Held(Seated {
-        tenure: crate::lifecycle::tenure::Tenure::fixture(occupancy(&seat).epoch().unwrap_or(1)),
+        tenure: crate::tenure::Tenure::fixture(occupancy(&seat).epoch().unwrap_or(1)),
         grant: Default::default(),
         seat: seat.clone(),
         kind: if erase_only.is_some() { SeatKind::Erasure } else { SeatKind::Serving },
@@ -1588,7 +1589,7 @@ async fn unserved_held_seat_is_distinguished_from_serving_and_released() {
     let first = Arc::new(Seat::new(cell.reader(db.0).await));
     let tenancy = residency.tenancy(db);
     tenancy.swap_state(TenancyState::Held(Seated {
-        tenure: crate::lifecycle::tenure::Tenure::fixture(1),
+        tenure: crate::tenure::Tenure::fixture(1),
         grant: Default::default(),
         seat: Arc::clone(&first),
         kind: SeatKind::Serving,
@@ -1606,7 +1607,7 @@ async fn unserved_held_seat_is_distinguished_from_serving_and_released() {
     // Replacing the seat (as a fenced roll inside park_for does) detaches the serving attachment and leaves the new seat unserved.
     let second = Arc::new(Seat::new(cell.reader(db.0).await));
     tenancy.swap_state(TenancyState::Held(Seated {
-        tenure: crate::lifecycle::tenure::Tenure::fixture(1),
+        tenure: crate::tenure::Tenure::fixture(1),
         grant: Default::default(),
         seat: second,
         kind: SeatKind::Serving,

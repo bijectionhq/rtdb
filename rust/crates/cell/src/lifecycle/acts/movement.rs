@@ -94,7 +94,7 @@ impl LifecycleActs {
             &self.records, &self.cell, db, source, destination, authority, MovePhase::MarkSource,
         );
         guard.check().await?;
-        crate::lifecycle::begun();
+        crate::act_begun::begun();
         crate::lifecycle::may_stand();
         if let Some(name) = name {
             self.records.mark_name_moved(name.as_str(), &guard).await?;

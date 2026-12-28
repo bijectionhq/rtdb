@@ -40,7 +40,7 @@ use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
 use super::seat_types::{KeptLook, Reopening, Rolled};
 use crate::lifecycle::started::StartedActs;
-use crate::lifecycle::tenure::Permit;
+use crate::tenure::Permit;
 use crate::peer::node::lifecycle_read::HostLifecycleRead;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use rtdb_cell_registers::standing::{

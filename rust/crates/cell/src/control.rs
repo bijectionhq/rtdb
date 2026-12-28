@@ -49,7 +49,8 @@ use rtdb_cell_registers::extension::unsupported;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::key_holder::KeyCaller;
-use crate::lifecycle::placed_caller::{CallerProof, TokenVerifier, PlacedOrder, covers_only, covers_pool, uncovered};
+use crate::lifecycle::placed_caller::{CallerProof, TokenVerifier, PlacedOrder, uncovered};
+use crate::pool_ceiling::{covers_only, covers_pool};
 use crate::lifecycle::placed_step::{Room, goes_on, may_bear};
 use crate::lifecycle::placement::{DatabaseCreate, PlacedCreate};
 use crate::lifecycle::desk::{

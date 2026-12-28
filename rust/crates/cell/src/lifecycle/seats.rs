@@ -82,7 +82,7 @@ use self::grant_step::{Granted, Stood, judge_grant};
 use crate::databases::WriterDatabases;
 use crate::residency::occupancy;
 use crate::decide::{self, Continued, Loss, Place, Reseal};
-use super::tenure::{self, Basis, Decision, Permit, SealOver, SealedTenure, Serving};
+use crate::tenure::{self, Basis, Decision, Permit, SealOver, SealedTenure, Serving};
 use rtdb_fold_persisted::obligations::{Disposition, DueReporter, EndDisposition};
 use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
 use crate::maintenance::due_queue::{DueKind, DueMarker};
@@ -424,13 +424,13 @@ impl Seats {
         Ok(reader.restore_cap_time(version).await?.map(|time| time.0))
     }
 
-    /// How far the versions of the database lie above its log positions ([`crate::head_access::observed_line`]), also where only
+    /// How far the versions of the database lie above its log positions ([`crate::observed_line`]), also where only
     /// its birth root says so.
     pub(super) async fn line_at(
         &self, log: &DatabaseLog, observed: &HeadObservation,
     ) -> Result<Option<rtdb_frame_evidence::frame_header::FrameCoordinates>> {
         let buffers = self.databases.opener().buffers();
-        crate::head_access::observed_line::observed_line(log, observed, Some(buffers.object_store().as_ref())).await
+        crate::observed_line::observed_line(log, observed, Some(buffers.object_store().as_ref())).await
     }
 
     /// What survives `db`: its newest checkpoint, else its birth basis (Logkeeper's ruling 5).

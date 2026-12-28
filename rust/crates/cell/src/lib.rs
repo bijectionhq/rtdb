@@ -38,6 +38,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod errors;
+mod act_begun;
 pub mod admin;
 pub mod agent;
 pub mod analytical_pool;
@@ -46,7 +47,7 @@ pub mod cut_views;
 pub mod damaged_receipts;
 pub mod databases;
 pub mod decide;
-mod disposal;
+pub mod disposal;
 mod family_founder;
 pub(crate) mod fresh;
 pub mod floor_evidence;
@@ -60,11 +61,15 @@ pub mod seat;
 pub mod lifecycle;
 pub mod followers;
 mod passes;
+mod observed_line;
+mod pool_ceiling;
 pub mod pool_reads;
 pub mod peer;
 pub mod residency;
 pub mod standings;
 pub mod store_admission;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod tenure;
 pub mod zone_peers;
 
 use rtdb_value::error::Result;

@@ -7,7 +7,8 @@
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/tx/src/transact/entry.rs",
     "rust/crates/erasure/src/progress.rs",
-    "rust/crates/cell/src/maintenance/due_runner.rs"
+    "rust/crates/cell/src/maintenance/due_runner.rs",
+    "rust/crates/cell/src/residency/deadlines.rs"
   ],
   "flags": [
     "--edition",
@@ -82,7 +83,7 @@
     "proof::runner_step::drop_retained_through": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
     "proof::runner_step::drop_expiry_millis": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
     "proof::runner_step::failure_counter_index": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::deadline_schedule_action": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::deadlines_step::deadline_schedule_action": "rust/crates/cell/src/residency/deadlines/deadlines_step.rs",
     "proof::runner_step::report_apply_verdict": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
     "proof::runner_step::clamp_min_one_u32": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
     "proof::runner_step::clamp_min_one_usize": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
@@ -1186,14 +1187,14 @@
       "defect": "deadline_schedule_action replaces an earlier current slot.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/residency/deadlines/deadlines_step.rs",
           "find": "        if current_le_at {\n            DeadlineScheduleAction::KeepCurrent\n",
           "replace": "        if current_le_at {\n            DeadlineScheduleAction::Replace\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/residency/deadlines/deadlines_step.rs",
           "function": "deadline_schedule_action",
           "category": "postcondition not satisfied"
         }

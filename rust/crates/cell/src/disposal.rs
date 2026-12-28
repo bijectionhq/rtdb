@@ -19,9 +19,16 @@ use rtdb_erasure::{DisposalStep, DropOrder};
 
 use crate::databases::WriterDatabases;
 use rtdb_log::ended::feed_end;
-use crate::maintenance::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore};
+use crate::maintenance::{due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, due_store::DueStore, executor::EndedDisposal};
 
-pub(crate) struct DisposalRunner {
+/// The disposal that a node runs over `databases` for the ended databases of `pool`.
+pub fn ended_disposal(
+    wall: Arc<dyn WallClock>, cell: Cell, pool: Pool, registers: DueStore, log: ScopedLog, databases: Arc<dyn WriterDatabases>,
+) -> Arc<dyn EndedDisposal> {
+    Arc::new(DisposalRunner::new(wall, cell, pool, registers, log, databases))
+}
+
+struct DisposalRunner {
     wall: Arc<dyn WallClock>,
     cell: Cell,
     pool: Pool,
@@ -87,8 +94,13 @@ pub(crate) async fn published_held_tail(
     ended.certify_held_tail(log, head, batch).await.map(Some)
 }
 
+#[async_trait::async_trait]
+impl EndedDisposal for DisposalRunner {
+    async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> { DisposalRunner::dispose_until(self, ended).await }
+}
+
 impl DisposalRunner {
-    pub(crate) fn new(
+    fn new(
         wall: Arc<dyn WallClock>, cell: Cell, pool: Pool, registers: DueStore,
         log: ScopedLog, databases: Arc<dyn WriterDatabases>,
     ) -> Self {

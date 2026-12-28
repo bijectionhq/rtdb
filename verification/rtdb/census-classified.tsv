@@ -6123,8 +6123,8 @@ rust/crates/cell/src/lifecycle/node_heads.rs	verify_quarantine_bound	shell	passe
 rust/crates/cell/src/lifecycle/node_heads.rs	woken	shell	tells the seats of an open that passed or was refused
 rust/crates/cell/src/lifecycle/node_heads.rs	written_elsewhere	shell	names one refusal
 rust/crates/cell/src/lifecycle/placed_caller.rs	admit	shell	decodes the chain and passes the observed grant roots and clocks to capability admission
-rust/crates/cell/src/lifecycle/placed_caller.rs	covers_only	shell	checks exclusivity through covers_only with the parsed pool ceiling
-rust/crates/cell/src/lifecycle/placed_caller.rs	covers_pool	shell	projects the pool name and cell-wide authority into covers
+rust/crates/cell/src/pool_ceiling.rs	covers_only	shell	checks exclusivity through covers_only with the parsed pool ceiling
+rust/crates/cell/src/pool_ceiling.rs	covers_pool	shell	projects the pool name and cell-wide authority into covers
 rust/crates/cell/src/lifecycle/placed_caller.rs	not_admitted	shell	constructs ACCESS_DENIED for an inadmissible order
 rust/crates/cell/src/lifecycle/placed_caller.rs	require_placed_caller	shell	projects chain, caller and order evidence into placed_step and checks revocation before returning the ceiling
 rust/crates/cell/src/lifecycle/placed_caller.rs	require_unrevoked	shell	reads terminal revocations under the claim and checks grant freshness
@@ -6702,7 +6702,7 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	sealed_outside	shell	outside_of of 
 rust/crates/cell/src/lifecycle/seats/wake.rs	seat	shell	drives seat_run and maps its end
 rust/crates/cell/src/lifecycle/seats/wake.rs	unseated	shell	one refusal for each end of seat_run
 rust/crates/cell/src/lifecycle/started.rs	aside	shell	installs a fresh task-local count for the duration of another order
-rust/crates/cell/src/lifecycle/started.rs	begun	shell	marks the current task as having begun when it is running for a caller
+rust/crates/cell/src/act_begun.rs	begun	shell	marks the current task as having begun when it is running for a caller
 rust/crates/cell/src/lifecycle/started.rs	default	shell	allocates the task tracker and the semaphore at the node limit
 rust/crates/cell/src/lifecycle/started.rs	finish	shell	closes the tracker and waits for its tasks; open callees: close (cell/src/lifecycle/seats.rs or cell/src/peer/node.rs)
 rust/crates/cell/src/lifecycle/started.rs	may_stand	shell	updates the task-local count by sent when the order has a caller
@@ -6878,7 +6878,7 @@ rust/crates/cell/src/maintenance/due_runner.rs	drop_expiry_at	shell	thin due-run
 rust/crates/cell/src/maintenance/due_runner.rs	joined	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	millis	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	new	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	next	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/residency/deadlines.rs	next	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
 rust/crates/cell/src/maintenance/due_runner.rs	owned_permit	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	owns	shell	ranks_first decides; open callees: ranks_first (this file)
 rust/crates/cell/src/maintenance/due_runner.rs	park	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
@@ -6891,14 +6891,14 @@ rust/crates/cell/src/maintenance/due_runner.rs	records	shell	thin due-runner wra
 rust/crates/cell/src/maintenance/due_runner.rs	refuses_for_good	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	report	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	report_due	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	schedule	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/residency/deadlines.rs	schedule	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
 rust/crates/cell/src/maintenance/due_runner.rs	standard	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	take	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	take_due	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/residency/deadlines.rs	take_due	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
 rust/crates/cell/src/maintenance/due_runner.rs	take_ready	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	takes	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner.rs	totals	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	unschedule	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/residency/deadlines.rs	unschedule	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
 rust/crates/cell/src/maintenance/due_runner.rs	until_wall	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/maintenance/due_runner/claims.rs	asked_back	shell	waits on the cancellation token
 rust/crates/cell/src/maintenance/due_runner/claims.rs	close	shell	closes the task tracker
@@ -35326,9 +35326,9 @@ rust/crates/cell-registers/src/records/database_standing.rs	pending_loss	shell	b
 rust/crates/cell-registers/src/records/database_standing.rs	read_standing	shell	database_standing_step::is_addressed decides; also refuses a body that does not decode
 rust/crates/cell-registers/src/records/database_standing.rs	reserve_loss	shell	database_standing_step::may_reserve decides; writes the reservation over the exact row that was read, after its end proved possible
 rust/crates/cell-registers/src/records/database_standing.rs	standing	shell	decodes the body of the record
-rust/crates/cell/src/head_access/observed_line.rs	birth_root_line	shell	reads the line that each kind of root states
-rust/crates/cell/src/head_access/observed_line.rs	head_line_kind	shell	names the kind of a head for observed_line_source
-rust/crates/cell/src/head_access/observed_line.rs	observed_line	shell	head_access_step::observed_line_source decides which evidence is read; reads that one
+rust/crates/cell/src/observed_line.rs	birth_root_line	shell	reads the line that each kind of root states
+rust/crates/cell/src/observed_line.rs	head_line_kind	shell	names the kind of a head for observed_line_source
+rust/crates/cell/src/observed_line.rs	observed_line	shell	observed_line_step::observed_line_source decides which evidence is read; reads that one
 rust/crates/cell/src/lifecycle/birth_head.rs	is_newborn	shell	projects the end and the root of a parked head; birth_head_step::stands_at_birth decides
 rust/crates/cell/src/lifecycle/birth_head.rs	is_untouched	shell	decodes the standing; birth_head_step::is_unspent decides
 rust/crates/cell/src/lifecycle/region_recovery/messages.rs	from	shell	names each founder bound as the peer channel does

@@ -19,7 +19,6 @@ use uuid::Uuid;
 use crate::maintenance::due_runner::{
     DueExecutor, DuePlace, Disposal, FireOutcome, MaintenanceWork, HeadFireState,
 };
-use crate::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
 use rtdb_fold_persisted::domain_reclaim::DomainReclaim as _;
 use rtdb_cell_records::outcome::Outcome;
@@ -122,6 +121,13 @@ fn outlasts(began: Millis, now: Millis, window: std::time::Duration) -> bool {
         window_ms.is_ok(),
         window_ms.unwrap_or(0),
     )
+}
+
+/// Disposes of what an ended database left in its pool.
+#[async_trait]
+pub trait EndedDisposal: Send + Sync {
+    /// Goes on with the disposal of `ended`. `Some(at)` asks to be called again at `at` (milliseconds).
+    async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>>;
 }
 
 /// Narrow passive port for pool-level storage, disposal and reclaim work invoked
@@ -234,14 +240,14 @@ async fn arm_unfinished(
     arm_member_drops(registers, cell, here, db, asker, &[DueKind::Collect]).await
 }
 
-/// Production [`PoolDueWork`] wired over node storage, [`DisposalRunner`], [`ScopedLog`], and [`LifecycleActs`].
+/// Production [`PoolDueWork`] wired over node storage, [`EndedDisposal`], [`ScopedLog`], and [`LifecycleActs`].
 pub struct NodePoolDueWork {
     cell: Cell,
     pool: Pool,
     registers: DueStore,
     log: ScopedLog,
     databases: Arc<dyn WriterDatabases>,
-    disposal: DisposalRunner,
+    disposal: Arc<dyn EndedDisposal>,
     acts: Arc<LifecycleActs>,
     family_peers: Option<Arc<crate::agent::mover::Mover>>,
     /// The members that a review on this node is waking. A second review of one waits, and then reads what the wake left.
@@ -347,24 +353,15 @@ impl NodePoolDueWork {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        wall: Arc<dyn WallClock>,
         cell: Cell,
         pool: Pool,
         registers: DueStore,
         log: ScopedLog,
         databases: Arc<dyn WriterDatabases>,
+        disposal: Arc<dyn EndedDisposal>,
         acts: Arc<LifecycleActs>,
     ) -> Self {
-        let disposal = DisposalRunner::new(
-            wall,
-            cell.clone(),
-            pool.clone(),
-            registers.clone(),
-            log.clone(),
-            Arc::clone(&databases),
-        );
         Self { cell, pool, registers, log, databases, disposal, acts, family_peers: None, waking: Default::default() }
     }
 

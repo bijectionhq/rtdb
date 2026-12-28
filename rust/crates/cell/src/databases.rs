@@ -13,10 +13,11 @@ use std::sync::Arc;
 use rtdb_cell_bridge::writer_ports::WriterPorts;
 use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, Renewals, request_job};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
-use rtdb_store::register::{Cell, Pool};
+use rtdb_store::register::Cell;
 use {rtdb_domain::storage_domain::StorageDomain, rtdb_keys::keyrings::KeyLeaseTime};
 use rtdb_erasure::DomainCollection;
-use crate::maintenance::due_store::DueStore;
+use rtdb_cell_registers::registers::Registers;
+use rtdb_fold_persisted::obligations::DueReporter;
 use rtdb_cell_membership::membership::{Membership, WorkerPeer};
 use rtdb_identity::network_caps::{Job, MemberDialer};
 use rtdb_value::{error::{Anomaly, Result}};
@@ -60,18 +61,18 @@ pub fn writer_databases(
 }
 
 /// The pool's ports a node's writers are opened with:
+/// - they report what each database owes at a time to `due_reporter`;
 /// - they advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
 ///   database of a descendant reads in place of listing the ledgers, held for `lease`'s key lease;
 /// - they honour the restore time fence the control records serve;
 /// - they drop a segment that every keeper lost once the operator recorded the destroyed stores.
 pub fn pool_ports(
-    registers: &DueStore, cell: &Cell, pool: &Pool, node: &rtdb_store::register::NodeId, domain: &StorageDomain,
-    lease: Arc<dyn KeyLeaseTime>,
+    registers: &Registers, due_reporter: Arc<dyn DueReporter>, domain: &StorageDomain, lease: Arc<dyn KeyLeaseTime>,
 ) -> PoolPorts {
     PoolPorts {
-        due_reporter: Some(crate::maintenance::due_runner::CellDueReporter::new(registers.clone(), cell.clone(), pool.clone(), node.as_str())),
+        due_reporter: Some(due_reporter),
         masking_marks: Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
-            registers.directory().shared().clone(), domain.as_str().to_owned(), lease,
+            registers.shared().clone(), domain.as_str().to_owned(), lease,
         )),
         restore_time_fence_reader: Some(restore_time_fence_reader(registers.control_records())),
         reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(WriterPorts::new(registers.control_records()))),
@@ -83,19 +84,19 @@ pub fn pool_ports(
 }
 
 /// The cell's terminal decisions, as its domain's collection asks whether one retains a database's root.
-pub fn terminal_retention(registers: &DueStore, cell: Cell) -> Arc<dyn rtdb_erasure::TerminalRetentionReader> {
+pub fn terminal_retention(registers: &Registers, cell: Cell) -> Arc<dyn rtdb_erasure::TerminalRetentionReader> {
     Arc::new(CellTerminalRetentionReader { registers: registers.clone(), cell })
 }
 
 struct CellTerminalRetentionReader {
-    registers: DueStore,
+    registers: Registers,
     cell: Cell,
 }
 
 #[async_trait::async_trait]
 impl rtdb_erasure::TerminalRetentionReader for CellTerminalRetentionReader {
     async fn retains_terminal_root(&self, database: uuid::Uuid, through: u64) -> Result<bool> {
-        Ok(rtdb_log::terminal_register::TerminalRegisters::new(self.registers.directory().shared()).terminal(&self.cell, rtdb_store::register::Db(database)).await?
+        Ok(rtdb_log::terminal_register::TerminalRegisters::new(self.registers.shared()).terminal(&self.cell, rtdb_store::register::Db(database)).await?
             .is_some_and(|kept| kept.value.retain_until.is_some()
                 && kept.value.record.replay().is_some_and(|decision| decision.expected.position == through)))
     }
@@ -196,6 +197,7 @@ mod tests {
     use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority, network_caps::{self as network, JobClient, JobServer, MemberContext}};
     use rtdb_identity_records::{NodeSubject, PoolAddress};
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobRoot, serve_connection};
+    use rtdb_store::register::Pool;
     use rtdb_net::{MemoryNetwork, NetAddress, Network};
     use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;

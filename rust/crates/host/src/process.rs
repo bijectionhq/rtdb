@@ -181,7 +181,7 @@ pub fn node_domain(
         ),
         registers: opened.registers,
         incidents: Arc::clone(&incidents),
-        terminals: Some(rtdb_cell::databases::terminal_retention(seat.registers, seat.cell.clone())),
+        terminals: Some(rtdb_cell::databases::terminal_retention(seat.registers.directory(), seat.cell.clone())),
         objects: rtdb_unit_store::retirement::ObjectRetirement::new(objects_retirement),
     })?.with_retirement_windows(configuration.domain_storage.erase_retirement.as_ref()
         .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
@@ -1158,6 +1158,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     };
     #[cfg(not(feature = "servers"))]
     let read_placement = None;
+    let disposal = rtdb_cell::disposal::ended_disposal(
+        Arc::clone(effects.wall()), rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()), pool.clone(),
+        settings.registers.clone(), settings.own_log.clone(), Arc::clone(&databases),
+    );
     let agent = Agent::new(AgentParts {
         due_budget: rtdb_cell::maintenance::due_runner::DueBudget::default(),
         network: settings.network.clone(),
@@ -1167,7 +1171,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, databases, opened,
+        logs: settings.logs, databases, disposal, opened,
         attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         store_admitted: settings.store_admitted,
         options: agent_options,
@@ -1702,7 +1706,7 @@ async fn stateless_analytical_node(
     // The reader admits reads through `PoolReads` but follows no database: its reads open a cut view per read.
     let _ = adapter.reads.set(rtdb_cell::pool_reads::PoolReads::new(rtdb_cell::pool_reads::PoolReadsParts {
         cell,
-        registers: settings.registers.clone(),
+        records: settings.registers.control_records(),
         views,
         max_followed: 1,
     }));

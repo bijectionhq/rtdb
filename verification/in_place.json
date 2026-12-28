@@ -16427,7 +16427,7 @@
         "rust/crates/cell/src/lifecycle/seats/retire_run.rs",
         "rust/crates/cell/src/lifecycle/seats/roll_run.rs",
         "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
-        "rust/crates/cell/src/lifecycle/tenure.rs"
+        "rust/crates/cell/src/tenure.rs"
       ],
       "required": {
         "rtdb_cell::admin::admin_step::mutates": "rust/crates/cell/src/admin_step.rs",
@@ -16765,7 +16765,7 @@
         "rtdb_cell::head_access::head_access_step::floor_action": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::lowest_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::needs_birth": "rust/crates/cell/src/head_access/head_access_step.rs",
-        "rtdb_cell::head_access::head_access_step::observed_line_source": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::observed_line::observed_line_step::observed_line_source": "rust/crates/cell/src/observed_line/observed_line_step.rs",
         "rtdb_cell::head_access::head_access_step::owner_feed_name_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::page_part": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::pool_feed_matches_pool": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -17017,8 +17017,8 @@
         "rtdb_cell::lifecycle::node_heads::node_heads_w50_step::after_park": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w50_step.rs",
         "rtdb_cell::lifecycle::node_heads::node_heads_w50_step::before_mark": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w50_step.rs",
         "rtdb_cell::lifecycle::placed_caller::placed_caller_step::claimed_child": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
-        "rtdb_cell::lifecycle::placed_caller::placed_caller_step::covers": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
-        "rtdb_cell::lifecycle::placed_caller::placed_caller_step::covers_only": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+        "rtdb_cell::pool_ceiling::pool_ceiling_step::covers": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
+        "rtdb_cell::pool_ceiling::pool_ceiling_step::covers_only": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
         "rtdb_cell::lifecycle::placed_caller::placed_caller_step::in_audience": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
         "rtdb_cell::lifecycle::placed_caller::placed_caller_step::name_bound": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
         "rtdb_cell::lifecycle::placed_caller::placed_caller_step::planned_child": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
@@ -17440,7 +17440,7 @@
         "rtdb_cell::maintenance::due_runner::runner_step::clamp_millis": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
         "rtdb_cell::maintenance::due_runner::runner_step::clamp_min_one_u32": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
         "rtdb_cell::maintenance::due_runner::runner_step::clamp_min_one_usize": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-        "rtdb_cell::maintenance::due_runner::runner_step::deadline_schedule_action": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+        "rtdb_cell::residency::deadlines::deadlines_step::deadline_schedule_action": "rust/crates/cell/src/residency/deadlines/deadlines_step.rs",
         "rtdb_cell::maintenance::due_runner::runner_step::drop_expiry_millis": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
         "rtdb_cell::maintenance::due_runner::runner_step::drop_retained_through": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
         "rtdb_cell::maintenance::due_runner::runner_step::due_is_ready": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
@@ -19357,8 +19357,8 @@
           "replace": "pub fn clamp_min_one_usize(value: usize) -> usize {\n    value\n}"
         },
         "w10_runner_step_deadline_schedule_action_replaces_earlier_slot": {
-          "function": "rtdb_cell::maintenance::due_runner::runner_step::deadline_schedule_action",
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "function": "rtdb_cell::residency::deadlines::deadlines_step::deadline_schedule_action",
+          "file": "rust/crates/cell/src/residency/deadlines/deadlines_step.rs",
           "find": "        if current_le_at {\n            DeadlineScheduleAction::KeepCurrent\n",
           "replace": "        if current_le_at {\n            DeadlineScheduleAction::Replace\n"
         },
@@ -19891,8 +19891,8 @@
           "replace": "    } else if is_retired_unborn {\n        JudgedHeadOutcome::KeepTold"
         },
         "w12_ha_obs_line_ignores_birth": {
-          "function": "rtdb_cell::head_access::head_access_step::observed_line_source",
-          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "rtdb_cell::observed_line::observed_line_step::observed_line_source",
+          "file": "rust/crates/cell/src/observed_line/observed_line_step.rs",
           "find": "    if has_birth {\n        return ObservedLineSource::SignedBirth;\n    }",
           "replace": "    if has_birth {\n        return ObservedLineSource::None;\n    }"
         },
@@ -22147,14 +22147,14 @@
           "replace": "        Some(Some(owns)) => !owns,"
         },
         "w22_c18_placed_caller_covers": {
-          "function": "rtdb_cell::lifecycle::placed_caller::placed_caller_step::covers",
-          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "rtdb_cell::pool_ceiling::pool_ceiling_step::covers",
+          "file": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
           "find": "    match listed { Some(admits) => admits, None => cell_wide }",
           "replace": "    match listed { Some(admits) => admits, None => true }"
         },
         "w22_c18_placed_caller_covers_only": {
-          "function": "rtdb_cell::lifecycle::placed_caller::placed_caller_step::covers_only",
-          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "function": "rtdb_cell::pool_ceiling::pool_ceiling_step::covers_only",
+          "file": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
           "find": "    match only { Some(equal) => equal, None => false }",
           "replace": "    match only { Some(equal) => equal, None => true }"
         },

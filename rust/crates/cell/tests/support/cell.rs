@@ -853,13 +853,16 @@ fn node_with_logs<L>(
         rtdb_domain::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let due_memory = Arc::clone(&databases.opener().settings().memory);
+    let disposal = rtdb_cell::disposal::ended_disposal(
+        Arc::clone(effects.wall()), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::clone(&databases),
+    );
     let pool_work = Arc::new(NodePoolDueWork::new(
-        Arc::clone(effects.wall()),
         cell.clone(),
         pool.clone(),
         registers.clone(),
         log.clone(),
         databases,
+        disposal,
         Arc::clone(&acts),
     ));
     let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {

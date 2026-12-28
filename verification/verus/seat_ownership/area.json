@@ -20,17 +20,17 @@
     "laws"
   ],
   "required_functions": {
-    "proof::tenure::floor": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::admits": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::serves": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::continues": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::authorizes": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::succeeds": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::SealedTenure::select": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::SealedTenure::epoch": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::SealedTenure::confirm": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::Tenure::epoch": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::Tenure::reseated": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::floor": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::admits": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::serves": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::continues": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::authorizes": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::succeeds": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::SealedTenure::select": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::SealedTenure::epoch": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::SealedTenure::confirm": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::Tenure::epoch": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::Tenure::reseated": "rust/crates/cell/src/tenure.rs",
     "proof::absence::exact_negative": "rust/crates/cell-membership/src/membership/absence_step.rs",
     "proof::absence::covers": "rust/crates/cell-membership/src/membership/absence_step.rs",
     "proof::laws::an_installed_wake_serves_above_every_retired_epoch": "verification/verus/seat_ownership/laws.rs",
@@ -42,11 +42,11 @@
     "proof::laws::a_lease_live_at_the_read_start_nominates_no_fence": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::an_expired_lease_is_named_expired": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::an_absence_covers_no_other_revision_or_writer": "verification/verus/seat_ownership/laws.rs",
-    "proof::tenure::same_key": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::Permit::reaches": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::SealOver::admit": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::SealOver::version": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::SealOver::pinned": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::same_key": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::Permit::reaches": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::SealOver::admit": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::SealOver::version": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::SealOver::pinned": "rust/crates/cell/src/tenure.rs",
     "proof::laws::another_nodes_writer_needs_evidence_at_the_sealed_version": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_handoff_seals_exactly_its_own_version": "verification/verus/seat_ownership/laws.rs",
     "proof::succession::stand": "rust/crates/cell/src/lifecycle/succession.rs",
@@ -82,10 +82,10 @@
     "proof::laws::a_retired_move_stays_refused": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::an_adopted_head_is_never_taken_back": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_fenced_head_is_taken_back_only_by_its_mark": "verification/verus/seat_ownership/laws.rs",
-    "proof::tenure::epoch_of": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::begins_after": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::Serving::read": "rust/crates/cell/src/lifecycle/tenure.rs",
-    "proof::tenure::Serving::holds": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "proof::tenure::epoch_of": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::begins_after": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::Serving::read": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::Serving::holds": "rust/crates/cell/src/tenure.rs",
     "proof::laws::a_changed_standing_refuses_the_park": "verification/verus/seat_ownership/laws.rs"
   },
   "controls": {
@@ -133,14 +133,14 @@
       "defect": "the epoch of a tenure is zero",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "impl Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        self.epoch\n",
           "replace": "impl Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "epoch",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "the epoch of a sealed tenure is zero",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        self.epoch\n",
           "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "epoch",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "A seal below the retired floor opens a tenure.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "    floor <= sealed && (!pinned || sealed == floor)\n}",
           "replace": "    !pinned || sealed == floor\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "A resume is seated at an epoch its selection did not record.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "    floor <= sealed && (!pinned || sealed == floor)\n}",
           "replace": "    floor <= sealed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "A seat whose tenure the head left still counts as serving.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "        Some(held) => match named { Some(at) => held == at, None => false },\n        None => false,\n    }\n}",
           "replace": "        Some(held) => match named { Some(at) => held == at, None => true },\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "serves",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "A writer is installed although the head moved off the revision its grant was judged on.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "        if opened == self.epoch && observed == self.epoch && serves {",
           "replace": "        if opened == self.epoch && serves {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "confirm",
           "category": "postcondition not satisfied"
         }
@@ -235,14 +235,14 @@
       "defect": "A writer the head no longer names is installed.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "        if opened == self.epoch && observed == self.epoch && serves {",
           "replace": "        if opened == self.epoch && observed == self.epoch {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "confirm",
           "category": "postcondition not satisfied"
         }
@@ -252,14 +252,14 @@
       "defect": "A scoped roll reseats a writer of another epoch.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "    !recorded || opened == held\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "continues",
           "category": "postcondition not satisfied"
         }
@@ -269,14 +269,14 @@
       "defect": "A park decided for one epoch ends a later one.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "    current.epoch == decided.epoch && match decided.basis {\n        Basis::Standing(read) => match current.basis {\n",
           "replace": "    current.epoch >= decided.epoch && match decided.basis {\n        Basis::Standing(read) => match current.basis {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "authorizes",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +286,14 @@
       "defect": "A same-epoch roll activates a pre-warmed target.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "        Some(current) => predecessor < current,\n        None => false,\n    }\n}",
           "replace": "        Some(current) => predecessor <= current,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "succeeds",
           "category": "postcondition not satisfied"
         }
@@ -337,14 +337,14 @@
       "defect": "Evidence read at another head version reaches the writer.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "writer } => *at == version && same_key(hot, writer),",
           "replace": "writer } => same_key(hot, writer),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -354,14 +354,14 @@
       "defect": "A birth missing at an earlier head version still admits the takeover.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            Permit::Unborn { version: at } => *at == version,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl SealOver",
           "replace": "            Permit::Unborn { .. } => true,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl SealOver"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -371,14 +371,14 @@
       "defect": "A handoff seals over a parked head.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            None => !pinned,\n",
           "replace": "            None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -388,7 +388,7 @@
       "defect": "The admission promises nothing about what it admits.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            Some(over) => over.at() == version && over.is_pinned() == (permit is Handed)\n                && may_replace(*me, version, hot, permit),",
           "replace": "            Some(_) => true,"
         }
@@ -644,14 +644,14 @@
       "defect": "A park runs over a Standing it was not decided on.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            Basis::Standing(now) => same_key(&now, &read),",
           "replace": "            Basis::Standing(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "authorizes",
           "category": "postcondition not satisfied"
         }
@@ -678,14 +678,14 @@
       "defect": "`floor` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "if retired_through == u64::MAX { retired_through } else { retired_through + 1 }",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "floor",
           "category": "postcondition not satisfied"
         }
@@ -695,14 +695,14 @@
       "defect": "`epoch_of` answers `None` where it must answer `Some(named.epoch())` for `Some(named)`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "Some(named) => Some(named.epoch()),",
           "replace": "Some(named) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "epoch_of",
           "category": "postcondition not satisfied"
         }
@@ -712,14 +712,14 @@
       "defect": "`begins_after` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "succeeds(predecessor, epoch_of(named))",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "begins_after",
           "category": "postcondition not satisfied"
         }
@@ -729,14 +729,14 @@
       "defect": "`holds` compares `self.epoch == epoch` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "self.epoch == epoch",
           "replace": "self.epoch != epoch"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -746,14 +746,14 @@
       "defect": "`version` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "self.version\n    }",
           "replace": "0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "version",
           "category": "postcondition not satisfied"
         }
@@ -763,14 +763,14 @@
       "defect": "`pinned` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "self.pinned\n    }",
           "replace": "true\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "pinned",
           "category": "postcondition not satisfied"
         }
@@ -780,14 +780,14 @@
       "defect": "`same_key` omits the check `a[i] != b[i]`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "if a[i] != b[i] {",
           "replace": "if false && a[i] != b[i] {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "same_key",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -797,14 +797,14 @@
       "defect": "`read` omits the check `!serves(occupied, epoch_of(named))`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "if !serves(occupied, epoch_of(named)) {",
           "replace": "if false && !serves(occupied, epoch_of(named)) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
@@ -814,14 +814,14 @@
       "defect": "`select` never takes the branch of `admits(sealed, floor, pinned)`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "if admits(sealed, floor, pinned) {",
           "replace": "if false && admits(sealed, floor, pinned) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "select",
           "category": "postcondition not satisfied"
         }
@@ -831,14 +831,14 @@
       "defect": "`reseated` no longer asks for `continues(self.epoch, opened, recorded)`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "if continues(self.epoch, opened, recorded) && serves {",
           "replace": "if serves {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "function": "reseated",
           "category": "postcondition not satisfied"
         }
@@ -909,17 +909,17 @@
       "defect": "A writer that opened at a later epoch than its seal is installed at that one, in the contract and in the code.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            Some(tenure) => tenure.at() == self.at() && opened == self.at() &&",
           "replace": "            Some(tenure) => tenure.at() == opened && self.at() <= opened &&"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            None => !(opened == self.at() &&",
           "replace": "            None => !(self.at() <= opened &&"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "        if opened == self.epoch && observed == self.epoch && serves {\n            Some(Tenure { epoch: self.epoch })",
           "replace": "        if self.epoch <= opened && observed == self.epoch && serves {\n            Some(Tenure { epoch: opened })"
         }
@@ -941,17 +941,17 @@
       "defect": "A writer is installed although the head moved while it opened, in the contract and in the code.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": " && observed == self.at()\n                && serving is Some",
           "replace": "\n                && serving is Some"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            None => !(opened == self.at() && observed == self.at() &&",
           "replace": "            None => !(opened == self.at() &&"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "        if opened == self.epoch && observed == self.epoch && serves {",
           "replace": "        if opened == self.epoch && serves {"
         }
@@ -973,17 +973,17 @@
       "defect": "A roll over a head that records its epoch goes on at another one, in the contract and in the code.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            Some(tenure) => tenure.at() == opened && (!recorded || opened == self.at())\n",
           "replace": "            Some(tenure) => tenure.at() == opened\n"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            None => !((!recorded || opened == self.at()) && serving is Some",
           "replace": "            None => !(serving is Some"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "        if continues(self.epoch, opened, recorded) && serves {",
           "replace": "        if serves {"
         }
@@ -1000,17 +1000,17 @@
       "defect": "A rolled writer is seated again though no head finds it serving, in the contract and in the code.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "\n                && serving is Some && serving->Some_0.at() == opened,",
           "replace": ","
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "            None => !((!recorded || opened == self.at()) && serving is Some && serving->Some_0.at() == opened),",
           "replace": "            None => !(!recorded || opened == self.at()),"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "        if continues(self.epoch, opened, recorded) && serves {",
           "replace": "        if continues(self.epoch, opened, recorded) {"
         }
@@ -1032,12 +1032,12 @@
       "defect": "The contract and the check let a park act on a later tenure.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "ensures out == (current.epoch == decided.epoch && match",
           "replace": "ensures out == (match"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "\n    current.epoch == decided.epoch && match",
           "replace": "\n    match"
         }
@@ -1054,12 +1054,12 @@
       "defect": "The contract and the check let a park act over any Standing.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "Basis::Standing(now) => now@ == read@,",
           "replace": "Basis::Standing(now) => true,"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "file": "rust/crates/cell/src/tenure.rs",
           "find": "Basis::Standing(now) => same_key(&now, &read),",
           "replace": "Basis::Standing(now) => { let _ = (now, read); true }"
         }

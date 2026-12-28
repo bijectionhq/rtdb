@@ -1,7 +1,7 @@
 //! Consequences of composing the decisions made by the production callers.
 
 use crate::{
-    home_archive_step as home, json_input_step as json, placed_caller_step as caller,
+    home_archive_step as home, json_input_step as json, pool_ceiling_step as ceiling,
     purge_step as purge, transaction_documents_step as documents,
 };
 use vstd::prelude::*;
@@ -55,14 +55,14 @@ proof fn extending_a_scan_keeps_both_intervals(lower: i64, upper: i64, start: i6
 }
 
 proof fn an_unlistable_pool_requires_cell_wide_access(cell_wide: bool)
-    requires caller::allowed(None, cell_wide),
-    ensures cell_wide && !caller::exclusive(None),
+    requires ceiling::allowed(None, cell_wide),
+    ensures cell_wide && !ceiling::exclusive(None),
 {
 }
 
 proof fn an_exclusive_pool_is_covered(only: Option<bool>, cell_wide: bool)
-    requires caller::exclusive(only),
-    ensures caller::allowed(only, cell_wide),
+    requires ceiling::exclusive(only),
+    ensures ceiling::allowed(only, cell_wide),
 {
 }
 

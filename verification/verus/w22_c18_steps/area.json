@@ -7,6 +7,7 @@
     "rust/crates/pg-codec/src/text/json_input.rs",
     "rust/crates/resolve/src/resolver/transaction_documents.rs",
     "rust/crates/cell/src/lifecycle/placed_caller.rs",
+    "rust/crates/cell/src/pool_ceiling.rs",
     "rust/crates/deploy/src/providers/registers.rs"
   ],
   "flags": [
@@ -71,8 +72,8 @@
     "proof::placed_caller_step::in_audience": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
     "proof::placed_caller_step::planned_child": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
     "proof::placed_caller_step::claimed_child": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
-    "proof::placed_caller_step::covers": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
-    "proof::placed_caller_step::covers_only": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+    "proof::pool_ceiling_step::covers": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
+    "proof::pool_ceiling_step::covers_only": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
     "proof::registers_step::refuse_move": "rust/crates/deploy/src/providers/registers_step.rs",
     "proof::registers_step::signs_for": "rust/crates/deploy/src/providers/registers_step.rs",
     "proof::laws::replica_requires_all_reviews": "verification/verus/w22_c18_steps/laws.rs",
@@ -996,14 +997,14 @@
       "defect": "Lets a restricted ceiling cover an unlistable pool.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "file": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
           "find": "    match listed { Some(admits) => admits, None => cell_wide }",
           "replace": "    match listed { Some(admits) => admits, None => true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "file": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
           "function": "covers",
           "category": "postcondition not satisfied"
         }
@@ -1013,14 +1014,14 @@
       "defect": "Treats an unlistable pool as the only one covered.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "file": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
           "find": "    match only { Some(equal) => equal, None => false }",
           "replace": "    match only { Some(equal) => equal, None => true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
+          "file": "rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs",
           "function": "covers_only",
           "category": "postcondition not satisfied"
         }

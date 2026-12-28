@@ -10,6 +10,8 @@ mod json_input_step;
 mod transaction_documents_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/placed_caller_step.rs"]
 mod placed_caller_step;
+#[path = "../../../rust/crates/cell/src/pool_ceiling/pool_ceiling_step.rs"]
+mod pool_ceiling_step;
 #[path = "../../../rust/crates/deploy/src/providers/registers_step.rs"]
 mod registers_step;
 

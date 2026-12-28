@@ -45,11 +45,9 @@ pub mod seats;
 mod started;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod started_step;
-pub(crate) use started::{OwnWrite, aside, begun, may_stand, nothing_stands, own_write};
+pub(crate) use started::{OwnWrite, aside, may_stand, nothing_stands, own_write};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod succession;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-pub mod tenure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod wake_step;
 

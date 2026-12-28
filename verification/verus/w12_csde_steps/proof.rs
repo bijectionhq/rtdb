@@ -14,6 +14,8 @@ mod read_progress_step;
 mod decide_step;
 #[path = "../../../rust/crates/cell/src/head_access/head_access_step.rs"]
 mod head_access_step;
+#[path = "../../../rust/crates/cell/src/observed_line/observed_line_step.rs"]
+mod observed_line_step;
 #[path = "../../../rust/crates/cell-registers/src/feed_standing/step.rs"]
 mod feed_standing_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs"]

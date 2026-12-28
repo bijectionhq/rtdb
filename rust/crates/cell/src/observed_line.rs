@@ -1,3 +1,8 @@
+//! Which position of a database line its versions lie at.
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod observed_line_step;
+
 use logkeeper_contract::{Lsn, NO_ROOT};
 use logkeeper_proto::{Cause, Head};
 use rtdb_fold_persisted::durable_roots::{ColdRoot, StoredRoots};
@@ -6,14 +11,14 @@ use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::head_access::head_access_step::{self, HeadLineKind, ObservedLineSource};
+use observed_line_step::{HeadLineKind, ObservedLineSource, observed_line_source};
 
 /// The line of the database whose head is `observed` ([`crate::head_access::HeadAccess::version_line`]). `roots` holds the root objects of its pool.
 pub(crate) async fn observed_line(
     log: &DatabaseLog, observed: &HeadObservation, roots: Option<&UnitStore>,
 ) -> Result<Option<FrameCoordinates>> {
     let birth = observed.birth(&log.db).map_err(log_error)?;
-    match (head_access_step::observed_line_source(birth.is_some(), head_line_kind(&observed.head.value)), birth, &observed.head.value) {
+    match (observed_line_source(birth.is_some(), head_line_kind(&observed.head.value)), birth, &observed.head.value) {
         (ObservedLineSource::SignedBirth, Some(birth), _) => birth.version_line(log.facts()).map(Some),
         (ObservedLineSource::FirstFrame, _, Head::Open { genesis, .. }) => log.first_frame_line(genesis).await,
         (ObservedLineSource::DecodeRoot, ..) => {

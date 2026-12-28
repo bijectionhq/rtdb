@@ -704,6 +704,10 @@ impl Cell {
         let opened = rtdb_identity_records::issuer_records::StorageBinding::in_memory(DOMAIN);
         self.registers.control_records().bind_pool_domain(&pool, &opened).await?;
         let pool_acts = Arc::new(rtdb_cell::agent::pool_acts::PoolActs::new(network.clone(), &identity, Arc::clone(effects.wall()))?);
+        let disposal = rtdb_cell::disposal::ended_disposal(
+            Arc::clone(effects.wall()), rtdb_store::register::Cell::new(CELL), pool.clone(), registers.clone(), logs.of(&pool).await?,
+            Arc::clone(&databases) as Arc<dyn WriterDatabases>,
+        );
         let agent = Agent::new(AgentParts {
             due_budget: rtdb_cell::maintenance::due_runner::DueBudget::default(),
             network,
@@ -719,6 +723,7 @@ impl Cell {
             registers,
             logs: LifecycleLogs { pools: Arc::clone(&logs), parent_roots: Some(parent_roots) },
             databases: Arc::clone(&databases) as Arc<dyn WriterDatabases>,
+            disposal,
             opened,
             attachments: Arc::new(server.node().clone()),
             addr,
@@ -942,7 +947,7 @@ impl Cell {
                 options: rtdb_erasure::ErasureOptions::new(settings.pass_resources(), Duration::from_secs(60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
                 registers: self.registers.directory().shared().clone(),
                 incidents: Arc::clone(&incidents),
-                terminals: Some(rtdb_cell::databases::terminal_retention(&self.registers, rtdb_store::register::Cell::new(CELL))),
+                terminals: Some(rtdb_cell::databases::terminal_retention(self.registers.directory(), rtdb_store::register::Cell::new(CELL))),
                 objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(objects)),
             },
         )?);

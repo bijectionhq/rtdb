@@ -1,6 +1,6 @@
 //! Pure verified decision steps and state machines for `rtdb-cell::head_access`.
 //!
-//! Covers observed-line source routing, fence-enrollment
+//! Covers fence-enrollment
 //! disposal classification, judged-binding head outcomes, owner-feed name matching,
 //! route-change wait gating, sealed-binding terminal selection, quarantine end excuses,
 //! archive floor raising, unnamed-database ownership checks, signed-binding verification
@@ -14,28 +14,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Pure tag mirroring `Head` variants for `observed_line`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum HeadLineKind {
-    Hot,
-    Cold,
-    EndWithRoot,
-    EndWithoutRoot,
-}
-
-/// Source chosen by `observed_line` to compute `FrameCoordinates`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ObservedLineSource {
-    SignedBirth,
-    FirstFrame,
-    DecodeRoot,
-    None,
-}
-
 /// Outcome of reading a head in `HeadAccess::judged`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -45,25 +23,6 @@ pub enum JudgedHeadOutcome {
     Unknown,
     KeepTold,
     PropagateError,
-}
-
-/// Decides which source `observed_line` uses to derive `FrameCoordinates`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        has_birth ==> (out is SignedBirth),
-        (!has_birth && head_kind is Hot) ==> (out is FirstFrame),
-        (!has_birth && (head_kind is Cold || head_kind is EndWithRoot)) ==> (out is DecodeRoot),
-        (!has_birth && head_kind is EndWithoutRoot) ==> (out is None),
-))]
-pub fn observed_line_source(has_birth: bool, head_kind: HeadLineKind) -> ObservedLineSource {
-    if has_birth {
-        return ObservedLineSource::SignedBirth;
-    }
-    match head_kind {
-        HeadLineKind::Hot => ObservedLineSource::FirstFrame,
-        HeadLineKind::Cold | HeadLineKind::EndWithRoot => ObservedLineSource::DecodeRoot,
-        HeadLineKind::EndWithoutRoot => ObservedLineSource::None,
-    }
 }
 
 /// Classifies a head read inside `HeadAccess::judged`.

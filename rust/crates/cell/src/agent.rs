@@ -39,7 +39,7 @@ use tokio::sync::watch::Receiver;
 use rtdb_cell_registers::passes::Ticks;
 use tokio_util::sync::CancellationToken;
 
-use crate::{databases::{MemberWorkers, WriterDatabases}, maintenance::executor::{ControlRegisterDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
+use crate::{databases::{MemberWorkers, WriterDatabases}, maintenance::executor::{ControlRegisterDisposal, EndedDisposal, NodeDueExecutor, NodeDueParts, NodePoolDueWork}, peer::NodeRef};
 use rtdb_cell_registers::passes::{Due, Job, run_job};
 use crate::passes::{every, stopped_by};
 use crate::lifecycle::{Timing, acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
@@ -391,6 +391,8 @@ pub struct AgentParts {
     pub registers: DueStore,
     pub logs: rtdb_cell_registers::pool_logs::LifecycleLogs<rtdb_fold_persisted::durable_roots::ParentRoots>,
     pub databases: Arc<dyn WriterDatabases>,
+    /// Disposes of the ended databases of the pool, over the same `databases`.
+    pub disposal: Arc<dyn EndedDisposal>,
     /// The storage domain and media that `databases` are opened over.
     pub opened: StorageBinding,
     pub attachments: Arc<dyn LocalAttachments>,
@@ -434,6 +436,7 @@ struct DueWiring<'a> {
     registers: DueStore,
     log: rtdb_log::PoolLog,
     databases: Arc<dyn WriterDatabases>,
+    disposal: Arc<dyn EndedDisposal>,
     ownership: Arc<dyn crate::maintenance::due_runner::ShardOwnership>,
     register_disposal: Arc<ControlRegisterDisposal>,
     pool_acts: Arc<PoolActs>,
@@ -445,11 +448,11 @@ struct DueWiring<'a> {
 impl DueWiring<'_> {
     /// The node's due runner, and the unborn births that its executor sees.
     fn runner(self) -> Result<(Arc<DueRunner>, Arc<crate::lifecycle::awaited_births::AwaitedBirths>)> {
-        let Self { budget, cell, pool, monotonic, wall, registers, log, databases, ownership, register_disposal, pool_acts, residency, mover, presence } = self;
+        let Self { budget, cell, pool, monotonic, wall, registers, log, databases, disposal, ownership, register_disposal, pool_acts, residency, mover, presence } = self;
         let memory = Arc::clone(&databases.opener().settings().memory);
         let incidents = Arc::clone(databases.collection().incidents());
         let work = Arc::new(NodePoolDueWork::new(
-            Arc::clone(&wall), cell.clone(), pool.clone(), registers.clone(), log.clone(), databases, Arc::clone(residency.acts()),
+            cell.clone(), pool.clone(), registers.clone(), log.clone(), databases, disposal, Arc::clone(residency.acts()),
         ).with_family_peers(Arc::clone(mover)));
         let config = DueRunnerConfig::standard(log.clock_bounds())?;
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
@@ -470,7 +473,7 @@ impl Agent {
     pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
             due_budget,
-            network, job_client, monotonic, wall, identity, registers, logs, databases, opened,
+            network, job_client, monotonic, wall, identity, registers, logs, databases, disposal, opened,
             attachments, addr, standing, store_admitted, options, pool_acts, read_placement, views,
         } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
@@ -529,7 +532,7 @@ impl Agent {
         pool_acts.install(residency.acts(), &presence);
         let (due_runner, awaited_births) = DueWiring {
             budget: due_budget,
-            cell: cell_id, pool, monotonic, wall, registers, log, databases, ownership, register_disposal, pool_acts,
+            cell: cell_id, pool, monotonic, wall, registers, log, databases, disposal, ownership, register_disposal, pool_acts,
             residency: &residency, mover: &mover, presence: &presence,
         }.runner()?;
         Ok(Arc::new(Self {

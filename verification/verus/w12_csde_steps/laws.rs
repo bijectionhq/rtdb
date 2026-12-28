@@ -246,8 +246,8 @@ fn decide_step_invariants_hold(base: u64) {
 fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let fs_end = feed_standing_step::feed_standing_kind(feed_standing_step::StandingFeedInput::Ended);
     let fs_q = feed_standing_step::feed_standing_kind(feed_standing_step::StandingFeedInput::Quarantined);
-    let ol_b = head_access_step::observed_line_source(true, head_access_step::HeadLineKind::EndWithoutRoot);
-    let ol_n = head_access_step::observed_line_source(false, head_access_step::HeadLineKind::EndWithoutRoot);
+    let ol_b = observed_line_step::observed_line_source(true, observed_line_step::HeadLineKind::EndWithoutRoot);
+    let ol_n = observed_line_step::observed_line_source(false, observed_line_step::HeadLineKind::EndWithoutRoot);
     let jh_end = head_access_step::judged_head_outcome(true, true, false, false);
     let jh_unk = head_access_step::judged_head_outcome(false, false, true, false);
     let jh_err = head_access_step::judged_head_outcome(false, false, false, false);

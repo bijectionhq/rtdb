@@ -1,10 +1,11 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use super::*;
 use crate::maintenance::due_kind::FAILING_AFTER;
 use crate::maintenance::due_queue::RefusedDatabases;
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_storage_encoding::id::TableRef;
+use tokio::time::Instant;
 
 struct MockExecutor {
     head: Mutex<HeadFireState>,
@@ -409,22 +410,6 @@ async fn cancellation_precedes_a_ready_review() {
     stop.cancel();
     Arc::new(runner).run(stop).await;
     assert!(exec.purposes.lock().is_empty());
-}
-
-#[test]
-fn in_memory_deadlines_queue_visits_only_due_keys() {
-    let start = Instant::now();
-    let second = Duration::from_secs(1);
-    let park = start + Duration::from_secs(300);
-    let mut queue = Deadlines::default();
-    let mut slots = vec![None; 10];
-    for key in 0..10 {
-        let at = if key < 3 { start + second } else { park };
-        assert_eq!(queue.schedule(key, &mut slots[key], at), key == 0);
-    }
-    assert!(queue.take_due(start).is_empty());
-    assert_eq!(queue.take_due(start + second), vec![0, 1, 2]);
-    assert_eq!(queue.next(), Some(park));
 }
 
 #[test]

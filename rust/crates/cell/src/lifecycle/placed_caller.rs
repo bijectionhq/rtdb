@@ -11,7 +11,7 @@ use bijection_effects::{Monotonic, WallClock};
 use rtdb_cell_registers::{
     grant_roots::GrantRoots, name::DatabaseName, records::{Db, NamedRecord, Pool}, standing::ReceiptKey,
 };
-use rtdb_domain::{names::{CellName, PoolName}, tenant::{TenantMember, PrincipalIdentity, DatabaseAudience}};
+use rtdb_domain::{names::CellName, tenant::{TenantMember, PrincipalIdentity, DatabaseAudience}};
 use rtdb_auth::token::DatabaseToken;
 use rtdb_trust::acl::PoolCeiling;
 use rtdb_trust::policy::PolicyRead;
@@ -135,18 +135,6 @@ impl LifecycleDesk {
         Ok(capability.pool_ceiling().clone())
     }
 
-}
-
-/// Whether `ceiling` covers `pool`. A pool whose name no ceiling can list is covered by a cell-wide one alone.
-pub(crate) fn covers_pool(ceiling: &PoolCeiling, pool: &Pool) -> bool {
-    let listed = PoolName::try_from(pool.as_str().to_owned()).map(|pool| ceiling.admits(&pool)).ok();
-    step::covers(listed, matches!(ceiling, PoolCeiling::CellWide))
-}
-
-/// Whether `pool` is the only one that `ceiling` covers.
-pub(crate) fn covers_only(ceiling: &PoolCeiling, pool: &Pool) -> bool {
-    let only = PoolName::try_from(pool.as_str().to_owned()).map(|pool| *ceiling == PoolCeiling::only(pool)).ok();
-    step::covers_only(only)
 }
 
 /// The refusal of a repeat whose chain does not cover the pool of the earlier attempt. That attempt can have taken effect.

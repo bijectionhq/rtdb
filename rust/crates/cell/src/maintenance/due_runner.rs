@@ -15,7 +15,7 @@
 //!   by this runner before handing bare [`PendingRelease`] to pass F's core dispatch, X7-r'),
 
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,7 +31,6 @@ use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool, RegisterRead, Tag};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, broadcast, watch};
 use tokio::task::JoinSet;
-use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -119,56 +118,6 @@ impl TimerFailureCounters {
             .flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
             .zip(&self.totals)
             .map(|((kind, phase), total)| (kind.as_str(), phase, total.load(Ordering::Relaxed)))
-    }
-}
-
-/// In-memory deadline queue owned by the node's due runner, kept in step with per-key slots.
-#[derive(Debug)]
-pub struct Deadlines<K> {
-    order: BTreeSet<(Instant, K)>,
-}
-
-impl<K> Default for Deadlines<K> {
-    fn default() -> Self {
-        Self { order: BTreeSet::new() }
-    }
-}
-
-impl<K: Ord + Copy> Deadlines<K> {
-    pub fn schedule(&mut self, key: K, slot: &mut Option<Instant>, at: Instant) -> bool {
-        let action = runner_step::deadline_schedule_action(slot.is_some(), slot.is_some_and(|current| current <= at));
-        match action {
-            runner_step::DeadlineScheduleAction::KeepCurrent => return false,
-            runner_step::DeadlineScheduleAction::Replace => {
-                if let Some(current) = *slot { self.order.remove(&(current, key)); }
-            }
-            runner_step::DeadlineScheduleAction::Insert => {}
-        }
-        *slot = Some(at);
-        self.order.insert((at, key));
-        self.order.first() == Some(&(at, key))
-    }
-
-    pub fn unschedule(&mut self, key: K, slot: &mut Option<Instant>) {
-        if let Some(current) = slot.take() {
-            self.order.remove(&(current, key));
-        }
-    }
-
-    pub fn next(&self) -> Option<Instant> {
-        self.order.first().map(|(at, _)| *at)
-    }
-
-    pub fn take_due(&mut self, now: Instant) -> Vec<K> {
-        let mut due = Vec::new();
-        while let Some(&(at, key)) = self.order.first() {
-            if at > now {
-                break;
-            }
-            self.order.pop_first();
-            due.push(key);
-        }
-        due
     }
 }
 

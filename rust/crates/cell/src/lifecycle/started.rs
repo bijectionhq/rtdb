@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use bijection_effects::Monotonic;
+use crate::act_begun::BEGUN;
 use crate::maintenance::due_runner::limits::TURN_WITHIN;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_effects::act::{ActWatch, Turns};
@@ -23,18 +24,9 @@ use super::{dispatch_unavailable, started_step::{after_reply, goes_on, left_open
 const CALLERS_ACTS_AT_ONCE: usize = 256;
 
 tokio::task_local! {
-    /// Whether the act that this task runs for a caller has begun.
-    static BEGUN: Cell<bool>;
     /// How many writes that carry out the order of this act can stand.
     static STANDING: Cell<u32>;
 }
-
-/// The act that this task runs for a caller begins: from here on it may have changed something, and it runs to its end.
-///
-/// The turn of a database says so itself. An act that writes without a turn, or before its first one, says so before that
-/// write, as the mark of a moved name does. A terminal seal and a declared loss may first settle the
-/// receipt of an earlier Resume, which is done whether or not they are.
-pub(crate) fn begun() { let _ = BEGUN.try_with(|begun| begun.set(true)); }
 
 /// Sends a write that carries out the order of the act, or a part of it. Until `unwrote` shows from its answer that it wrote
 /// nothing, every failure of the act says that the order may have been done. What the act does for another order, and what it
@@ -110,7 +102,7 @@ impl StartedActs {
 
     /// Runs `act` for a caller that may leave and whose right to order it ends with `right`.
     ///
-    /// Until the act has [`begun`] it goes with its caller, and with that right. It has done nothing then, and its refusal says
+    /// Until the act has [`begun`](crate::act_begun::begun) it goes with its caller, and with that right. It has done nothing then, and its refusal says
     /// so, as the refusal of a node that drains does: the caller can ask again, here or elsewhere. Once it has begun it runs to
     /// its end, because what it seated or sealed is given back only there. Each of its steps still judges what it judged
     /// before, and giving back needs no caller's right. Only the end of the runtime stops it then, and that answer says that it
@@ -173,7 +165,7 @@ impl StartedActs {
     }
 }
 
-/// `act`, or the refusal of an act that did nothing if `left` ends before it has [`begun`].
+/// `act`, or the refusal of an act that did nothing if `left` ends before it has [`begun`](crate::act_begun::begun).
 async fn unless_left<T>(act: impl Future<Output = Result<T>>, left: impl Future<Output = ()>) -> Result<T> {
     let (mut act, mut left) = (pin!(act), pin!(left));
     std::future::poll_fn(|cx| {
@@ -190,6 +182,7 @@ async fn unless_left<T>(act: impl Future<Output = Result<T>>, left: impl Future<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::act_begun::begun;
 
     #[tokio::test]
     async fn an_act_goes_on_without_its_caller_and_the_drain_waits_for_it() {

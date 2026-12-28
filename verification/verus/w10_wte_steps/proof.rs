@@ -22,6 +22,9 @@ pub mod progress_step;
 #[path = "../../../rust/crates/cell/src/maintenance/due_runner/runner_step.rs"]
 pub mod runner_step;
 
+#[path = "../../../rust/crates/cell/src/residency/deadlines/deadlines_step.rs"]
+pub mod deadlines_step;
+
 mod laws;
 
 fn main() {}

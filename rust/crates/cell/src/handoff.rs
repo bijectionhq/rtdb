@@ -21,7 +21,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use rtdb_writer::{DatabaseOpener, Role, SeatGrant, WriterHandle, recovery::Won};
 use tokio_util::sync::CancellationToken;
 
-use crate::lifecycle::tenure;
+use crate::tenure;
 
 /// Default maximum batch lag `ε` allowed before Target Node B signals `PreWarmReady`.
 pub const DEFAULT_PREWARM_MAX_LAG_BATCHES: u64 = 8;

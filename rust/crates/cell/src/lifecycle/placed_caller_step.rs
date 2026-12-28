@@ -11,14 +11,6 @@ verus! {
 pub open spec fn bound(named: Option<bool>) -> bool {
     named != Some(false)
 }
-
-pub open spec fn allowed(listed: Option<bool>, cell_wide: bool) -> bool {
-    listed == Some(true) || (listed is None && cell_wide)
-}
-
-pub open spec fn exclusive(only: Option<bool>) -> bool {
-    only == Some(true)
-}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -75,20 +67,6 @@ pub(crate) fn claimed_child(disposition: Option<Option<bool>>) -> bool {
         Some(Some(owns)) => owns,
         Some(None) | None => false,
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> allowed(listed, cell_wide),
-))]
-pub(crate) fn covers(listed: Option<bool>, cell_wide: bool) -> bool {
-    match listed { Some(admits) => admits, None => cell_wide }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> exclusive(only),
-))]
-pub(crate) fn covers_only(only: Option<bool>) -> bool {
-    match only { Some(equal) => equal, None => false }
 }
 
 /// Missing and unrelated reservations disclose the same refusal at a given pool watermark.

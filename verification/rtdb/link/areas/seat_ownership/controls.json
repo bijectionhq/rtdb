@@ -15,35 +15,35 @@
   },
   {
     "name": "below_the_floor",
-    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "file": "rust/crates/cell/src/tenure.rs",
     "find": "    ensures out == (floor <= sealed && (!pinned || sealed == floor)),",
     "replace": "    ensures out == (!pinned || sealed == floor),",
     "theorem": "link_admits"
   },
   {
     "name": "serves_unnamed",
-    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "file": "rust/crates/cell/src/tenure.rs",
     "find": "        Some(held) => match named { Some(at) => held == at, None => false },\n        None => false,\n    },\n))]\n// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.serves\nfn serves(",
     "replace": "        Some(held) => true,\n        None => false,\n    },\n))]\n// lean-link: seat_ownership = RTDB.System.Multi.SeatOwnership.serves\nfn serves(",
     "theorem": "link_serves"
   },
   {
     "name": "roll_changes_epoch",
-    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "file": "rust/crates/cell/src/tenure.rs",
     "find": "    ensures out == (!recorded || opened == held),",
     "replace": "    ensures out == (!recorded || held <= opened),",
     "theorem": "link_continues"
   },
   {
     "name": "later_tenure_parked",
-    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "file": "rust/crates/cell/src/tenure.rs",
     "find": "    ensures out == (current.epoch == decided.epoch && match",
     "replace": "    ensures out == (decided.epoch <= current.epoch && match",
     "theorem": "link_authorizes"
   },
   {
     "name": "same_epoch_activation",
-    "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+    "file": "rust/crates/cell/src/tenure.rs",
     "find": "    ensures out == match named { Some(current) => predecessor < current, None => false },",
     "replace": "    ensures out == match named { Some(current) => predecessor <= current, None => false },",
     "theorem": "link_succeeds"

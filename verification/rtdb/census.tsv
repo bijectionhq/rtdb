@@ -898,7 +898,7 @@ rust/crates/cell/src/head_access/floors/floors_w41_step.rs	rust/crates/cell	kern
 rust/crates/cell/src/head_access/floors_step.rs	rust/crates/cell	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w28_c20_steps
 rust/crates/cell/src/head_access/head_access_step.rs	rust/crates/cell	kernel	42	21	13	0	0	0	0	0	0	8	34	0	w12_csde_steps;w24_c03_steps;w24_c04_steps;w24_c06_steps
 rust/crates/cell/src/head_access/head_access_w34_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w34_c10_steps
-rust/crates/cell/src/head_access/observed_line.rs	rust/crates/cell	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
+rust/crates/cell/src/observed_line.rs	rust/crates/cell	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
 rust/crates/cell/src/head_access/owner_archive.rs	rust/crates/cell	kernel+test	16	0	0	7	0	0	0	8	1	0	0	0	-
 rust/crates/cell/src/head_access/remote_idle_beacon.rs	rust/crates/cell	kernel+test	7	0	0	1	0	0	0	3	3	0	0	0	-
 rust/crates/cell/src/head_access/route_view.rs	rust/crates/cell	kernel+test	16	0	0	1	0	0	2	6	7	0	0	0	-
@@ -1101,7 +1101,7 @@ rust/crates/cell/src/lifecycle/seats/wake/wake_w50_step.rs	rust/crates/cell	kern
 rust/crates/cell/src/lifecycle/started.rs	rust/crates/cell	kernel+test	19	0	0	0	0	0	4	10	5	0	0	0	-
 rust/crates/cell/src/lifecycle/started_step.rs	rust/crates/cell	kernel	5	4	1	0	0	0	0	0	0	0	5	0	given_back
 rust/crates/cell/src/lifecycle/succession.rs	rust/crates/cell	kernel+test	36	0	12	0	0	0	0	0	11	13	12	0	-
-rust/crates/cell/src/lifecycle/tenure.rs	rust/crates/cell	kernel+test	33	11	9	1	0	0	0	0	10	2	20	0	seat_ownership
+rust/crates/cell/src/tenure.rs	rust/crates/cell	kernel+test	33	11	9	1	0	0	0	0	10	2	20	0	seat_ownership
 rust/crates/cell/src/lifecycle/wake_step.rs	rust/crates/cell	kernel	8	4	0	0	0	0	0	0	0	4	4	0	wake_step
 rust/crates/cell/src/maintenance/arm_step.rs	rust/crates/cell	kernel	3	0	3	0	0	0	0	0	0	0	3	0	-
 rust/crates/cell/src/maintenance/asked_dues.rs	rust/crates/cell	kernel	11	0	0	0	0	0	0	9	0	2	0	0	-
