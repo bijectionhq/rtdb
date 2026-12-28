@@ -16,6 +16,7 @@ The reader checks the length of every required validity bitmap before constructi
 It also rejects overflow in fixed-size list child counts and builds zero-length unions without legs for omitted dictionaries.
 Its `MutableArrayData` extends both values and nulls at the native alignment of DayTime (4 bytes) and MonthDayNano (8 bytes), including inside `arrow-select` and Parquet list readers (Arrow #10171 and #11906).
 The IPC writer uses Arrow 60's ordered schema metadata for deterministic key order.
+The writer uses Arrow's sliced run ends and values and validates the rebuilt array, including empty slices.
 Every buffer the message declares must lie inside its body, and a misaligned dense-union offsets buffer is copied into alignment.
 Struct and sparse-union children must match their parent's length exactly, as the checked constructors require, rather than being truncated.
 `convert::checked_schema` refuses a schema that states no known type (`type_rules.rs`) or the byte order of another machine, where `fb_to_schema` asserts or reads the numbers reversed. The stream, file and buffer readers call it. A dictionary that leaves out the type of its indices has signed 32-bit ones, as the format says.

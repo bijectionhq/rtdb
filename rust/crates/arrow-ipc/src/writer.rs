@@ -34,7 +34,6 @@ use std::sync::Arc;
 
 use flatbuffers::FlatBufferBuilder;
 
-use arrow_array::builder::BufferBuilder;
 use arrow_array::cast::*;
 use arrow_array::types::{Int16Type, Int32Type, Int64Type, RunEndIndexType};
 use arrow_array::*;
@@ -748,9 +747,7 @@ pub(crate) fn unslice_run_array(arr: ArrayData) -> Result<ArrayData, ArrowError>
     }
 }
 
-// Returns a `RunArray` with zero offset and length matching the last value
-// in run_ends array.
-#[allow(unsafe_code)]
+// Rebase both children to the logical slice while preserving the original field metadata.
 fn into_zero_offset_run_array<R: RunEndIndexType>(
     run_array: RunArray<R>,
 ) -> Result<RunArray<R>, ArrowError> {
@@ -759,44 +756,12 @@ fn into_zero_offset_run_array<R: RunEndIndexType>(
         return Ok(run_array);
     }
 
-    // The physical index of original run_ends array from which the `ArrayData`is sliced.
-    let start_physical_index = run_ends.get_start_physical_index();
-
-    // The physical index of original run_ends array until which the `ArrayData`is sliced.
-    let end_physical_index = run_ends.get_end_physical_index();
-
-    let physical_length = end_physical_index - start_physical_index + 1;
-
-    // build new run_ends array by subtracting offset from run ends.
-    let offset = R::Native::usize_as(run_ends.offset());
-    let mut builder = BufferBuilder::<R::Native>::new(physical_length);
-    for run_end_value in &run_ends.values()[start_physical_index..end_physical_index] {
-        builder.append(run_end_value.sub_wrapping(offset));
-    }
-    builder.append(R::Native::from_usize(run_array.len()).unwrap());
-    let new_run_ends = unsafe {
-        // SAFETY: the typed builder wrote exactly physical_length non-null indices.
-        ArrayDataBuilder::new(R::DATA_TYPE)
-            .len(physical_length)
-            .add_buffer(builder.finish())
-            .build_unchecked()
-    };
-
-    // build new values by slicing physical indices.
-    let new_values = run_array
-        .values()
-        .slice(start_physical_index, physical_length)
-        .into_data();
-
-    let builder = ArrayDataBuilder::new(run_array.data_type().clone())
+    let ends = PrimitiveArray::<R>::from_iter_values(run_ends.sliced_values());
+    let array_data = ArrayDataBuilder::new(run_array.data_type().clone())
         .len(run_array.len())
-        .add_child_data(new_run_ends)
-        .add_child_data(new_values);
-    let array_data = unsafe {
-        // SAFETY: rebasing preserves increasing run ends and the last end equals the slice length.
-        // The values slice covers exactly the same physical runs.
-        builder.build_unchecked()
-    };
+        .add_child_data(ends.into_data())
+        .add_child_data(run_array.values_slice().into_data())
+        .build()?;
     Ok(array_data.into())
 }
 
@@ -3074,6 +3039,22 @@ mod tests {
         let data = serialize_stream(&batch);
         let batch2 = deserialize_stream(data);
         assert_eq!(batch, batch2);
+    }
+
+    #[test]
+    fn empty_run_slices_have_no_physical_runs() {
+        let mut builder = PrimitiveRunBuilder::<Int16Type, Int32Type>::with_capacity(3);
+        builder.extend([Some(1), Some(1), Some(2)]);
+        let array = builder.finish();
+        for offset in 0..=array.len() {
+            let data = unslice_run_array(array.slice(offset, 0).into_data()).unwrap();
+            assert_eq!(data.data_type(), array.data_type());
+            assert_eq!(data.offset(), 0);
+            assert_eq!(data.len(), 0);
+            assert_eq!(data.child_data()[0].len(), 0);
+            assert_eq!(data.child_data()[1].len(), 0);
+            data.validate_full().unwrap();
+        }
     }
 
     #[test]
