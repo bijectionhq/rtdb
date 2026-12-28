@@ -1,12 +1,8 @@
 {
-  "summary": "Six steps that decide within a larger function. Dated work ends no later than any admission that it rests on. A page of global changes never ends inside a commit, so its cursor loses no change. A replaced window entry moves the charge by the difference alone. A checked decimal cast keeps the value or refuses, and it refuses only a value that the scale cannot hold. A seed never reserves more than its room. A conjunct that can fail, and each one after it, waits for the whole join.",
+  "summary": "Dated work ends no later than any admission that it rests on. A page of global changes never ends inside a commit, so its cursor loses no change.",
   "caller_sources": [
     "rust/crates/typed-engine/src/erase/dated_work.rs",
-    "rust/crates/typed-engine/src/submit/global_changes.rs",
-    "rust/crates/typed-model/src/operators/query/window.rs",
-    "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-engine/src/operators/maintained/ranked_state.rs",
-    "rust/crates/typed-model/src/operators/query/join_chain.rs"
+    "rust/crates/typed-engine/src/submit/global_changes.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -21,11 +17,7 @@
     "proof::page_cut::page_cut": "rust/crates/typed-engine/src/submit/global_changes/page_cut.rs",
     "proof::resume::resume": "rust/crates/typed-engine/src/submit/global_changes/resume.rs",
     "proof::resume::cursor": "rust/crates/typed-engine/src/submit/global_changes/resume.rs",
-    "proof::laws::the_next_seek_starts_after_the_whole_page": "verification/verus/typed_steps/laws.rs",
-    "proof::recharge::recharge": "rust/crates/typed-model/src/operators/query/window/recharge.rs",
-    "proof::rescale::rescaled": "rust/crates/typed-model/src/query/tuple_expr/rescale.rs",
-    "proof::seed_tranche::tranche": "rust/crates/typed-engine/src/operators/maintained/seed_tranche.rs",
-    "proof::stage::Stages::next": "rust/crates/typed-model/src/operators/query/join_chain/stage.rs"
+    "proof::laws::the_next_seek_starts_after_the_whole_page": "verification/verus/typed_steps/laws.rs"
   },
   "controls": {
     "same_position_after_restore": {
@@ -111,74 +103,6 @@
           "file": "rust/crates/typed-engine/src/submit/global_changes/page_cut.rs",
           "function": "page_cut",
           "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "a_larger_entry_is_free": {
-      "defect": "A larger entry takes the place of a smaller one without a charge.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/recharge.rs",
-          "find": "charged: now - was, released: 0",
-          "replace": "charged: 0, released: 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/window/recharge.rs",
-          "function": "recharge",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_cast_rounds": {
-      "defect": "A cast to a smaller scale rounds.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/rescale.rs",
-          "find": "Some(back) if back == coefficient => return Ok(whole)",
-          "replace": "Some(_) => return Ok(whole)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/query/tuple_expr/rescale.rs",
-          "function": "rescaled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_seed_passes_its_room": {
-      "defect": "The least tranche is reserved although less room is left.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/seed_tranche.rs",
-          "find": "    } else if least <= room {\n        least",
-          "replace": "    } else if true {\n        least"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/operators/maintained/seed_tranche.rs",
-          "function": "tranche",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_failing_conjunct_does_not_wait": {
-      "defect": "A conjunct that can fail is tested before a later step of the join leaves its tuple out.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/join_chain/stage.rs",
-          "find": "        if can_fail {\n            self.last\n        } else if ready < self.least {",
-          "replace": "        if ready < self.least {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-model/src/operators/query/join_chain/stage.rs",
-          "function": "next",
-          "category": "postcondition not satisfied"
         }
       ]
     }

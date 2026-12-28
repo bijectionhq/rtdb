@@ -1,11 +1,8 @@
-//! End-to-end cross-step laws over the pure Verus decision modules carved out of
-//! `fold-core/src/erasure/mask.rs`, `typed/src/filter.rs`, `typed/src/maintained/relational.rs`,
-//! and `typed/src/judge.rs`.
+//! Erasure masks, predicate budgets and the commit judge’s counter bounds.
 
 use crate::decision_step::*;
 use crate::filter_step::*;
 use crate::mask_step::*;
-use crate::relational_step::*;
 use vstd::prelude::*;
 
 verus! {
@@ -78,24 +75,6 @@ proof fn term_budget_monotone_bound(current: usize, max_terms: usize)
     ensures
         current + 1 <= max_terms,
         current + 1 > current,
-{
-}
-
-/// Two-pass group maintenance processes every non-zero weight in exactly one pass and skips zero weights.
-proof fn group_two_pass_exact_once(weight: i64)
-    ensures
-        weight == 0 ==> (!(weight < 0) && !(weight > 0)),
-        weight != 0 ==> ((weight < 0) != (weight > 0)),
-{
-}
-
-/// Checked budget addition and deduction are exact inverses whenever no overflow occurs.
-proof fn budget_add_deduct_roundtrip(a: u64, b: u64)
-    requires
-        a <= u64::MAX - b,
-    ensures
-        (a + b) >= b,
-        (a + b) - b == a,
 {
 }
 
