@@ -163,12 +163,26 @@ pub fn activation(state: RouterGenerationState) -> Option<Version> {
     }
 }
 
+/// A fractional target asks for the exact ceiling. Every other target asks for all neighbours.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= limit,
+        (limit == 0 || bits == 0 || bits >= 0x3ff0_0000_0000_0000) ==> out == limit,
+        limit > 0 && 0 < bits < 0x3ff0_0000_0000_0000 ==> (
+            out >= 1 && (out - 1) * pow2(behind(bits) as nat) < significand(bits) * limit <= out * pow2(behind(bits) as nat)
+        ),
+))]
+pub fn target_hits(limit: usize, bits: u64) -> usize {
+    if limit == 0 || bits == 0 || bits >= 0x3ff0_0000_0000_0000 { return limit; }
+    hits(limit, bits)
+}
+
 /// The least number of `limit` neighbours that is at least the part named by the bits of a binary64 between zero and one. The
 /// exact product decides: a rounded one can hide a remainder, for example 10 times binary64 0.1.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires limit > 0, bits < 0x3ff0_0000_0000_0000,
     ensures
-        out >= 1,
+        1 <= out <= limit,
         (out - 1) * pow2(behind(bits) as nat) < significand(bits) * limit <= out * pow2(behind(bits) as nat),
 ))]
 pub fn hits(limit: usize, bits: u64) -> usize {

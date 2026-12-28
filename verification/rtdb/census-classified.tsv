@@ -20726,7 +20726,7 @@ rust/crates/index/src/read_token.rs	from_body	shell	hashes the held answer under
 rust/crates/index/src/read_token.rs	from_bytes	shell	checks handle_width and decodes the stored handle
 rust/crates/index/src/read_token.rs	invalid	shell	constructs or forwards the refusal for the token purpose
 rust/crates/index/src/router.rs	calibrated_by	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
-rust/crates/index/src/router.rs	cells	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
+rust/crates/index/src/router.rs	cells	shell	Node orders probed leaves by bound then path. RouterCalibration uses every leaf unless uses_trials admits the request, then takes the maximum of the trial budgets from cells_with.
 rust/crates/index/src/router.rs	certifies	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	compare_vector	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	cosine_distance	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
@@ -20749,7 +20749,6 @@ rust/crates/index/src/router.rs	observe	shell	thin learned vector router wrapper
 rust/crates/index/src/router.rs	order_by_projection	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	partition_ordered	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	probe	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
-rust/crates/index/src/router.rs	recall_hits	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	route	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	select_split	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step
 rust/crates/index/src/router.rs	split_direction	shell	thin learned vector router wrapper delegating pure dimension, population, calibration-stride, split-bound, and ownership decisions to router_step/router_rules/activation_step

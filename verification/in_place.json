@@ -60783,6 +60783,9 @@
         "rtdb_index::read_token::read_token_step::sealed_limit": "rust/crates/index/src/read_token_step.rs",
         "rtdb_index::read_token::read_token_step::token_overhead": "rust/crates/index/src/read_token_step.rs",
         "rtdb_index::read_token::read_token_step::witness_limit": "rust/crates/index/src/read_token_step.rs",
+        "rtdb_index::router::calibration::RouterCalibration::activated_at": "rust/crates/index/src/router/calibration.rs",
+        "rtdb_index::router::calibration::RouterCalibration::uses_trials": "rust/crates/index/src/router/calibration.rs",
+        "rtdb_index::router::calibration::RouterCalibration::without_trials": "rust/crates/index/src/router/calibration.rs",
         "rtdb_index::router_rules::activated": "rust/crates/index/src/router_rules.rs",
         "rtdb_index::router_rules::activation": "rust/crates/index/src/router_rules.rs",
         "rtdb_index::router_rules::all_cells_find_all": "rust/crates/index/src/router_rules.rs",
@@ -60794,6 +60797,7 @@
         "rtdb_index::router_rules::more_cells_find_more": "rust/crates/index/src/router_rules.rs",
         "rtdb_index::router_rules::retired": "rust/crates/index/src/router_rules.rs",
         "rtdb_index::router_rules::tainted": "rust/crates/index/src/router_rules.rs",
+        "rtdb_index::router_rules::target_hits": "rust/crates/index/src/router_rules.rs",
         "rtdb_index::router_step::branch_count_sum": "rust/crates/index/src/router_step.rs",
         "rtdb_index::router_step::calibrated_by_owner": "rust/crates/index/src/router_step.rs",
         "rtdb_index::router_step::calibration_probe_stride": "rust/crates/index/src/router_step.rs",
@@ -61007,6 +61011,42 @@
           "file": "rust/crates/index/src/activation_step.rs",
           "find": "Some(at) => now >= pause as i64 && now - pause as i64 >= at,",
           "replace": "Some(at) => now as i128 - pause as i128 >= at as i128,"
+        },
+        "calibration_forgets_its_activation": {
+          "function": "rtdb_index::router::calibration::RouterCalibration::activated_at",
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "find": "-> Version { self.activated_at }",
+          "replace": "-> Version { Version(0) }"
+        },
+        "discarded_trials_still_narrow_a_probe": {
+          "function": "rtdb_index::router::calibration::RouterCalibration::without_trials",
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "find": "activated_at: self.activated_at, trials: Vec::new()",
+          "replace": "activated_at: self.activated_at, trials: self.trials"
+        },
+        "clearing_trials_changes_the_version": {
+          "function": "rtdb_index::router::calibration::RouterCalibration::without_trials",
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "find": "activated_at: self.activated_at, trials: Vec::new()",
+          "replace": "activated_at: Version(0), trials: Vec::new()"
+        },
+        "an_empty_calibration_narrows_a_probe": {
+          "function": "rtdb_index::router::calibration::RouterCalibration::uses_trials",
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "find": "!self.trials.is_empty() && limit != 0",
+          "replace": "limit != 0"
+        },
+        "full_recall_skips_calibration": {
+          "function": "rtdb_index::router::calibration::RouterCalibration::uses_trials",
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "find": "bits != 0 && bits <= 0x3ff0_0000_0000_0000",
+          "replace": "bits != 0 && bits < 0x3ff0_0000_0000_0000"
+        },
+        "invalid_recall_requests_no_hits": {
+          "function": "rtdb_index::router_rules::target_hits",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "0x3ff0_0000_0000_0000 { return limit; }",
+          "replace": "0x3ff0_0000_0000_0000 { return 0; }"
         },
         "a_stage_lives_at_its_deadline": {
           "function": "rtdb_index::router_rules::before_deadline",

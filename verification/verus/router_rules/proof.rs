@@ -14,6 +14,8 @@ pub mod coord { pub use crate::database::Version; }
 
 #[path = "../../../rust/crates/index/src/router_rules.rs"]
 mod router_rules;
+#[path = "../../../rust/crates/index/src/router/calibration.rs"]
+mod calibration;
 
 mod laws;
 

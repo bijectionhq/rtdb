@@ -14,6 +14,10 @@ use super::{
     section::SectionKey,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod calibration;
+pub use calibration::RouterCalibration;
+
 const MAGIC: &[u8] = b"RTDBROUTER\x01";
 const MIN_LEAF: usize = 64;
 pub const FLAT_POPULATION: usize = 256;
@@ -101,25 +105,10 @@ impl RouterModel {
 
 /// Least number of hits meeting the encoded binary64 target. Every other target asks for all of them.
 pub fn recall_hits(limit: usize, recall: f64) -> usize {
-    if limit == 0 { return 0; }
-    if !(0.0 < recall && recall < 1.0) { return limit; }
-    router_rules::hits(limit, recall.to_bits())
-}
-
-/// Exact neighbour ranks on a bounded sample at one generation's activation cut.
-/// Each trial records the probe-order position of each exact cosine neighbour's leaf.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RouterCalibration {
-    activated_at: Version,
-    trials: Vec<Vec<u16>>,
+    router_rules::target_hits(limit, recall.to_bits())
 }
 
 impl RouterCalibration {
-    pub fn activated_at(&self) -> Version { self.activated_at }
-
-    /// This calibration without its trials, so [`Self::cells`] asks for every leaf.
-    pub fn without_trials(self) -> Self { Self { trials: Vec::new(), ..self } }
-
     pub fn measure(model: &RouterModel, activated_at: Version, vectors: &[&[f32]]) -> Result<Self> {
         match router_step::calibration_sample_status(vectors.len(), MAX_CALIBRATION_SAMPLE) {
             SampleStatus::TooLarge => return Err(invalid_model()),
@@ -149,11 +138,11 @@ impl RouterCalibration {
 
     /// The smallest list count meeting the target on every measured trial.
     pub fn cells(&self, limit: usize, recall: f64, leaves: usize) -> usize {
-        if limit == 0 || !recall.is_finite() || !(0.0 < recall && recall <= 1.0) { return leaves; }
+        if !self.uses_trials(limit, recall.to_bits()) { return leaves; }
         self.trials.iter().map(|trial| {
             let (nearest, _) = trial.split_at(limit.min(trial.len()));
             usize::from(router_rules::cells_with(nearest, recall_hits(nearest.len(), recall)))
-        }).max().unwrap_or(leaves)
+        }).fold(0, usize::max)
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -522,6 +511,22 @@ mod tests {
         assert_eq!(recall_hits(128, f64::from_bits(1)), 1);
         assert_eq!(recall_hits(128, 1.0_f64.next_down()), 128);
         assert_eq!(recall_hits(128, 1.0), 128);
+    }
+
+    #[test]
+    fn only_a_measured_calibration_with_a_valid_request_can_narrow_a_probe() {
+        let calibration = RouterCalibration { activated_at: Version(23), trials: vec![vec![2, 4]] };
+        assert_eq!(calibration.cells(2, 0.5, 7), 2);
+        assert_eq!(calibration.cells(2, 1.0, 7), 4);
+        assert_eq!(calibration.cells(2, f64::from_bits(1), 7), 2);
+        assert_eq!(calibration.cells(0, 0.5, 7), 7);
+        for recall in [0.0, -0.0, -0.5, 1.0_f64.next_up(), f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(calibration.cells(2, recall, 7), 7);
+            assert_eq!(recall_hits(2, recall), 2);
+        }
+        let cleared = calibration.without_trials();
+        assert_eq!(cleared.activated_at(), Version(23));
+        assert_eq!(cleared.cells(2, 0.5, 7), 7);
     }
 
     #[test]
