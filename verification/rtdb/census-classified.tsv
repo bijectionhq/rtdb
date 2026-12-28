@@ -10019,8 +10019,8 @@ rust/crates/database/src/adapter.rs	adapter_cut_evidence	shell	asks the followed
 rust/crates/database/src/adapter.rs	adapter_exact_seal	shell	asks the followed replica for the seal of one position where there is one, else the writer
 rust/crates/database/src/adapter.rs	adapter_handoff	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	adapter_scope	shell	asks the reader about the epoch and the pool where there is one, else the writer
-rust/crates/database/src/adapter.rs	adapter_submit	shell	Supplies the default reservation turn, no work and default options and fences to adapter_submit_ordered.
-rust/crates/database/src/adapter.rs	adapter_submit_ordered	shell	Passes the caller's turn, work, options and fences to the writer and projects the receipt alongside its seal.
+rust/crates/database/src/adapter.rs	adapter_submit	shell	Supplies the default reservation turn and submit options with no extra work or expected incarnation.
+rust/crates/database/src/adapter.rs	adapter_submit_ordered	shell	Passes the caller's turn, work, options and expected incarnation to the writer and projects the receipt alongside its seal.
 rust/crates/database/src/adapter.rs	adapter_tip_seal	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	adapter_writer	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	ancestor_erase_status	shell	finds the ancestor that holds the position and asks inherited_erase for its state
@@ -10240,8 +10240,8 @@ rust/crates/database/src/serving.rs	adapter_read_speculative_columnar_bounded	sh
 rust/crates/database/src/serving.rs	adapter_read_speculative_mode	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_scope	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_signed_tip	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	adapter_submit	shell	Submits without extra work, with default options and fences and the caller's cancellation token.
-rust/crates/database/src/serving.rs	adapter_submit_ordered	shell	Runs the handle submission under serve_keyed with a default turn and the supplied work, options and fences.
+rust/crates/database/src/serving.rs	adapter_submit	shell	Forwards the cancellation token and default options with no extra work or expected incarnation.
+rust/crates/database/src/serving.rs	adapter_submit_ordered	shell	Runs the handle submission under serve_keyed with a default turn and the supplied work, options and expected incarnation.
 rust/crates/database/src/serving.rs	adapter_submit_writer	shell	passes the call to the writer; open callees: bind_submit_writer (writer/src/pipeline/writer.rs)
 rust/crates/database/src/serving.rs	adapter_tip_seal	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	adapter_wait_applied	shell	Waits for the family baseline or a feed_window wake and probes each remaining window for local and routed touches.
