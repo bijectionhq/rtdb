@@ -1199,7 +1199,7 @@ The table says what is registered. A run record says what passed.
 | [`head_cut`](../verus/head_cut/area.json) | 9 | 13 | `rust/crates/log/src/scoped_head/cut_walk.rs` |
 | [`head_gives_way`](../verus/head_gives_way/area.json) | 11 | 12 | `rust/crates/log/src/database_scope/end_step.rs` |
 | [`head_round`](../verus/head_round/area.json) | 4 | 6 | `rust/crates/log/src/segment_log/round_step.rs` |
-| [`head_step`](../verus/head_step/area.json) | 16 | 24 | `rust/crates/log/src/scoped_head/head_step.rs` |
+| [`head_step`](../verus/head_step/area.json) | 18 | 26 | `rust/crates/log/src/scoped_head/head_step.rs` |
 | [`header_commitment`](../verus/header_commitment/area.json) | 27 | 25 | `rust/crates/frame-evidence/src/frame_header/commitment.rs`, `rust/crates/tx/src/replay/decided.rs`, `rust/crates/tx/src/transact/stated.rs` |
 | [`header_image`](../verus/header_image/area.json) | 45 | 41 | `rust/crates/frame-evidence/src/frame_header/header.rs`, `rust/crates/frame-evidence/src/frame_header/layout.rs`, `rust/crates/frame-evidence/src/frame_header/opening.rs`, `rust/crates/frame-evidence/src/frame_header/refusal.rs`, `rust/crates/frame-evidence/src/frame_header/wire.rs` |
 | [`held_seat`](../verus/held_seat/area.json) | 10 | 9 | `rust/crates/cell/src/agent/residency_step.rs`, `rust/crates/cell/src/residency/held_step.rs` |
@@ -1387,7 +1387,7 @@ The table says what is registered. A run record says what passed.
 | [`one_page`](../verus/one_page/area.json) | 1 | 3 | `rust/crates/plan/src/one_page.rs` |
 | [`one_parent`](../verus/one_parent/area.json) | 6 | 4 | `rust/crates/format/src/run_index/one_parent.rs` |
 | [`one_step`](../verus/one_step/area.json) | 7 | 4 | `rust/crates/tx/src/transact/one_step.rs` |
-| [`one_table`](../verus/one_table/area.json) | 14 | 17 | `rust/crates/value/src/keyed.rs` |
+| [`one_table`](../verus/one_table/area.json) | 15 | 18 | `rust/crates/value/src/keyed.rs` |
 | [`one_type`](../verus/one_type/area.json) | 4 | 8 | `rust/crates/columnar/src/one_type.rs` |
 | [`open_units`](../verus/open_units/area.json) | 4 | 3 | `rust/crates/typed-engine/src/erase/open_units.rs` |
 | [`opening_step`](../verus/opening_step/area.json) | 10 | 10 | `rust/crates/dr-export/src/image_export/cut_step.rs`, `rust/crates/writer/src/pipeline/seat/opening_step.rs` |
@@ -2221,7 +2221,7 @@ The table says what is registered. A run record says what passed.
 | [`w33_c05_steps`](../verus/w33_c05_steps/area.json) | 28 | 25 | `rust/crates/adapter-feeds/src/feeds/adapter_changes_w33_step.rs`, `rust/crates/geometry/src/predicates/box_relation_w33_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/witness/witness_w33_step.rs`, `rust/crates/typed-memory/src/memory/relations/finish/finish_step.rs`, `rust/crates/writer/src/recovery/recovery_w33_step.rs` |
 | [`w33_c06_steps`](../verus/w33_c06_steps/area.json) | 23 | 16 | `rust/crates/local-log/src/images/images_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/erasure_w33_step.rs`, `rust/crates/writer/src/speculation/speculation_w33_step.rs` |
 | [`w33_c08_steps`](../verus/w33_c08_steps/area.json) | 4 | 1 | `rust/crates/local-log/src/client/client_w33_step.rs` |
-| [`w33_c09_steps`](../verus/w33_c09_steps/area.json) | 30 | 20 | `rust/crates/cell-registers/src/records/routes/routes_w33_step.rs`, `rust/crates/cell/src/head_evidence_w33_step.rs`, `rust/crates/local-log/src/simulation/simulation_step.rs`, `rust/crates/maintenance/src/merge/merge_w33_step.rs`, `rust/crates/typed-model/src/replication/replication_w33_step.rs`, `rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs` |
+| [`w33_c09_steps`](../verus/w33_c09_steps/area.json) | 34 | 25 | `rust/crates/cell-registers/src/records/routes/routes_w33_step.rs`, `rust/crates/cell/src/head_evidence_w33_step.rs`, `rust/crates/local-log/src/simulation/simulation_step.rs`, `rust/crates/maintenance/src/merge/merge_w33_step.rs`, `rust/crates/typed-model/src/replication/replication_w33_step.rs`, `rust/crates/unit-store/src/lineage/fork_fence/gate/gate_w33_step.rs` |
 | [`w33_c10_steps`](../verus/w33_c10_steps/area.json) | 28 | 11 | `rust/crates/cell-registers/src/records/routes/phase_step.rs`, `rust/crates/cell-registers/src/records/routes/transition_w33_step.rs`, `rust/crates/crypto/src/local/local_step.rs`, `rust/crates/log/src/keeper/tier_w33_step.rs`, `rust/crates/log/src/refusal/refusal_w33_step.rs`, `rust/crates/log/src/refusal/word.rs`, `rust/crates/typed-memory/src/memory/transitions/transitions_step.rs` |
 | [`w34_c02_steps`](../verus/w34_c02_steps/area.json) | 18 | 12 | `rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs`, `rust/crates/format/src/batch/selected_w34_step.rs`, `rust/crates/typed-memory/src/durable/transitions/transitions_w34_step.rs` |
 | [`w34_c03_steps`](../verus/w34_c03_steps/area.json) | 24 | 15 | `rust/crates/cell/src/lifecycle/seats/fork/fork_w34_step.rs`, `rust/crates/typed-model/src/replication/observation/observation_step.rs` |
