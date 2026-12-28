@@ -2,7 +2,7 @@
 
 use super::{Anomaly, Key, kind::{AnomalyCategory, BusyKind, IncorrectKind, Kind, LimitKind}, reading, same_kind::same_kind};
 #[cfg(verus_keep_ghost)]
-use super::same_kind;
+use super::same_kind::one_kind;
 use crate::{ending::{Stop, StopReason, WriteState}, outcome::{Fate, OutcomeEffect, Retry}};
 use std::time::Duration;
 #[cfg(verus_keep_ghost)]
@@ -22,7 +22,7 @@ impl Anomaly {
 
     /// Match an unqualified refusal exactly. A detail is distinct even when its policy is identical.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self.code.detail is None && same_kind::one_kind(self.kind, *kind)),
+        out == (self.code.detail is None && one_kind(self.kind, *kind)),
     ))]
     pub fn is(&self, kind: &Kind) -> bool { self.code.detail.is_none() && same_kind(&self.kind, kind) }
 
