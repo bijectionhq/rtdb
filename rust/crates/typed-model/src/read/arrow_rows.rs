@@ -5,6 +5,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod arrow_rows_step;
 
+use crate::model::ColumnRules;
 use std::sync::Arc;
 
 use arrow_array::{

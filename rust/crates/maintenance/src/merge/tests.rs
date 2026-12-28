@@ -7,14 +7,14 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{DroppedBelow, ForkCap, RetryFloor, io::{open_input, read_page}};
 use rtdb_format::{EventFile, batch::copy_compaction_batch, ipc::ArrowFile, metadata::MetadataFile};
 use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
-use rtdb_value::{error::Kind, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
+use {rtdb_value::error::Kind, rtdb_storage_encoding::{logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields}};
 use super::input_io::{INPUT_WINDOW_BYTES, PrimaryReader, if_memory_available};
 use rtdb_unit_store::artefact_io::create_file;
 use rtdb_format::event::StoredOperation;
 use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::build_event_batch;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{id::TableRef, time::Interval, value::Value};
+use {rtdb_storage_encoding::{id::TableRef, value::Value}, rtdb_value::time::Interval};
 
 fn input_name(sequence: u64) -> rtdb_storage_encoding::object::ObjectName {
     rtdb_storage_encoding::object::PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x4000_8000_0000_0000_0001), sequence }.history_name()
@@ -627,7 +627,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
     let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, None, &CancellationToken::new()).await?.outputs;
     let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
-    let normalized = current.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &MergeConfig::new(std::env::temp_dir()), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
+    let normalized = current.normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &MergeConfig::new(std::env::temp_dir()), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
     let metadata = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?;
     let leaves: Vec<_> = metadata.nodes().iter()
         .filter_map(|node| match node { MetadataNode::Leaf { columns, .. } => Some(columns), _ => None }).collect();
@@ -1230,7 +1230,7 @@ fn assert_decoded_metadata_eq(actual: &MetadataFile, expected: &MetadataFile) {
 #[test]
 fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
     use rtdb_storage_encoding::{time::{EventOrigin, EventPosition}, coord::Version, position::TxId};
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
 
     let memory = MemoryBudget::new(32 << 20);
     let config = MergeConfig { page_size: 3, ..MergeConfig::new(std::env::temp_dir()) };
@@ -1295,7 +1295,7 @@ fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
 
         let normalize = |output: MergeOutput| {
             let output = output.finish(&memory, &cancellation).unwrap();
-            normalized_contents(output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
+            normalized_contents(output.normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
         };
         let (retained_data, retained_meta) = normalize(retained);
         let (spilled_data, spilled_meta) = normalize(spilled);
@@ -1396,7 +1396,7 @@ fn retained_historical_subtries_match_spill_with_iid_runs_and_recency_cells() {
         }
         let normalize = |output: MergeOutput| {
             let output = output.finish(&memory, &cancellation).unwrap();
-            normalized_contents(output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
+            normalized_contents(output.normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
         };
         let (data, meta) = normalize(retained);
         let (spilled_data, spilled_meta) = normalize(spilled);
@@ -1491,9 +1491,9 @@ fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
 
     let cancelled = CancellationToken::new();
     cancelled.cancel();
-    let error = staged().normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancelled).err().unwrap();
+    let error = staged().normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancelled).err().unwrap();
     assert_eq!(error.code, crate::closed().code);
-    let error = staged().normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).err().unwrap();
+    let error = staged().normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).err().unwrap();
     assert!(error.message.as_deref().is_some_and(|message| message.contains("Scratch byte limit exceeded")), "{error:?}");
     assert!(spill.check_capacity(1).is_ok());
     assert_eq!(memory.used_bytes(), 0);
@@ -1519,7 +1519,7 @@ fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_out
         output.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
         output.finish(&memory, &cancellation).unwrap()
     };
-    let normalize = |output: MergeOutput| output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
+    let normalize = |output: MergeOutput| output.normalize(&rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
 
     let output = staged(spill_region(u64::MAX));
     let merge_bytes = spilled_pages(&output).sealed_bytes();
@@ -1545,7 +1545,7 @@ fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_out
 
 #[test]
 fn normalization_reuses_a_spill_page_with_nullable_union_components() {
-    use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
+    use rtdb_storage_encoding::{logical::{ListKind, ScalarType}, value::Value};
 
     let directory = tempfile::tempdir().unwrap();
     let memory = MemoryBudget::new(32 << 20);
@@ -1589,7 +1589,7 @@ fn normalization_reuses_a_spill_page_with_nullable_union_components() {
     metadata.write_leaf(&expected).unwrap();
     let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
 
-    let output = layout::normalize(&spill, &rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
+    let output = layout::normalize(&spill, &rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
     assert_eq!(decoded_compaction_pages(output.data.read_all().unwrap().into()),
         decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
     let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
@@ -1601,7 +1601,7 @@ fn normalization_reuses_a_spill_page_with_nullable_union_components() {
 
 #[test]
 fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
-    use rtdb_value::{logical::ScalarType, value::Value};
+    use rtdb_storage_encoding::{logical::ScalarType, value::Value};
 
     let directory = tempfile::tempdir().unwrap();
     let memory = MemoryBudget::new(32 << 20);
@@ -1660,7 +1660,7 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
         let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         writer.finish().unwrap();
 
-        let output = layout::normalize(&spill, &rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
+        let output = layout::normalize(&spill, &rtdb_storage_encoding::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
         assert_eq!(decoded_compaction_pages(output.data.read_all().unwrap().into()),
             decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
         let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
@@ -1689,7 +1689,7 @@ fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
 #[test]
 fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
     use rtdb_storage_encoding::{time::EventPosition, position::TxId};
-    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+    use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
     let memory = MemoryBudget::new(1 << 20);
     let events = [12, 11].map(|transaction| StoredEvent {
         position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }),
@@ -1702,7 +1702,7 @@ fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(transaction))])),
         recency: None,
     });
-    let fields = StructFields::from([("value".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))]);
+    let fields = StructFields::from([("value".into(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64))]);
     let input = EventBatch::new(build_event_batch(&events, Some(fields), None).unwrap()).unwrap();
     let (surviving, _charges) = resolve_same_time(&input.page_events().unwrap(), &memory, &mut |_| true).unwrap();
     assert_eq!(surviving.iter().map(EncodedEvent::header).collect::<Vec<_>>(), events.map(|event| event.header()));
@@ -1710,13 +1710,13 @@ fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
 
 #[test]
 fn the_events_of_a_large_page_hold_the_page_and_no_copy_of_it() {
-    let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
+    let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))]);
     let batch = build_event_batch(&[StoredEvent { position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
         iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: None,
-        operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_value::value::Value::Binary(vec![7; 8 << 20]))])),
+        operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_storage_encoding::value::Value::Binary(vec![7; 8 << 20]))])),
     }], Some(fields), None).unwrap();
     let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into();
     let memory = MemoryBudget::new(20 << 20);
@@ -1738,13 +1738,13 @@ fn the_events_of_a_large_page_hold_the_page_and_no_copy_of_it() {
 
 #[test]
 fn compaction_reserves_encoding_scratch_before_writing_a_page() {
-    let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
+    let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary))]);
     let input = build_event_batch(&[StoredEvent { position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
         iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: None,
-        operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_value::value::Value::Binary(vec![7; 1 << 20]))])),
+        operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_storage_encoding::value::Value::Binary(vec![7; 1 << 20]))])),
     }], Some(fields), None).unwrap();
     let file = tempfile::tempfile().unwrap();
     let memory = MemoryBudget::new(1 << 20);
@@ -1813,7 +1813,7 @@ fn compaction_heap_keeps_put_after_same_transaction_erase() {
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_core::temporal::HistoryResolver;
     use rtdb_storage_encoding::position::{TransactionKey, TxId};
-    use rtdb_value::{id::EntityId, time::TemporalBounds, value::Value};
+    use {rtdb_storage_encoding::{id::EntityId, value::Value}, rtdb_value::time::TemporalBounds};
 
     let table = TableRef::new("public", "docs");
     let document = |value| {
@@ -1917,7 +1917,7 @@ fn row_heap_matches_flatten_and_sort_without_losing_occurrences() {
 
 #[test]
 fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time() {
-    use rtdb_value::{logical::ScalarType, value::Value};
+    use rtdb_storage_encoding::{logical::ScalarType, value::Value};
 
     let intervals = [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3), (2, 3)];
     let choices = intervals.len() * 2;
@@ -2323,7 +2323,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
 fn an_output_that_parquet_cannot_hold_is_written_warm_and_its_graduation_is_refused() {
     use crate::compact::cold_tier::{ColdTableProfile, ColdTarget, ColdTierPolicy};
     use rtdb_storage_encoding::coord::Version;
-    use rtdb_value::decimal_text::DecimalValue;
+    use rtdb_storage_encoding::decimal_text::DecimalValue;
 
     let table = TableRef::new("public", "amounts");
     let (memory, cancellation, config) = (MemoryBudget::new(8 << 20), CancellationToken::new(), MergeConfig::new(std::env::temp_dir()));
@@ -3020,7 +3020,7 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
         for told in &told {
             assert_eq!((told.rows, told.file.as_str()), (1, input_key_of(database, 1).to_string().as_str()));
             assert!(told.closed.iter().eq(left_closed) && told.open.iter().eq(left_open));
-            let digest = rtdb_value::ordered_hex::hex_bytes(&left_closed.iter().chain(left_open).next().unwrap().0);
+            let digest = rtdb_storage_encoding::ordered_hex::hex_bytes(&left_closed.iter().chain(left_open).next().unwrap().0);
             assert!(told.to_string().contains(&digest));
         }
         let [output] = record.wire().outputs.as_slice() else { panic!("expected one output") };

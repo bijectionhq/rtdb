@@ -7,7 +7,7 @@ use arrow_array::{
 use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, UnionFields};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, list_value::{FloatComponent, ListValue, ListView}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{list_value::{FloatComponent, ListValue, ListView}, logical::{ListKind, LogicalType, ScalarType}, value::Value}};
 
 use crate::{charge_step, size_error, values::layout_error};
 use crate::union_places::{FloatNull, float_null};

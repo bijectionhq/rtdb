@@ -3,6 +3,9 @@
 extern crate self as rtdb_format;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
@@ -17,7 +20,7 @@ pub mod truth;
 pub mod float_bits;
 #[path = "../../../rust/crates/scalar/src/scalar_order.rs"]
 pub mod scalar_order;
-#[path = "../../../rust/crates/value/src/flat_truth.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/flat_truth.rs"]
 pub mod flat_truth;
 #[path = "../../../rust/crates/format/src/key_bound.rs"]
 pub mod key_bound;
@@ -43,7 +46,7 @@ pub mod index_key {
 
 mod persisted;
 
-#[path = "../../../rust/crates/value/src/signed_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 mod signed_word;
 
 fn main() {}

@@ -41,7 +41,7 @@ use std::collections::BTreeSet;
 use rtdb_index::section::SectionKey;
 use rtdb_index_witness::witness::DerivedFootprint;
 use rtdb_storage_encoding::{index_key::{KeyRange, split_ordered_component}, key_id::KeyId, row_key::split_key};
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 use super::page_note::{end_page, RunsRead};
 
 /// What an answer read from `runs` depends on. `end` is the suffix and the place of the first match that the page left out,

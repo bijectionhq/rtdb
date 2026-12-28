@@ -6,7 +6,7 @@
     "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication/files.rs",
     "rust/crates/log/src/recovery_history/segments.rs",
-    "rust/crates/value/src/pg_type.rs"
+    "rust/crates/storage-encoding/src/pg_type.rs"
   ],
   "flags": [
     "--edition",
@@ -53,17 +53,17 @@
     "proof::ship_step::supply": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::ship_step::continues": "rust/crates/log/src/recovery_history/ship_step.rs",
     "proof::laws::a_manifest_needs_a_matching_end": "verification/verus/w23_c18_steps/laws.rs",
-    "proof::pg_type_step::catalog_fields": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::array_oid": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::element_oid": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::display_name": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::widening": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::accepts_bind": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::untyped_oid": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::varchar_length": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::interval_precision": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::array_io": "rust/crates/value/src/pg_type/pg_type_step.rs",
-    "proof::pg_type_step::array_member": "rust/crates/value/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::catalog_fields": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::array_oid": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::element_oid": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::display_name": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::widening": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::accepts_bind": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::untyped_oid": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::varchar_length": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::interval_precision": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::array_io": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
+    "proof::pg_type_step::array_member": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
     "proof::laws::bounded_reservation_covers_each_selected_position": "verification/verus/w23_c18_steps/laws.rs",
     "proof::laws::assigned_census_time_survives_a_second_observation": "verification/verus/w23_c18_steps/laws.rs",
     "proof::laws::a_producer_word_retains_both_halves": "verification/verus/w23_c18_steps/laws.rs",
@@ -567,14 +567,14 @@
       "defect": "Assigns int4 the int8 OID.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "(\"int4\", 23, 4,",
           "replace": "(\"int4\", 20, 4,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "catalog_fields",
           "category": "postcondition not satisfied"
         }
@@ -584,14 +584,14 @@
       "defect": "Confuses the null placeholder with text.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "if null { return None; }",
           "replace": "if null { return Some(1009); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "array_oid",
           "category": "postcondition not satisfied"
         }
@@ -601,14 +601,14 @@
       "defect": "Reports int8 elements for int4 arrays.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "    1007 => Some(23), 1016 => Some(20),",
           "replace": "    1007 => Some(20), 1016 => Some(20),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "element_oid",
           "category": "postcondition not satisfied"
         }
@@ -618,14 +618,14 @@
       "defect": "Formats a bigint as an integer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "PgType::Int8 => \"bigint\",",
           "replace": "PgType::Int8 => \"integer\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "display_name",
           "category": "postcondition not satisfied"
         }
@@ -635,14 +635,14 @@
       "defect": "Narrows mixed integer arrays.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "PgType::Int8s | PgType::Int4s => PgType::Int8s,",
           "replace": "PgType::Int8s | PgType::Int4s => PgType::Int4s,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "widening",
           "category": "postcondition not satisfied"
         }
@@ -652,14 +652,14 @@
       "defect": "Lets an empty array satisfy a scalar signature.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "    same || null || untyped || (array && empty)\n",
           "replace": "    same || null || untyped || empty\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "accepts_bind",
           "category": "postcondition not satisfied"
         }
@@ -669,14 +669,14 @@
       "defect": "Fails to recognize the untyped parameter.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "    oid == 0\n",
           "replace": "    oid < 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "untyped_oid",
           "category": "postcondition not satisfied"
         }
@@ -686,14 +686,14 @@
       "defect": "Drops the zero character limit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "    if modifier < 4 { None } else { Some(modifier - 4) }\n",
           "replace": "    if modifier <= 4 { None } else { Some(modifier - 4) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "varchar_length",
           "category": "postcondition not satisfied"
         }
@@ -703,14 +703,14 @@
       "defect": "Exposes the unspecified interval precision.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "precision == 0xffff { None }",
           "replace": "precision == 0 { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "interval_precision",
           "category": "postcondition not satisfied"
         }
@@ -720,14 +720,14 @@
       "defect": "Omits the UUID input and output functions.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "    (Some(\"uuid_in\"), Some(\"uuid_out\"))",
           "replace": "    (None, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "array_io",
           "category": "postcondition not satisfied"
         }
@@ -737,14 +737,14 @@
       "defect": "Widens a declared float4 array element.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "find": "    PgType::Float4s => Some(PgType::Float4),\n",
           "replace": "    PgType::Float4s => Some(PgType::Float8),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/pg_type/pg_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/pg_type/pg_type_step.rs",
           "function": "array_member",
           "category": "postcondition not satisfied"
         }

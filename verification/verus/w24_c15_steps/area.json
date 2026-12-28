@@ -2,7 +2,7 @@
   "summary": "Pure decisions for BM25 lengths, key heads, actor reachability, pending writes, and staging authority.",
   "caller_sources": [
     "rust/crates/text/src/score/weights.rs",
-    "rust/crates/value/src/order/node.rs",
+    "rust/crates/storage-encoding/src/order/node.rs",
     "rust/crates/effects/src/actor/tla.rs",
     "rust/crates/fold-persisted/src/live/transaction/pending.rs",
     "rust/crates/tx/src/transact/decide/author.rs"
@@ -19,14 +19,14 @@
     "proof::counts::term_index": "rust/crates/text/src/score/counts.rs",
     "proof::counts::nonzero_weight": "rust/crates/text/src/score/counts.rs",
     "proof::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
-    "proof::node_step::field_name": "rust/crates/value/src/order/node_step.rs",
-    "proof::node_step::overrides": "rust/crates/value/src/order/node_step.rs",
-    "proof::node_step::decided": "rust/crates/value/src/order/node_step.rs",
-    "proof::node_step::same_width": "rust/crates/value/src/order/node_step.rs",
-    "proof::node_step::by_length": "rust/crates/value/src/order/node_step.rs",
-    "proof::node_step::byte_equality": "rust/crates/value/src/order/node_step.rs",
-    "proof::node_step::pair_equality": "rust/crates/value/src/order/node_step.rs",
-    "proof::node_step::pair_heads": "rust/crates/value/src/order/node_step.rs",
+    "proof::node_step::field_name": "rust/crates/storage-encoding/src/order/node_step.rs",
+    "proof::node_step::overrides": "rust/crates/storage-encoding/src/order/node_step.rs",
+    "proof::node_step::decided": "rust/crates/storage-encoding/src/order/node_step.rs",
+    "proof::node_step::same_width": "rust/crates/storage-encoding/src/order/node_step.rs",
+    "proof::node_step::by_length": "rust/crates/storage-encoding/src/order/node_step.rs",
+    "proof::node_step::byte_equality": "rust/crates/storage-encoding/src/order/node_step.rs",
+    "proof::node_step::pair_equality": "rust/crates/storage-encoding/src/order/node_step.rs",
+    "proof::node_step::pair_heads": "rust/crates/storage-encoding/src/order/node_step.rs",
     "proof::tla_step::ascii_letter": "rust/crates/effects/src/actor/tla_step.rs",
     "proof::tla_step::ascii_digit": "rust/crates/effects/src/actor/tla_step.rs",
     "proof::tla_step::label_byte": "rust/crates/effects/src/actor/tla_step.rs",
@@ -92,14 +92,14 @@
       "defect": "Reads the field name after its value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "find": "    at == 0\n",
           "replace": "    at == 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "function": "field_name",
           "category": "postcondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "Stops before asking the settled order.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "find": "    Ok(None) => false,",
           "replace": "    Ok(None) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "function": "overrides",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Continues after a settled order or a null decision.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "find": "    match answer { Some(_) => true, None => false }\n",
           "replace": "    match answer { Some(_) => false, None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "function": "decided",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "Lets a shorter buffer pass the length check.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "find": "    left == right\n",
           "replace": "    left <= right\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "function": "same_width",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "Ties every two buffers of equal length.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "find": "    if !same_width(left, right) { Some(false) } else if left == 0 { Some(true) } else { None }\n",
           "replace": "    if !same_width(left, right) { Some(false) } else { Some(true) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "function": "by_length",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "Reverses a known equality.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "find": "    Some(Some(equal))\n",
           "replace": "    Some(Some(!equal))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "function": "byte_equality",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "Rejects pairs before walking their members.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "find": "    if both_pairs { None } else { byte_equality(false) }\n",
           "replace": "    if both_pairs { byte_equality(false) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "function": "pair_equality",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "Treats a lone pair as two pair heads.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "find": "    left && right\n",
           "replace": "    left || right\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/order/node_step.rs",
+          "file": "rust/crates/storage-encoding/src/order/node_step.rs",
           "function": "pair_heads",
           "category": "postcondition not satisfied"
         }

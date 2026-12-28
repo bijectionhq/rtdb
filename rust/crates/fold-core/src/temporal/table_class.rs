@@ -1,6 +1,6 @@
 //! How a table is owned once a database has more than one stream (SHARD-v1 §1, §7).
 
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

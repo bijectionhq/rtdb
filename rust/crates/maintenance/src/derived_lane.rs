@@ -28,7 +28,7 @@ use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_scratch::{ScratchFile, ScratchRegion};
 use rtdb_unit_store::{HeldView, ReadContext};
-use rtdb_value::{error::Result, id::TableRef};
+use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 use bijection_effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 

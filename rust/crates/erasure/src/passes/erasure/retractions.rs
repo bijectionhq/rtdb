@@ -14,7 +14,7 @@ use rtdb_index::section::SignedEntry;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::{id::Iid, object::ObjectName};
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use super::{line_step, plan::{SourceCut, SourceCuts}, unseen::{Shown, hidden, may_hide, newest_cap, oldest_generation, search_needed}};
 

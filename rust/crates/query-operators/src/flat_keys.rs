@@ -13,8 +13,8 @@ use arrow_array::types::{
 use arrow_array::{Array, BinaryArray, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::NullBuffer;
 use rtdb_columnar::Column;
-use rtdb_value::column_type::ColumnKind;
-use rtdb_value::logical::{LogicalType, TimeUnit};
+use rtdb_storage_encoding::column_type::ColumnKind;
+use rtdb_storage_encoding::logical::{LogicalType, TimeUnit};
 
 pub(crate) use crate::key_kind::KeyKind;
 use crate::key_kind;
@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn a_missing_declaration_and_an_unsupported_declaration_bind_differently() {
         use std::sync::Arc;
-        use rtdb_value::logical::ScalarType;
+        use rtdb_storage_encoding::logical::ScalarType;
 
         let column = |logical| Column::Arrow {
             array: Arc::new(arrow_array::Int64Array::from(vec![23])),

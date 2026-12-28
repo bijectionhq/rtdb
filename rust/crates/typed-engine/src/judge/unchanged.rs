@@ -11,7 +11,7 @@ use rtdb_typed_model::filter::instants;
 use crate::judge::judge_step::image_in_window;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_typed_model::filter::instants::{crossed, meets, reaches};
+use {rtdb_typed_model::filter::instants::{crossed, reaches}, rtdb_value::valid_time::meets};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -114,7 +114,7 @@ impl Question {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.wants(ask, seen)))]
     fn asks(&self, ask: Ask, seen: Seen) -> bool {
         let selected = match self.present {
-            Some(instant) => instants::overlaps(seen.from, seen.to, instant, self.until),
+            Some(instant) => rtdb_value::valid_time::overlaps(seen.from, seen.to, instant, self.until),
             None => seen.admitted,
         };
         let expired = match seen.expires {

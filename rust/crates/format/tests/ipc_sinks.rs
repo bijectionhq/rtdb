@@ -1,4 +1,4 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 use arrow_array::{Int64Array, RecordBatch};
@@ -38,7 +38,7 @@ fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
     use rtdb_arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_ipc::{OwnedStream, UncompressedBuffer::Slice, write_arrow_stream, write_uncompressed_stream_from_buffers};
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     let ty = LogicalType::Scalar(ScalarType::Decimal { precision: 256, scale: -130, bit_width: 128 });
     let decimal = rtdb_columnar::to_field("amount", &ty).unwrap();
@@ -216,7 +216,7 @@ fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
     use std::collections::BTreeMap;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::ArrowFile};
     use rtdb_ipc::ArrowStream;
-    use rtdb_value::{time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
+    use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}};
 
     let events = [Value::Null, Value::I64(7), Value::Utf8("mixed".into())].into_iter().enumerate()
         .map(|(index, value)| StoredEvent { position: None,
@@ -256,7 +256,7 @@ fn decoding_a_map_preserves_the_nonnullable_union_key_field() {
     use arrow_schema::{Fields, UnionFields};
     use rtdb_format::ipc::ArrowFile;
     use rtdb_ipc::ArrowStream;
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     let legs = UnionFields::try_new([1, 4, 7], [Field::new("null", DataType::Null, true), Field::new("i64", DataType::Int64, false), Field::new("utf8", DataType::Utf8, false)]).unwrap();
     let keys = UnionArray::try_new(legs, ScalarBuffer::from(vec![4, 7]), Some(ScalarBuffer::from(vec![0, 0])), vec![
@@ -366,7 +366,7 @@ fn output_limit_rejects_growth_before_touching_the_file() {
 
 #[test]
 fn reserved_file_writer_precharges_schema_inventory_and_footer_before_writes() {
-    let ty = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Decimal { precision: 1, scale: i32::MAX, bit_width: 128 });
+    let ty = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Decimal { precision: 1, scale: i32::MAX, bit_width: 128 });
     let schema = Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()]);
     let schema_bound = rtdb_columnar::ipc::schema_translation_bound(&schema).unwrap();
     let memory = rtdb_budget::memory::MemoryBudget::new(schema_bound - 1);
@@ -536,7 +536,7 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
     use arrow_buffer::Buffer;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, PageDecoder}};
     use rtdb_storage_encoding::id::Iid;
-    use rtdb_value::{time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp, value::Value};
+    use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{LogicalType, RunEndWidth, ScalarType}, value::Value}};
 
     let events = [
         StoredEvent {

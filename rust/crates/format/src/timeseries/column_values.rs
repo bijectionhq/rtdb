@@ -6,16 +6,16 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{field, varint::{self, Issue}};
+use {rtdb_storage_encoding::field, rtdb_scalar::varint::{self, Issue}};
 
 use super::int_step::follow;
-use rtdb_value::packed_bits::{PackedBits, words_for};
+use rtdb_scalar::packed_bits::{PackedBits, words_for};
 use crate::packed_cells::{Cuts, PackedCells};
 #[cfg(verus_keep_ghost)]
 use {
     super::int_step::followed,
     crate::packed_cells::cells_of,
-    rtdb_value::word_bits::{bit, needed},
+    rtdb_scalar::word_bits::{bit, needed},
     vstd::{bytes::spec_u64_from_le_bytes, prelude::*},
 };
 

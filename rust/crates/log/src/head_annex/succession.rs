@@ -1,7 +1,7 @@
 //! The successors of an ended head, as its annex holds them.
 
 use rtdb_domain::placement::PoolId;
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 use uuid::Uuid;
 
 use crate::succession::{Succession, Successor};

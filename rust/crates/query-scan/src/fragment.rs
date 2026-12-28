@@ -14,7 +14,7 @@ use rtdb_format::{ encode_batch, iid_bounds::paths_of_length, metadata::iid_path
 use rtdb_plan::{Scan, TemporalFilter, names_object};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::{format_tag, id::Iid, position::TransactionKey};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::{Interval, TemporalBounds}};
+use {rtdb_value::{error::{Anomaly, Result}, time::{Interval, TemporalBounds}}, rtdb_storage_encoding::id::TableRef};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -217,7 +217,7 @@ pub type FragmentReply = BoxFuture<'static, Result<FragmentBytes>>;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{timestamp::Timestamp, value::Value};
+    use {rtdb_value::timestamp::Timestamp, rtdb_storage_encoding::value::Value};
 
     #[test]
     fn the_prefixes_of_a_depth_cover_every_iid_once_in_order() {
@@ -252,7 +252,7 @@ mod tests {
     #[test]
     fn cbor_fragment_wire_codec_preserves_exact_float_bits_and_typed_literals() {
         use rtdb_plan::{BinaryOp, Expr};
-        use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit};
+        use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::TimeUnit};
 
         let nan = f64::from_bits(0xfff8_0000_0000_1234);
         let vector = Value::list(vec![Value::F32(-0.0), Value::Null, Value::F64(nan)]);
@@ -261,7 +261,7 @@ mod tests {
         let original = fragment(vec![
             Expr::binary(BinaryOp::Eq, timestamp, text.clone()),
             Expr::Literal(Value::Bool(false)),
-            Expr::Literal(Value::Struct(rtdb_value::ordered::StructFields::from([
+            Expr::Literal(Value::Struct(rtdb_storage_encoding::ordered::StructFields::from([
                 ("embedding".into(), vector),
                 ("omitted".into(), Value::Undefined),
                 ("empty".into(), Value::list(Vec::new())),
@@ -304,7 +304,7 @@ mod tests {
         let text = |value: &str| Expr::Literal(Value::Utf8(value.into()));
         let table = Expr::cast(text("orders"), rtdb_plan::CastTarget::RegClass).unwrap();
         let user = Expr::call(ScalarId::CurrentUser, vec![]).unwrap();
-        let regclass = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::RegClass);
+        let regclass = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::RegClass);
         let listed = Expr::cast(text("{orders}"), rtdb_plan::CastTarget::List(Box::new(rtdb_plan::CastTarget::RegClass))).unwrap();
         let named = Expr::cast(Expr::Column { id: rtdb_plan::ColumnId(1), data_type: regclass }, rtdb_plan::CastTarget::SqlText).unwrap();
         let equals = |left, right| Expr::binary(BinaryOp::Eq, left, right);
@@ -336,7 +336,7 @@ mod tests {
         use rtdb_plan::Expr;
         let guard = Expr::Parameter {
             index: 0,
-            data_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool),
+            data_type: rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Bool),
         };
         let later = Expr::Literal(Value::Bool(false));
         assert!(fragment(vec![guard, later.clone()]).scan.predicates.is_empty());
@@ -348,7 +348,7 @@ mod tests {
         let mut invalid_fragment = fragment(Vec::new());
         invalid_fragment.scan.predicates.push(rtdb_plan::Expr::Parameter {
             index: 0,
-            data_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64),
+            data_type: rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64),
         });
         let memory = MemoryBudget::new(1 << 20);
         let err = invalid_fragment.encode_wire(&memory).unwrap_err();

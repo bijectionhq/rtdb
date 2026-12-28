@@ -15,7 +15,8 @@ use bytes::Bytes;
 use rtdb_fold_core::erasure::Slot;
 use {
     rtdb_storage_encoding::id::{Iid, StatsSeed},
-    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
+    rtdb_storage_encoding::value::Value,
     rtdb_columnar::frame_digest::frame_digest,
 };
 
@@ -401,7 +402,7 @@ fn without_evidence(column: &dyn Array, slotted: &[bool]) -> Result<ArrayRef> {
 #[cfg(test)]
 mod tests {
     use rtdb_storage_encoding::time::EventOp;
-    use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
+    use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
     use super::*;
     use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -718,7 +719,7 @@ mod tests {
     #[test]
     fn a_page_without_any_of_its_rows_fits_the_page() {
         use rtdb_format::event::DeleteUnits;
-        use rtdb_value::logical::ListKind;
+        use rtdb_storage_encoding::logical::ListKind;
 
         let text = || LogicalType::Scalar(ScalarType::Utf8);
         let list = |element| LogicalType::List { kind: ListKind::List, element: Box::new(element) };

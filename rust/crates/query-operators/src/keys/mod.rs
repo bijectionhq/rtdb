@@ -1,6 +1,10 @@
 use std::sync::Arc;
 
-use {rtdb_budget::allocation::AllocationScope, rtdb_value::{error::Result, value::Value}};
+use {
+    rtdb_budget::allocation::AllocationScope,
+    rtdb_value::error::Result,
+    rtdb_storage_encoding::value::Value,
+};
 
 use rtdb_columnar::BatchWork;
 
@@ -28,9 +32,9 @@ pub use batch::{
 #[cfg(test)]
 pub(crate) use batch::hash_failure;
 
-/// How two key cells compare. Both take the equality of values from `rtdb_value::order::OrderKey`,
-/// and decide absent cells by the verified `rtdb_value::truth::absent_equality`.
-pub use rtdb_value::truth::NullEquality;
+/// How two key cells compare. Both take the equality of values from `rtdb_storage_encoding::order::OrderKey`,
+/// and decide absent cells by the verified `rtdb_scalar::truth::absent_equality`.
+pub use rtdb_scalar::truth::NullEquality;
 
 pub trait KeyWork: BatchWork {
     fn timezone(&self) -> &str;

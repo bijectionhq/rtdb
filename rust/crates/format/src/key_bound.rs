@@ -6,8 +6,8 @@
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{flat_truth::text_order, lex, truth::holds};
-use rtdb_value::{lex_native, truth::Relation};
+use {rtdb_storage_encoding::flat_truth::text_order, rtdb_scalar::{lex, truth::holds}};
+use {rtdb_value::lex_native, rtdb_scalar::truth::Relation};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -267,7 +267,7 @@ pub fn byte_bounds_contain(bounds: (&[u8], &[u8]), target: &[u8]) -> bool {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// `value relation named` is true, in the words of `rtdb_value::flat_truth`.
+/// `value relation named` is true, in the words of `rtdb_storage_encoding::flat_truth`.
 pub open spec fn accepted(relation: Relation, value: Seq<u8>, named: Seq<u8>) -> bool {
     holds(relation, text_order(value, named))
 }

@@ -411,7 +411,7 @@ mod tests {
         assert!(observed_versions(Some(&expecting(Some(3), None)), Some(&told(4, None))).is_err(), "a page at another version");
         assert!(observed_versions(Some(&expecting(Some(3), Some(1))), Some(&told(3, None))).is_err(), "a checked version is observed");
         let watched = rtdb_domain::table_versions::TableExpectation {
-            table: rtdb_value::id::TableRef::new("app", "grants"), version: None,
+            table: rtdb_storage_encoding::id::TableRef::new("app", "grants"), version: None,
         };
         let watching = VersionExpectation::new(None, None, vec![watched]).unwrap();
         assert_eq!(observed_versions(Some(&watching), None), Ok(None));

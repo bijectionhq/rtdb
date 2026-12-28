@@ -3,7 +3,7 @@ mod common;
 use std::collections::BTreeSet;
 use common::evaluate;
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
-use rtdb_value::{error::Result, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::value::Value};
 use rtdb_xtql::{CompileOptions};
 
 struct Empty;

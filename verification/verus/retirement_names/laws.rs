@@ -1,7 +1,7 @@
 //! A join of two retirement records loses no name and adds none, and no object that goes is one that the root adds.
 
 use super::object_names::{Joined, Side, in_either, join, once_each, reserve, result_of, total};
-use rtdb_value::keyed::{Contained, Grouped, Members};
+use crate::keyed::{Contained, Grouped, Members};
 use vstd::prelude::*;
 
 verus! {

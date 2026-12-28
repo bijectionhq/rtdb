@@ -5,7 +5,7 @@
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/text-epochs/src/epochs.rs",
     "rust/crates/tx/src/transact/decide.rs",
-    "rust/crates/value/src/sql_time.rs"
+    "rust/crates/storage-encoding/src/sql_time.rs"
   ],
   "flags": [
     "--edition",
@@ -43,10 +43,10 @@
     "proof::epochs_w29_step::frequency_in_corpus": "rust/crates/text-epochs/src/epochs/epochs_w29_step.rs",
     "proof::decide_w29_step::version_stands": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
     "proof::decide_w29_step::lacks_feature": "rust/crates/tx/src/transact/decide/decide_w29_step.rs",
-    "proof::sql_time_w29_step::opens_region": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
-    "proof::sql_time_w29_step::behind_region": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
-    "proof::sql_time_w29_step::reads_whole": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
-    "proof::sql_time_w29_step::utc_second": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+    "proof::sql_time_w29_step::opens_region": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
+    "proof::sql_time_w29_step::behind_region": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
+    "proof::sql_time_w29_step::reads_whole": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
+    "proof::sql_time_w29_step::utc_second": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
     "proof::laws::an_expired_cursor_is_not_followed_by_the_floor": "verification/verus/w29_c01_steps/laws.rs",
     "proof::laws::a_generation_is_a_claim_or_a_move": "verification/verus/w29_c01_steps/laws.rs",
     "proof::laws::a_pool_event_assigns_no_route": "verification/verus/w29_c01_steps/laws.rs",
@@ -539,14 +539,14 @@
       "defect": "Opens a region at the closing bracket.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
           "find": "        Some(byte) => byte == b'[',",
           "replace": "        Some(byte) => byte == b']',"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
           "function": "opens_region",
           "category": "postcondition not satisfied"
         }
@@ -556,14 +556,14 @@
       "defect": "Leaves the closing bracket unread.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
           "find": "        end + name + 2\n    } else",
           "replace": "        end + name + 1\n    } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
           "function": "behind_region",
           "category": "postcondition not satisfied"
         }
@@ -573,14 +573,14 @@
       "defect": "Admits a text with something behind the timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
           "find": "-> bool {\n    end == length\n}",
           "replace": "-> bool {\n    end <= length\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
           "function": "reads_whole",
           "category": "postcondition not satisfied"
         }
@@ -590,14 +590,14 @@
       "defect": "Ignores the offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
           "find": "        local - shift\n    }",
           "replace": "        local\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/sql_time/sql_time_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs",
           "function": "utc_second",
           "category": "postcondition not satisfied"
         }

@@ -1965,7 +1965,7 @@ fn put_ids(key: u8, ids: &[EntityId]) -> GuardedWrite {
 
 /// Each id type an erase can name, as `matching` ids an erase selects and one it leaves.
 fn ids_of_every_type() -> Vec<(&'static str, Vec<EntityId>, EntityId)> {
-    let keyword = |name: &str| EntityId::Keyword(rtdb_value::id::Keyword::from_name(name));
+    let keyword = |name: &str| EntityId::Keyword(rtdb_storage_encoding::id::Keyword::from_name(name));
     vec![
         ("integer", vec![EntityId::Integer(1), EntityId::Integer(2), EntityId::Integer(3)], EntityId::Integer(4)),
         ("string", vec![EntityId::String("sa".into()), EntityId::String("sb".into()), EntityId::String("sc".into())], EntityId::String("z".into())),
@@ -3861,7 +3861,7 @@ fn erase_place(key: u8, row: u64) -> GuardedWrite {
 /// The ids that stand in the table, read in pages of `limit` keys that each have `bytes` of memory. At most `pages` are read.
 async fn ids_in_pages(writer: &WriterHandle, limit: usize, bytes: usize, pages: usize) -> Vec<EntityId> {
     use rtdb_fold_persisted::persisted::{RowWindowAllowance, seek_row_window};
-    use rtdb_value::id::TypedRange;
+    use rtdb_storage_encoding::id::TypedRange;
     let head = writer.applied_head().await.unwrap().make_resident(&[table()]).await.unwrap();
     let limit = std::num::NonZeroUsize::new(limit).unwrap();
     let (mut found, mut from) = (Vec::new(), Vec::new());
@@ -4307,7 +4307,7 @@ async fn an_owed_erase_in_a_lost_range_above_the_root_is_named_on_the_living_for
     use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
     use rtdb_unit_store::lineage::{owed_erase::OwedErase, unread::UnreadableProof};
     use rtdb_storage_encoding::coord::Version;
-    use rtdb_value::ordered_hex::hex_bytes;
+    use rtdb_storage_encoding::ordered_hex::hex_bytes;
 
     let (cell, log, ended) = dropped_with_an_owed_erase(false).await;
     let (store, storage) = (cell.store.as_ref(), cell.erasure());

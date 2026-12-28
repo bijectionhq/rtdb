@@ -1,6 +1,11 @@
 use crate::expr_step::{self, NullabilityOutcome, SeriesIndexRewrite, VisitStackPop, VisitStackPush};
 use rtdb_lang::{ComputeDispatch, FunctionCatalog, Resolved, ScalarId, Selected};
-use rtdb_value::{arithmetic::Arithmetic, error::{Anomaly, Result}, errors::OVERFLOW_ERROR, order::PredicateOrder, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, truth::Relation, value::Value};
+use {
+    rtdb_scalar::arithmetic::Arithmetic,
+    rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR},
+    rtdb_scalar::truth::Relation,
+    rtdb_storage_encoding::{order::PredicateOrder, ordered::OrderedSet, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -74,7 +79,7 @@ pub enum Expr {
     In { expr: Box<Expr>, values: Vec<Expr>, negated: bool },
     Like { expr: Box<Expr>, pattern: Box<Expr>, escape: Option<char>, case_insensitive: bool, negated: bool },
     /// Keeps the source duration's signed-second range until a consumer demands an Arrow value.
-    DurationLiteral(rtdb_value::temporal_text::DurationLiteral),
+    DurationLiteral(rtdb_storage_encoding::temporal_text::DurationLiteral),
 }
 
 impl Expr {
@@ -186,7 +191,7 @@ impl Expr {
         let [Self::Literal(precision)] = args else {
             return Err(Anomaly::from_code(crate::errors::TYPE_ERROR, "Clock precision requires an integer literal"));
         };
-        let precision = rtdb_value::numeric::integer(precision)
+        let precision = rtdb_storage_encoding::numeric::integer(precision)
             .and_then(|value| i64::try_from(value).ok())
             .ok_or_else(|| Anomaly::from_code(crate::errors::TYPE_ERROR, "Clock precision requires an integer literal"))?;
         Ok(rtdb_lang::clock_unit(rtdb_lang::fractional_precision(precision, false)?))
@@ -285,7 +290,7 @@ impl Expr {
     fn decimal_round_scale(args: &[Self]) -> Result<i32> {
         let scale = match args {
             [_] => Some(0),
-            [_, Self::Literal(scale)] => rtdb_value::numeric::integer(scale),
+            [_, Self::Literal(scale)] => rtdb_storage_encoding::numeric::integer(scale),
             _ => None,
         };
         let scale = scale.ok_or_else(|| Anomaly::from_code(crate::errors::TYPE_ERROR,
@@ -307,7 +312,7 @@ impl Expr {
         let scale = Self::decimal_round_scale(args)?;
         let (mut precision, mut bit_width) = (0, 0);
         for (digits, from, width) in shapes {
-            let shape = rtdb_value::decimal_shape::rounded_shape(digits, from, width, scale).ok_or_else(|| {
+            let shape = rtdb_scalar::decimal_shape::rounded_shape(digits, from, width, scale).ok_or_else(|| {
                 Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION,
                     format!("ROUND of a DECIMAL({digits}, {from}) to {scale} places needs more than 76 digits"))
             })?;
@@ -828,7 +833,7 @@ pub fn bind_clock_timezone(expr: Expr, timezone: Option<&str>) -> Result<Expr> {
     let LogicalType::Scalar(ScalarType::Timestamp { unit, .. }) = return_type else { return Ok(expr); };
     let zone = match timezone {
         Some(zone) => {
-            rtdb_value::zone::ZoneId::parse(zone)?;
+            rtdb_storage_encoding::zone::ZoneId::parse(zone)?;
             rtdb_lang::CastTimezone::Explicit(zone.into())
         }
         None => rtdb_lang::CastTimezone::Session,
@@ -1000,8 +1005,8 @@ fn check_arithmetic(op: Arithmetic, left: &LogicalType, right: &LogicalType) -> 
 fn composite_pair_nullable(left: &LogicalType, right: &LogicalType) -> bool {
     match (left, right) {
         (LogicalType::Struct(left), LogicalType::Struct(right)) => left.keys().eq(right.keys()),
-        (LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::FixedSizeList(_), .. },
-         LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::FixedSizeList(_), .. }) => true,
+        (LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List | rtdb_storage_encoding::logical::ListKind::FixedSizeList(_), .. },
+         LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List | rtdb_storage_encoding::logical::ListKind::FixedSizeList(_), .. }) => true,
         _ => false,
     }
 }

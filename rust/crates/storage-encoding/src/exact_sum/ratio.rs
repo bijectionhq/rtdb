@@ -13,7 +13,7 @@ use super::{nearest::{normal, rounds, steps}, state::place_is_a_power, wide::num
 #[cfg(all(verus_keep_ghost, exact_sum_model))]
 use rtdb_value::float_bits::{scale, scale_pow2};
 #[cfg(all(verus_keep_ghost, exact_sum_model))]
-use rtdb_value::limbs::{base, low, place};
+use rtdb_scalar::limbs::{base, low, place};
 
 #[cfg(all(verus_keep_ghost, exact_sum_model))]
 verus! {

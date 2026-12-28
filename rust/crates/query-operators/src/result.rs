@@ -5,7 +5,7 @@ use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaR
 use rtdb_columnar::{FundedBatch, FundedColumn, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::Schema;
-use rtdb_value::{error::Result, logical::LogicalType, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use rtdb_columnar::{Column, ColumnBatch};
 use crate::invalid;

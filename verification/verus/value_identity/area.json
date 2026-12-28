@@ -1,34 +1,34 @@
 {
   "summary": "The equality used by Value::is_same agrees with the bytes used for set membership for any two well-formed node tables. Every child reference descends and each node has its declared arity. Pair reads preserve both halves in order. Flattening Arrow arrays and IndexMap records into such tables remains a caller obligation.",
   "caller_sources": [
-    "rust/crates/value/src/value.rs",
-    "rust/crates/value/src/value/opened.rs"
+    "rust/crates/storage-encoding/src/value.rs",
+    "rust/crates/storage-encoding/src/value/opened.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::canonical::is_encoding": "rust/crates/value/src/canonical.rs",
-    "proof::identity::parts": "rust/crates/value/src/identity.rs",
-    "proof::identity::flag": "rust/crates/value/src/identity.rs",
-    "proof::identity::unit_number": "rust/crates/value/src/identity.rs",
-    "proof::identity::small": "rust/crates/value/src/identity.rs",
-    "proof::identity::same_content": "rust/crates/value/src/identity.rs",
-    "proof::identity::same": "rust/crates/value/src/identity.rs",
-    "proof::identity::parts_bind": "rust/crates/value/src/identity.rs",
-    "proof::identity::a_head_ends": "rust/crates/value/src/identity.rs",
-    "proof::identity::heads_bind": "rust/crates/value/src/identity.rs",
-    "proof::identity::Identity::new": "rust/crates/value/src/identity.rs",
-    "proof::identity::Identity::head": "rust/crates/value/src/identity.rs",
-    "proof::identity::Identity::into_bytes": "rust/crates/value/src/identity.rs",
-    "proof::pairs::half": "rust/crates/value/src/value/pairs.rs",
-    "proof::pairs::member": "rust/crates/value/src/value/pairs.rs",
-    "proof::pairs::members": "rust/crates/value/src/value/pairs.rs",
-    "proof::same_value::same": "rust/crates/value/src/same_value.rs",
-    "proof::same_value::identify": "rust/crates/value/src/same_value.rs",
-    "proof::same_value::bytes_name_a_value": "rust/crates/value/src/same_value.rs",
-    "proof::tree::agree": "rust/crates/value/src/tree.rs",
-    "proof::tree::walk": "rust/crates/value/src/tree.rs",
+    "proof::identity::parts": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::flag": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::unit_number": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::small": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::same_content": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::same": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::parts_bind": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::a_head_ends": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::heads_bind": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::Identity::new": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::Identity::head": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::identity::Identity::into_bytes": "rust/crates/storage-encoding/src/identity.rs",
+    "proof::pairs::half": "rust/crates/storage-encoding/src/value/pairs.rs",
+    "proof::pairs::member": "rust/crates/storage-encoding/src/value/pairs.rs",
+    "proof::pairs::members": "rust/crates/storage-encoding/src/value/pairs.rs",
+    "proof::same_value::same": "rust/crates/storage-encoding/src/same_value.rs",
+    "proof::same_value::identify": "rust/crates/storage-encoding/src/same_value.rs",
+    "proof::same_value::bytes_name_a_value": "rust/crates/storage-encoding/src/same_value.rs",
+    "proof::tree::agree": "rust/crates/storage-encoding/src/tree.rs",
+    "proof::tree::walk": "rust/crates/storage-encoding/src/tree.rs",
     "proof::laws::each_node_names_a_whole_tree": "verification/verus/value_identity/laws.rs",
     "proof::laws::identical_bytes_iff_same": "verification/verus/value_identity/laws.rs",
     "proof::laws::map_entry_keeps_both_halves": "verification/verus/value_identity/laws.rs"
@@ -38,14 +38,14 @@
       "defect": "A timestamp with an explicitly empty zone and a timestamp without one acquire identical parts.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "unit_number(unit), flag(zone.is_some()), zone",
           "replace": "unit_number(unit), 0, zone"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "parts",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "The comparison equates distinct interval tails.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": " && a.third == b.third",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "A nonleaf identity stops immediately after writing the parent.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/same_value.rs",
+          "file": "rust/crates/storage-encoding/src/same_value.rs",
           "find": "    out.head(node.head);",
           "replace": "    out.head(node.head);\n    if node.members.len() > 0 { return; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/same_value.rs",
+          "file": "rust/crates/storage-encoding/src/same_value.rs",
           "function": "identify",
           "category": "postcondition not satisfied"
         }
@@ -89,14 +89,14 @@
       "defect": "A member count past the addressable limit becomes zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/pairs.rs",
+          "file": "rust/crates/storage-encoding/src/value/pairs.rs",
           "find": "{ 2 * pairs } else { usize::MAX }",
           "replace": "{ 2 * pairs } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/pairs.rs",
+          "file": "rust/crates/storage-encoding/src/value/pairs.rs",
           "function": "members",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +140,14 @@
       "defect": "`unit_number` answers `1` where it must answer `0` for `TimeUnit::Second`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,",
           "replace": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 1,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "unit_number",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "`same_content` compares `bytes.len() == 0` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "bytes.len() == 0",
           "replace": "bytes.len() != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "same_content",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "`into_bytes` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "pub fn into_bytes(self) -> Vec<u8> { self.0.into_bytes() }",
           "replace": "pub fn into_bytes(self) -> Vec<u8> { Vec::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "into_bytes",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "`half` compares `at % 2 == 0` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/pairs.rs",
+          "file": "rust/crates/storage-encoding/src/value/pairs.rs",
           "find": "pub(super) fn half(at: usize) -> (usize, Half) { (at / 2, if at % 2 == 0 { Half::First } else { Half::Second }) }",
           "replace": "pub(super) fn half(at: usize) -> (usize, Half) { (at / 2, if at % 2 != 0 { Half::First } else { Half::Second }) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/pairs.rs",
+          "file": "rust/crates/storage-encoding/src/value/pairs.rs",
           "function": "half",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "Appends the third head word twice.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "assert(self@ =~= old(self)@ + code(shown(held))); }",
           "replace": "assert(self@ =~= old(self)@ + code(shown(held))); }\n        self.0.word(head.third);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "head",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "A flag is never set.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "{ if set { 1 } else { 0 } }",
           "replace": "{ let _ = set; 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "flag",
           "category": "postcondition not satisfied"
         }
@@ -242,14 +242,14 @@
       "defect": "A short number is lost.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "{ signed_order(number as i64) }",
           "replace": "{ let _ = number; signed_order(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "small",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "A member that differs is the same.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/same_value.rs",
+          "file": "rust/crates/storage-encoding/src/same_value.rs",
           "find": "if !same(left, one, right, other) { return false; }",
           "replace": "if !same(left, one, right, other) { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/same_value.rs",
+          "file": "rust/crates/storage-encoding/src/same_value.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -276,14 +276,14 @@
       "defect": "The halves of a pair change places.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/pairs.rs",
+          "file": "rust/crates/storage-encoding/src/value/pairs.rs",
           "find": "Half::First => &pairs[pair].0,\n        Half::Second => &pairs[pair].1,",
           "replace": "Half::First => &pairs[pair].1,\n        Half::Second => &pairs[pair].0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/pairs.rs",
+          "file": "rust/crates/storage-encoding/src/value/pairs.rs",
           "function": "member",
           "category": "postcondition not satisfied"
         }
@@ -293,14 +293,14 @@
       "defect": "A row starts with a byte.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "        Self(bytes)\n    }\n\n    /// Appends one value but",
           "replace": "        Self(Framing::new(&[0]))\n    }\n\n    /// Appends one value but"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -310,14 +310,14 @@
       "defect": "Uses the microsecond code for milliseconds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,",
           "replace": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 2,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "unit_number",
           "category": "postcondition not satisfied"
         }
@@ -327,14 +327,14 @@
       "defect": "Uses the nanosecond code for microseconds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,\n        TimeUnit::Microsecond => 2,",
           "replace": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,\n        TimeUnit::Microsecond => 3,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "unit_number",
           "category": "postcondition not satisfied"
         }
@@ -344,14 +344,14 @@
       "defect": "Uses the second code for nanoseconds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,\n        TimeUnit::Microsecond => 2,\n        TimeUnit::Nanosecond => 3,",
           "replace": "fn unit_number(unit: TimeUnit) -> u64 {\n    match unit {\n        TimeUnit::Second => 0,\n        TimeUnit::Millisecond => 1,\n        TimeUnit::Microsecond => 2,\n        TimeUnit::Nanosecond => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "unit_number",
           "category": "postcondition not satisfied"
         }
@@ -361,14 +361,14 @@
       "defect": "Treats two absent byte sequences as different.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "find": "(None, None) => true,",
           "replace": "(None, None) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/identity.rs",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
           "function": "same_content",
           "category": "postcondition not satisfied"
         }

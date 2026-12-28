@@ -25,7 +25,7 @@ mod merge_step;
 #[path = "../../../rust/crates/maintenance/src/compact/step/row_step.rs"]
 mod row_step;
 
-#[path = "../../../rust/crates/value/src/zone/yearly/yearly_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs"]
 mod yearly_step;
 #[path = "../../../rust/crates/auth/src/oidc/jwt/jwt_step.rs"]
 mod jwt_step;

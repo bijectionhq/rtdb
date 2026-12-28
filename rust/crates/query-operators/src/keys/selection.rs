@@ -1,7 +1,11 @@
 use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{mem::size_of, ops::Range, sync::Arc};
 
-use {rtdb_value::{error::Result, logical::LogicalType}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {
+    rtdb_value::error::Result,
+    rtdb_storage_encoding::logical::LogicalType,
+    rtdb_budget::memory::{MemoryBudget, MemoryReservation},
+};
 
 use rtdb_columnar::{
     Column, ColumnBatch, can_interleave_layout, compact_arrow_rows, distinct_charges, size_error,
@@ -130,7 +134,7 @@ mod tests {
     use arrow_schema::{DataType, Field as ArrowField};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_columnar::{Column, ColumnBatch, SelectedColumn};
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
 #[test]
 fn projected_partition_keys_release_unrelated_source_buffers() {

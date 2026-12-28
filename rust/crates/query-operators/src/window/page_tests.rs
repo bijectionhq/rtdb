@@ -4,7 +4,7 @@ use crate::EmittedRelation;
 use std::collections::VecDeque;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::Field;
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::value::Value;
 use crate::aggregate::fixtures::{TestExecution, TestOptions};
 
 struct Input { pages: VecDeque<Vec<Vec<Value>>>,memory: Arc<MemoryBudget> }
@@ -255,7 +255,7 @@ async fn later_window_column_overflow_discards_completed_prior_column_and_sorted
 
 #[tokio::test]
 async fn partition_hash_precedes_cross_unit_timestamp_equality() {
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
 
     let execution = execution(1);
     let first = Value::instant(i64::MAX, TimeUnit::Second, "UTC");
@@ -452,7 +452,7 @@ async fn late_window_inventory_refusal_reaches_replay_reservation_before_the_tai
 async fn later_selected_window_key_checks_each_backing_layout_before_any_output() {
     use rtdb_columnar::{EXTENSION_NAME_KEY, gather_column_cells};
     use rtdb_plan::{WindowInputOrder, WindowKeyLayout};
-    use rtdb_value::id::Keyword;
+    use rtdb_storage_encoding::id::Keyword;
 
     struct Pages(VecDeque<ColumnBatch>);
     #[async_trait]
@@ -502,7 +502,7 @@ async fn later_selected_window_key_checks_each_backing_layout_before_any_output(
 
 #[tokio::test]
 async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
-    let time = |value| Value::instant(value, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
+    let time = |value| Value::instant(value, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC");
     partition_order_is_reused([time(-1), time(-1), time(-1), time(0)]).await;
 }
 

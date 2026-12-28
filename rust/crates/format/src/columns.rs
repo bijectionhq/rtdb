@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{ListKind, LogicalType, ScalarType, TimeUnit}};
 
 use crate::generated::rtdb::format::cols as pb;
 use pb::vec_type::Type;
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn every_stored_scalar_type_reads_back() {
-        use rtdb_value::logical::IntervalUnit;
+        use rtdb_storage_encoding::logical::IntervalUnit;
 
         let units = [TimeUnit::Second, TimeUnit::Millisecond, TimeUnit::Microsecond, TimeUnit::Nanosecond];
         let mut scalars = vec![

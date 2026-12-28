@@ -25,7 +25,7 @@ use bijection_effects::{WallClock, WallTime};
 use crate::fixtures::hosted_cell::HostedCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_storage_encoding::id::TableIids;
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 use uuid::Uuid;

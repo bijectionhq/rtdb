@@ -8,6 +8,11 @@ extern crate self as rtdb_typed_model;
 extern crate self as rtdb_typed_engine;
 extern crate self as rtdb_domain;
 
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
@@ -60,7 +65,7 @@ mod line;
 mod cut;
 
 pub mod coord {
-    pub use crate::{cut::{Cut, TimedCut}, line::{Lsn, Version}};
+    pub use crate::{cut::{Cut, TimedCut}, line::Lsn, database::Version};
 }
 
 #[path = "../../../rust/crates/tx/src/system_time.rs"]

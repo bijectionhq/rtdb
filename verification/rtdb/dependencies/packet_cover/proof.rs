@@ -62,6 +62,8 @@ pub use sign_kind::SignKind;
 pub use signed_positions::{SignedPosition, Stamps, ZERO_NONCE};
 pub use witnessed_time::*;
 
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../../rust/crates/log/src/segment_log/cover.rs"]
 mod cover;
 #[path = "../../../../rust/crates/log/src/seat/selection.rs"]

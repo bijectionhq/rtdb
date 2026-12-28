@@ -5,7 +5,7 @@ use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::{coord::Version, position::TransactionKey};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::snapshot::{ReadBasis, Snapshot};
@@ -20,7 +20,7 @@ mod asked;
 /// batch-time table forms its rows here: a flush cut, and a root rebuilt from a whole state.
 pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<StoredEvent> {
     use rtdb_storage_encoding::{position::TxId, time::EventPosition};
-    use rtdb_value::{ordered::StructFields, time::Interval};
+    use {rtdb_storage_encoding::ordered::StructFields, rtdb_value::time::Interval};
 
     let (position, ticks, unit) = asked::event_fields(at, batch.t.0).ok_or_else(|| Anomaly::from_code(
         crate::errors::INVALID_FLUSH, "Batch position exceeds the event coordinate range",
@@ -95,7 +95,7 @@ pub async fn batch_written_at(head: &crate::HeadState, storage: &Arc<BufferPool>
     Ok(Version(asked::written_at(first.map(|at| at.0), head.cut().basis.version().0)))
 }
 
-fn segment_clock(snapshot: &Snapshot, table: &rtdb_value::id::TableRef, target: rtdb_storage_encoding::id::Iid) -> Result<asked::Evidence> {
+fn segment_clock(snapshot: &Snapshot, table: &rtdb_storage_encoding::id::TableRef, target: rtdb_storage_encoding::id::Iid) -> Result<asked::Evidence> {
     for segment in snapshot.iter_segments(table) {
         for row in segment.ordered_events()? {
             if asked::exact_row(&row.header.iid.0, &target.0) {
@@ -150,7 +150,7 @@ fn event_batch_time(operation: &StoredOperation) -> Option<i64> {
 mod tests {
     use super::*;
     use rtdb_storage_encoding::position::TxId;
-    use rtdb_value::{id::TableRef, ordered::StructFields, time::Interval};
+    use {rtdb_storage_encoding::{id::TableRef, ordered::StructFields}, rtdb_value::time::Interval};
 
     #[tokio::test]
     async fn a_time_selector_includes_the_last_tied_version_on_an_offset_stream() {

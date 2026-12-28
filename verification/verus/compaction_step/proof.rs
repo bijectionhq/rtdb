@@ -14,6 +14,11 @@ pub mod time {
     }
 }
 
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 pub use timestamp::Timestamp;
@@ -33,7 +38,7 @@ mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 mod coord {
-    pub use crate::{cut::DatabaseId, line::Version};
+    pub use crate::database::{DatabaseId, Version};
 }
 
 #[path = "../../../rust/crates/maintenance/src/compact/decision_step.rs"]

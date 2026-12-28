@@ -10,12 +10,11 @@ use std::marker::PhantomData;
 use bijection_effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed as SealedBytes};
 use rtdb_storage_encoding::{algebra::join::raised, coord::{Cut as Basis, Version}};
-use rtdb_value::{
+use {rtdb_value::{
     codec::{image, read_image},
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
-    instant_text::Instant,
     timestamp::Timestamp,
-};
+}, rtdb_storage_encoding::instant_text::Instant};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 

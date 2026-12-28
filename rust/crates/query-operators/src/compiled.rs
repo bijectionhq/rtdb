@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Expr, PhysicalNode, Relation, Schema};
-use rtdb_value::{error::Result, logical::LogicalType as L};
+use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType as L};
 
 use crate::row_batch_policy::RowBatchPolicy;
 use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
@@ -171,7 +171,7 @@ impl Projections {
 #[cfg(test)]
 mod tests {
     use rtdb_plan::{ColumnId, Field, RelationNode};
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     use super::*;
 

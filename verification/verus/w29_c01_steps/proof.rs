@@ -8,7 +8,7 @@ mod segment_log_w29_step;
 mod epochs_w29_step;
 #[path = "../../../rust/crates/tx/src/transact/decide/decide_w29_step.rs"]
 mod decide_w29_step;
-#[path = "../../../rust/crates/value/src/sql_time/sql_time_w29_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/sql_time/sql_time_w29_step.rs"]
 mod sql_time_w29_step;
 
 mod laws;

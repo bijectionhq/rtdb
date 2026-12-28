@@ -6,7 +6,7 @@
 //! admit, so bounds that are too narrow hide a row. The Verus area `iid_bounds` mounts this file.
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 use rtdb_storage_encoding::{algebra::cut, id::Iid};
 
 #[cfg(verus_keep_ghost)]

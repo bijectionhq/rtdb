@@ -1,12 +1,12 @@
 //! Dates and local times moved by days and by a length of time, and the days between two dates.
 //!
 //! A day here has 24 hours, as each day has where no zone is. A move by months, and one by days in a zone, is
-//! `rtdb_value::zone::ZoneId::moved`; only the tick of its result is here ([`tick_of`]).
+//! `rtdb_storage_encoding::zone::ZoneId::moved`; only the tick of its result is here ([`tick_of`]).
 //! `verification/verus/date_shift` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::logical::TimeUnit;
+use rtdb_storage_encoding::logical::TimeUnit;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

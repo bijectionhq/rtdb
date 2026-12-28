@@ -3,14 +3,14 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::collections::BTreeMap;
 use rtdb_plan::RelationNode;
-use rtdb_value::numeric::integer;
+use rtdb_storage_encoding::numeric::integer;
 use rtdb_columnar::BoxBatchCursor;
 use rtdb_plan::{
     AggregateExpr, ApplyKind, Expr, Field, JoinKind, NamedExpr, PhysicalOperator as Op, Relation, Schema, SetOperator, SortExpr, TableSource,
 };
 #[cfg(test)]
-use rtdb_value::logical::LogicalType;
-use rtdb_value::{error::Result, value::Value};
+use rtdb_storage_encoding::logical::LogicalType;
+use {rtdb_value::error::Result, rtdb_storage_encoding::value::Value};
 
 use rtdb_query_operators::apply::{ApplyReuse, BatchApply, BatchApplyPlan, BatchFilteredUnnest, BatchFilteredUnnestPlan, BoundDependent};
 use rtdb_query_operators::{BatchInput, BatchProject, BatchShape, OperatorTemplate, Predicates, Projections, StackedFilters};
@@ -1066,7 +1066,7 @@ async fn row_limit(expr: Option<&Expr>, execution: &Execution) -> Result<Option<
         Value::Utf8(value) => value,
         Value::Bool(value) => value.to_string(),
         other => integer(&other).map(|value|value.to_string())
-            .or_else(||rtdb_value::numeric::number(&other).map(|value|value.to_string()))
+            .or_else(||rtdb_storage_encoding::numeric::number(&other).map(|value|value.to_string()))
             .unwrap_or_else(||format!("{:?}",other.logical_type())),
     };
     Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::EXPECTED_NUMBER, format!("Expected: number, got: {description}")))
@@ -1093,7 +1093,7 @@ mod template_tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_plan::{ColumnId, Field, UnaryOp};
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     fn catalog() -> crate::CatalogSnapshot {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));

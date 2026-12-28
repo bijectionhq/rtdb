@@ -1,6 +1,6 @@
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use rtdb_storage_encoding::demand;
-use rtdb_value::truth::{self, Definite};
+use rtdb_scalar::truth::{self, Definite};
 
 use super::*;
 

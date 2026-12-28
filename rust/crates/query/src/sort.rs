@@ -5,7 +5,7 @@ use rtdb_plan::{Schema, SortExpr};
 use rtdb_columnar::{BatchWork, ColumnBatch};
 use rtdb_query_operators::sort::sort_size_error;
 use rtdb_query_operators::sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
-use rtdb_value::{logical::LogicalType, error::Result};
+use {rtdb_storage_encoding::logical::LogicalType, rtdb_value::error::Result};
 
 use crate::{QueryContext, execution::Execution};
 use rtdb_query_operators::spill::{SpillFile, SpillWriter};
@@ -91,7 +91,7 @@ impl rtdb_query_operators::keys::KeyWork for Execution {
 
 #[async_trait::async_trait]
 impl rtdb_query_operators::aggregate::AggregateWork for Execution {
-    fn parameter(&self, index: usize) -> Result<Option<&rtdb_value::value::Value>> {
+    fn parameter(&self, index: usize) -> Result<Option<&rtdb_storage_encoding::value::Value>> {
         self.parameters.get(index)
     }
 
@@ -107,7 +107,7 @@ impl rtdb_query_operators::aggregate::AggregateWork for Execution {
         rtdb_query_operators::expressions::admitted_predicate_selection(batch, &self.expressions(), filter)
     }
 
-    async fn evaluate_constant(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr) -> Result<rtdb_value::value::Value> {
+    async fn evaluate_constant(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr) -> Result<rtdb_storage_encoding::value::Value> {
         self.evaluate(scope, expression, &Schema::default(), &[]).await
     }
 }

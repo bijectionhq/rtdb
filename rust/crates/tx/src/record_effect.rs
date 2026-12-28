@@ -7,7 +7,12 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::event::StoredEvent;
 use rtdb_typed_model::{client_write::keeps_version, instant::Edit};
-use {rtdb_storage_encoding::{coord::TimedCut, id::Iid, key_id::KeyId}, rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::table_versions::Entry};
+use {
+    rtdb_storage_encoding::{coord::TimedCut, id::Iid, key_id::KeyId},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value},
+    rtdb_value::timestamp::Timestamp,
+    rtdb_domain::table_versions::Entry,
+};
 
 use crate::erased_units::is_marker_table;
 

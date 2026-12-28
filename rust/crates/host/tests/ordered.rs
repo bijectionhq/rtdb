@@ -14,7 +14,11 @@ use rtdb_session::session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx_contract::values::TxOp;
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_storage_encoding::object::ObjectName};
+use {
+    rtdb_value::{error::Result, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::TableRef, value::Value},
+    rtdb_storage_encoding::object::ObjectName,
+};
 use uuid::Uuid;
 
 #[path = "support/placed.rs"]
@@ -152,7 +156,7 @@ async fn an_erased_indexed_row_never_appears_through_the_index() {
 /// Every other statement finds no row whose lifetime ended. An erase must: a read before the expiry still shows the row.
 #[tokio::test]
 async fn an_erase_reaches_a_row_whose_lifetime_ended() {
-    use rtdb_value::{logical::TimeUnit, ordered::StructFields};
+    use rtdb_storage_encoding::{logical::TimeUnit, ordered::StructFields};
 
     const BEFORE: &str = "SELECT _id FROM orders FOR SYSTEM_TIME AS OF TIMESTAMP '1970-01-01T00:00:20Z' ORDER BY _id";
     let placed = Placed::start(local()).await;

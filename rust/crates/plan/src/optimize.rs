@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, QualifiedTable, Relation, RelationNode, Schema};
-use rtdb_value::{logical::LogicalType, error::Result, value::Value};
+use {rtdb_storage_encoding::{logical::LogicalType, value::Value}, rtdb_value::error::Result};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, with_children};
 use crate::can_fail::decides;
@@ -357,7 +357,7 @@ fn estimate_join(left: &Relation, right: &Relation, condition: Option<&Expr>, st
 
 fn literal_fetch(fetch: Option<&Expr>) -> Option<u64> {
     let Expr::Literal(value) = fetch? else { return None };
-    u64::try_from(i64::try_from(rtdb_value::numeric_list::NumericCell::from_value(value)?.integer()?).ok()?).ok()
+    u64::try_from(i64::try_from(rtdb_storage_encoding::numeric_list::NumericCell::from_value(value)?.integer()?).ok()?).ok()
 }
 
 /// `rows` filtered by `predicate`: an equality with a constant keeps a row per one of the column's `distinct` values,
@@ -680,7 +680,7 @@ mod tests {
     use std::collections::BTreeMap;
     use super::*;
     use crate::{ApplyKind, Field, WindowFunction};
-    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+    use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
 
     #[test]
     fn pushdown_leaves_patch_and_effect_inputs_untouched() {
@@ -758,7 +758,7 @@ mod tests {
 
     fn base_scan(columns: Vec<Field>) -> Arc<Relation> {
         use crate::{QualifiedTable, Scan, TableBinding, TemporalFilter};
-        use rtdb_value::id::TableRef;
+        use rtdb_storage_encoding::id::TableRef;
         let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, None, columns.iter().map(|field| (field.name.clone(), field.data_type.clone())).collect());
         Arc::new(Relation::scan(Scan {
             table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
@@ -1354,7 +1354,7 @@ mod tests {
         let RelationNode::Scan(scan) = input.node() else { unreachable!() };
         let mut scan = scan.clone();
         scan.table = crate::TableBinding::new(crate::QualifiedTable {
-            database: "xtdb".into(), table: rtdb_value::id::TableRef::new("pg_catalog", "pg_class"),
+            database: "xtdb".into(), table: rtdb_storage_encoding::id::TableRef::new("pg_catalog", "pg_class"),
         }, None, scan.table.columns);
         let input = Arc::new(Arc::new(Relation::scan(scan).unwrap()).filter(predicate.clone()).unwrap());
         let prepared = super::prepare(input, true).unwrap();

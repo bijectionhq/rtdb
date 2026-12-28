@@ -7,7 +7,7 @@ use crate::{Expr, Field, Relation, RelationNode, Schema};
 mod allocation_step;
 use allocation_step as step;
 
-fn add(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
+fn add(left: usize, right: usize) -> Result<usize> { rtdb_storage_encoding::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
 fn oversized() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(crate::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory") }
 
 fn field_bound(field: &Field) -> Result<usize> {

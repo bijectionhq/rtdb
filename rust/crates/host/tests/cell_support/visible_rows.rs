@@ -7,7 +7,7 @@ use rtdb_fold_persisted::read::{Read, ReadCut};
 use rtdb_fold_persisted::persisted::{CountRange, ReadKey, prefetch};
 use rtdb_catalog::{Limits, UnpublishedBudget};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}};
 const READ_SET_MISS: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/read-set-miss", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 /// The selected rows and total row count at one captured cut.

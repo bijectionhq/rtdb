@@ -1,7 +1,7 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use rtdb_value::{logical::LogicalType, value::Value};
+use rtdb_storage_encoding::{logical::LogicalType, value::Value};
 
 use crate::{
     AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
@@ -18,10 +18,10 @@ pub enum EmissionMode {
 }
 
 impl EmissionMode {
-    pub fn field_type(self, ty: &rtdb_value::logical::LogicalType) -> rtdb_value::logical::LogicalType {
+    pub fn field_type(self, ty: &rtdb_storage_encoding::logical::LogicalType) -> rtdb_storage_encoding::logical::LogicalType {
         match self {
             Self::ArrowFields => ty.clone(),
-            Self::Execution => rtdb_value::logical::execution_type(ty),
+            Self::Execution => rtdb_storage_encoding::logical::execution_type(ty),
         }
     }
 }
@@ -140,7 +140,7 @@ impl WindowRowNumberLimit {
 }
 
 fn projection_source(projections: &[NamedExpr], id: ColumnId) -> Option<ColumnId> {
-    let source = rtdb_value::walks::find(projections.iter(), |named| {
+    let source = rtdb_storage_encoding::walks::find(projections.iter(), |named| {
         crate::column_need::order_source(id.0, named.field.id.0, &named.expr)
     })?;
     source.direct_column_id()
@@ -300,7 +300,7 @@ impl PhysicalOperator<'_> {
 mod tests {
     use super::*;
     use crate::{BinaryOp, Field, QualifiedTable, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
-    use rtdb_value::{id::TableRef, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
+    use rtdb_storage_encoding::{id::TableRef, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
     #[test]
     fn operator_names_preserve_join_kind_and_distinguish_partial_sorts() {

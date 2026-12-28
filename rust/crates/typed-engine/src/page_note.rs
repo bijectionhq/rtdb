@@ -27,7 +27,7 @@ use rtdb_index::spatial::{disjoint, within as holds_leaf};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_index_witness::covers;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use {rtdb_storage_encoding::index_key::{below_successor, extends, lies_in, within}, rtdb_value::lex};
+use {rtdb_storage_encoding::index_key::{below_successor, extends, lies_in, within}, rtdb_scalar::lex};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

@@ -48,12 +48,12 @@ impl Schema for ForkMaterialized {
 
     fn encode(&self) -> Result<Vec<u8>> {
         let mut bytes = Vec::with_capacity(11);
-        rtdb_value::proto_field::put_number(&mut bytes, 8, self.at.0);
+        rtdb_storage_encoding::proto_field::put_number(&mut bytes, 8, self.at.0);
         Ok(bytes)
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        use rtdb_value::proto_field::{end, take_number};
+        use rtdb_storage_encoding::proto_field::{end, take_number};
         let malformed = |error| invalid(format!("A cap materialization does not decode: {error}"));
         let (at, rest) = take_number(bytes, 8).map_err(malformed)?;
         end(rest).map_err(malformed)?;
@@ -108,7 +108,7 @@ fn unset_statement() -> Anomaly {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
-fn unread_birth(error: rtdb_value::proto_field::FieldError) -> Anomaly {
+fn unread_birth(error: rtdb_storage_encoding::proto_field::FieldError) -> Anomaly {
     invalid(format!("A birth does not decode: {error}"))
 }
 

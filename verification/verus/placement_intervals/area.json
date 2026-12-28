@@ -1,7 +1,7 @@
 {
   "summary": "Half-open placement windows lift to exactly the indicated cells, including the last cell. Intersecting two standing ranges finds a common range exactly when they overlap and both ranges cover the result.",
   "flags": ["--edition", "2024", "--no-external-by-default", "--triggers-mode", "silent"],
-  "caller_sources": ["rust/crates/domain/src/cell.rs", "rust/crates/value/src/id.rs"],
+  "caller_sources": ["rust/crates/domain/src/cell.rs", "rust/crates/storage-encoding/src/id.rs"],
   "required_functions": {
     "proof::big_endian::word32": "rust/crates/scalar/src/big_endian.rs",
     "proof::number::joined": "rust/crates/domain/src/cell/number.rs",

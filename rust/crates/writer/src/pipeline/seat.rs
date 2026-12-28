@@ -1563,7 +1563,7 @@ async fn prewarm_requires_the_applied_publication_and_cannot_infer_birth_debt() 
 async fn prewarmed_reader_promotes_to_writer_replaying_only_cutover_delta() {
     use rtdb_log::physical::{Next, SealEnvelope, Sealed};
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-    use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+    use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
     use super::test_support::{Cell, DATABASE};
 
     let put = |id: i64| GuardedWrite {
@@ -1686,7 +1686,7 @@ async fn a_superseded_writer_names_no_hold_and_refuses_restore() {
 #[tokio::test]
 async fn prewarmed_reader_rejects_changed_branch_and_rehydrates_from_new_cold_root() {
     use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
-    use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+    use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
     use super::test_support::{Cell, DATABASE};
 
     let put = |id: i64, tag: &str| GuardedWrite {

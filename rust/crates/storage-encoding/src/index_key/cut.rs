@@ -11,9 +11,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::truth::Relation;
+use rtdb_scalar::truth::Relation;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::truth::{Order, holds};
+use rtdb_scalar::truth::{Order, holds};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

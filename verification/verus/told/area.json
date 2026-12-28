@@ -83,12 +83,12 @@
     "proof::total_frame::read": "rust/crates/adapter-api/src/typed/total_frame.rs",
     "proof::laws::total_frame_crosses": "verification/verus/told/laws.rs",
     "proof::laws::total_frame_reencodes": "verification/verus/told/laws.rs",
-    "proof::needed::present": "rust/crates/value/src/needed/rule.rs",
-    "proof::needed::exact": "rust/crates/value/src/needed/rule.rs",
-    "proof::needed::words": "rust/crates/value/src/needed/rule.rs",
-    "proof::needed::agrees": "rust/crates/value/src/needed/rule.rs",
-    "proof::needed::counted": "rust/crates/value/src/needed/rule.rs",
-    "proof::needed::whole": "rust/crates/value/src/needed/rule.rs",
+    "proof::needed::present": "rust/crates/storage-encoding/src/needed/rule.rs",
+    "proof::needed::exact": "rust/crates/storage-encoding/src/needed/rule.rs",
+    "proof::needed::words": "rust/crates/storage-encoding/src/needed/rule.rs",
+    "proof::needed::agrees": "rust/crates/storage-encoding/src/needed/rule.rs",
+    "proof::needed::counted": "rust/crates/storage-encoding/src/needed/rule.rs",
+    "proof::needed::whole": "rust/crates/storage-encoding/src/needed/rule.rs",
     "proof::cut::one_cut": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::named_form": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::said": "rust/crates/wire/src/told/cut.rs",
@@ -347,14 +347,14 @@
       "defect": "A field that was left out is refused as one of a wrong length.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "find": "if bytes.is_empty() { Lack::Missing } else { Lack::Length }",
           "replace": "if bytes.is_empty() { Lack::Length } else { Lack::Length }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "function": "exact",
           "category": "postcondition not satisfied"
         }
@@ -364,14 +364,14 @@
       "defect": "A list with fewer entries than its sender counted is read, so a list that got lost holds nothing.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "find": "Some(count) if count == list.len() as u64 => Ok(list)",
           "replace": "Some(count) if count >= list.len() as u64 => Ok(list)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "function": "whole",
           "category": "postcondition not satisfied"
         }
@@ -381,14 +381,14 @@
       "defect": "A request that holds fewer conditions than its caller states is carried out, so a write goes ahead without its guards.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "find": "    if stated == held { Ok(()) }",
           "replace": "    if stated >= held { Ok(()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "function": "agrees",
           "category": "postcondition not satisfied"
         }
@@ -398,14 +398,14 @@
       "defect": "A list whose sender counted nothing is read as it arrived.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "find": "    match count {\n        None => Err(Refused { field, lack: Lack::Missing }),\n",
           "replace": "    match count {\n        None => Ok(list),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "function": "whole",
           "category": "postcondition not satisfied"
         }
@@ -415,14 +415,14 @@
       "defect": "A sender counts one entry less than its list has.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "find": "{ list.len() as u64 }",
           "replace": "{ (list.len() as u64).saturating_sub(1) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -432,14 +432,14 @@
       "defect": "A value that was left out is told as one that names something else.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "find": "        None => Err(Refused { field, lack: Lack::Missing }),\n    }\n}\n\n/// Exactly",
           "replace": "        None => Err(Refused { field, lack: Lack::Another }),\n    }\n}\n\n/// Exactly"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "function": "present",
           "category": "postcondition not satisfied"
         }
@@ -590,7 +590,7 @@
         {
           "file": "rust/crates/storage-encoding/src/reach.rs",
           "find": "        Reach::Everything => Ok(None),",
-          "replace": "        Reach::Everything => Err(Refused { field, lack: rtdb_value::needed::Lack::Missing }),"
+          "replace": "        Reach::Everything => Err(Refused { field, lack: rtdb_storage_encoding::needed::Lack::Missing }),"
         }
       ],
       "expect": [
@@ -2339,7 +2339,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
-          "find": "exact_count: Some(rtdb_value::needed::counted(exact.as_slice())), exact,",
+          "find": "exact_count: Some(rtdb_storage_encoding::needed::counted(exact.as_slice())), exact,",
           "replace": "exact_count: None, exact,"
         }
       ],
@@ -3380,14 +3380,14 @@
       "defect": "A field that is zero is told as one that was left out.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "find": "        Lack::Zero => \"is zero\",",
           "replace": "        Lack::Zero => \"is missing\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "function": "words",
           "category": "postcondition not satisfied"
         }
@@ -3397,7 +3397,7 @@
       "defect": "The words of a refusal do not say which lack they tell.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/needed/rule.rs",
+          "file": "rust/crates/storage-encoding/src/needed/rule.rs",
           "find": "    lack is Missing <==> out@ == \"is missing\"@,\n    lack is Length <==> out@ == \"has a wrong length\"@,\n",
           "replace": ""
         }

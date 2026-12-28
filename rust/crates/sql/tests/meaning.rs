@@ -10,7 +10,7 @@ use rtdb_columnar::read_value;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions, prepare_in};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
 use tokio_util::sync::CancellationToken;
 
 const FIXTURE: &str =

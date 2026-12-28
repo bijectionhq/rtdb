@@ -53,11 +53,11 @@ impl Database {
     pub fn validate_index_spec(
         &self,
         kind: &rtdb_schema_vocab::index_declaration::KindId,
-        table: &rtdb_value::id::TableRef,
+        table: &rtdb_storage_encoding::id::TableRef,
         name: &str,
         columns: &[String],
         partition_columns: &[String],
-        options: &std::collections::BTreeMap<String, rtdb_value::value::Value>,
+        options: &std::collections::BTreeMap<String, rtdb_storage_encoding::value::Value>,
     ) -> Result<Vec<u8>> {
         let codec = step::codec(self.side_indexes.spec(kind)).map_err(|()| {
             Anomaly::from_code(crate::errors::UNKNOWN_KIND, format!("No side-index spec codec is registered for kind '{kind}'"))

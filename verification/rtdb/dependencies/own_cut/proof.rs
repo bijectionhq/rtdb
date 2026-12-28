@@ -13,6 +13,13 @@ mod batch_wire;
 pub mod big_endian;
 mod positions;
 pub use positions::Lsn;
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
+#[path = "../../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../../rust/crates/scalar/src/big_endian.rs"]
 mod head_word;
 #[path = "../../../../rust/crates/log/src/scoped_head/cut.rs"]
@@ -34,7 +41,7 @@ mod lex;
 pub mod text_order;
 #[path = "../../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
-#[path = "../../../../rust/crates/value/src/submessage.rs"]
+#[path = "../../../../rust/crates/storage-encoding/src/submessage.rs"]
 mod submessage;
 #[path = "../../../../rust/crates/storage-encoding/src/schema/frame.rs"]
 pub mod schema;
@@ -53,7 +60,8 @@ mod cut_wire;
 #[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/head_wire.rs"]
 mod head_wire;
 #[path = "../../../../rust/crates/storage-encoding/src/coord/line.rs"]
-pub mod coord;
+mod line;
+pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../../rust/crates/storage-encoding/src/position/key.rs"]

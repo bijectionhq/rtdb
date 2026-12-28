@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use rtdb_value::error::Anomaly;
 #[cfg(feature = "arrow")]
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::value::Value;
 
 /// The opaque scope that a row carries. The caller chose its bytes, and RTDB compares them and nothing else.
 pub type ScopeTag = Vec<u8>;
@@ -199,13 +199,13 @@ pub struct ScopeTagColumn {
 
 impl ScopeTagColumn {
     #[cfg(feature = "arrow")]
-    pub fn label<'a>(&self, cells: &'a rtdb_value::ordered::StructFields<rtdb_value::value::Value>) -> Option<&'a [u8]> {
+    pub fn label<'a>(&self, cells: &'a rtdb_storage_encoding::ordered::StructFields<rtdb_storage_encoding::value::Value>) -> Option<&'a [u8]> {
         Self::label_in(&self.column, cells)
     }
 
     /// The label a stored row carries in `column`.
     #[cfg(feature = "arrow")]
-    pub fn label_in<'a>(column: &str, cells: &'a rtdb_value::ordered::StructFields<Value>) -> Option<&'a [u8]> {
+    pub fn label_in<'a>(column: &str, cells: &'a rtdb_storage_encoding::ordered::StructFields<Value>) -> Option<&'a [u8]> {
         binary_label(cells.get(column)).filter(|label| !label.is_empty())
     }
 }

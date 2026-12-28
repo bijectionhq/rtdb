@@ -7,7 +7,7 @@ mod view_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod predecessor_w41_step;
 use rtdb_typed_model::submit::WitnessError;
-use rtdb_value::{lookup, walks};
+use {rtdb_scalar::lookup, rtdb_storage_encoding::walks};
 use crate::transact::left_counts::LeftCounts;
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row

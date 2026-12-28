@@ -9,12 +9,13 @@ use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
 use rtdb_plan::{ColumnId, Expr, Field, MaterializedBinding, Relation, RelationNode, Schema};
 use rtdb_query_operators::materialized::{BindingInput, BindingScope, ColumnReference, MaterializedWork, ScanDemand};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{
+use {rtdb_value::{
     error::Result,
-    logical::{LogicalType, ScalarType},
     timestamp::Timestamp,
+}, rtdb_storage_encoding::{
+    logical::{LogicalType, ScalarType},
     value::Value,
-};
+}};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
@@ -106,7 +107,7 @@ async fn independent_references_replay_original_pages_including_empty_pages() {
 async fn materialized_arrow_replay_keeps_the_record_fields_present_in_each_page() {
     use arrow_array::RecordBatch;
     use rtdb_columnar::{FundedBatch, copy_array, to_field};
-    use rtdb_value::ordered::StructFields;
+    use rtdb_storage_encoding::ordered::StructFields;
 
     let context = context_with_options(QueryOptions { materialized_spill_rows: 0, ..Default::default() });
     let value = Value::Struct(StructFields::from([("a".into(), Value::I64(3))]));

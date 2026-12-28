@@ -36,7 +36,8 @@ use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
 use rtdb_format::trie::{Cut, Leaf, MemoryHashTrie, PageLimit, StoredNode, Summary, TrieConfig, cut_pages, summarize_derived};
 use {
     rtdb_storage_encoding::{id::StatsSeed, coord::{DatabaseId, Version}},
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value},
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::{id::TableRef, value::Value},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -544,7 +545,7 @@ mod tests {
     use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid};
     use rtdb_format::event::StoredOperation;
     use rtdb_storage_encoding::position::TxId;
-    use rtdb_value::{ordered::StructFields, time::Interval};
+    use {rtdb_storage_encoding::ordered::StructFields, rtdb_value::time::Interval};
     use rtdb_store::ObjectRead;
     use rtdb_unit_store::unit_name::UnitName;
     use rtdb_blob::key::ObjectKey;
@@ -735,7 +736,12 @@ mod tests {
         use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::history::DbHead;
-        use {rtdb_storage_encoding::position::TransactionKey, rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_storage_encoding::coord::SpaceId};
+        use {
+            rtdb_storage_encoding::position::TransactionKey,
+            rtdb_storage_encoding::id::TableRef,
+            rtdb_value::timestamp::Timestamp,
+            rtdb_storage_encoding::coord::SpaceId,
+        };
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer_for(uuid::Uuid::from_bytes([1; 16]));
         let memory = MemoryBudget::new(1 << 24);

@@ -14,7 +14,7 @@ use parts_step as step;
 
 use std::collections::BTreeSet;
 
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 /// About how many bytes of versions one record names. A record holds 4 MiB once compressed, so this leaves room for what
 /// the rows were charged for, which [`row_bytes`] does not count.

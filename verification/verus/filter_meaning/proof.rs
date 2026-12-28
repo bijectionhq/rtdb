@@ -4,6 +4,8 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_typed_model;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -22,7 +24,7 @@ pub mod byte_order_keys;
 pub mod lex_native;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
-#[path = "../../../rust/crates/value/src/signed_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 pub mod signed_word;
 #[path = "../../../rust/crates/storage-encoding/src/index_key/ordered.rs"]
 pub mod ordered;

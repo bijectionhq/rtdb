@@ -156,7 +156,7 @@ fn invalid() -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_storage_encoding::schema::Framed;
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
 
     #[test]
     fn a_text_sample_round_trips_with_and_without_corrections() {

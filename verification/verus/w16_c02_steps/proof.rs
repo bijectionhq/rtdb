@@ -8,7 +8,7 @@ mod prefetch_step;
 mod lifecycle_step;
 #[path = "../../../rust/crates/cell-registers/src/records/members/members_step.rs"]
 mod members_step;
-#[path = "../../../rust/crates/value/src/zone/zone_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/zone/zone_step.rs"]
 mod zone_step;
 #[path = "../../../rust/crates/text/src/query/syntax/syntax_step.rs"]
 mod syntax_step;

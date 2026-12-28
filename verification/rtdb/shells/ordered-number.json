@@ -25,7 +25,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/ordered_hex.rs"],
+      "paths": ["rust/crates/storage-encoding/src/ordered_hex.rs"],
       "require": {
         "standalone identifiers use the exact physical key byte reader": "pub fn parse_simple_uuid\\(text: &str\\) -> Option<uuid::Uuid> \\{\\s*Some\\(uuid::Uuid::from_bytes\\(fixed::decode_id\\(text\\.as_bytes\\(\\)\\)\\?\\)\\)\\s*\\}",
         "the standalone reader hands over every byte and only maps absence to a refusal": "pub fn parse_lex_hex\\(value: &str\\) -> Result<u64> \\{\\s*shortest::read_either_case\\(value\\.as_bytes\\(\\)\\)\\.ok_or_else\\(\\|\\| invalid_storage_key\\(value\\)\\)\\s*\\}",

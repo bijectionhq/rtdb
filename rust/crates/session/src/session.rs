@@ -16,11 +16,11 @@ use std::sync::Arc;
 
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_storage_encoding::position::TransactionKey;
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{QueryCapture, node_runtime::Database, statement_settings::token_step::{Asks, Stands, at_admission}};
-use rtdb_value::instant_text::Instant;
+use rtdb_storage_encoding::instant_text::Instant;
 use rtdb_tx_contract::transaction_api::submission::UserMetadata;
 use rtdb_value::timestamp::Timestamp;
 use crate::connection::SessionPlacement;
@@ -77,7 +77,7 @@ impl Session {
     }
 
     pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        rtdb_value::client_input::validate_client_parameters(&arguments)?;
+        rtdb_storage_encoding::client_input::validate_client_parameters(&arguments)?;
         let cancellation = self.state.cancellation().clone();
         let mut basis = self.state.read_basis().await?;
         let parsed = crate::statement::one_statement(sql, self.state.service.memory())?;
@@ -94,7 +94,7 @@ impl Session {
         prepared.execute_column_rows(context, arguments).await
     }
     pub async fn query_xtql(&mut self, source: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        rtdb_value::client_input::validate_client_parameters(&arguments)?;
+        rtdb_storage_encoding::client_input::validate_client_parameters(&arguments)?;
         let cancellation = self.state.cancellation().clone();
         let basis = self.state.read_basis().await?;
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();

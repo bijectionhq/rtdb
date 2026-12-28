@@ -6,7 +6,7 @@ mod metadata_step;
 
 use metadata_step::AssemblyMode;
 
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::{collections::{BTreeMap, BTreeSet}, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
 
 use arrow_array::{
@@ -19,7 +19,7 @@ use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as Arrow
 use rtdb_columnar::{ArrowCell, copy_nullable_cells, copy_selected_cells};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_storage_encoding::id::StatsSeed;
-use rtdb_value::{error::{Anomaly, Result}, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{LogicalType, TimeUnit}, value::Value}};
 
 use crate::row_times::{merged, Extremes, RowTimes};
 use crate::{
@@ -129,7 +129,7 @@ impl LeafColumns {
                 let cell = ArrowCell { field, array: columns.as_ref(), row: *offset };
                 if let Some((field, records, rows)) = cell.sequence_range()
                     && metadata_step::can_use_arrow_statistics(
-                        cell.sequence_kind() == Some(rtdb_value::logical::ListKind::List),
+                        cell.sequence_kind() == Some(rtdb_storage_encoding::logical::ListKind::List),
                         records.data_type() == field.data_type(),
                         typed_statistics_layout(field),
                     ) {
@@ -1044,7 +1044,7 @@ fn metadata_schema(columns: Field, recency_branches: bool) -> SchemaRef {
 fn read_branch(cell: ArrowCell<'_>) -> Option<Result<MetadataNode>> {
     let kind = cell.field.name().as_str();
     let (item, array, rows) = cell.sequence_range()?;
-    if cell.sequence_kind() != Some(rtdb_value::logical::ListKind::List) { return None; }
+    if cell.sequence_kind() != Some(rtdb_storage_encoding::logical::ListKind::List) { return None; }
     match kind {
         "branch-iid" => read_iid_branch(item, array, rows),
         "branch-recency" => read_recency_branch(item, array, rows),
@@ -1100,7 +1100,7 @@ fn column_stat_field(name: &str, ty: &LogicalType) -> Result<Field> {
         "numbers" | "date-times" | "times-of-day" | "durations" => {
             // As the reference's vectors do, a bound is nullable only once some page lacked it.
             let bounds = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
-            let nullable = |bound: &str| match bounds { LogicalType::Struct(children) => children.get(bound).is_none_or(|ty| *ty != LogicalType::Scalar(rtdb_value::logical::ScalarType::F64)), _ => true };
+            let nullable = |bound: &str| match bounds { LogicalType::Struct(children) => children.get(bound).is_none_or(|ty| *ty != LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::F64)), _ => true };
             DataType::Struct(vec![Field::new("min", DataType::Float64, nullable("min")), Field::new("max", DataType::Float64, nullable("max"))].into())
         }
         "bytes" => DataType::Struct(vec![
@@ -2057,7 +2057,7 @@ mod metadata_wave_tests {
 
     #[test]
     fn metadata_cached_extended_statistics_borrow_active_bloom_bytes() {
-        use rtdb_value::logical::{RunEndWidth, ScalarType};
+        use rtdb_storage_encoding::logical::{RunEndWidth, ScalarType};
 
         let count_type = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(LogicalType::Scalar(ScalarType::I64)) };
         let bitmap = crate::bloom::BloomFilter::default().to_bytes().unwrap();

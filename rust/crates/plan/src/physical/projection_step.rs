@@ -1,6 +1,6 @@
 //! Project a logical node into its lowering strategy, physical operator and window key layout.
 
-use rtdb_value::logical::{ScalarType, TimeUnit};
+use rtdb_storage_encoding::logical::{ScalarType, TimeUnit};
 use self::WindowKeyLayout as Layout;
 use crate::physical_step::{Operator, Storage};
 use crate::relation::relation_node::{MaterializedBinding, RelationNode as Node};

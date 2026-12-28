@@ -53,7 +53,7 @@ impl ControlRecords {
 
     pub fn quarantine_evidence_key(&self, cell: &Cell, db: Db, digest: &[u8; 32]) -> Result<RegisterKey> {
         let database = db.to_string();
-        let digest = rtdb_value::ordered_hex::hex_bytes(digest);
+        let digest = rtdb_storage_encoding::ordered_hex::hex_bytes(digest);
         ControlFamily::QuarantineEvidence.key(cell.as_str(), &quarantine_step::evidence_suffix(database.as_str(), digest.as_str()))
     }
 

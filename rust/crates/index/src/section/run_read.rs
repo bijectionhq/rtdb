@@ -9,9 +9,13 @@
 use std::cmp::Ordering;
 
 use rtdb_storage_encoding::index_key::KeySpan;
-use rtdb_value::{byte_reader::Reader, lex_native};
+use {rtdb_storage_encoding::byte_reader::Reader, rtdb_value::lex_native};
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::index_key::ends_above, rtdb_value::{big_endian::{self, bytes32}, lex}};
+use {
+    rtdb_storage_encoding::index_key::ends_above,
+    rtdb_value::big_endian::{self, bytes32},
+    rtdb_scalar::lex,
+};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

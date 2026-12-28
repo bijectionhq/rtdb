@@ -133,7 +133,7 @@ fn native_table_policies_keep_their_kind_and_ttl() {
 fn native_request_preserves_erase_and_alternate_operations() {
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let reservation = memory.reserve(64).unwrap();
-    let table = rtdb_value::id::TableRef::parse("events").unwrap();
+    let table = rtdb_storage_encoding::id::TableRef::parse("events").unwrap();
     let mut request = wire::ClientWrite {
         key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(),
         require: vec!["physical-erasure".into()],
@@ -144,11 +144,11 @@ fn native_request_preserves_erase_and_alternate_operations() {
         otherwise: Default::default(),
         anchor: None, 
     };
-    request.then.write(wire::RowWrite::Erase { table: table.clone(), ids: vec![rtdb_value::id::EntityId::Integer(9)] });
+    request.then.write(wire::RowWrite::Erase { table: table.clone(), ids: vec![rtdb_storage_encoding::id::EntityId::Integer(9)] });
     request.otherwise.declare(table.clone(), wire::Declaration::Erasable).unwrap();
     let transaction = native_transaction(request, reservation.clone());
     assert!(matches!(&transaction.then.rows[..], [tx::RowEffect::Erase { table: target, ids }]
-        if *target == table && ids.as_slice() == [rtdb_value::id::EntityId::Integer(9)]));
+        if *target == table && ids.as_slice() == [rtdb_storage_encoding::id::EntityId::Integer(9)]));
     assert!(transaction.then.catalog.is_empty());
     assert!(matches!(&transaction.otherwise.catalog[..], [tx::CatalogEffect::Declare { table: target, change: tx::Declaration::Erasable }]
         if *target == table));
@@ -169,12 +169,12 @@ fn native_request_preserves_erase_and_alternate_operations() {
 #[test]
 fn a_native_branch_lowers_its_declarations_to_catalog_effects_before_its_rows() {
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let events = rtdb_value::id::TableRef::parse("events").unwrap();
-    let other = rtdb_value::id::TableRef::parse("other").unwrap();
+    let events = rtdb_storage_encoding::id::TableRef::parse("events").unwrap();
+    let other = rtdb_storage_encoding::id::TableRef::parse("other").unwrap();
     let mut then = wire::Branch::default();
     then.write(wire::RowWrite::Put {
         table: events.clone(),
-        rows: vec![wire::Row { id: rtdb_value::id::EntityId::Integer(1), valid: None, cells: Default::default() }],
+        rows: vec![wire::Row { id: rtdb_storage_encoding::id::EntityId::Integer(1), valid: None, cells: Default::default() }],
         if_absent: false,
     });
     then.declare(other.clone(), wire::Declaration::Erasable).unwrap();

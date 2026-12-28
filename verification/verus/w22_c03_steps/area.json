@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/staging/objects.rs",
     "rust/crates/wire/src/basis.rs",
-    "rust/crates/value/src/instant_text.rs",
+    "rust/crates/storage-encoding/src/instant_text.rs",
     "rust/crates/log/src/parked_root.rs"
   ],
   "flags": [
@@ -31,24 +31,24 @@
     "proof::procedure_step::table_place": "verification/verus/w22_c03_steps/procedure_step.rs",
     "proof::procedure_step::is_enabled": "verification/verus/w22_c03_steps/procedure_step.rs",
     "proof::procedure_step::admits_amount": "verification/verus/w22_c03_steps/procedure_step.rs",
-    "proof::iso_step::signed_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::unsigned_nanos": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::is_supported": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::has_date_widths": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::admits_sign": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::date_fields": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::clock_second": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::year_in_cycle": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::is_numeric_offset": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::settled_second": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::is_clock": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::second_of_day": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::epoch_second": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::in_cycle": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::civil_parts": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::full_year": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::time_of_day": "rust/crates/value/src/instant_text/iso_step.rs",
-    "proof::iso_step::shown_fraction": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::signed_nanos": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::unsigned_nanos": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::is_supported": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::has_date_widths": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::admits_sign": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::date_fields": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::clock_second": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::year_in_cycle": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::is_numeric_offset": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::settled_second": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::is_clock": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::second_of_day": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::epoch_second": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::in_cycle": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::civil_parts": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::full_year": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::time_of_day": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
+    "proof::iso_step::shown_fraction": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
     "proof::rewind_step::ends_rewind": "rust/crates/log/src/parked_root/rewind_step.rs",
     "proof::laws::an_enabled_step_stays_in_its_table": "verification/verus/w22_c03_steps/laws.rs",
     "proof::laws::a_wider_plan_costs_more": "verification/verus/w22_c03_steps/laws.rs",
@@ -351,14 +351,14 @@
       "defect": "Drops the nanoseconds of an instant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "    nanos as i32\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "signed_nanos",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "Drops the nanoseconds of a timestamp.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "    nanos as u32\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "unsigned_nanos",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "Refuses the last supported second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "<= seconds && seconds <= 31_556_889_864_403_199\n",
           "replace": "<= seconds && seconds < 31_556_889_864_403_199\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "is_supported",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "Admits a month of any width.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "    day == 2 && month == 2 && 4 <= digits && digits <= 10\n",
           "replace": "    day == 2 && 4 <= digits && digits <= 10\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "has_date_widths",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "A date accepts non-numeric month bytes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": " && calendar_step::all_digits(month)",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "date_fields",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "A nonzero fraction at the end of day still carries to the next date.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "!is_clock(hour, minute, settled, nanos)",
           "replace": "!is_clock(hour, minute, settled, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "clock_second",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +453,14 @@
       "defect": "Admits a plus sign before four digits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "{ digits > 4 }",
           "replace": "{ digits >= 4 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "admits_sign",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "Drops the cycles of a year that is not negative.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "        ((year as u64 / 10_000) as i64, ",
           "replace": "        (0, "
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "year_in_cycle",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "Admits an offset without a colon.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "    (length == 6 || length == 9) && colon\n",
           "replace": "    length == 6 || length == 9\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "is_numeric_offset",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "Moves a leap second to the start of its minute.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "second == 60 { 59 } else { second }\n}",
           "replace": "second == 60 { 0 } else { second }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "settled_second",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "Admits times after 24:00.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "(hour == 24 && minute == 0 && second == 0 && nanos == 0))\n}\n\n/// The seconds",
           "replace": "(hour == 24 && minute == 0))\n}\n\n/// The seconds"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "is_clock",
           "category": "postcondition not satisfied"
         }
@@ -538,14 +538,14 @@
       "defect": "Drops the seconds of a time of day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "    hour * 3600 + minute * 60 + second\n",
           "replace": "    hour * 3600 + minute * 60\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "second_of_day",
           "category": "postcondition not satisfied"
         }
@@ -555,14 +555,14 @@
       "defect": "Takes a local clock for one in UTC.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "    day * 86_400 + second as i64 - offset as i64\n",
           "replace": "    day * 86_400 + second as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "epoch_second",
           "category": "postcondition not satisfied"
         }
@@ -572,14 +572,14 @@
       "defect": "Gives a second that no instant holds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "{ Some(at as i64) } else { None }",
           "replace": "{ Some(at as i64) } else { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "in_cycle",
           "category": "postcondition not satisfied"
         }
@@ -589,14 +589,14 @@
       "defect": "Drops the seconds of the day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "        (in_cycle % 86_400) as u32,\n",
           "replace": "        0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "civil_parts",
           "category": "postcondition not satisfied"
         }
@@ -606,14 +606,14 @@
       "defect": "Drops the cycles before a year.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "    year as i64 + cycles * 10_000\n",
           "replace": "    year as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "full_year",
           "category": "postcondition not satisfied"
         }
@@ -623,14 +623,14 @@
       "defect": "Shows no second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "second % 3600 / 60, second % 60)",
           "replace": "second % 3600 / 60, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "time_of_day",
           "category": "postcondition not satisfied"
         }
@@ -640,14 +640,14 @@
       "defect": "Shows milliseconds with six digits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "find": "(nanos / 1_000_000, 3)",
           "replace": "(nanos / 1_000_000, 6)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
           "function": "shown_fraction",
           "category": "postcondition not satisfied"
         }

@@ -286,7 +286,7 @@ fn invalid_schema(message: &str) -> Anomaly {
 }
 
 fn bound_add(left: usize, right: usize) -> Result<usize> {
-    rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized)
+    rtdb_storage_encoding::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized)
 }
 
 fn text_bound(length: usize) -> Result<usize> {

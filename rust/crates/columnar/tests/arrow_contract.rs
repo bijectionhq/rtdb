@@ -1,4 +1,4 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 use rtdb_columnar::{EXTENSION_NAME_KEY, FundedBatch, IidView, Selection, build_array, build_iids, from_field, leg_name, read_value, to_field};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_storage_encoding::id::{Iid, IidReader};
-use rtdb_value::{decimal_text::DecimalValue, id::Keyword, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
+use rtdb_storage_encoding::{decimal_text::DecimalValue, id::Keyword, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
 
@@ -184,7 +184,7 @@ fn typed_decimal_copy_rejects_metadata_relabeling_and_invalid_width_at_every_dep
     malformed.unscaled.pop();
     let malformed = Value::Decimal(malformed);
     assert!(rtdb_columnar::copy_array(&malformed.logical_type(), std::slice::from_ref(&malformed)).is_err());
-    for (key, text) in [(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY, "256"), (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "129")] {
+    for (key, text) in [(rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY, "256"), (rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "129")] {
         let field = arrow_schema::Field::new("value", arrow_schema::DataType::Decimal128(2, 2), false).with_metadata(std::collections::HashMap::from([(key.to_owned(), text.to_owned())]));
         assert!(from_field(&field).is_err());
     }
@@ -227,7 +227,7 @@ fn nested_lists_sets_maps_and_ranges_round_trip() {
     let entries = LogicalType::Struct(StructFields::from([("key".into(), scalar(ScalarType::Utf8)), ("value".into(), scalar(ScalarType::I64).maybe())]));
     round_trip(LogicalType::List { kind: ListKind::Map { sorted: false }, element: Box::new(entries) }, vec![Value::Map { entries: vec![(Value::Utf8("one".into()), Value::I64(1)), (Value::Utf8("null".into()), Value::Null)], sorted: false }]);
     round_trip(LogicalType::List { kind: ListKind::FixedSizeList(2), element: Box::new(scalar(ScalarType::I64)) }.maybe(), vec![Value::Null, Value::FixedSizeList(vec![Value::I64(1), Value::I64(2)].into())]);
-    round_trip(LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })) }, vec![Value::TimestampTzRange(rtdb_value::period_relation::Period::new(None, None).unwrap())]);
+    round_trip(LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })) }, vec![Value::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(None, None).unwrap())]);
 }
 
 #[test]
@@ -389,7 +389,7 @@ fn deeply_nested_union_cells_round_trip_promptly() {
 #[test]
 fn a_column_reader_reads_every_cell_as_read_value_does() {
     use rtdb_columnar::{ColumnReader, build_array, read_value, read_value_as, to_field};
-    use rtdb_value::{logical::LogicalType, value::Value};
+    use rtdb_storage_encoding::{logical::LogicalType, value::Value};
     let values = vec![
         Value::list(vec![Value::I64(1), Value::Utf8("a".into()), Value::Null]),
         Value::Utf8("b".into()),

@@ -16,11 +16,11 @@ use std::{cmp::Ordering, sync::Arc};
 
 use rtdb_typed_model::{filter::{Column, OrderKey}, model::{Row as Stored, Value}, query::equijoin::JoinKey};
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::text_lookup::under;
+use rtdb_scalar::text_lookup::under;
 #[cfg(all(verus_keep_ghost, interest_keys_model))]
 use rtdb_typed_model::query::equijoin::join_key::{copies, key_order_under, placed};
 #[cfg(all(verus_keep_ghost, interest_keys_model))]
-use rtdb_value::{comparison::same, text_order::texts_are_ordered};
+use {rtdb_scalar::comparison::same, rtdb_scalar::text_order::texts_are_ordered};
 #[cfg(all(verus_keep_ghost, interest_keys_model))]
 use vstd::{prelude::*, std_specs::btree::*};
 
@@ -161,7 +161,7 @@ impl Key for Vec<u8> {
         #[cfg(all(verus_keep_ghost, interest_keys_model))]
         proof! {
             assert(out@ =~= self@);
-            rtdb_value::byte_order_keys::byte_strings_are_ordered();
+            rtdb_scalar::byte_order_keys::byte_strings_are_ordered();
         }
         out
     }
@@ -406,7 +406,7 @@ pub(crate) proof fn row_ids_are_ordered()
         vstd::laws_cmp::obeys_cmp::<RowId>(),
         forall|a: RowId, b: RowId| #[trigger] same(a, b) <==> (*a)@ == (*b)@,
 {
-    rtdb_value::byte_order_keys::byte_strings_compare_lexicographically::<0>();
+    rtdb_scalar::byte_order_keys::byte_strings_compare_lexicographically::<0>();
     let shown = |id: RowId| (*id)@;
     assert forall|a: RowId, b: RowId| #[trigger] vstd::std_specs::cmp::PartialEqSpec::eq_spec(&a, &b) == (shown(a) == shown(b)) by {
         if vstd::std_specs::cmp::PartialEqSpec::eq_spec(&a, &b) {
@@ -416,7 +416,7 @@ pub(crate) proof fn row_ids_are_ordered()
             assert((*a)@ =~= (*b)@);
         }
     }
-    rtdb_value::byte_order_keys::lawful_by::<RowId>(shown);
+    rtdb_scalar::byte_order_keys::lawful_by::<RowId>(shown);
 }
 
 }

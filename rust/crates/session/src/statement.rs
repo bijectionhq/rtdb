@@ -10,7 +10,11 @@ use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, Quer
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
 use rtdb_tx_contract::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
-use {rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value},
+    rtdb_budget::memory::MemoryBudget,
+};
 use join_step::joins;
 use prepared_result::PreparedResult;
 use rebind_step::{Rebinds, plans_in_the_query, rebinds};
@@ -96,7 +100,7 @@ struct PreparedData {
     snapshot_selector: rtdb_plan::QuerySettings,
     result: PreparedResult,
     /// The tables that the names of a write reached ([`SqlBinding::tables`]).
-    tables: Vec<(rtdb_value::id::TableRef, bool)>,
+    tables: Vec<(rtdb_storage_encoding::id::TableRef, bool)>,
     shareable: bool,
     _reservation: Arc<MemoryReservation>,
     plan: parking_lot::Mutex<Option<CachedPlan>>,
@@ -182,7 +186,7 @@ impl Extend<SessionWrites<TxOp>> for SessionWrites<Vec<TxOp>> {
 /// the names meant.
 fn bind_write(
     parsed: ParsedStatement<'_>, context: QueryBinding<'_>, options: &PrepareOptions,
-) -> Result<(Result<PreparedStatement>, Vec<(rtdb_value::id::TableRef, bool)>)> {
+) -> Result<(Result<PreparedStatement>, Vec<(rtdb_storage_encoding::id::TableRef, bool)>)> {
     let recording = RecordingCatalog::new(context.catalog);
     let bound = parsed.bind(&recording, options);
     let lookups = recording.finish();
@@ -683,7 +687,7 @@ impl PreparedSql {
     }
 
     fn admit_and_cast_value_arguments(&self, arguments: &mut [Value], types: &[LogicalType], timezone: &str) -> Result<()> {
-        rtdb_value::client_input::validate_client_parameters(arguments)?;
+        rtdb_storage_encoding::client_input::validate_client_parameters(arguments)?;
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         for (index, declared) in &self.data.options.parameter_types {
             let argument = types.get(*index).map_or(declared, |t| t);
@@ -852,7 +856,7 @@ impl PreparedSql {
 struct PreparedParts {
     notices: Vec<SqlNotice>,
     result: PreparedResult,
-    tables: Vec<(rtdb_value::id::TableRef, bool)>,
+    tables: Vec<(rtdb_storage_encoding::id::TableRef, bool)>,
     cached: Option<CachedPlan>,
 }
 
@@ -890,7 +894,7 @@ fn reserve_declared_parameters(
 fn bind_dml_parts(
     parsed: ParsedStatement<'_>, context: QueryBinding<'_>, options: &PrepareOptions,
     parameters: &mut [LogicalType], dml_notices: bool,
-) -> Result<(Option<Schema>, Vec<SqlNotice>, Vec<(rtdb_value::id::TableRef, bool)>)> {
+) -> Result<(Option<Schema>, Vec<SqlNotice>, Vec<(rtdb_storage_encoding::id::TableRef, bool)>)> {
     let told = statement_step::dml_collects_returning(dml_notices, parsed.has_returning());
     let (bound, tables) = bind_write(parsed, context, options)?;
     let mut notices = Vec::new();
@@ -955,7 +959,7 @@ fn apply_inferred_parameters(
 fn reserve_prepared_data(
     source: &String, options: &PrepareOptions, parameters: &Vec<LogicalType>, notices: &Vec<SqlNotice>,
     result: &PreparedResult, snapshot_selector: &rtdb_plan::QuerySettings,
-    tables: &[(rtdb_value::id::TableRef, bool)], memory: &Arc<MemoryBudget>,
+    tables: &[(rtdb_storage_encoding::id::TableRef, bool)], memory: &Arc<MemoryBudget>,
 ) -> Result<Arc<MemoryReservation>> {
     let bytes = retained_bytes(source, options, parameters, notices, result)?
         .checked_add(snapshot_selector.retained_bytes()?).ok_or_else(size_error)?;
@@ -1266,21 +1270,21 @@ pub(crate) fn prepare_query_at_snapshot(
 /// A caller-owned read supplies the captured inputs used for both binding and opening the statement.
 pub(crate) trait ReadExecution {
     fn binding(&self) -> QueryBinding<'_>;
-    fn clock(&self) -> rtdb_value::instant_text::Instant;
+    fn clock(&self) -> rtdb_storage_encoding::instant_text::Instant;
     fn snapshot_token(&self) -> Option<&str>;
     fn start(self, settings: StatementSettings) -> Result<Arc<QueryContext>>;
 }
 
 impl ReadExecution for QueryAdmission {
     fn binding(&self) -> QueryBinding<'_> { self.binding() }
-    fn clock(&self) -> rtdb_value::instant_text::Instant { self.clock() }
+    fn clock(&self) -> rtdb_storage_encoding::instant_text::Instant { self.clock() }
     fn snapshot_token(&self) -> Option<&str> { self.snapshot_token() }
     fn start(self, settings: StatementSettings) -> Result<Arc<QueryContext>> { self.open(settings) }
 }
 
 impl ReadExecution for Arc<QueryContext> {
     fn binding(&self) -> QueryBinding<'_> { self.as_ref().binding() }
-    fn clock(&self) -> rtdb_value::instant_text::Instant { self.current_time }
+    fn clock(&self) -> rtdb_storage_encoding::instant_text::Instant { self.current_time }
     fn snapshot_token(&self) -> Option<&str> { self.as_ref().snapshot_token() }
     fn start(self, settings: StatementSettings) -> Result<Arc<QueryContext>> { self.settled(settings) }
 }
@@ -1370,7 +1374,7 @@ fn cast_arrow_integer(
 ) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
     use arrow_array::{ArrayRef, Int8Array, Int16Array, Int32Array, Int64Array};
     use arrow_schema::{DataType, Field};
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     fn required(ty: &LogicalType) -> &LogicalType {
         match ty { LogicalType::Maybe(inner) => inner, ty => ty }
@@ -1399,7 +1403,7 @@ fn cast_arrow_timestamp(
     timezone: &str, allocation: &rtdb_budget::allocation::AllocationScope,
 ) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
     use arrow_schema::DataType;
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let logical @ LogicalType::Scalar(ScalarType::Timestamp { unit, timezone: zone }) = unwrap_maybe(target) else { return Ok(None); };
     let supported = matches!(cell.field.data_type(), DataType::Timestamp(..) | DataType::Utf8 | DataType::Date32 | DataType::Date64);
@@ -1422,14 +1426,14 @@ fn timestamp_cast_reserve_bytes(field: &arrow_schema::Field, zone: Option<&str>)
 }
 
 fn compute_timestamp_cast_ticks(
-    cell: rtdb_columnar::ArrowCell<'_>, unit: rtdb_value::logical::TimeUnit, has_zone: bool, timezone: &str,
+    cell: rtdb_columnar::ArrowCell<'_>, unit: rtdb_storage_encoding::logical::TimeUnit, has_zone: bool, timezone: &str,
 ) -> Result<Option<i64>> {
     use arrow_array::{cast::AsArray, types::{Date32Type, Date64Type}};
     use arrow_schema::DataType;
 
     let raw_days = match cell.field.data_type() {
         DataType::Date32 => Some(i64::from(cell.array.as_primitive::<Date32Type>().value(cell.row))),
-        DataType::Date64 => Some(cell.array.as_primitive::<Date64Type>().value(cell.row).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)),
+        DataType::Date64 => Some(cell.array.as_primitive::<Date64Type>().value(cell.row).div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY)),
         _ => None,
     };
     if let Some(days) = raw_days {
@@ -1438,9 +1442,9 @@ fn compute_timestamp_cast_ticks(
     rtdb_lang::cast_bound_timestamp(cell, unit, has_zone, timezone)
 }
 
-fn build_timestamp_array(unit: rtdb_value::logical::TimeUnit, raw: i64, zone: Option<&str>) -> arrow_array::ArrayRef {
+fn build_timestamp_array(unit: rtdb_storage_encoding::logical::TimeUnit, raw: i64, zone: Option<&str>) -> arrow_array::ArrayRef {
     use arrow_array::{TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray};
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
 
     match unit {
         TimeUnit::Second => Arc::new(TimestampSecondArray::from(vec![raw]).with_timezone_opt(zone)),
@@ -1502,7 +1506,7 @@ fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
 #[test]
 fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -1567,7 +1571,7 @@ mod shared_plan_tests {
     use rtdb_columnar::read_value;
     use rtdb_query::{CatalogSnapshot, MemoryDatabase, QueryOptions};
     use rtdb_storage_encoding::position::{TransactionKey, TxId};
-    use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, timestamp::Timestamp};
+    use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{ordered::StructFields, id::TableRef}};
     use std::collections::BTreeMap;
 
     fn put(state: &MemoryDatabase, tx: i64, schema: &str, value: Value, memory: &Arc<MemoryBudget>) {
@@ -1678,7 +1682,7 @@ mod shared_plan_tests {
 
     #[test]
     fn repeated_typed_prepare_reuses_syntax_and_only_matching_plan_options() {
-        use rtdb_value::logical::ScalarType;
+        use rtdb_storage_encoding::logical::ScalarType;
 
         let node = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&node));
@@ -1841,8 +1845,8 @@ mod shared_plan_tests {
         let state = MemoryDatabase::default();
         let typed = |ty| PrepareOptions { parameter_types: BTreeMap::from([(0, ty)]), ..Default::default() };
         let sql = "SELECT $1 AS x";
-        let int = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_value::logical::ScalarType::I32)), Some(&plans)).unwrap();
-        let text = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8)), Some(&plans)).unwrap();
+        let int = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I32)), Some(&plans)).unwrap();
+        let text = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Utf8)), Some(&plans)).unwrap();
         assert_ne!(int.prepared_schema().unwrap().fields()[0].data_type, text.prepared_schema().unwrap().fields()[0].data_type);
     }
 
@@ -2120,14 +2124,14 @@ mod argument_cast_tests {
     use arrow_array::{Array, FixedSizeListArray, Float64Array, Int64Array, RecordBatch, StringArray, cast::AsArray, types::{Float32Type, Int16Type, Int32Type}};
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
-    use rtdb_value::{logical::{ListKind, ScalarType}, timestamp::Timestamp};
+    use {rtdb_storage_encoding::logical::{ListKind, ScalarType}, rtdb_value::timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
 
     #[test]
     fn prepared_timestamp_cells_match_the_scalar_cast_for_zone_changes_and_negative_fractions() {
         use arrow_array::{TimestampNanosecondArray, types::TimestampMicrosecondType};
         use rtdb_columnar::ArrowCell;
-        use rtdb_value::logical::TimeUnit;
+        use rtdb_storage_encoding::logical::TimeUnit;
 
         let memory = MemoryBudget::new(1 << 20);
         let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
@@ -2167,7 +2171,7 @@ mod argument_cast_tests {
     fn prepared_date_cells_match_scalar_timestamp_casts_at_local_midnight_and_overflow() {
         use arrow_array::{ArrayRef, Date32Array, Date64Array};
         use rtdb_columnar::ArrowCell;
-        use rtdb_value::logical::TimeUnit;
+        use rtdb_storage_encoding::logical::TimeUnit;
 
         let memory = MemoryBudget::new(1 << 20);
         let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();

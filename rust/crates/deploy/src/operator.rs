@@ -82,7 +82,7 @@ fn birth_report(database: &str, looked: &BirthLook) -> Result<Value> {
     Ok(match looked {
         BirthLook::Signed(birth) => json!({
             "answer": word_of(Told::Signed), "database_id": database,
-            "birth_evidence": rtdb_value::ordered_hex::hex_bytes(
+            "birth_evidence": rtdb_storage_encoding::ordered_hex::hex_bytes(
                 &rtdb_adapter_services::protocol::seal_evidence::birth_evidence_bytes(birth)?,
             ),
         }),

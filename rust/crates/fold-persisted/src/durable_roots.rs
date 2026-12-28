@@ -94,7 +94,7 @@ use rtdb_log::{RootBasis, Witnessed};
 use rtdb_reclaim_ledger::collection::RootRegister;
 use rtdb_value::codec::{CanonicalCodec as _, image};
 use rtdb_storage_encoding::schema::Schema as _;
-use rtdb_value::byte_reader::Reader;
+use rtdb_storage_encoding::byte_reader::Reader;
 use {rtdb_storage_encoding::coord::Version, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::hash::Digest, rtdb_catalog::publish::RootPublish};
 use rtdb_dr_recovery::family_head::recovery::{
     family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding},

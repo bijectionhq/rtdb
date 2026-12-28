@@ -1,9 +1,6 @@
 //! The persisted SQL vector declaration.
 
-use rtdb_value::{
-    error::{Anomaly, Code, IncorrectKind, Kind, Result},
-    value::Value,
-};
+use {rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result}, rtdb_storage_encoding::value::Value};
 
 use rtdb_schema_vocab::index_declaration::KindId;
 

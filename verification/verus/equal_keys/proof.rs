@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 mod truth;
 #[path = "../../../rust/crates/scalar/src/float_bits.rs"]
@@ -10,7 +12,7 @@ mod float_bits;
 pub mod scalar_order;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
-#[path = "../../../rust/crates/value/src/instant_text/instant.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/instant_text/instant.rs"]
 mod instant;
 #[path = "../../../rust/crates/scalar/src/native_order.rs"]
 mod native_order;
@@ -22,11 +24,11 @@ mod lex;
 mod lex_native;
 #[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
 mod byte_order_keys;
-#[path = "../../../rust/crates/value/src/order/local_time.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/local_time.rs"]
 mod local_time;
-#[path = "../../../rust/crates/value/src/order/key.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/key.rs"]
 mod key;
-#[path = "../../../rust/crates/value/src/order/settled.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/settled.rs"]
 mod settled;
 #[path = "../../../rust/crates/query-operators/src/keys/number_word.rs"]
 mod number_word;

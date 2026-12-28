@@ -6,7 +6,11 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{CatalogLookups, SqlNotice};
 use rtdb_sql::{CachedReadSyntax, ParsedStatement};
-use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_budget::memory::MemoryBudget};
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::logical::LogicalType,
+    rtdb_budget::memory::MemoryBudget,
+};
 
 use rtdb_query::{CatalogSnapshot, PreparedQuery};
 use crate::shared_plan_entries::{admit, evict_oldest, find, touch};

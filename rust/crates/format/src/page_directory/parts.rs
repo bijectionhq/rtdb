@@ -8,10 +8,10 @@
 #![allow(unexpected_cfgs)]
 
 use super::sections::{EntriesFault, Format, entries, file_length, stated};
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
 use {
-    rtdb_value::field::{number32, taken},
+    rtdb_storage_encoding::field::{number32, taken},
     vstd::{bytes::spec_u64_from_le_bytes, prelude::*},
 };
 

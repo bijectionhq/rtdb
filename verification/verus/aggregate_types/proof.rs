@@ -2,16 +2,19 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/query-operators/src/aggregate_types.rs"]
 pub mod aggregate_types;
 
-#[path = "../../../rust/crates/value/src/logical/scalar_type.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/scalar_type.rs"]
 pub mod scalar_type;
 
 #[path = "../../../rust/crates/scalar/src/sum_total.rs"]
 pub mod sum_total;
 
-#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
 pub mod time_unit;
 
 pub mod logical { pub use crate::{scalar_type::{IntervalUnit, ScalarType}, time_unit::TimeUnit}; }

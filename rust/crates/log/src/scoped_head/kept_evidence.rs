@@ -59,7 +59,7 @@ impl EvidenceDigest {
 fn digest_of(object: &[u8]) -> EvidenceDigest { EvidenceDigest(Sha256::digest(object).into()) }
 
 fn evidence_key(db: &DbRef, digest: EvidenceDigest) -> String {
-    sidecar_key(db, &format!("evidence/{}", rtdb_value::ordered_hex::hex_bytes(&digest.0)))
+    sidecar_key(db, &format!("evidence/{}", rtdb_storage_encoding::ordered_hex::hex_bytes(&digest.0)))
 }
 
 impl ScopedHeadRegisters {

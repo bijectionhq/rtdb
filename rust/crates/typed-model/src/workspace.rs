@@ -8,19 +8,7 @@ pub use rtdb_budget::{admission::Admission, workspace::{
     checked_add_bytes, checked_mul_bytes, checked_sum_bytes, exhausted, with_scratch,
 }};
 
-/// An upper bound on the bytes one `BTreeMap` entry occupies beyond its heap payload. Every node but the root is at
-/// least 5/11 full, which costs under 2.7 slots an entry with the interior nodes and their edges included.
-pub const fn entry_bytes<K, V>() -> usize { 3 * size_of::<(K, V)>() }
-
-/// The bytes a lowered row holds: its entries, field names and values.
-pub fn fields_bytes(fields: &BTreeMap<String, Value>) -> usize {
-    fields.iter().fold(0, |bytes, (name, value)| bytes.saturating_add(field_bytes(name, value)))
-}
-
-/// The bytes one named field holds in a row.
-pub fn field_bytes(name: &str, value: &Value) -> usize {
-    entry_bytes::<String, Value>().saturating_add(name.len()).saturating_add(value.heap_bytes())
-}
+pub use rtdb_value::model::{entry_bytes, field_bytes, fields_bytes};
 
 /// Checked bytes one named field holds in a row, refusing on overflow.
 pub fn checked_field_bytes(name: &str, value: &Value) -> Result<u64> {

@@ -16,7 +16,11 @@ use rtdb_cell_registers::{
 use bijection_effects::WallClock;
 use rtdb_effects::HeldSince;
 use rtdb_store::register::{Cell, Db};
-use {rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes}, rtdb_domain::retry_identity::{BoundedIdentity, RetryIdentity}};
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::ordered_hex::hex_bytes,
+    rtdb_domain::retry_identity::{BoundedIdentity, RetryIdentity},
+};
 
 use crate::lifecycle::{desk::OrderRefused, dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, DatabaseCreate, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer, heard_step::{Doubt, Heard, Reply}};

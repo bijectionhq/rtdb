@@ -98,7 +98,7 @@ fn a_row_shows_its_reader_the_images_that_each_commit_ended_or_put() {
         iid: rtdb_storage_encoding::id::Iid([1; 16]), system_from: Timestamp(position as i64), commit_position: 0,
         valid_time: Interval::from_micros(from, to).unwrap(), operation, recency: None,
     };
-    let put = |position, valid, label: u8| event(position, valid, StoredOperation::Put(rtdb_value::ordered::StructFields::from([
+    let put = |position, valid, label: u8| event(position, valid, StoredOperation::Put(rtdb_storage_encoding::ordered::StructFields::from([
         ("label".into(), Value::Binary(vec![label])),
     ])));
     let first = |newest_first: Vec<StoredEvent>, valid| {

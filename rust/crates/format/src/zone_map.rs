@@ -14,7 +14,7 @@ use rtdb_storage_encoding::{
     tag_marks::{Tag as Stem, joined, tag_mark},
     zone_label::label_tag,
 };
-use rtdb_value::{error::{Anomaly, Result}, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -613,7 +613,7 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_storage_encoding::{id::Iid, key_id::KeyId, zone_label::{label_bit, label_mask}};
-    use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
+    use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
     use super::*;
 

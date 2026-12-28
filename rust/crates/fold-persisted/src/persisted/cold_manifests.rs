@@ -14,7 +14,7 @@ use rtdb_catalog::{
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::{coord::Version, id::Iid};
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use super::read_set::file_choice::reaches;
 use crate::snapshot::Snapshot;
@@ -178,7 +178,7 @@ mod tests {
         position::TxId,
         time::{EventHeader, EventOp, EventPosition},
     };
-    use rtdb_value::{calendar::CivilDate, time::Interval};
+    use {rtdb_storage_encoding::calendar::CivilDate, rtdb_value::time::Interval};
 
     use super::*;
     use crate::{

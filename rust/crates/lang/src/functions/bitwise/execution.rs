@@ -1,10 +1,9 @@
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     coercion::Width,
-    error::{Anomaly, Result},
     logical::LogicalType,
     numeric::{integer, integer_value},
     value::Value,
-};
+}, rtdb_value::error::{Anomaly, Result}};
 
 use crate::bits::{self, BitInput, BitOp, BitPair, ShiftCount};
 use crate::catalog::ResultRule;

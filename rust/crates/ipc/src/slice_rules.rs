@@ -5,9 +5,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::packed_bits::last_byte_mask;
+use rtdb_scalar::packed_bits::last_byte_mask;
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::sequence::rank, vstd::prelude::*};
+use {rtdb_storage_encoding::sequence::rank, vstd::prelude::*};
 
 #[cfg(verus_keep_ghost)]
 verus! {

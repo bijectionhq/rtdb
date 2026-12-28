@@ -6,8 +6,12 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use arrow_array::Array;
 use arrow_schema::DataType;
-use {rtdb_value::{column_type::{self, ColumnKind}, scalar_table::column_unit}, rtdb_columnar::{Cells, Column, ColumnBatch, Raw}, crate::ScalarKey};
-use rtdb_value::{error::Result, flat_truth, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::TotalF64, scalar_order, truth::{self, Order, Relation}, value::Value};
+use {rtdb_storage_encoding::{column_type::{self, ColumnKind}, scalar_table::column_unit}, rtdb_columnar::{Cells, Column, ColumnBatch, Raw}, crate::ScalarKey};
+use {
+    rtdb_value::{error::Result, scalar_order},
+    rtdb_scalar::truth::{self, Order, Relation},
+    rtdb_storage_encoding::{flat_truth, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::TotalF64, value::Value},
+};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod theta_step;
@@ -15,7 +19,7 @@ mod theta_step;
 use theta_step::Shared;
 
 // `day_of` counts by this many milliseconds.
-const _: () = assert!(rtdb_value::calendar::MILLIS_PER_DAY == 86_400_000);
+const _: () = assert!(rtdb_storage_encoding::calendar::MILLIS_PER_DAY == 86_400_000);
 
 enum ThetaOperand {
     Build(usize),
@@ -158,7 +162,7 @@ impl ThetaNumber {
         match value {
             Value::F32(value) => Some(Self::Float(f64::from(*value))),
             Value::F64(value) => Some(Self::Float(*value)),
-            _ => rtdb_value::numeric::integer(value).map(Self::Integer),
+            _ => rtdb_storage_encoding::numeric::integer(value).map(Self::Integer),
         }
     }
 
@@ -377,7 +381,7 @@ fn theta_binding_accepts_plain_comparable_types_and_declines_temporal_coercions(
 
 #[test]
 fn a_numeric_join_comparison_is_the_one_a_filter_makes() {
-    use rtdb_value::{order::compare_predicate_values, zone::ZoneId};
+    use rtdb_storage_encoding::{order::compare_predicate_values, zone::ZoneId};
 
     let exact = 1_i64 << 53;
     let values = [

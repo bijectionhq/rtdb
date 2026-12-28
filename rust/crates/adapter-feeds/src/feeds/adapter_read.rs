@@ -16,6 +16,7 @@ mod adapter_read_w31_step;
 mod adapter_read_w32_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_read_w42_step;
+use rtdb_typed_model::model::ColumnRules;
 pub use strict_scan::ScanPage;
 pub use strict_scan::read_strict_scan_at;
 
@@ -48,7 +49,12 @@ use rtdb_typed_engine::{
     query_witness::QueryReplay,
     storage::{DirectAnswer, DirectRead, Evaluated, Redemption, TypedBatch, TypedReadView, TypedStoragePort},
 };
-use {rtdb_storage_encoding::{coord::{Cut as Basis, TimedCut as Cut}, id::{Iid, Place}, index_key::{KeyRange, KeyRanges, ordered_component, prefix_range}, row_key::{row_key, split_key}, time::{EventHeader, EventOp}}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, value::Value}, rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn}};
+use {
+    rtdb_storage_encoding::{coord::{Cut as Basis, TimedCut as Cut}, id::{Iid, Place}, index_key::{KeyRange, KeyRanges, ordered_component, prefix_range}, row_key::{row_key, split_key}, time::{EventHeader, EventOp}},
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::{id::{EntityId, TableRef, TypedRange}, value::Value},
+    rtdb_domain::scope::{ScopeFilter, RowAccess, ScopeTagColumn},
+};
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest, adapter_read_step};
 
@@ -1583,7 +1589,7 @@ pub async fn read_definition(head: &CapturedHead, storage: &DatabaseFiles, table
 }
 
 /// The basis a version's batch stamped it with: the database and position that wrote it.
-pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<Basis> {
+pub(super) fn written(cells: &rtdb_storage_encoding::ordered::StructFields<Value>) -> Option<Basis> {
     match cells.get(rtdb_schema_vocab::SystemColumn::WrittenBasis.name())? {
         Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
         _ => None,
@@ -1887,7 +1893,7 @@ fn bytes_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::Ar
 
 fn vector_value(ty: &rtdb_typed_model::model::ColumnType, cell: rtdb_columnar::ArrowCell<'_>) -> Result<rtdb_typed_model::model::Value> {
     use rtdb_typed_model::model::{F32, Value as TV};
-    use rtdb_value::logical::ListKind;
+    use rtdb_storage_encoding::logical::ListKind;
 
     let mismatch = || cell_mismatch(ty);
     if !matches!(cell.sequence_kind(), Some(ListKind::List | ListKind::FixedSizeList(_))) {
@@ -3402,7 +3408,7 @@ mod columnar_read_tests {
 
     fn make_event_batch(defined: &Defined, own_db: [u8; 16], rows: &[(Row, u64, Option<[u8; 16]>)]) -> EventBatch {
         let mut stored = Vec::with_capacity(rows.len());
-        let mut put_fields = rtdb_value::ordered::StructFields::new();
+        let mut put_fields = rtdb_storage_encoding::ordered::StructFields::new();
         for (idx, (row, pos, origin_db)) in rows.iter().enumerate() {
             let key = row_key(&row.key.prefix, &row.key.suffix);
             let mut doc = cells::cells(row).unwrap();
@@ -3659,7 +3665,7 @@ mod columnar_read_tests {
             position::{TransactionKey, TxId},
             time::EventPosition,
         };
-        use rtdb_value::{id::EntityId, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
+        use {rtdb_storage_encoding::{id::EntityId, ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
         let def = TableDef {
             table: TableName::new("app", "orders").unwrap(),
@@ -4086,7 +4092,7 @@ mod covering_scan_tests {
         position::{TransactionKey, TxId},
         time::EventPosition,
     };
-    use rtdb_value::{id::EntityId, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
+    use {rtdb_storage_encoding::{id::EntityId, ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
     /// Builds a realistic database with:
     /// - A persisted file at v2 (with its signed secondary index section advertised beside it) holding:
@@ -4731,6 +4737,7 @@ mod covering_scan_tests {
             // Resume after the middle candidate in both directions.
             let mut resumed = proj_q.clone();
             let mut suffix = Vec::new();
+            use rtdb_typed_model::model::IndexValue;
             assert!(rtdb_storage_encoding::index_key::ordered_field(&TV::Int64(150).field(), &mut suffix));
             rtdb_storage_encoding::index_key::ordered_bytes(b"ord-7", &mut suffix);
             let section = typed_section_key(&def, "by_status_amount", 0).unwrap();
@@ -6049,7 +6056,7 @@ mod covering_scan_tests {
         use rtdb_fold_persisted::persisted::{KeySeek, RowWindowAllowance, seek_projected_with_zone_map};
         use rtdb_typed_model::model::ID;
         use rtdb_storage_encoding::row_key::row_key;
-        use rtdb_value::id::TypedRange;
+        use rtdb_storage_encoding::id::TypedRange;
 
         const U1_ROWS: usize = 1000;
         const U2_ROWS: usize = 1500;

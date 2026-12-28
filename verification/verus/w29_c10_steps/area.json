@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the fields of a time zone rule and for the restores, positions and rows that a memory snapshot may name.",
   "caller_sources": [
-    "rust/crates/value/src/tzdb.rs",
+    "rust/crates/storage-encoding/src/tzdb.rs",
     "rust/crates/typed-memory/src/memory/snapshot.rs"
   ],
   "flags": [
@@ -12,18 +12,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::tzdb_w29_step::rule_fields": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::short_offset": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::epoch_follows": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::clock_is_word": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::standard_is_word": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::wall_is_word": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::ends_day": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::changes_offset": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::opens_record": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::recurring_fit": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::holds_one": "rust/crates/value/src/tzdb_w29_step.rs",
-    "proof::tzdb_w29_step::is_identifier": "rust/crates/value/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::rule_fields": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::short_offset": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::epoch_follows": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::clock_is_word": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::standard_is_word": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::wall_is_word": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::ends_day": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::changes_offset": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::opens_record": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::recurring_fit": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::holds_one": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
+    "proof::tzdb_w29_step::is_identifier": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
     "proof::snapshot_w29_step::report_known": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
     "proof::snapshot_w29_step::cut_stands": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
     "proof::snapshot_w29_step::evidence_on_line": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w29_step.rs",
@@ -45,14 +45,14 @@
       "defect": "Reads the time of a rule from four of its five bits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "((bits / 16_384) % 32) as u8",
           "replace": "((bits / 16_384) % 16) as u8"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "rule_fields",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "Takes the mark of a full offset for a short one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    if byte == 127 {\n        None\n",
           "replace": "    if byte == 127 {\n        Some(127)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "short_offset",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "Reads a compact second where the full one stands.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    first == 255\n",
           "replace": "    first == 254\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "epoch_follows",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "Reads a full clock behind the end of a day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    time == 31\n",
           "replace": "    time >= 24\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "clock_is_word",
           "category": "postcondition not satisfied"
         }
@@ -113,14 +113,14 @@
       "defect": "Takes the mark of a full standard offset for a short one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    code == 255\n",
           "replace": "    code == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "standard_is_word",
           "category": "postcondition not satisfied"
         }
@@ -130,14 +130,14 @@
       "defect": "Reads a full wall offset where the daylight one is meant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    code == 3\n}",
           "replace": "    code >= 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "wall_is_word",
           "category": "postcondition not satisfied"
         }
@@ -147,14 +147,14 @@
       "defect": "Leaves a rule at 24:00 on the start of its day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    time == 24\n",
           "replace": "    time > 24\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "ends_day",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "Takes a transition that changes nothing.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    before != after\n",
           "replace": "    before <= after\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "changes_offset",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "Takes a record of any format version from 1 on.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    tag == 1\n",
           "replace": "    tag >= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "opens_record",
           "category": "postcondition not satisfied"
         }
@@ -198,14 +198,14 @@
       "defect": "Takes one recurring rule more than the format holds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    count <= 16\n",
           "replace": "    count <= 17\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "recurring_fit",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "Takes a file without a version.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    count != 0\n",
           "replace": "    count == 0 || count != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "holds_one",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "Takes an empty identifier.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "find": "    length != 0 && graphic\n",
           "replace": "    graphic\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/tzdb_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/tzdb_w29_step.rs",
           "function": "is_identifier",
           "category": "postcondition not satisfied"
         }

@@ -20,7 +20,7 @@
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_fold_persisted::live::sql_place;
 use rtdb_storage_encoding::id::{Iid, KEY_PREFIX_COLUMN, Place, PlacementClass, RowIids};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::{EntityId, TableRef}};
 use rtdb_domain::cell::Cell;
 
 use rtdb_fold_persisted::head::HeadState;
@@ -137,7 +137,7 @@ mod tests {
     use super::*;
     use rtdb_fold_persisted::live::sql_place_key;
 
-    use rtdb_value::{ordered::StructFields, value::Value};
+    use rtdb_storage_encoding::{ordered::StructFields, value::Value};
 
     const KEYS_SECRET: [u8; 32] = [0x5a; 32];
 

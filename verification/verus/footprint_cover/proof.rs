@@ -3,6 +3,8 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 

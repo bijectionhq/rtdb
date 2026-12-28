@@ -9,11 +9,13 @@ use rtdb_columnar::{
     poll_nested_batch, size_error,
 };
 use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter, UnaryOp};
-use rtdb_value::{
-    error::{Anomaly, Result},
-    logical::{ListKind, LogicalType, ScalarType},
-    truth,
-    value::Value,
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_scalar::truth,
+    rtdb_storage_encoding::{
+        logical::{ListKind, LogicalType, ScalarType},
+        value::Value,
+    },
 };
 
 use crate::hash_split::{Step, Walk};

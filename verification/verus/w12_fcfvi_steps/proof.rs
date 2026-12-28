@@ -12,7 +12,7 @@ mod tables_step;
 mod projection_step;
 #[path = "../../../rust/crates/index/src/router_step.rs"]
 mod router_step;
-#[path = "../../../rust/crates/value/src/numeric_list_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/numeric_list_step.rs"]
 mod numeric_list_step;
 #[path = "../../../rust/crates/columnar/src/cell_step.rs"]
 mod cell_step;

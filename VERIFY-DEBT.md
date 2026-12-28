@@ -12558,3 +12558,13 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Check each default library separately with `cargo check --locked -p <crate>` and the feature combinations used by the host, deployment and issuer.
     Regenerate IAM policies and confirm account, pool and domain register paths agree with both readers and writers.
     Recheck canonical reservation bytes, malformed inputs, issuer and founder checks, decoded page leases, the moved in-place proofs, mounted Verus areas and shell controls.
+
+- [ ] refactor(value): isolate public wire values from engine encodings (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-value`, `cargo test --locked -p rtdb-storage-encoding`, `cargo test --locked -p rtdb-storage-encoding --features owned` and `cargo test --locked -p rtdb-storage-encoding --features arrow`.
+    Check the wire dependency regression, typed float and decimal round trips, time intervals, database IDs, version bounds, order keys, refusals and TZDB selection.
+  - [ ] Run `cargo test --locked -p rtdb-typed-model -p rtdb-typed-engine -p rtdb-client-api` and `cargo test --locked -p rtdb-typed-model -p rtdb-client-api --features arrow`.
+    In the final crate sweep check every changed consumer separately with default and supported features, verify both lockfiles, run the build, type, lint and code generation gates and check release TZDB data and license paths.
+    Reconcile Bijection's RTDB pin, former storage imports and Arrow feature selection in its own repository before qualifying the client.
+  - [ ] Run `dev/check-static.sh`, `python3 tools/crate-graph/ideal.py` and `python3 verification/verify_queue.py --emit-commands`.
+    Qualify the crate graph regressions, refresh generated census data and run the queued Lean, Verus, link, mutation and shell checks against the new source locations.
+    Inspect split module mounts and mutation anchors individually, including the shared fixed-width database decoder, valid-time predicates, typed index projections and payload charges.

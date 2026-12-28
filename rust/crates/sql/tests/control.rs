@@ -2,7 +2,7 @@ use rtdb_schema_vocab::copy_format::CopyFormat;
 use rtdb_schema_vocab::control_modes::CommitMode;
 use rtdb_plan::{ControlAccessOptions, ControlStatement, ControlValue, Expr, ResetTarget};
 use rtdb_sql::{ExecutableSyntax, ExtendedStatement, PrepareOptions, SqlPrepareChild, parse_admitted_control_in, parse_extended_statement, parse_statement_batch};
-use {rtdb_value::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 fn parse(source: &str) -> ControlStatement { parse_control(source, &PrepareOptions::default()).unwrap().unwrap() }
 

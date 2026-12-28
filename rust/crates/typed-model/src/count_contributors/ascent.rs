@@ -6,9 +6,14 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{byte_reader::Reader, lex_native::compare};
+use {rtdb_storage_encoding::byte_reader::Reader, rtdb_value::lex_native::compare};
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::{big_endian, field::{joined, one_more_entry}, lex::{before, transitive}}, vstd::prelude::*};
+use {
+    rtdb_value::big_endian,
+    rtdb_scalar::lex::{before, transitive},
+    rtdb_storage_encoding::field::{joined, one_more_entry},
+    vstd::prelude::*,
+};
 
 /// The keys that were read so far, by the last of them.
 pub(super) struct Ascent<'a> {

@@ -33,7 +33,7 @@ struct Birth<'h> {
     cut: Cut,
     catalog: BoundedCatalog,
     rewritten: Rewritten<'h>,
-    stored: BTreeMap<rtdb_value::id::TableRef, InStore>,
+    stored: BTreeMap<rtdb_storage_encoding::id::TableRef, InStore>,
 }
 
 /// The position and the time at which the rows of `cut` are read.
@@ -123,7 +123,7 @@ impl<'a> Projection<'a> {
 
     /// The typed definitions the birth carries, whose indexes' sections each birth file carries (wave 46 I1).
     async fn definitions(
-        &self, head: &HeadState, tables: &BTreeSet<rtdb_value::id::TableRef>, cut: Cut,
+        &self, head: &HeadState, tables: &BTreeSet<rtdb_storage_encoding::id::TableRef>, cut: Cut,
     ) -> Result<Definitions> {
         let registry = rtdb_tx::typed::cells::definitions();
         if !tables.contains(&registry) {
@@ -135,7 +135,7 @@ impl<'a> Projection<'a> {
 
     /// Puts the file of one table that has rows, with the index sections of its definition, and adds it to the catalog.
     async fn write_table(
-        &self, head: &HeadState, table: &rtdb_value::id::TableRef, written: AccountedRows, definitions: &Definitions, birth: &mut Birth<'_>,
+        &self, head: &HeadState, table: &rtdb_storage_encoding::id::TableRef, written: AccountedRows, definitions: &Definitions, birth: &mut Birth<'_>,
     ) -> Result<()> {
         let AccountedRows { rows, account } = written;
         let (keys, output) = self.units.publication(self.tag.clone());
@@ -175,7 +175,7 @@ impl<'a> Projection<'a> {
     }
 
     async fn rows(
-        &self, head: &HeadState, table: &rtdb_value::id::TableRef, cut: Cut,
+        &self, head: &HeadState, table: &rtdb_storage_encoding::id::TableRef, cut: Cut,
     ) -> Result<AccountedRows> {
         use rtdb_fold_persisted::persisted::{whole_rows_at_cut};
 

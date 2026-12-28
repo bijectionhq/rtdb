@@ -9,7 +9,7 @@
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
     "rust/crates/fold-persisted/src/catalog/pages.rs",
-    "rust/crates/value/src/ordered.rs",
+    "rust/crates/storage-encoding/src/ordered.rs",
     "rust/crates/ipc/src/canonical.rs"
   ],
   "flags": [
@@ -52,18 +52,18 @@
     "proof::index_step::section_is_complete": "rust/crates/fold-persisted/src/live/state/index_step.rs",
     "proof::index_step::section_update_needed": "rust/crates/fold-persisted/src/live/state/index_step.rs",
     "proof::index_step::segment_holds_rows": "rust/crates/fold-persisted/src/live/state/index_step.rs",
-    "proof::ordered_step::append_transfers_entries": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::capacity_nonzero": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::cmp_requires_ordering": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::entry_bytes": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::entry_value_matches": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::has_first_slot": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::hash_needs_sort": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::index_table_bytes": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::load_factor_buckets": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::maps_same_len": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::sorted_needs_sort": "rust/crates/value/src/ordered_step.rs",
-    "proof::ordered_step::total_table_bytes": "rust/crates/value/src/ordered_step.rs",
+    "proof::ordered_step::append_transfers_entries": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::capacity_nonzero": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::cmp_requires_ordering": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::entry_bytes": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::entry_value_matches": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::has_first_slot": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::hash_needs_sort": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::index_table_bytes": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::load_factor_buckets": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::maps_same_len": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::sorted_needs_sort": "rust/crates/storage-encoding/src/ordered_step.rs",
+    "proof::ordered_step::total_table_bytes": "rust/crates/storage-encoding/src/ordered_step.rs",
     "proof::pages_step::catalog_tail": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::TopTail::with_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::TopTail::is_empty": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
@@ -653,14 +653,14 @@
       "defect": "Skips appending single-entry map.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "    other_len > 0\n}",
           "replace": "    other_len > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "append_transfers_entries",
           "category": "postcondition not satisfied"
         }
@@ -670,14 +670,14 @@
       "defect": "Omits +1 bucket rounding term.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "    let div = scaled / 7;\n    div.checked_add(1)",
           "replace": "    let div = scaled / 7;\n    Some(div)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "load_factor_buckets",
           "category": "postcondition not satisfied"
         }
@@ -687,14 +687,14 @@
       "defect": "Inverts non-zero capacity pre-allocation check.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "    capacity > 0\n}",
           "replace": "    capacity == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "capacity_nonzero",
           "category": "postcondition not satisfied"
         }
@@ -704,14 +704,14 @@
       "defect": "Reports empty vs non-empty ordered collections as equal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "    left_len > 0 || right_len > 0\n}",
           "replace": "    left_len > 0 && right_len > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "cmp_requires_ordering",
           "category": "postcondition not satisfied"
         }
@@ -721,14 +721,14 @@
       "defect": "Adds capacity and stride instead of multiplying.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "    capacity.checked_mul(stride)\n}",
           "replace": "    capacity.checked_add(stride)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "entry_bytes",
           "category": "postcondition not satisfied"
         }
@@ -738,14 +738,14 @@
       "defect": "Matches missing key when values_equal is true.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "    found && values_equal\n}",
           "replace": "    found || values_equal\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "entry_value_matches",
           "category": "postcondition not satisfied"
         }
@@ -755,14 +755,14 @@
       "defect": "Refuses to pop first slot of singleton collection.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "pub fn has_first_slot(len: usize) -> bool {\n    len > 0\n}",
           "replace": "pub fn has_first_slot(len: usize) -> bool {\n    len > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "has_first_slot",
           "category": "postcondition not satisfied"
         }
@@ -772,14 +772,14 @@
       "defect": "Skips canonical hash sort on two-element collection.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "pub fn hash_needs_sort(len: usize) -> bool {\n    len > 1\n}",
           "replace": "pub fn hash_needs_sort(len: usize) -> bool {\n    len > 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "hash_needs_sort",
           "category": "postcondition not satisfied"
         }
@@ -789,14 +789,14 @@
       "defect": "Omits 16-byte SIMD group padding from index table bytes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "    table.checked_add(16)\n}",
           "replace": "    Some(table)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "index_table_bytes",
           "category": "postcondition not satisfied"
         }
@@ -806,14 +806,14 @@
       "defect": "Treats shorter map as equal length.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "    left_len == right_len\n}",
           "replace": "    left_len <= right_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "maps_same_len",
           "category": "postcondition not satisfied"
         }
@@ -823,14 +823,14 @@
       "defect": "Skips sorting two-element collection.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "pub fn sorted_needs_sort(len: usize) -> bool {\n    len > 1\n}",
           "replace": "pub fn sorted_needs_sort(len: usize) -> bool {\n    len > 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "sorted_needs_sort",
           "category": "postcondition not satisfied"
         }
@@ -840,14 +840,14 @@
       "defect": "Omits boxed header size from total table bytes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "find": "    body.checked_add(header_size)\n}",
           "replace": "    Some(body)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/ordered_step.rs",
+          "file": "rust/crates/storage-encoding/src/ordered_step.rs",
           "function": "total_table_bytes",
           "category": "postcondition not satisfied"
         }

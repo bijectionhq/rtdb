@@ -4,7 +4,7 @@
 mod position_step;
 
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::instant_text::Instant;
+use crate::instant_text::Instant;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 

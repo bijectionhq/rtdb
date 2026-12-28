@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn the_newest_word_on_a_marker_row_counts() {
-        let told = |events: &[Operation<(), ()>]| rtdb_value::walks::find(events.iter(), marker_told);
+        let told = |events: &[Operation<(), ()>]| rtdb_storage_encoding::walks::find(events.iter(), marker_told);
         assert_eq!(told(&[Operation::Delete(()), Operation::Put(()), Operation::Erase]), Some(true));
         assert_eq!(told(&[Operation::Redacted, Operation::Erase, Operation::Put(())]), Some(false));
         assert_eq!(told(&[Operation::Delete(())]), None);

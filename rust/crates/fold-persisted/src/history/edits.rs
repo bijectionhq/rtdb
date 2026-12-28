@@ -9,7 +9,7 @@ mod edits_step;
 use prost::Message;
 use rtdb_storage_encoding::schema::{Schema, SchemaId};
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{error::Result, id::{EntityId, TableRef}, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::{EntityId, TableRef}};
 
 use crate::{
     meta::BranchTable,

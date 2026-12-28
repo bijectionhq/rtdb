@@ -7,7 +7,7 @@ use rtdb_index::{derive::sliced_entry_key, section::{IndexRead, ScanDirection, S
 use rtdb_plan::{AccessClaim, BinaryOp, CandidateIids, ClaimContext, ClaimShape, Expr, Fixed, ParameterIndex, SortExpr};
 use rtdb_plan::index_read::{HeldSections, IndexAnswer, OrderedEntry, PartitionReadContext, ReadCharge};
 use rtdb_storage_encoding::{id::Iid, index_key::{KeyRange, split_ordered_component}, order::OrderBound};
-use rtdb_value::{error::{Anomaly, Result}, order::{Direction, OwnedOrderKey}, time::TemporalBounds, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, time::TemporalBounds}, rtdb_storage_encoding::{order::{Direction, OwnedOrderKey}, value::Value}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod common_step;

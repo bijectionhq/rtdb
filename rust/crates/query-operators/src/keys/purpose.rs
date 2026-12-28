@@ -3,9 +3,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::truth::NullEquality;
+use rtdb_scalar::truth::NullEquality;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::truth::absent_rule;
+use rtdb_scalar::truth::absent_rule;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

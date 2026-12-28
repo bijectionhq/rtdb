@@ -106,7 +106,10 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_log::physical::Lsn as LogPosition;
 use {
-    rtdb_domain::scope::{DecisionScope}, rtdb_storage_encoding::coord::{Version, Cut as Basis}, rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp},
+    rtdb_domain::scope::{DecisionScope},
+    rtdb_storage_encoding::coord::{Version, Cut as Basis},
+    rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
     rtdb_budget::memory::MemoryReservation,
     rtdb_domain::claim::evidence::ClaimVerifier,
 };

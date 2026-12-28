@@ -1,7 +1,7 @@
 //! A scan gives only the presence of a column that some `COUNT` reads and whose value nothing reads.
 
 use std::{collections::BTreeSet, sync::Arc};
-use rtdb_value::{error::Result, logical::{LogicalType, ScalarType}};
+use {rtdb_value::error::Result, rtdb_storage_encoding::logical::{LogicalType, ScalarType}};
 use crate::{AggregateExpr, AggregateFunction, ColumnId, Expr, NamedExpr, Relation, RelationNode, Schema, row_need};
 use super::Rewrite;
 

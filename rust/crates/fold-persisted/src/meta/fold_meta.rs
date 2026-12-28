@@ -8,8 +8,11 @@ pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
     rtdb_storage_encoding::{id::Iid, order_time::OrderTime, coord::Version, coord::Cut as Basis},
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_catalog::publish::ForkEdge, rtdb_storage_encoding::coord::EraseBy, rtdb_keys::names::LineageId,
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::TableRef, ordered::StructFields, value::Value},
+    rtdb_catalog::publish::ForkEdge,
+    rtdb_storage_encoding::coord::EraseBy,
+    rtdb_keys::names::LineageId,
 };
 use rtdb_fold_core::ancestry::Ancestor;
 use serde::{Deserialize, Serialize};
@@ -1021,7 +1024,7 @@ pub(crate) fn unaddressed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{id::EntityId, logical::LogicalType};
+    use rtdb_storage_encoding::{id::EntityId, logical::LogicalType};
 
     fn cut(position: u64) -> Cut {
         Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64) }
@@ -1093,7 +1096,7 @@ mod tests {
         Ok(())
     }
 
-    fn declared(columns: &[(&str, rtdb_value::logical::ScalarType)]) -> BranchTable {
+    fn declared(columns: &[(&str, rtdb_storage_encoding::logical::ScalarType)]) -> BranchTable {
         let fields = columns.iter().map(|(name, ty)| ((*name).to_owned(), LogicalType::Scalar(ty.clone()))).collect();
         BranchTable { schema: TableSchema::default().declare(&fields).unwrap(), ..BranchTable::default() }
     }
@@ -1104,7 +1107,7 @@ mod tests {
 
     #[test]
     fn an_as_of_read_before_an_alter_resolves_the_old_definition() -> Result<()> {
-        use rtdb_value::logical::ScalarType::{I64, Utf8};
+        use rtdb_storage_encoding::logical::ScalarType::{I64, Utf8};
         let table = TableRef::new("public", "docs");
         let old = declared(&[("_id", I64)]);
         let altered = declared(&[("_id", I64), ("name", Utf8)]);
@@ -1388,7 +1391,7 @@ mod tests {
             Timestamp(10),
         )?;
         let size = crate::census::RowSize { key_bytes: 3, value_bytes: 5, index_bytes: 0 };
-        meta.census_fold_mut().put((Iid::MIN, Iid([1; 16])), &rtdb_value::id::TableRef::new("app", "rows"), b"row", Timestamp(10), Interval::new(Timestamp(10), Timestamp(15))?, size)?;
+        meta.census_fold_mut().put((Iid::MIN, Iid([1; 16])), &rtdb_storage_encoding::id::TableRef::new("app", "rows"), b"row", Timestamp(10), Interval::new(Timestamp(10), Timestamp(15))?, size)?;
 
         // Bitemporal cut advances past valid_to while keeper census_moment stays at 10 (e.g., same keeper microsecond).
         let next = meta.advance_at(

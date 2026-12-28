@@ -8,7 +8,7 @@ use format_step as step;
 use std::collections::{BTreeMap, BTreeSet};
 
 use {keyhome::{Error, Result, open as open_sealed, seal as seal_bytes}, logkeeper_primitives::Key32};
-use rtdb_value::{byte_reader::{Misread, Reader}, codec::{ImageError, image, read_image}};
+use {rtdb_storage_encoding::byte_reader::{Misread, Reader}, rtdb_value::codec::{ImageError, image, read_image}};
 
 use super::{
     successor_fields::{PatchPage, SourcePage},

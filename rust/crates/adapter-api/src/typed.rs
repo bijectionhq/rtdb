@@ -1,5 +1,6 @@
 //! The shared codec between `rtdb.v1.tables` and the portable typed data plane.
 
+use rtdb_typed_model::model::ColumnRules;
 use rtdb_typed_model::interest::{ChangeProjection, Selection};
 use rtdb_typed_model::filter::{
     IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
@@ -159,7 +160,7 @@ pub fn table_to_wire(table: &TableName) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.name.clone() }
 }
 
-fn table_reference(table: &rtdb_value::id::TableRef) -> proto::Table {
+fn table_reference(table: &rtdb_storage_encoding::id::TableRef) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.table.clone() }
 }
 

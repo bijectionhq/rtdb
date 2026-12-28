@@ -5,11 +5,16 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::model::index_value::IndexValue;
 use std::cmp::Ordering;
 
 use rtdb_storage_encoding::index_key::compare_scalars;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use {rtdb_storage_encoding::index_key::{Key, key, key_before}, rtdb_value::{decimal_order::{decimal_order, ten_to}, lex, truth::Order}};
+use {
+    rtdb_storage_encoding::index_key::{Key, key, key_before},
+    rtdb_scalar::decimal_order::{decimal_order, ten_to},
+    rtdb_scalar::{lex, truth::Order},
+};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
@@ -80,10 +85,10 @@ pub proof fn integers_are_decimals(a: i64, b: i64)
     out == told(decimal_order(left as int, left_scale as int, right as int, right_scale as int)),
 ))]
 fn compare_decimals(left: i128, left_scale: u8, right: i128, right_scale: u8) -> Ordering {
-    match rtdb_value::decimal_order::exact(left, left_scale, right, right_scale) {
-        rtdb_value::truth::Order::Less => Ordering::Less,
-        rtdb_value::truth::Order::Equal => Ordering::Equal,
-        rtdb_value::truth::Order::Greater => Ordering::Greater,
+    match rtdb_scalar::decimal_order::exact(left, left_scale, right, right_scale) {
+        rtdb_scalar::truth::Order::Less => Ordering::Less,
+        rtdb_scalar::truth::Order::Equal => Ordering::Equal,
+        rtdb_scalar::truth::Order::Greater => Ordering::Greater,
     }
 }
 

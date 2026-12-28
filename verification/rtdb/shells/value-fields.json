@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/value/src/decimal_arrow.rs"],
+      "paths": ["rust/crates/storage-encoding/src/decimal_arrow.rs"],
       "require": {
         "decimal storage reads both parameters and the physical width through dictionaries": "fn decimal_parameters\\(data_type: &DataType\\) -> Option<\\(u8, i8, u16\\)> \\{\\s*match data_type \\{\\s*DataType::Decimal32\\(p, s\\) => Some\\(\\(\\*p, \\*s, 32\\)\\),\\s*DataType::Decimal64\\(p, s\\) => Some\\(\\(\\*p, \\*s, 64\\)\\),\\s*DataType::Decimal128\\(p, s\\) => Some\\(\\(\\*p, \\*s, 128\\)\\),\\s*DataType::Decimal256\\(p, s\\) => Some\\(\\(\\*p, \\*s, 256\\)\\),\\s*DataType::Dictionary\\(_, value\\) => decimal_parameters\\(value\\),\\s*_ => None,\\s*\\}\\s*\\}",
         "decimal annotations are read against their own physical carrier before projecting scale": "fn decimal_field_parameters\\(field: &Field\\) -> Result<Option<DecimalParameters>> \\{\\s*let precision = field\\.metadata\\(\\)\\.get\\(INTERNAL_DECIMAL_PRECISION_KEY\\);\\s*let scale = field\\.metadata\\(\\)\\.get\\(INTERNAL_DECIMAL_SCALE_KEY\\);\\s*let storage = decimal_parameters\\(field\\.data_type\\(\\)\\);\\s*if step::is_stray\\(storage\\.is_some\\(\\), precision\\.is_some\\(\\), scale\\.is_some\\(\\)\\) \\{\\s*return Err\\(invalid\\(\"Decimal annotation requires decimal storage\"\\)\\);\\s*\\}\\s*let Some\\(\\(stored_precision, stored_scale, bit_width\\)\\) = storage else \\{ return Ok\\(None\\); \\};\\s*Ok\\(Some\\(DecimalParameters \\{\\s*precision: annotated\\(precision, i32::from\\(stored_precision\\), step::fits_precision\\)\\?,\\s*scale: annotated\\(scale, i32::from\\(stored_scale\\), step::fits_scale\\)\\?,\\s*bit_width,\\s*\\}\\)\\)\\s*\\}[\\s\\S]+?fn decimal_scale\\(field: &Field\\) -> Result<Option<i32>> \\{ Ok\\(decimal_field_parameters\\(field\\)\\?\\.map\\(\\|parameters\\| parameters\\.scale\\)\\) \\}",
@@ -13,7 +13,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/value/opened.rs"],
+      "paths": ["rust/crates/storage-encoding/src/value/opened.rs"],
       "require": {
         "field names lend their UTF8 bytes and values expose their own head": "fn head\\(&self\\) -> Held<'_> \\{\\s*match self \\{\\s*Self::Value\\(value\\) => value\\.held\\(\\),\\s*Self::Name\\(name\\) => Held::Utf8\\(name\\.as_bytes\\(\\)\\),\\s*\\}\\s*\\}",
         "owning an Arrow member keeps its kind and its contents": "fn into_owned\\(self\\) -> Entry<'static> \\{\\s*match self \\{\\s*Self::Value\\(value\\) => Entry::Value\\(Cow::Owned\\(value\\.into_owned\\(\\)\\)\\),\\s*Self::Name\\(name\\) => Entry::Name\\(Cow::Owned\\(name\\.into_owned\\(\\)\\)\\),\\s*\\}\\s*\\}",
@@ -24,7 +24,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/calendar_value.rs"],
+      "paths": ["rust/crates/storage-encoding/src/calendar_value.rs"],
       "require": {
         "physical date admission preserves the day and the unit of both representations": "pub\\(crate\\) fn physical_value\\(date: CalendarDate\\) -> Option<Value> \\{\\s*match physical::encode\\(date\\.date\\(\\)\\.epoch_day\\(\\), date\\.unit\\(\\)\\)\\? \\{\\s*PhysicalDate::Day\\(days\\) => Some\\(Value::DateDay\\(days\\)\\),\\s*PhysicalDate::Millisecond\\(millis\\) => Some\\(Value::DateMilli\\(millis\\)\\),\\s*\\}\\s*\\}",
         "object admission reports the original date on range failure": "fn object_value\\(self\\) -> Result<Value> \\{\\s*physical_value\\(self\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::DATE_OUT_OF_RANGE, format!\\(\"Date \\{\\} is outside the range of its Arrow date type\", self\\.date\\(\\)\\)\\)\\)\\s*\\}",
@@ -55,7 +55,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/decimal_float.rs"],
+      "paths": ["rust/crates/storage-encoding/src/decimal_float.rs"],
       "require": {
         "binary32 parses the signed decimal directly once": "fn decimal_bytes_to_f32\\([^{}]+\\{\\s*let text = format!\\(\"\\{\\}e\\{\\}\", BigInt::from_signed_bytes_be\\(coefficient\\), decimal_float_step::exponent\\(scale\\)\\);\\s*text\\.parse\\(\\)\\.expect\\(\"an integer with an exponent is a number\"\\)\\s*\\}",
         "binary64 preserves big endian signed bytes and scale": "fn decimal_bytes_to_f64\\([^{}]+\\{\\s*decimal_parts_to_f64\\(BigInt::from_signed_bytes_be\\(coefficient\\), scale\\)\\s*\\}",

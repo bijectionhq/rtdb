@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/token-issuer/src/lib.rs",
     "rust/crates/domain/src/scope.rs",
-    "rust/crates/value/src/id.rs",
+    "rust/crates/storage-encoding/src/id.rs",
     "rust/crates/storage-encoding/src/id.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
@@ -36,15 +36,15 @@
     "proof::tag_step::reader_tag": "rust/crates/domain/src/scope/tag_step.rs",
     "proof::tag_step::kept_slot": "rust/crates/domain/src/scope/tag_step.rs",
     "proof::tag_step::first_half": "rust/crates/domain/src/scope/tag_step.rs",
-    "proof::id_step::name_start": "rust/crates/value/src/id/id_step.rs",
-    "proof::id_step::keyword_spelled": "rust/crates/value/src/id/id_step.rs",
-    "proof::id_step::at_most_once": "rust/crates/value/src/id/id_step.rs",
-    "proof::id_step::part_spelled": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::name_start": "rust/crates/storage-encoding/src/id/entity_step.rs",
+    "proof::id_step::keyword_spelled": "rust/crates/storage-encoding/src/id/entity_step.rs",
+    "proof::id_step::at_most_once": "rust/crates/storage-encoding/src/id/entity_step.rs",
+    "proof::id_step::part_spelled": "rust/crates/storage-encoding/src/id/entity_step.rs",
     "proof::storage_id_step::seed_word": "rust/crates/storage-encoding/src/id/id_step.rs",
     "proof::storage_id_step::seed_half": "rust/crates/storage-encoding/src/id/id_step.rs",
     "proof::storage_id_step::low_word": "rust/crates/storage-encoding/src/id/id_step.rs",
     "proof::storage_id_step::keys_alike": "rust/crates/storage-encoding/src/id/id_step.rs",
-    "proof::id_step::uuid_bytes": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::uuid_bytes": "rust/crates/storage-encoding/src/id/entity_step.rs",
     "proof::submit_stream_step::unary_fields": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::can_validate": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
     "proof::submit_stream_step::decision": "rust/crates/adapter-api/src/typed/submit_stream_step.rs",
@@ -454,14 +454,14 @@
       "defect": "Keeps the leading colon in the name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "find": "{ 1 } else { 0 }",
           "replace": "{ 0 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "function": "name_start",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +471,14 @@
       "defect": "Admits white space in a keyword.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "find": "name.len() > 0 && name[0] != 58 && !spaced",
           "replace": "name.len() > 0 && name[0] != 58"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "function": "keyword_spelled",
           "category": "postcondition not satisfied"
         }
@@ -488,14 +488,14 @@
       "defect": "Refuses a text that holds the mark once.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "find": "        at += 1;\n    }\n    true\n}",
           "replace": "        at += 1;\n    }\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "function": "at_most_once",
           "category": "postcondition not satisfied"
         }
@@ -505,14 +505,14 @@
       "defect": "Admits an empty part.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "find": "    bytes.len() > 0\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "function": "part_spelled",
           "category": "postcondition not satisfied"
         }
@@ -590,14 +590,14 @@
       "defect": "Refuses sixteen bytes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "find": "    Some(uuid)\n}",
           "replace": "    None\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/id_step.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity_step.rs",
           "function": "uuid_bytes",
           "category": "postcondition not satisfied"
         }

@@ -15,7 +15,7 @@ use arrow_buffer::{IntervalDayTime, IntervalMonthDayNano, i256};
 use rtdb_value::error::Result;
 
 use crate::{page::{Bits, Page}, parts::{bits, bytes, cast, fixed_bytes, layout, page, valid}};
-use rtdb_value::{column_type::{ColumnKind, IntervalUnit, TimeUnit}, scalar_table::scalar_unit};
+use rtdb_storage_encoding::{column_type::{ColumnKind, IntervalUnit, TimeUnit}, scalar_table::scalar_unit};
 
 /// What stands in a cell that is no null. Integers are told apart from counts of days or ticks, so none is taken for the
 /// other.
@@ -254,7 +254,7 @@ impl<'a> Raw<'a> {
             Self::F64(value) => Some(value),
             Self::Coefficient { bytes, width } => {
                 let (_, digits) = bytes.split_at(step::digits_start(bytes.len(), width));
-                Some(rtdb_value::decimal_float::decimal_bytes_to_f64(digits, scale))
+                Some(rtdb_storage_encoding::decimal_float::decimal_bytes_to_f64(digits, scale))
             }
             Self::Count32(_) | Self::Count64(_) => self.seconds(kind),
             _ => self.signed().map(|value| value as f64),
@@ -266,7 +266,7 @@ impl<'a> Raw<'a> {
         let seconds = |ticks: f64, unit: TimeUnit| ticks / scalar_unit(unit).units_per_second() as f64;
         Some(match (self, kind) {
             (Self::Count32(count), ColumnKind::Date32) => days(i64::from(count)),
-            (Self::Count64(millis), ColumnKind::Date64) => days(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)),
+            (Self::Count64(millis), ColumnKind::Date64) => days(millis.div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY)),
             (Self::Count32(ticks), ColumnKind::Time32(unit)) => seconds(f64::from(ticks), unit),
             (Self::Count64(ticks), ColumnKind::Time64(unit) | ColumnKind::Timestamp { unit, .. } | ColumnKind::Duration(unit)) =>
                 seconds(ticks as f64, unit),

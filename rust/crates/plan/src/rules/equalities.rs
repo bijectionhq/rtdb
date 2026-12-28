@@ -3,7 +3,7 @@
 //! Verus area `equal_columns` proves the classes, and `implied_constants` which columns a constant then holds for.
 
 use std::collections::BTreeMap;
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use crate::{BinaryOp, ColumnId, Expr, Relation, RelationNode, Schema, equal_columns, implied_constants::implied};
 use crate::{filter_carry::{JoinTerm, join_term}, join_push::inherits_equalities};
 

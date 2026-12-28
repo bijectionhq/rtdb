@@ -4,9 +4,9 @@ use std::{io, ops::Range, pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError},
 use bijection_effects::{Monotonic, Tick};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
-use rtdb_value::pg_type::PgType;
-use rtdb_value::byte_reader::{self, Misread};
-use rtdb_value::stated::Stated;
+use rtdb_storage_encoding::pg_type::PgType;
+use rtdb_storage_encoding::byte_reader::{self, Misread};
+use rtdb_storage_encoding::stated::Stated;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result, RouteRefusal, UnavailableKind};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use crate::error::{Failure, Step, cancelled, delivery, network, protocol};
@@ -287,7 +287,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_message_is_charged_for_what_arrived_and_not_for_what_it_declares() {
-        use rtdb_value::stated::FIRST_ROOM;
+        use rtdb_storage_encoding::stated::FIRST_ROOM;
         let memory = MemoryBudget::new(4 << 20);
         let length = 3 * FIRST_ROOM + 17;
         let body: Vec<u8> = (0..length).map(|at| at as u8).collect();

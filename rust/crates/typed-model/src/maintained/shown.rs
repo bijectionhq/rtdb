@@ -11,7 +11,7 @@
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::byte_order_keys::{byte_order, byte_strings_compare_lexicographically, compares_by, lawful_by, two_byte_strings};
+use rtdb_scalar::byte_order_keys::{byte_order, byte_strings_compare_lexicographically, compares_by, lawful_by, two_byte_strings};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::cmp as orders};
 

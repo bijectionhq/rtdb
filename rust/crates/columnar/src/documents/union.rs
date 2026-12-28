@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, UnionArray, cast::AsArray};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use crate::{FundedBufferBuilder, FundedColumn, arrow_relayout_bound, copy_selected_cells, estimate_copy_cell_bytes, from_field, leg_name, relayout_arrow_column, to_field};
 use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::LogicalType};
 
 use rtdb_budget::allocation::allocation_overflow as overflow;
 

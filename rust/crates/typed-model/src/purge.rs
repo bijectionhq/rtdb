@@ -800,7 +800,7 @@ mod tests {
         let erased = purge.erased;
         let mut evidence = purge.evidence();
         let total = KeptTotalIdentity {
-            database: [1; 16], table: rtdb_value::id::TableRef::new("app", "events"),
+            database: [1; 16], table: rtdb_storage_encoding::id::TableRef::new("app", "events"),
             index: "by_place".into(), generation: 1, projection: [7; 32],
         };
         evidence.kept_totals.insert(total.clone());

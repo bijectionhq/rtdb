@@ -21,12 +21,11 @@ use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_session::node_runtime::NodeServices;
-use rtdb_value::{
-    error::Result,
+use {rtdb_value::error::Result, rtdb_storage_encoding::{
     id::{EntityId, TableRef},
     ordered::StructFields,
     value::Value,
-};
+}};
 
 #[path = "support/placed.rs"]
 mod placed;

@@ -13,7 +13,7 @@ use rtdb_query_scan::{
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{error::Result, logical::TimeUnit, time::TemporalBounds, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::Result, time::TemporalBounds, timestamp::Timestamp}, rtdb_storage_encoding::{logical::TimeUnit, value::Value}};
 
 use crate::{QueryContext, execution::Execution, invalid};
 
@@ -61,7 +61,7 @@ impl ScanFilter {
             Expr::Column { data_type, .. } => Term::Operand { typed: true, total: Self::total_scalar(data_type) },
             Expr::Literal(value) => Term::Operand { typed: true, total: Self::total_literal(value) },
             Expr::Parameter { data_type, .. } =>
-                Term::Operand { typed: *data_type != rtdb_value::logical::LogicalType::Nothing, total: Self::total_scalar(data_type) },
+                Term::Operand { typed: *data_type != rtdb_storage_encoding::logical::LogicalType::Nothing, total: Self::total_scalar(data_type) },
             Expr::Binary { op: BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Or, .. }
                 | Expr::Unary { op: UnaryOp::Not | UnaryOp::IsNull | UnaryOp::IsNotNull, .. } => Term::Decides,
             _ => Term::Other,
@@ -104,8 +104,8 @@ impl ScanFilter {
         }
     }
 
-    fn total_scalar(data_type: &rtdb_value::logical::LogicalType) -> bool {
-        use rtdb_value::logical::{LogicalType, ScalarType};
+    fn total_scalar(data_type: &rtdb_storage_encoding::logical::LogicalType) -> bool {
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
         match data_type {
             LogicalType::Null => true,
             LogicalType::Maybe(inner) => Self::total_scalar(inner),
@@ -292,7 +292,7 @@ impl PartitionFilter for ScanFilter {
 
 #[async_trait]
 impl ScanBasis for Execution {
-    fn current_time(&self) -> rtdb_value::instant_text::Instant { self.context.current_time }
+    fn current_time(&self) -> rtdb_storage_encoding::instant_text::Instant { self.context.current_time }
 
     fn default_valid_time(&self) -> Option<Timestamp> { self.context.default_valid_time }
 
@@ -308,7 +308,7 @@ impl ScanBasis for Execution {
         let scope = self.scope()?;
         async fn value(
             expression: &rtdb_plan::Expr,
-            fallback: rtdb_value::instant_text::Instant,
+            fallback: rtdb_storage_encoding::instant_text::Instant,
             execution: &Execution,
             scope: &rtdb_budget::allocation::AllocationScope,
         ) -> Result<Timestamp> {
@@ -348,7 +348,7 @@ impl ScanEvaluator for Execution {
         Some([&self.context.cancellation, &self.context.owner_cancellation])
     }
 
-    fn zone(&self) -> rtdb_value::zone::ZoneId { *self.context.session_env.timezone() }
+    fn zone(&self) -> rtdb_storage_encoding::zone::ZoneId { *self.context.session_env.timezone() }
 
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value> {
         self.evaluate(&self.scope()?, expression, &Schema::default(), &[]).await

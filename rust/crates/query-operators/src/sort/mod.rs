@@ -5,11 +5,10 @@ use crate::invalid;
 use std::{cmp::Ordering, sync::Arc};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Schema, SortExpr};
-use rtdb_value::{
-    error::Result,
+use {rtdb_value::error::Result, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     value::Value,
-};
+}};
 
 mod batches;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

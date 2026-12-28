@@ -1,10 +1,10 @@
 use arrow_array::{Array, RecordBatch, StructArray};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, TimeUnit}, ordered::StructFields};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::{ListKind, LogicalType, TimeUnit}, ordered::StructFields}};
 
 use crate::cell_step;
 use crate::raw_cell::{self, Raw};
-use rtdb_value::{column_type::ColumnKind, scalar_table::{is_number, scalar_unit}};
+use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::{is_number, scalar_unit}};
 
 /// Whether a plain list child can be lent to an expression without changing its read semantics.
 pub fn lendable_list_child(field: &Field) -> bool {
@@ -12,11 +12,11 @@ pub fn lendable_list_child(field: &Field) -> bool {
         DataType::Null => field.is_nullable(),
         DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
         | DataType::Float16 | DataType::Float32 | DataType::Float64 => true,
-        _ => matches!(rtdb_value::scalar_list::ScalarList::supported_type(field), Some(
-            rtdb_value::logical::ScalarType::Bool | rtdb_value::logical::ScalarType::Utf8
-            | rtdb_value::logical::ScalarType::Binary | rtdb_value::logical::ScalarType::FixedSizeBinary(_)
-            | rtdb_value::logical::ScalarType::Time { .. } | rtdb_value::logical::ScalarType::Timestamp { .. }
-            | rtdb_value::logical::ScalarType::Duration(_)
+        _ => matches!(rtdb_storage_encoding::scalar_list::ScalarList::supported_type(field), Some(
+            rtdb_storage_encoding::logical::ScalarType::Bool | rtdb_storage_encoding::logical::ScalarType::Utf8
+            | rtdb_storage_encoding::logical::ScalarType::Binary | rtdb_storage_encoding::logical::ScalarType::FixedSizeBinary(_)
+            | rtdb_storage_encoding::logical::ScalarType::Time { .. } | rtdb_storage_encoding::logical::ScalarType::Timestamp { .. }
+            | rtdb_storage_encoding::logical::ScalarType::Duration(_)
         )),
     }
 }
@@ -94,7 +94,7 @@ impl<'a> ArrowCell<'a> {
     /// Bounds the metadata allocated by `observed_type` without charging the selected payload bytes.
     pub fn observed_type_bytes(self) -> Result<usize> {
         fn add_child(bytes: usize, child: ArrowCell<'_>) -> Result<usize> {
-            rtdb_value::byte_sum::ByteSum::of(bytes).plus(child.observed_type_bytes()?).bytes_or(layout)
+            rtdb_storage_encoding::byte_sum::ByteSum::of(bytes).plus(child.observed_type_bytes()?).bytes_or(layout)
         }
 
         let cell = self.physical()?;
@@ -194,7 +194,7 @@ impl<'a> ArrowCell<'a> {
         Self { field: held.field, array: held.array, row: held.row }.logical_position(Some(&*selected))
     }
 
-    pub fn has_scalar_storage(self, scalar: &rtdb_value::logical::ScalarType) -> bool {
+    pub fn has_scalar_storage(self, scalar: &rtdb_storage_encoding::logical::ScalarType) -> bool {
         crate::schema::scalar_reader_accepts(scalar, self.field.data_type())
     }
 
@@ -225,9 +225,9 @@ impl<'a> ArrowCell<'a> {
         match self.unannotated()? { (_, Raw::Bytes(bytes)) => Some(bytes), _ => None }
     }
 
-    pub fn decimal_coefficient(self) -> Result<Option<(rtdb_value::decimal_arrow::DecimalParameters, [u8; 32])>> {
+    pub fn decimal_coefficient(self) -> Result<Option<(rtdb_storage_encoding::decimal_arrow::DecimalParameters, [u8; 32])>> {
         let Self { field, array, row } = self.physical()?;
-        let Some(parameters) = rtdb_value::decimal_arrow::decimal_field_parameters(field)? else {
+        let Some(parameters) = rtdb_storage_encoding::decimal_arrow::decimal_field_parameters(field)? else {
             return Ok(None);
         };
         if array.is_null(row) {
@@ -265,12 +265,12 @@ impl<'a> ArrowCell<'a> {
         Some((element, values, range))
     }
 
-    pub fn numeric_list_span(self) -> Option<rtdb_value::numeric_list::NumericSpan<'a>> {
+    pub fn numeric_list_span(self) -> Option<rtdb_storage_encoding::numeric_list::NumericSpan<'a>> {
         let (_, _, range) = self.sequence_range()?;
         self.numeric_list_span_range(0..range.len())
     }
 
-    pub fn numeric_list_span_range(self, selection: std::ops::Range<usize>) -> Option<rtdb_value::numeric_list::NumericSpan<'a>> {
+    pub fn numeric_list_span_range(self, selection: std::ops::Range<usize>) -> Option<rtdb_storage_encoding::numeric_list::NumericSpan<'a>> {
         if !matches!(self.sequence_kind()?, ListKind::List | ListKind::FixedSizeList(_)) { return None; }
         let (field, array, range) = self.sequence_range()?;
         let (start, end) = cell_step::span_selection_bounds(
@@ -280,14 +280,14 @@ impl<'a> ArrowCell<'a> {
             selection.end,
         )?;
         crate::from_field(field).ok()?;
-        rtdb_value::numeric_list::NumericSpan::selected(field, array, start..end)
+        rtdb_storage_encoding::numeric_list::NumericSpan::selected(field, array, start..end)
     }
 
     /// Borrows a floating-point list's child array and the positions used by this cell.
     /// Supports Float32, Float64, and dense unions of those widths with optional nulls.
-    pub fn float_list_span(self) -> Option<(rtdb_value::list_value::ListView<'a>, std::ops::Range<usize>)> {
+    pub fn float_list_span(self) -> Option<(rtdb_storage_encoding::list_value::ListView<'a>, std::ops::Range<usize>)> {
         use arrow_array::{Float32Array, Float64Array, UnionArray};
-        use rtdb_value::list_value::{ListValue, ListView};
+        use rtdb_storage_encoding::list_value::{ListValue, ListView};
 
         if !matches!(self.sequence_kind()?, ListKind::List | ListKind::FixedSizeList(_)) { return None; }
         let (field, array, range) = self.sequence_range()?;
@@ -381,8 +381,8 @@ impl<'a> ArrowCell<'a> {
 }
 
 fn observed_tstz_range_type() -> LogicalType {
-    let element = LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp {
-        unit: rtdb_value::logical::TimeUnit::Microsecond,
+    let element = LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Timestamp {
+        unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond,
         timezone: Some("UTC".into()),
     });
     LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(element) }

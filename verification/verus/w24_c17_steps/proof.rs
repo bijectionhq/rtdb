@@ -8,7 +8,7 @@ mod ending_step;
 mod history_floor_step;
 #[path = "../../../rust/crates/tx/src/transact/system_tables_step.rs"]
 mod system_tables_step;
-#[path = "../../../rust/crates/value/src/decimal_float_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/decimal_float_step.rs"]
 mod decimal_float_step;
 
 mod laws;

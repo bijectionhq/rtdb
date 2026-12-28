@@ -34,7 +34,11 @@ pub use mask::VersionMask;
 use stated_step::{carried_places, carried_version, either, is_fresh, is_well_formed};
 use table_versions_w41_step::{observed_erasure, version_in_effect};
 
-use rtdb_value::{error::Anomaly, id::TableRef, lookup};
+use {
+    rtdb_value::error::Anomaly,
+    rtdb_scalar::lookup,
+    rtdb_storage_encoding::id::TableRef,
+};
 
 /// The most tables that one expectation names.
 pub const MAX_EXPECTED_TABLES: usize = 256;

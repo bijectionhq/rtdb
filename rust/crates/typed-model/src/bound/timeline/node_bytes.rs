@@ -4,14 +4,13 @@
 //! `verification/verus/timeline_tree` mounts this file.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{
+use {rtdb_value::{
     big_endian,
     codec::{CanonicalCodec, Committed, split_tag},
     framing::Framing,
-    signed_word::signed_order,
-};
+}, rtdb_storage_encoding::signed_word::signed_order};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::{codec::{Image, Pair, tagged, tagged_first, tagged_same}, signed_word::signed_spec};
+use {rtdb_value::codec::{Image, Pair, tagged, tagged_first, tagged_same}, rtdb_storage_encoding::signed_word::signed_spec};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

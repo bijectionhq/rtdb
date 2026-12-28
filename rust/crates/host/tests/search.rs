@@ -13,7 +13,7 @@ use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_tx::transact::{CatalogEffect, Cell, Declaration, Effects, Row, RowEffect};
 use rtdb_tx_contract::{receipt::Receipt, valid_time::ValidTime};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
-use rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_value::{time::Interval, error::Result, timestamp::Timestamp}};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -527,8 +527,8 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
 
     let mut entities: Vec<i64> = (0..24).collect();
-    let iids = rtdb_keys::memory::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs"));
-    entities.sort_by_key(|id| iids.of(&rtdb_value::id::EntityId::Integer(*id)));
+    let iids = rtdb_keys::memory::lineage_keys().table(&rtdb_storage_encoding::id::TableRef::new("public", "docs"));
+    entities.sort_by_key(|id| iids.of(&rtdb_storage_encoding::id::EntityId::Integer(*id)));
     let operations = entities.iter().enumerate().map(|(offset, id)| {
         let end = instant(1970, 1, 5, if offset % 2 == 1 { 1 } else { 12 });
         put("docs", vec![doc(*id, [("body", text("invoice"))])], valid(instant(1970, 1, 1, 0), Some(end)))

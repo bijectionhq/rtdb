@@ -3,6 +3,8 @@
 extern crate self as rtdb_tx_contract;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
 #[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
@@ -44,9 +46,9 @@ mod row_key_step;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/calendar/civil_date.rs"]
 pub mod civil_date;
-#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
 pub mod time_unit;
 pub mod calendar {
     #[cfg(verus_keep_ghost)]
@@ -57,7 +59,7 @@ pub mod logical {
     #[cfg(verus_keep_ghost)]
     pub use crate::time_unit::units;
 }
-#[path = "../../../rust/crates/value/src/coercion.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coercion.rs"]
 pub mod coercion;
 #[path = "../../../rust/crates/value/src/errors_step.rs"]
 mod errors_step;

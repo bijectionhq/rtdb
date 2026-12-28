@@ -4,7 +4,7 @@
     "rust/crates/adapter-services/src/cell/lifecycle/reads.rs",
     "rust/crates/fold-persisted/src/catalog/pages/section_sizes.rs",
     "rust/crates/host/src/driver.rs",
-    "rust/crates/value/src/canonical_size.rs",
+    "rust/crates/storage-encoding/src/canonical_size.rs",
     "rust/crates/session/src/serving/multi.rs"
   ],
   "flags": [
@@ -28,13 +28,13 @@
     "proof::ending_step::failure_of": "rust/crates/host/src/driver/ending_step.rs",
     "proof::ending_step::first_failure": "rust/crates/host/src/driver/ending_step.rs",
     "proof::ending_step::ending": "rust/crates/host/src/driver/ending_step.rs",
-    "proof::size_step::head_bytes": "rust/crates/value/src/canonical_size/size_step.rs",
-    "proof::size_step::grown": "rust/crates/value/src/canonical_size/size_step.rs",
-    "proof::size_step::field_grown": "rust/crates/value/src/canonical_size/size_step.rs",
-    "proof::size_step::entry_grown": "rust/crates/value/src/canonical_size/size_step.rs",
-    "proof::size_step::child_depth": "rust/crates/value/src/canonical_size/size_step.rs",
-    "proof::size_step::bound": "rust/crates/value/src/canonical_size/size_step.rs",
-    "proof::size_step::no_number": "rust/crates/value/src/canonical_size/size_step.rs",
+    "proof::size_step::head_bytes": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
+    "proof::size_step::grown": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
+    "proof::size_step::field_grown": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
+    "proof::size_step::entry_grown": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
+    "proof::size_step::child_depth": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
+    "proof::size_step::bound": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
+    "proof::size_step::no_number": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
     "proof::cut_step::WriteRead::into_read": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::cut_step::from_local": "rust/crates/session/src/serving/multi/cut_step.rs",
     "proof::cut_step::micros": "rust/crates/session/src/serving/multi/cut_step.rs",
@@ -273,14 +273,14 @@
       "defect": "Counts no tag for a long value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "find": "Head::Long => 9,",
           "replace": "Head::Long => 8,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "function": "head_bytes",
           "category": "postcondition not satisfied"
         }
@@ -290,14 +290,14 @@
       "defect": "Refuses the largest total that fits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "find": "if delta <= u64::MAX - total {",
           "replace": "if delta < u64::MAX - total {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "function": "grown",
           "category": "postcondition not satisfied"
         }
@@ -307,14 +307,14 @@
       "defect": "Counts no byte for the name of a field.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "find": "match grown(total, 1) {",
           "replace": "match grown(total, 0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "function": "field_grown",
           "category": "postcondition not satisfied"
         }
@@ -324,14 +324,14 @@
       "defect": "Counts the key of an entry and not its value.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "find": "Some(keyed) => grown(keyed, value),",
           "replace": "Some(keyed) => Some(keyed),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "function": "entry_grown",
           "category": "postcondition not satisfied"
         }
@@ -341,14 +341,14 @@
       "defect": "Gives a member the depth of what holds it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "find": "{ Some(depth + 1) } else { None }",
           "replace": "{ Some(depth) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "function": "child_depth",
           "category": "postcondition not satisfied"
         }
@@ -358,14 +358,14 @@
       "defect": "Shows the number that stands for an open end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "find": "if value != open { Some(value) } else { None }",
           "replace": "Some(value)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "function": "bound",
           "category": "postcondition not satisfied"
         }
@@ -375,14 +375,14 @@
       "defect": "Reads the sign of a NaN.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "find": "    if nan {\n        NoNumber::NotANumber\n",
           "replace": "    if nan && positive {\n        NoNumber::NotANumber\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/canonical_size/size_step.rs",
+          "file": "rust/crates/storage-encoding/src/canonical_size/size_step.rs",
           "function": "no_number",
           "category": "postcondition not satisfied"
         }

@@ -4,7 +4,7 @@
     "rust/crates/crypto/src/row_iid.rs",
     "rust/crates/resolve/src/resolver.rs",
     "rust/crates/geometry/src/operations.rs",
-    "rust/crates/value/src/decimal_text.rs"
+    "rust/crates/storage-encoding/src/decimal_text.rs"
   ],
   "flags": [
     "--edition",
@@ -20,12 +20,12 @@
     "proof::resolver_w29_step::valid_bounds": "rust/crates/resolve/src/resolver_w29_step.rs",
     "proof::resolver_w29_step::nearest_span": "rust/crates/resolve/src/resolver_w29_step.rs",
     "proof::operations_w29_step::space_refusal": "rust/crates/geometry/src/operations_w29_step.rs",
-    "proof::decimal_text_w29_step::digit_among": "rust/crates/value/src/decimal_text_w29_step.rs",
-    "proof::decimal_text_w29_step::ascii_digit": "rust/crates/value/src/decimal_text_w29_step.rs",
-    "proof::decimal_text_w29_step::sign_width": "rust/crates/value/src/decimal_text_w29_step.rs",
-    "proof::decimal_text_w29_step::exponent_at": "rust/crates/value/src/decimal_text_w29_step.rs",
-    "proof::decimal_text_w29_step::significant_digits": "rust/crates/value/src/decimal_text_w29_step.rs",
-    "proof::decimal_text_w29_step::fraction_digits": "rust/crates/value/src/decimal_text_w29_step.rs"
+    "proof::decimal_text_w29_step::digit_among": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::ascii_digit": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::sign_width": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::exponent_at": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::significant_digits": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
+    "proof::decimal_text_w29_step::fraction_digits": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs"
   },
   "controls": {
     "w29_c08_row_iid_is_whole_key": {
@@ -134,14 +134,14 @@
       "defect": "Knows no digit of any block.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "find": "            return found;\n",
           "replace": "            return None;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "function": "digit_among",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Writes the value and not its digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "find": "    48 + value\n",
           "replace": "    value\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "function": "ascii_digit",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "Leaves a minus in front of the digits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "find": "(text[0] == 43 || text[0] == 45)",
           "replace": "(text[0] == 43)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "function": "sign_width",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "Finds no exponent marker.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "find": "{ return at; }",
           "replace": "{ return text.len(); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "function": "exponent_at",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "Counts a leading zero with the digits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "find": "{ return digits.len() - at; }",
           "replace": "{ return digits.len(); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "function": "significant_digits",
           "category": "postcondition not satisfied"
         }
@@ -219,14 +219,14 @@
       "defect": "Takes a coefficient without a digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "find": "    if state.digits { Some(state.fraction) } else { None }\n}\n",
           "replace": "    Some(state.fraction)\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
           "function": "fraction_digits",
           "category": "postcondition not satisfied"
         }

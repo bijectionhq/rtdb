@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn reusing_the_only_child_preserves_the_parent() {
         let input = Arc::new(Relation::unit());
-        let parent = Arc::new(input.limit(None, Some(crate::Expr::Literal(rtdb_value::value::Value::I64(1)))).unwrap());
+        let parent = Arc::new(input.limit(None, Some(crate::Expr::Literal(rtdb_storage_encoding::value::Value::I64(1)))).unwrap());
         let unchanged = with_children(&parent, |child| Ok(child.clone())).unwrap();
         assert!(Arc::ptr_eq(&parent, &unchanged));
     }

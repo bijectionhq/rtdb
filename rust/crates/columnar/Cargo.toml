@@ -12,12 +12,13 @@ verify = true
 [features]
 lz4 = ["rtdb-arrow-ipc/lz4"]
 zstd = ["rtdb-arrow-ipc/zstd"]
-verus = ["rtdb-budget/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-scalar.workspace = true
 rtdb-budget.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
 rtdb-arrow-ipc.workspace = true

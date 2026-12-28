@@ -14,7 +14,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_index::section::SectionKey;
 use rtdb_log::segment_log::RecordRoom;
 use rtdb_text_epochs::epochs::Counted;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 use crate::{index_derive::{ROW_BYTES, TERM_BYTES}, index_settlement::FIRST_WRITE_BYTES, transact::ResolvedTransact};
 

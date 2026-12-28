@@ -7,13 +7,13 @@ pub(crate) fn overlaps(periods: Vec<Expr>) -> Result<Expr> {
     Expr::call(F::PeriodOverlaps, periods)
 }
 
-pub(crate) fn instant_type() -> rtdb_value::logical::LogicalType {
-    rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp {
-        unit: rtdb_value::logical::TimeUnit::Microsecond,
+pub(crate) fn instant_type() -> rtdb_storage_encoding::logical::LogicalType {
+    rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Timestamp {
+        unit: rtdb_storage_encoding::logical::TimeUnit::Microsecond,
         timezone: Some("UTC".to_owned()),
     })
 }
 
 pub(crate) fn timestamp_literal(value: i64) -> Expr {
-    Expr::Literal(rtdb_value::value::Value::instant(value, rtdb_value::logical::TimeUnit::Microsecond, "UTC"))
+    Expr::Literal(rtdb_storage_encoding::value::Value::instant(value, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC"))
 }

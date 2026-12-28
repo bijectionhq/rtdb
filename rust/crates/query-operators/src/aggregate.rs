@@ -6,9 +6,9 @@ use std::{collections::BTreeSet, mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_value::numeric::number;
+use rtdb_storage_encoding::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
-use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
+use {rtdb_storage_encoding::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_value::error::Result};
 
 use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
 use crate::keys::KeyWork;
@@ -85,7 +85,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
             *fraction = PercentileFraction::Literal(resolved);
         }
         if let PercentileFraction::Literal(value) = *fraction && !(0.0..=1.0).contains(&value) {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::PERCENTILE_FRACTION_OUT_OF_RANGE, format!("percentile fraction must be between 0 and 1, got: {}", rtdb_value::float_text::java_f64_text(value))).with_context("fraction", serde_json::json!(value)));
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::PERCENTILE_FRACTION_OUT_OF_RANGE, format!("percentile fraction must be between 0 and 1, got: {}", rtdb_scalar::float_text::java_f64_text(value))).with_context("fraction", serde_json::json!(value)));
         }
         Ok(())
     }
@@ -863,7 +863,7 @@ impl CollectionVectors {
 
     async fn ranked_rows(rows: Vec<(usize, usize)>, batches: &Arc<Vec<ColumnBatch>>, shape: BatchShape,
         ranking: Option<PercentileRanking>, descending: bool, low: u64, high: u64,
-        input_type: &LogicalType, zone: rtdb_value::zone::ZoneId, reservation: &Arc<MemoryReservation>,
+        input_type: &LogicalType, zone: rtdb_storage_encoding::zone::ZoneId, reservation: &Arc<MemoryReservation>,
         execution: &impl AggregateWork) -> Result<((usize, usize), (usize, usize))> {
         let context = execution;
         let memory = context.memory();
@@ -898,7 +898,7 @@ impl CollectionVectors {
                 } else {
                     (left.as_ref(), right.as_ref())
                 };
-                rtdb_value::order::compare_values(left, right, rtdb_value::order::Direction::ASC_NULLS_LAST, zone)
+                rtdb_storage_encoding::order::compare_values(left, right, rtdb_storage_encoding::order::Direction::ASC_NULLS_LAST, zone)
             })?;
             let ranked = |rank: u64| indices.values.get(rank as usize).copied()
                 .ok_or_else(|| invalid(crate::errors::PERCENTILE_STATE, "A percentile rank is outside its group")).and_then(row_at);
@@ -975,7 +975,7 @@ impl CollectionVectors {
             let cell = read(position)?;
             number(cell.as_ref()).ok_or_else(|| invalid(crate::errors::PERCENTILE_INPUT, "Continuous percentile requires numeric values"))
         };
-        let zone = rtdb_value::zone::ZoneId::parse(context.timezone())?;
+        let zone = rtdb_storage_encoding::zone::ZoneId::parse(context.timezone())?;
         let ranking = PercentileRanking::for_input(&input_type);
         for (group, rows) in positions.take(groups).enumerate() {
             context.check_cancelled_at(group)?;

@@ -5,12 +5,11 @@ use rtdb_geometry::{
     measure::{Measurement, measure}, predicates::{self, TopologyPredicate}, wkb, wkt,
 };
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS, geometry_error, invalid};
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     numeric::number,
     spatial_geometry::SpatialValue,
     value::Value,
-};
+}};
 
 use crate::catalog::ScalarId;
 use crate::context::EvalContext;
@@ -552,8 +551,8 @@ mod tests {
         let allocation = AllocationScope::new(&budget)?;
         let ctx = EvalContext {
             budget: &budget, allocation: &allocation, cancellation: &NeverCancelled,
-            statement_instant: StatementInstant::pinned(rtdb_value::instant_text::Instant::new(0, 0).unwrap()),
-            timezone: rtdb_value::zone::ZoneId::utc(), entropy: None, names: &EmptyCatalogNames,
+            statement_instant: StatementInstant::pinned(rtdb_storage_encoding::instant_text::Instant::new(0, 0).unwrap()),
+            timezone: rtdb_storage_encoding::zone::ZoneId::utc(), entropy: None, names: &EmptyCatalogNames,
             text_scores: None, snapshot_token: None, principal: None, database: "rtdb", search_path: &[], server_version: "test",
         };
         let value = catalog.compute_overload(handle)?.kernel.eval_row(args, &result_type, &ctx)?;

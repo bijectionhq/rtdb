@@ -125,7 +125,7 @@ mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use std::{collections::VecDeque, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
-    use rtdb_value::{error::Anomaly, value::Value};
+    use {rtdb_value::error::Anomaly, rtdb_storage_encoding::value::Value};
 
     struct Input { pages: VecDeque<Vec<i64>>,polls: Arc<AtomicUsize>,closed: Arc<AtomicBool>,memory: Arc<MemoryBudget>,fail_at: Option<usize> }
     #[async_trait]
@@ -280,7 +280,7 @@ mod tests {
         for row in 0..result.len {
             assert_eq!(result.columns[0].value(row).unwrap(), Value::Null);
         }
-        let ty = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary).maybe();
+        let ty = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary).maybe();
         let field = rtdb_columnar::to_field("bytes", &ty).unwrap();
         let (array, _reservation) = rtdb_columnar::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
         assert!(array.as_any().downcast_ref::<BinaryArray>().unwrap().value_data().is_empty());

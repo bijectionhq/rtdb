@@ -5,14 +5,12 @@ use arrow_array::{
     types::{Float64Type, Int8Type, Int16Type, Int32Type, Int64Type},
 };
 use rtdb_columnar::{ChargedColumn, FundedColumnBuilder, FundedStringBuilder};
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     coercion::{Width, narrowed},
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     cut_tick::{Cut, cut_tick},
     decimal_float::decimal_bytes_to_f64,
-    decimal_shape::DecimalShape,
     decimal_text::{decimal_text, hexadecimal_digit},
-    error::{Anomaly, Result},
     id::Keyword,
     instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
@@ -20,7 +18,7 @@ use rtdb_value::{
     temporal_text,
     value::Value,
     zone::ZoneId,
-};
+}, rtdb_scalar::decimal_shape::DecimalShape, rtdb_value::error::{Anomaly, Result}};
 use super::{CastPlan, cast_err, kind_of, kind_of_target, cast_to_target};
 
 use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
@@ -249,9 +247,9 @@ fn no_cast(to: Kind) -> Anomaly {
 fn short_signed_common_value(value: &Value, target: &LogicalType, actual: &LogicalType) -> Option<Value> {
     if let LogicalType::Scalar(short) = target
         && crate::is_signed_integer(target) && crate::is_signed_integer(actual)
-        && let Some(number) = rtdb_value::numeric::integer(value)
+        && let Some(number) = rtdb_storage_encoding::numeric::integer(value)
     {
-        return Some(rtdb_value::numeric::integer_value(number, short).unwrap_or_else(|_| value.clone()));
+        return Some(rtdb_storage_encoding::numeric::integer_value(number, short).unwrap_or_else(|_| value.clone()));
     }
     None
 }
@@ -288,7 +286,7 @@ fn cast_to_duration_value(value: &Value, unit: TimeUnit, precision: Option<i64>)
 }
 
 fn duration_to_default_interval(ticks: i64, unit: TimeUnit) -> Result<Value> {
-    let nanos = i64::try_from(rtdb_value::temporal_text::nanos(ticks, unit)).map_err(|_| overflow())?;
+    let nanos = i64::try_from(rtdb_storage_encoding::temporal_text::nanos(ticks, unit)).map_err(|_| overflow())?;
     if matches!(unit, TimeUnit::Nanosecond) {
         Ok(Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: nanos })
     } else {
@@ -299,7 +297,7 @@ fn duration_to_default_interval(ticks: i64, unit: TimeUnit) -> Result<Value> {
 fn cast_to_interval_default(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
     match value {
         Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. } => Ok(value.clone()),
-        Value::Utf8(s) => rtdb_value::temporal_text::parse_interval_literal(s).map_err(|error| {
+        Value::Utf8(s) => rtdb_storage_encoding::temporal_text::parse_interval_literal(s).map_err(|error| {
             if error.is_overflow() { overflow() } else { cast_err(error.message().unwrap_or("Invalid interval literal")) }
         }),
         Value::Duration { value: ticks, unit } => duration_to_default_interval(*ticks, *unit),
@@ -311,7 +309,7 @@ fn cast_to_list_target(value: &Value, target: &CastTarget, element: &CastTarget,
     let mut items = Vec::new();
     if let Value::Utf8(text) = value {
         target.validate_source(&value.logical_type())?;
-        rtdb_value::array_text::visit_array(text, |item| {
+        rtdb_storage_encoding::array_text::visit_array(text, |item| {
             let item = item.map_or(Value::Null, |text| Value::Utf8(text.into_owned()));
             items.push(apply_cast_value(&item, element, ctx)?);
             Ok(())
@@ -360,7 +358,7 @@ fn apply_with_temporal_precision(value: &Value, target: &CastTarget, precision: 
 fn apply_sql_target_cast(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
     match target {
         CastTarget::SqlInteger(integer) => cast_to_sql_integer(value, *integer),
-        CastTarget::SqlReal => rtdb_value::numeric::sql_real(value).map(Value::F32),
+        CastTarget::SqlReal => rtdb_storage_encoding::numeric::sql_real(value).map(Value::F32),
         CastTarget::SqlText => sql_infinity_text(value).map_or_else(|| cast_to_text(value, ctx).map(Value::Utf8), |t| Ok(Value::Utf8(t))),
         CastTarget::SqlTemporal { target, digits } => cut_fraction(apply_cast_value(value, target, ctx)?, *digits),
         CastTarget::WithTemporalPrecision { target, precision } => apply_with_temporal_precision(value, target, precision, ctx),
@@ -417,7 +415,7 @@ fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Re
             check_cast(value, to, |from| cast_of(from, to))?;
             cast_to_scalar(value, scalar, ctx)
         }
-        LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => cast_to_list_logical(value, element, ctx),
+        LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List, element } => cast_to_list_logical(value, element, ctx),
         LogicalType::Struct(_) | LogicalType::List { .. } if value.logical_type() == *ty => Ok(value.clone()),
         other => Err(cast_err(format!("Unsupported cast target {other:?}"))),
     }
@@ -466,7 +464,7 @@ fn cast_to_uri_or_keyword(value: &Value, is_uri: bool) -> Result<Value> {
     if is_uri {
         match value {
             Value::Uri(u) => Ok(Value::Uri(u.clone())),
-            Value::Utf8(s) => { rtdb_value::uri::UriParts::parse(s)?; Ok(Value::Uri(s.clone())) }
+            Value::Utf8(s) => { rtdb_storage_encoding::uri::UriParts::parse(s)?; Ok(Value::Uri(s.clone())) }
             _ => Err(no_cast(Kind::Uri)),
         }
     } else {
@@ -517,7 +515,7 @@ fn cast_to_temporal_or_id_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalC
 fn cast_to_float_or_decimal(value: &Value, scalar: &ScalarType) -> Option<Result<Value>> {
     use ScalarType as S;
     Some(match scalar {
-        S::F32 | S::F64 if matches!(value, Value::Utf8(_)) => rtdb_value::numeric::cast_number(value, scalar),
+        S::F32 | S::F64 if matches!(value, Value::Utf8(_)) => rtdb_storage_encoding::numeric::cast_number(value, scalar),
         S::F32 => real(value).map(Value::F32).ok_or_else(|| no_cast(Kind::Float)),
         S::F64 => cast_to_f64(value).map(Value::F64),
         S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, DecimalShape { precision: *precision, scale: *scale, bit_width: *bit_width }),
@@ -531,7 +529,7 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
     use ScalarType as S;
     match scalar {
         S::Bool => cast_to_bool(value),
-        S::I8 | S::I16 | S::I32 | S::I64 => rtdb_value::numeric::integer_value(cast_to_i128(value)?, scalar),
+        S::I8 | S::I16 | S::I32 | S::I64 => rtdb_storage_encoding::numeric::integer_value(cast_to_i128(value)?, scalar),
         S::Utf8 => cast_to_text(value, ctx).map(Value::Utf8),
         S::Binary => cast_to_binary(value),
         other => cast_to_temporal_or_id_scalar(value, other, ctx),
@@ -559,9 +557,9 @@ fn cast_to_i128(value: &Value) -> Result<i128> {
     match value {
         Value::Bool(b) => Ok(i128::from(*b)),
         Value::Oid(o) | Value::RegClass(o) | Value::RegProc(o) => Ok(i128::from(*o)),
-        Value::F32(f) => rtdb_value::numeric::float_integer(f64::from(*f)),
-        Value::F64(f) => rtdb_value::numeric::float_integer(*f),
-        Value::Decimal(d) => rtdb_value::numeric::decimal_integer(d),
+        Value::F32(f) => rtdb_storage_encoding::numeric::float_integer(f64::from(*f)),
+        Value::F64(f) => rtdb_storage_encoding::numeric::float_integer(*f),
+        Value::Decimal(d) => rtdb_storage_encoding::numeric::decimal_integer(d),
         Value::Utf8(s) => s
             .trim()
             .parse::<i128>()
@@ -573,12 +571,12 @@ fn cast_to_i128(value: &Value) -> Result<i128> {
 /// The nearest integer, whose range is judged after the rounding.
 fn cast_to_sql_integer(value: &Value, integer: SqlInteger) -> Result<Value> {
     let nearest = match value {
-        Value::F32(number) => rtdb_value::numeric::nearest_float_integer(f64::from(*number))?,
-        Value::F64(number) => rtdb_value::numeric::nearest_float_integer(*number)?,
-        Value::Decimal(number) => rtdb_value::numeric::nearest_decimal_integer(number)?,
+        Value::F32(number) => rtdb_storage_encoding::numeric::nearest_float_integer(f64::from(*number))?,
+        Value::F64(number) => rtdb_storage_encoding::numeric::nearest_float_integer(*number)?,
+        Value::Decimal(number) => rtdb_storage_encoding::numeric::nearest_decimal_integer(number)?,
         _ => cast_to_i128(value)?,
     };
-    rtdb_value::numeric::integer_value(nearest, &integer.scalar_type())
+    rtdb_storage_encoding::numeric::integer_value(nearest, &integer.scalar_type())
 }
 
 fn cast_to_f64(value: &Value) -> Result<f64> {
@@ -591,7 +589,7 @@ fn cast_to_f64(value: &Value) -> Result<f64> {
     }
 }
 
-fn cast_scalar_to_decimal(value: &Value, shape: DecimalShape) -> Result<rtdb_value::decimal_text::DecimalValue> {
+fn cast_scalar_to_decimal(value: &Value, shape: DecimalShape) -> Result<rtdb_storage_encoding::decimal_text::DecimalValue> {
     match value {
         Value::Decimal(d) => decimal_at(&d.unscaled, d.scale, shape),
         Value::Utf8(s) => decimal_from_text(s.trim(), shape),
@@ -623,7 +621,7 @@ pub(crate) fn shortest_decimal(value: impl std::fmt::LowerExp) -> Option<(i128, 
 /// The nanosecond nearest to a number of seconds, read as its decimal: the double 2.01 lies just below 2.01.
 fn duration_seconds(seconds: impl std::fmt::LowerExp) -> Result<i128> {
     shortest_decimal(seconds)
-        .and_then(|(digits, scale)| rtdb_value::whole_part::nearest_whole(digits, scale - 9))
+        .and_then(|(digits, scale)| rtdb_scalar::whole_part::nearest_whole(digits, scale - 9))
         .ok_or_else(overflow)
 }
 
@@ -690,7 +688,7 @@ fn temporal_or_catalog_text(value: &Value, ctx: &EvalContext<'_>) -> Result<Opti
 pub(crate) fn text_form(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<String>> {
     if let Some(text) = plain_text(value) { return Ok(Some(text)); }
     Ok(Some(match value {
-        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => format!(r"\x{}", rtdb_value::ordered_hex::hex_bytes(bytes)),
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => format!(r"\x{}", rtdb_storage_encoding::ordered_hex::hex_bytes(bytes)),
         Value::F32(v) => v.to_string(), Value::F64(v) => v.to_string(),
         Value::Decimal(d) => decimal_text(d), Value::Uri(u) => u.clone(),
         Value::Keyword(k) => k.as_str().to_owned(), Value::Oid(o) => o.to_string(),
@@ -764,7 +762,7 @@ fn instant_timestamp_ticks(instant: Instant, unit: TimeUnit) -> Result<i64> {
 
 pub(crate) fn text_timestamp_ticks(text: &str, unit: TimeUnit, zone: Option<&ZoneId>) -> Result<i64> {
     let zoned = zone.is_some();
-    let nanos = rtdb_value::sql_time::parse_sql_timestamp_cast(text.trim(), zoned).map_err(|error| {
+    let nanos = rtdb_storage_encoding::sql_time::parse_sql_timestamp_cast(text.trim(), zoned).map_err(|error| {
         if zoned && error.code == rtdb_value::errors::INVALID_TIMESTAMP {
             invalid_temporal_string(text, "timestamp-tz", error)
         } else {
@@ -857,7 +855,7 @@ fn cast_to_time(value: &Value, unit: TimeUnit, precision: Option<i64>, ctx: &Eva
             day_secs * per_sec + i64::from(local.nano()) / (1_000_000_000 / per_sec)
         }
         Value::Utf8(text) => {
-            let nanos = rtdb_value::calendar::parse_iso_local_time(text.trim())?;
+            let nanos = rtdb_storage_encoding::calendar::parse_iso_local_time(text.trim())?;
             let per_tick = (1_000_000_000 / unit.units_per_second()) as u64;
             truncate_fraction((nanos / per_tick) as i64, unit, precision)?
         }
@@ -955,7 +953,7 @@ mod tests {
 
     #[test]
     fn a_cast_that_the_table_calls_total_refuses_no_value_and_a_missing_one_refuses_each() {
-        use rtdb_value::logical::IntervalUnit;
+        use rtdb_storage_encoding::logical::IntervalUnit;
         let values = [
             Value::Bool(true), Value::I8(i8::MIN), Value::I16(i16::MIN), Value::I32(i32::MAX), Value::I64(i64::MIN),
             Value::U8(u8::MAX), Value::U16(u16::MAX), Value::U32(u32::MAX), Value::U64(u64::MAX), Value::F16(0), Value::F32(1.0),
@@ -1003,7 +1001,7 @@ mod tests {
 
     #[test]
     fn a_nullable_element_of_a_list_is_cast_like_one_that_is_not() {
-        use rtdb_value::logical::IntervalUnit;
+        use rtdb_storage_encoding::logical::IntervalUnit;
         let duration = |value, unit| Value::Duration { value, unit };
         for (value, expected, element) in [
             (duration(2, TimeUnit::Second), duration(2_000_000, TimeUnit::Microsecond), ScalarType::Duration(TimeUnit::Microsecond)),

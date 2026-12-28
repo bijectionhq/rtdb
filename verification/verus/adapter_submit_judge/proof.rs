@@ -1,5 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_scalar;
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+#[path = "../../../rust/crates/value/src/valid_time.rs"]
+pub mod valid_time;
+
 #[path = "../../../rust/crates/typed-engine/src/judge/judge_step.rs"]
 mod production;
 
@@ -23,7 +31,8 @@ pub mod text_order;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
-pub mod coord;
+mod line;
+pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/typed-model/src/submit/window_step.rs"]

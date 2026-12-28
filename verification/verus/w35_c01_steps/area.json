@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for zone spellings, the units of a receipt and the record of an equivocation.",
   "caller_sources": [
-    "rust/crates/value/src/zone.rs",
+    "rust/crates/storage-encoding/src/zone.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/writer/src/pipeline/grant.rs"
@@ -14,8 +14,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::zone_w35_step::lacks_a_digit": "rust/crates/value/src/zone/zone_w35_step.rs",
-    "proof::zone_w35_step::names_offset": "rust/crates/value/src/zone/zone_w35_step.rs",
+    "proof::zone_w35_step::lacks_a_digit": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
+    "proof::zone_w35_step::names_offset": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
     "proof::receipts_w35_step::attaches_put": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
     "proof::receipts_w35_step::keeps_unit": "rust/crates/tx/src/transact/receipts/receipts_w35_step.rs",
     "proof::grant_w35_step::owes_record": "rust/crates/writer/src/pipeline/grant/grant_w35_step.rs",
@@ -30,14 +30,14 @@
       "defect": "Pads a spelling that holds a sign alone.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
           "find": "    length == 2\n}",
           "replace": "    length <= 2\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
           "function": "lacks_a_digit",
           "category": "postcondition not satisfied"
         }
@@ -47,14 +47,14 @@
       "defect": "Looks an id of one unit up as a region.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
           "find": "    !several || signed\n",
           "replace": "    signed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_w35_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_w35_step.rs",
           "function": "names_offset",
           "category": "postcondition not satisfied"
         }

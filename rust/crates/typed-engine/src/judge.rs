@@ -1,5 +1,6 @@
 //! Resolves adapter submissions against one authenticated log predecessor.
 
+use rtdb_typed_model::model::ColumnRules;
 use rtdb_typed_model::{
     filter::{places::each_pair, Predicate, ValidSelect},
     bound::own_write::Ended,
@@ -1673,7 +1674,7 @@ impl SubmitJudge {
     }
 
     fn check_header(head: Head, submit: &Submit) -> Result<(), Refusal> {
-        if !matches!(rtdb_value::lex::compare(&submit.database_id, &head.cut.log.bytes()), std::cmp::Ordering::Equal) {
+        if !matches!(rtdb_scalar::lex::compare(&submit.database_id, &head.cut.log.bytes()), std::cmp::Ordering::Equal) {
             return Err(Refusal::HistoryRegressed { head });
         }
         unique_schema_ops(submit)?;

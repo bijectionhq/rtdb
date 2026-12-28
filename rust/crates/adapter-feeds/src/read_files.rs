@@ -12,7 +12,10 @@ use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::EventBatch;
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_domain::scope::{ScopeFilter}, rtdb_storage_encoding::{id::Iid, coord::Cut as Basis}, rtdb_value::{id::TableRef, error::Result, timestamp::Timestamp},
+    rtdb_domain::scope::{ScopeFilter},
+    rtdb_storage_encoding::{id::Iid, coord::Cut as Basis},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_value::{error::Result, timestamp::Timestamp},
     rtdb_budget::memory::MemoryBudget,
     rtdb_storage_encoding::coord::TimedCut as Cut,
     rtdb_format_keys::table_keys::TableSlug,
@@ -286,7 +289,7 @@ impl DatabaseFiles {
     }
 
     pub(crate) async fn seek_row_window(
-        &self, head: &HeadAt<'_>, table: &TableRef, range: &rtdb_value::id::TypedRange,
+        &self, head: &HeadAt<'_>, table: &TableRef, range: &rtdb_storage_encoding::id::TypedRange,
         reverse: bool, wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance, admission: &mut Admission,
     ) -> Result<RangeSeek> {
         persisted::seek_row_window(head.fold(), &self.0, table, head.selected(), range, reverse, wanted, allowance, admission).await
@@ -325,7 +328,12 @@ mod tests {
         use rtdb_fold_core::erasure::LineageErasures;
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
         use rtdb_format::event::StoredOperation;
-        use {rtdb_domain::scope::ScopeTagColumn, rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId}, rtdb_value::{ordered::StructFields, time::Interval, value::Value}};
+        use {
+            rtdb_domain::scope::ScopeTagColumn,
+            rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId},
+            rtdb_storage_encoding::{ordered::StructFields, value::Value},
+            rtdb_value::time::Interval,
+        };
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);

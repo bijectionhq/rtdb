@@ -13,7 +13,7 @@ use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, Trans
 use rtdb_fold_persisted::history::{StagingRootEdit};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
-use rtdb_value::walks;
+use rtdb_storage_encoding::walks;
 
 use rtdb_unit_store::{lineage::fork_fence::FrameClass, lineage::fork_fence::GatedFrame, lineage::fork_fence::FencedWrites};
 
@@ -677,7 +677,7 @@ pub fn mixed_entry() -> Anomaly {
 /// An erase-only submit derives change entries and closed-unit markers.
 pub(crate) fn erasure_derived_tables(
     submission: &crate::transact::RecordedSubmission, effects: &[Effect],
-) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
+) -> Option<std::collections::BTreeSet<rtdb_storage_encoding::id::TableRef>> {
     if !submission.erased_only() { return None; }
     let mut tables = posted_changes(effects);
     tables.insert(crate::erased_units::marker_table());
@@ -685,7 +685,7 @@ pub(crate) fn erasure_derived_tables(
 }
 
 /// The `changes` index of each typed table that `effects` erase versions of. Every such erase posts its row there.
-fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_value::id::TableRef> {
+fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_storage_encoding::id::TableRef> {
     use rtdb_typed_model::{seek::Index, model::TableName};
     effects.iter().filter_map(|effect| match effect {
         Effect::EraseVersions { table, .. } => {
@@ -712,7 +712,7 @@ pub(crate) fn effects_commit_beyond_erasure(submission: Option<&crate::transact:
 
 fn derived_tables(
     submission: Option<&crate::transact::RecordedSubmission>, effects: &[Effect],
-) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
+) -> Option<std::collections::BTreeSet<rtdb_storage_encoding::id::TableRef>> {
     match submission {
         Some(submission) => erasure_derived_tables(submission, effects),
         None => effects.iter().find_map(|effect| match effect {
@@ -722,7 +722,7 @@ fn derived_tables(
     }
 }
 
-fn derived_write(effect: &Effect, derived: &std::collections::BTreeSet<rtdb_value::id::TableRef>) -> bool {
+fn derived_write(effect: &Effect, derived: &std::collections::BTreeSet<rtdb_storage_encoding::id::TableRef>) -> bool {
     let (table, put) = match effect {
         Effect::Put { table, .. } => (table, true),
         Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } => (table, false),
@@ -733,7 +733,7 @@ fn derived_write(effect: &Effect, derived: &std::collections::BTreeSet<rtdb_valu
     log_entry_step::erasure_write(bound, put, derived.contains(table))
 }
 
-fn router_taint(effect: &Effect, models: &std::collections::BTreeSet<&rtdb_value::id::EntityId>) -> bool {
+fn router_taint(effect: &Effect, models: &std::collections::BTreeSet<&rtdb_storage_encoding::id::EntityId>) -> bool {
     use rtdb_fold_persisted::router_rows::decode_generation;
     use rtdb_index::generation::{RouterGenerationState, router_generations_table};
 
@@ -881,8 +881,8 @@ mod tests {
     #[test]
     fn hold_gate_resolves_exact_erase_units_only_from_its_own_family_erase_batch() {
         let erase = Effect::EraseVersions {
-            table: rtdb_value::id::TableRef::new("app", "rows"),
-            id: rtdb_value::id::EntityId::Binary(vec![4]), iid: rtdb_storage_encoding::id::Iid([3; 16]),
+            table: rtdb_storage_encoding::id::TableRef::new("app", "rows"),
+            id: rtdb_storage_encoding::id::EntityId::Binary(vec![4]), iid: rtdb_storage_encoding::id::Iid([3; 16]),
             versions: Vec::new(), ends_visible: true, kept_counts: Default::default(),
         };
         assert!(hold_writes(&[erase.clone()]).touches_all);
@@ -913,7 +913,7 @@ mod tests {
         use rtdb_index::generation::{router_generations_table, router_models_table};
         use rtdb_index::generation::{RouterGeneration, RouterScope};
         use rtdb_storage_encoding::id::Iid;
-        use rtdb_value::{id::{EntityId, TableRef}, time::Interval};
+        use {rtdb_storage_encoding::id::{EntityId, TableRef}, rtdb_value::time::Interval};
 
         let staged = RouterGeneration::staged(RouterScope {
             table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 1, place: b"alpha".to_vec(),
@@ -1077,7 +1077,7 @@ mod tests {
 
     #[test]
     fn erases_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
-        use rtdb_value::{id::{EntityId, TableRef}, time::Interval};
+        use {rtdb_storage_encoding::id::{EntityId, TableRef}, rtdb_value::time::Interval};
         let table = TableRef::new("public", "notes");
         let id = EntityId::Integer(1);
 
@@ -1548,7 +1548,7 @@ mod wal_batch_codec_tests {
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_columnar::{Column, ColumnBatch};
-    use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit, value::Value};
+    use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::TimeUnit, value::Value};
 
     use super::WalBatchCodec;
 

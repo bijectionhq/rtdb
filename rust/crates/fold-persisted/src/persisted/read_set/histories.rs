@@ -53,7 +53,7 @@ fn label_live(cells: &StructFields<Value>, live_at: Option<Timestamp>) -> Result
 pub fn stored_expiry(cells: &StructFields<Value>) -> Result<Option<i64>> {
     match cells.get(rtdb_typed_model::model::EXPIRES) {
         None | Some(Value::Null | Value::Undefined) => Ok(None),
-        Some(Value::Timestamp { value, unit, .. }) => unit.rescale_ticks(*value, rtdb_value::logical::TimeUnit::Microsecond).map(Some),
+        Some(Value::Timestamp { value, unit, .. }) => unit.rescale_ticks(*value, rtdb_storage_encoding::logical::TimeUnit::Microsecond).map(Some),
         Some(_) => Err(Anomaly::from_code(crate::errors::EVENT_ROW, "A stored expiry is not a timestamp")),
     }
 }

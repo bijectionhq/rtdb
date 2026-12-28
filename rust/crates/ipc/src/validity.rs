@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::packed_bits::last_byte_mask;
+use rtdb_scalar::packed_bits::last_byte_mask;
 #[cfg(verus_keep_ghost)]
 use {
     rtdb_columnar::builders::bit_run::{bit, cleared},

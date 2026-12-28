@@ -1,4 +1,4 @@
-//! What the step says of AND, OR, IN and BETWEEN beside their meaning in `rtdb_value::truth`.
+//! What the step says of AND, OR, IN and BETWEEN beside their meaning in `rtdb_scalar::truth`.
 
 use crate::failure_step::*;
 use crate::truth::{chained, connective};
@@ -6,7 +6,7 @@ use vstd::prelude::*;
 
 verus! {
 
-/// What AND and OR read of an operand (`rtdb_value::truth::truth_read`): a value that is no truth value is a failure.
+/// What AND and OR read of an operand (`crate::truth::truth_read`): a value that is no truth value is a failure.
 pub open spec fn truth_of(got: Got, held: bool) -> Option<Option<bool>> {
     match got {
         Got::Value { class: Class::Absent, .. } => Some(None),

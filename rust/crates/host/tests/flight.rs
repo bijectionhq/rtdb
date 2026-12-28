@@ -11,7 +11,7 @@ use prost::Message;
 use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_flight_sql::{FlightPorts, FlightTransport};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use tonic::{Request, Status, metadata::MetadataMap};
 
 mod fixtures;
@@ -158,7 +158,7 @@ mod spatial_sql {
     use rtdb_format_keys::spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1};
     use rtdb_session::session::Session;
     use rtdb_tx::transact::{CatalogEffect, Declaration, SideIndexDeclaration};
-    use rtdb_value::{id::Keyword, ordered::StructFields, value::Value};
+    use rtdb_storage_encoding::{id::Keyword, ordered::StructFields, value::Value};
     use std::sync::Arc;
 
     fn point(x: f64) -> Value {
@@ -340,7 +340,7 @@ async fn unsigned_parameters_and_documents_are_signed_and_refused_above_the_sign
         assert_eq!(info.clone().try_decode_schema().unwrap().field(0).data_type(), &DataType::UInt64);
         let rows = client.redeem(&info).await;
         assert_eq!(rows[0].schema().field(0).data_type(), &DataType::Int64);
-        let expected = value.map(|_| rtdb_value::value::Value::I64(7)).unwrap_or(rtdb_value::value::Value::Null);
+        let expected = value.map(|_| rtdb_storage_encoding::value::Value::I64(7)).unwrap_or(rtdb_storage_encoding::value::Value::Null);
         assert_eq!(rtdb_columnar::read_value(rows[0].schema().field(0), rows[0].column(0).as_ref(), 0).unwrap(), expected);
     }
     let update = client.prepare("INSERT INTO docs (_id,v) VALUES (1,?)", None).await;
@@ -1221,7 +1221,7 @@ async fn prepared_query_projects_nullable_and_boolean_arrow_parameters() {
 #[tokio::test]
 async fn prepared_query_computes_arrow_arguments_and_returns_a_nested_column() {
     use rtdb_columnar::{copy_array, read_value, to_field};
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -1254,7 +1254,7 @@ async fn prepared_query_computes_arrow_arguments_and_returns_a_nested_column() {
 
 #[tokio::test]
 async fn prepared_updates_keep_the_parameter_layout_of_each_upload() {
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, Some("rtdb:secret")).await;
@@ -1291,7 +1291,7 @@ async fn prepared_update_with_non_ordinal_union_arguments_survives_writer_restar
     use arrow_array::{Array, ArrayRef, ListArray, UnionArray};
     use arrow_buffer::OffsetBuffer;
     use arrow_schema::UnionFields;
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -1594,7 +1594,7 @@ async fn bulk_ingest_preserves_nested_arrow_lists_with_signed_execution_values()
 async fn mixed_nested_ingest_returns_arrow_unions_from_cold_persisted_pages() {
     use arrow_array::{Array, UInt64Array, UnionArray};
     use arrow_schema::UnionFields;
-    use rtdb_value::{logical::LogicalType, ordered::StructFields, value::Value};
+    use rtdb_storage_encoding::{logical::LogicalType, ordered::StructFields, value::Value};
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;

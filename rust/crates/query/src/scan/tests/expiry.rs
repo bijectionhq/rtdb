@@ -9,7 +9,7 @@ use rtdb_format::trie::TrieConfig;
 use rtdb_plan::{Expr, TemporalFilter};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::{id::Iid, position::{TransactionKey, TxId}};
-use rtdb_value::{id::TableRef, logical::TimeUnit, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{id::TableRef, logical::TimeUnit, ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
 use super::{ScanCursor, descriptor_scan};
 

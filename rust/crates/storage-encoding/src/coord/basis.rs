@@ -1,20 +1,8 @@
 //! Typed log and database cuts over the wire layout and comparison of a single version line.
 
-use super::{Cut, DatabaseId, Version, cut_line};
+use super::{Cut, Version, cut_line};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl DatabaseId {
-    /// Admits the exact 16-byte database identity from a protocol message.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Some <==> bytes@.len() == 16,
-        out matches Some(id) ==> id.0@ == bytes@,
-    ))]
-    pub fn from_slice(bytes: &[u8]) -> Option<Self> {
-        Some(Self(cut_line::database(bytes)?))
-    }
-}
 
 /// The log identity a submission binds.
 #[derive(Clone, Copy)]

@@ -2,8 +2,8 @@
   "summary": "Pure decisions of subscriptions, value sizes, admission, record messages, SQL statements and keyed lanes.",
   "caller_sources": [
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs",
-    "rust/crates/value/src/value.rs",
-    "rust/crates/value/src/calendar_value.rs",
+    "rust/crates/storage-encoding/src/value.rs",
+    "rust/crates/storage-encoding/src/calendar_value.rs",
     "rust/crates/session/src/admission.rs",
     "rust/crates/tx/src/family.rs",
     "rust/crates/resolve/src/resolver/transaction_sql.rs"
@@ -30,17 +30,17 @@
     "proof::subscription_step::scope_moved": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::oversized_item": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
     "proof::subscription_step::retained_charge": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs",
-    "proof::value_step::packed_bound": "rust/crates/value/src/value/value_step.rs",
-    "proof::value_step::text_base": "rust/crates/value/src/value/value_step.rs",
-    "proof::value_step::member_bytes": "rust/crates/value/src/value/value_step.rs",
-    "proof::value_step::pair_bytes": "rust/crates/value/src/value/value_step.rs",
-    "proof::value_step::inline_bytes": "rust/crates/value/src/value/value_step.rs",
-    "proof::value_step::decimal_bytes": "rust/crates/value/src/value/value_step.rs",
-    "proof::value_step::numeric_text_bytes": "rust/crates/value/src/value/value_step.rs",
-    "proof::value_step::table_bytes": "rust/crates/value/src/value/value_step.rs",
-    "proof::value_step::fixed_width": "rust/crates/value/src/value/value_step.rs",
-    "proof::value_step::utc_day": "rust/crates/value/src/value/value_step.rs",
-    "proof::physical::encode": "rust/crates/value/src/calendar/physical.rs",
+    "proof::value_step::packed_bound": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::value_step::text_base": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::value_step::member_bytes": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::value_step::pair_bytes": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::value_step::inline_bytes": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::value_step::decimal_bytes": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::value_step::numeric_text_bytes": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::value_step::table_bytes": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::value_step::fixed_width": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::value_step::utc_day": "rust/crates/storage-encoding/src/value/value_step.rs",
+    "proof::physical::encode": "rust/crates/storage-encoding/src/calendar/physical.rs",
     "proof::laws::stored_calendar_day": "verification/verus/w14_c09_steps/laws.rs",
     "proof::admission_step::visible_reads": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::lookup_gate": "rust/crates/session/src/admission/admission_step.rs",
@@ -87,14 +87,14 @@
       "defect": "The smallest signed day is unnecessarily kept as a wide calendar object.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/physical.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
           "find": "days < i32::MIN as i64",
           "replace": "days <= i32::MIN as i64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/physical.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
           "function": "encode",
           "category": "postcondition not satisfied"
         }
@@ -104,14 +104,14 @@
       "defect": "Seconds are written to the millisecond cell and dates outside the physical range are admitted.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/calendar/physical.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
           "find": "days.checked_mul(MILLIS_PER_DAY)?",
           "replace": "days.checked_mul(86_400)?"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/calendar/physical.rs",
+          "file": "rust/crates/storage-encoding/src/calendar/physical.rs",
           "function": "encode",
           "category": "postcondition not satisfied"
         }
@@ -376,14 +376,14 @@
       "defect": "Leaves the present components out of the bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "        (Some(missing), Some(held)) => missing.checked_add(held),",
           "replace": "        (Some(missing), Some(_)) => Some(missing),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "packed_bound",
           "category": "postcondition not satisfied"
         }
@@ -393,14 +393,14 @@
       "defect": "Charges one byte less than the base.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "        Some(scaled) => scaled.checked_add(4096),",
           "replace": "        Some(scaled) => scaled.checked_add(4095),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "text_base",
           "category": "postcondition not satisfied"
         }
@@ -410,14 +410,14 @@
       "defect": "Leaves a member out of the sum.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "    bytes.checked_add(more)\n}",
           "replace": "    Some(bytes)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "member_bytes",
           "category": "postcondition not satisfied"
         }
@@ -427,14 +427,14 @@
       "defect": "Leaves the second part of a pair out.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "        Some(bytes) => bytes.checked_add(second),",
           "replace": "        Some(bytes) => Some(bytes),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "pair_bytes",
           "category": "postcondition not satisfied"
         }
@@ -444,14 +444,14 @@
       "defect": "Charges one byte for each slot.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "    capacity.checked_mul(each)\n}",
           "replace": "    Some(capacity)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "inline_bytes",
           "category": "postcondition not satisfied"
         }
@@ -461,14 +461,14 @@
       "defect": "Charges half the bytes of a decimal.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "        Some(bits) => (bits / 8) as usize,",
           "replace": "        Some(bits) => (bits / 16) as usize,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "decimal_bytes",
           "category": "postcondition not satisfied"
         }
@@ -478,14 +478,14 @@
       "defect": "Drops the bytes that came before a component.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "    bytes.checked_add(text)\n}",
           "replace": "    Some(text)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "numeric_text_bytes",
           "category": "postcondition not satisfied"
         }
@@ -495,14 +495,14 @@
       "defect": "Leaves the header out of a table.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "        Some(table) => table.checked_add(header),",
           "replace": "        Some(table) => Some(table),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "table_bytes",
           "category": "postcondition not satisfied"
         }
@@ -512,14 +512,14 @@
       "defect": "Reports no width for a length above the range.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "    if len <= i32::MAX as usize { len as i32 } else { i32::MAX }",
           "replace": "    if len <= i32::MAX as usize { len as i32 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "fixed_width",
           "category": "postcondition not satisfied"
         }
@@ -529,14 +529,14 @@
       "defect": "Rounds a time before the epoch up to the next day.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "find": "        -((before / 86_400_000) as i64) - 1\n",
           "replace": "        -((before / 86_400_000) as i64)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_step.rs",
           "function": "utc_day",
           "category": "postcondition not satisfied"
         }

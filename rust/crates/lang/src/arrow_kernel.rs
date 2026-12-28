@@ -11,7 +11,7 @@ use arrow_array::{Array, ArrowPrimitiveType, PrimitiveArray};
 use arrow_schema::DataType;
 use rtdb_budget::credit::Credit;
 use rtdb_columnar::{ChargedColumn, FundedColumn, FundedColumnBuilder, FundedPrimitiveBuilder};
-use rtdb_value::{coercion::Width, error::Result, value::Value};
+use {rtdb_storage_encoding::{coercion::Width, value::Value}, rtdb_value::error::Result};
 
 use crate::{EvalContext, kernel::Operand, kernel_step::{self, ColumnRead}};
 

@@ -358,7 +358,7 @@ mod tests {
     #[test]
     fn a_typed_group_keeps_the_two_zeros_apart_and_a_sql_group_joins_them() {
         use crate::model::F64;
-        use rtdb_value::order::{OrderKey, TotalF64};
+        use rtdb_storage_encoding::order::{OrderKey, TotalF64};
 
         let float = |value| Value::Float64(F64(value));
         let nan = f64::from_bits(f64::NAN.to_bits() | 1);

@@ -9,10 +9,14 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};
 use rtdb_domain::scope::ScopeFilter;
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_storage_encoding::position::{TransactionKey, TxId}, rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value}};
+use {
+    rtdb_storage_encoding::position::{TransactionKey, TxId},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value},
+    rtdb_value::{time::Interval, error::Result, timestamp::Timestamp},
+};
 use tokio_util::sync::CancellationToken;
 
 const SYSTEM: Timestamp = Timestamp(3);
@@ -57,7 +61,7 @@ fn history_of(rows: Vec<(i64, u8, &str, i64, Option<Timestamp>)>) -> Result<Snap
             ("divisor".into(), Value::I64(divisor)),
         ]);
         if let Some(expires) = expires {
-            document.insert("_expires".into(), Value::instant(expires.0, rtdb_value::logical::TimeUnit::Microsecond, "UTC"));
+            document.insert("_expires".into(), Value::instant(expires.0, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC"));
         }
         if id == 2 { document.insert("hidden_only".into(), Value::Bool(true)); }
         transaction.put(docs(), document, Interval::ALL)?;

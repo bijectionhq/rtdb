@@ -435,7 +435,7 @@ impl<'a> IndexCoverageExecutor<'a> {
 #[cfg(test)]
 mod tests {
     use rtdb_storage_encoding::{index_key::{FieldValue, OrderedField, ordered_component, prefix_range}, zone_label::label_bit};
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
 
     use crate::{
         derive::{IndexTarget, ProjectableImage, derive_event, signed},

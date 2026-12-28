@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/cell-membership/src/peer_protocol_step.rs"]
 mod peer_protocol_step;
-#[path = "../../../rust/crates/value/src/spatial_geometry_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/spatial_geometry_step.rs"]
 mod spatial_geometry_step;
 #[path = "../../../rust/crates/telemetry/src/metrics/accept_step.rs"]
 mod accept_step;

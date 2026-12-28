@@ -9,11 +9,11 @@
 use super::ordered::ordered_spec;
 use super::ordered::ordered_bytes;
 use rtdb_value::big_endian;
-use rtdb_value::signed_word::signed_order;
+use crate::signed_word::signed_order;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::signed_word::{signed_spec, signed_words};
+use crate::signed_word::{signed_spec, signed_words};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

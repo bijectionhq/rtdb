@@ -16,7 +16,7 @@ use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, ow
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, outcome::Turn};
+use {rtdb_value::{error::{Anomaly, Result}, outcome::Turn}, rtdb_storage_encoding::ordered_hex::hex_bytes};
 use uuid::Uuid;
 
 use super::{

@@ -5,7 +5,7 @@
 use std::cmp::Ordering;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 use rtdb_storage_encoding::algebra::cut;
 use rtdb_value::lex_native;
 #[cfg(verus_keep_ghost)]

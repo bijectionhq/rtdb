@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use rtdb_observe::Incident;
 use rtdb_storage_encoding::key_id::KeyId;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod findings_step;
@@ -105,7 +105,7 @@ impl MissedUnits {
 impl std::fmt::Display for MissedUnits {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let named = |units: &BTreeSet<KeyId>| {
-            units.iter().map(|unit| rtdb_value::ordered_hex::hex_bytes(&unit.0)).collect::<Vec<_>>().join(", ")
+            units.iter().map(|unit| rtdb_storage_encoding::ordered_hex::hex_bytes(&unit.0)).collect::<Vec<_>>().join(", ")
         };
         write!(formatter, "The unit filter or the unit set of {} of table {} leaves out units of {} rows. An erase of such a unit may \
             have passed the file over, and a purge receipt for it may have been false. ",

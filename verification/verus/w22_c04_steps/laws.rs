@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{backup_step, charge, logical::ScalarType, pages_step, schema_step, service_step};
+use crate::{backup_step, wire_charge, logical::ScalarType, pages_step, schema_step, service_step};
 use vstd::prelude::*;
 
 verus! {
@@ -68,7 +68,7 @@ proof fn a_given_identity_is_new(earlier: u64, held: u64)
 /// A row costs the same in whatever order its parts are charged, also where the sum stays at its greatest value.
 proof fn a_charge_ignores_the_order_of_its_parts(sum: nat, one: nat, other: nat)
     ensures
-        charge::capped(charge::capped((sum + one) as int) + other) == charge::capped(charge::capped((sum + other) as int) + one),
+        wire_charge::capped(wire_charge::capped((sum + one) as int) + other) == wire_charge::capped(wire_charge::capped((sum + other) as int) + one),
 {
 }
 

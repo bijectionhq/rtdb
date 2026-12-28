@@ -1,21 +1,21 @@
 {
-  "summary": "The bytes of a complete typed identity in rtdb_value::id. The owned and the borrowed identity write one tag and one payload for each kind. Reading gives the identity whose bytes were given, and refuses exactly the bytes that no identity has.",
+  "summary": "The bytes of a complete typed identity in rtdb_storage_encoding::id. The owned and the borrowed identity write one tag and one payload for each kind. Reading gives the identity whose bytes were given, and refuses exactly the bytes that no identity has.",
   "caller_sources": [
-    "rust/crates/value/src/id.rs",
+    "rust/crates/storage-encoding/src/id.rs",
     "rust/crates/columnar/src/entity_id.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::entity::EntityId::handle_parts": "rust/crates/value/src/id/entity.rs",
-    "proof::signed_word::signed_order": "rust/crates/value/src/signed_word.rs",
-    "proof::signed_word::signed_words": "rust/crates/value/src/signed_word.rs",
-    "proof::signed_word::ordered_instant": "rust/crates/value/src/signed_word.rs",
-    "proof::signed_word::split_instant": "rust/crates/value/src/signed_word.rs",
-    "proof::handle::Handle::word": "rust/crates/value/src/id/handle.rs",
-    "proof::handle::Handle::parts": "rust/crates/value/src/id/handle.rs",
-    "proof::handle::Handle::split": "rust/crates/value/src/id/handle.rs",
+    "proof::entity::EntityId::handle_parts": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::signed_word::signed_order": "rust/crates/storage-encoding/src/signed_word.rs",
+    "proof::signed_word::signed_words": "rust/crates/storage-encoding/src/signed_word.rs",
+    "proof::signed_word::ordered_instant": "rust/crates/storage-encoding/src/signed_word.rs",
+    "proof::signed_word::split_instant": "rust/crates/storage-encoding/src/signed_word.rs",
+    "proof::handle::Handle::word": "rust/crates/storage-encoding/src/id/handle.rs",
+    "proof::handle::Handle::parts": "rust/crates/storage-encoding/src/id/handle.rs",
+    "proof::handle::Handle::split": "rust/crates/storage-encoding/src/id/handle.rs",
     "proof::laws::a_handle_names_one_identity": "verification/verus/entity_handle/laws.rs",
     "proof::laws::a_written_handle_reads_back": "verification/verus/entity_handle/laws.rs"
   },
@@ -24,14 +24,14 @@
       "defect": "Every borrowed handle reports the string tag.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "        handle.parts(integer)",
           "replace": "        (0, handle.parts(integer).1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "handle_parts",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "A keyword and a text of the same characters share one handle.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/handle.rs",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
           "find": "Self::Keyword(name) => (1, name),",
           "replace": "Self::Keyword(name) => (0, name),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/handle.rs",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
           "function": "parts",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "Bytes of another length read as a UUID.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/handle.rs",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
           "find": "3 if payload.len() == 16 => ",
           "replace": "3 => "
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/handle.rs",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "An integer handle with bytes after it reads as that integer.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/handle.rs",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
           "find": "Some((number, rest)) if rest.len() == 0 => {",
           "replace": "Some((number, rest)) => {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/handle.rs",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
           "function": "split",
           "category": "assertion failed"
         }
@@ -92,14 +92,14 @@
       "defect": "`word` answers `[0; 8]` where it must answer `ordered_instant(number)` for `Self::Integer(number)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/handle.rs",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
           "find": "Self::Integer(number) => ordered_instant(number),",
           "replace": "Self::Integer(number) => [0; 8],"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/handle.rs",
+          "file": "rust/crates/storage-encoding/src/id/handle.rs",
           "function": "word",
           "category": "postcondition not satisfied"
         }

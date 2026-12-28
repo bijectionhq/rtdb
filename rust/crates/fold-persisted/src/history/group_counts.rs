@@ -23,7 +23,8 @@ use group_counts_step as step;
 mod name_parts;
 
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value},
     rtdb_keys::lineage::LineageKeys,
 };
 use serde::{Deserialize, Serialize};

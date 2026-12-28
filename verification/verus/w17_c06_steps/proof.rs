@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/numeric/numeric_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/numeric/numeric_step.rs"]
 mod numeric_step;
 #[path = "../../../rust/crates/query-operators/src/hash_spill/hash_spill_step.rs"]
 mod hash_spill_step;

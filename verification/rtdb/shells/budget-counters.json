@@ -36,8 +36,8 @@
         "dropping a scope releases only the debt still owed": "impl Drop for AllocationScope \\{\\s*fn drop\\(&mut self\\) \\{\\s*let direct = \\*self\\.direct\\.get_mut\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\);\\s*if step::owes_release\\(direct\\) \\{\\s*self\\.credit\\.release\\(direct\\);\\s*\\}\\s*\\}\\s*\\}",
         "a poisoned scope names the scope error": "fn scope_poisoned\\([^{}]+\\{\\s*Anomaly::from_code\\(crate::errors::ALLOCATION_SCOPE, \"Expression allocation scope was poisoned\"\\)\\s*\\}",
         "a size overflow names the address space error": "fn allocation_overflow\\([^{}]+\\{\\s*Anomaly::from_code\\(crate::errors::ALLOCATION_OVERFLOW, \"Transaction allocation exceeds address space\"\\)\\s*\\}",
-        "the checked sum forwards both sizes and the overflow refusal": "fn checked_add\\([^{}]+\\{\\s*rtdb_value::byte_sum::ByteSum::of\\(left\\)\\.plus\\(right\\)\\.bytes_or\\(allocation_size_overflow\\)\\s*\\}",
-        "the checked product forwards the size and factor and the overflow refusal": "fn checked_mul\\([^{}]+\\{\\s*rtdb_value::byte_sum::ByteSum::of\\(value\\)\\.times\\(factor\\)\\.bytes_or\\(allocation_size_overflow\\)\\s*\\}"
+        "the checked sum forwards both sizes and the overflow refusal": "fn checked_add\\([^{}]+\\{\\s*rtdb_storage_encoding::byte_sum::ByteSum::of\\(left\\)\\.plus\\(right\\)\\.bytes_or\\(allocation_size_overflow\\)\\s*\\}",
+        "the checked product forwards the size and factor and the overflow refusal": "fn checked_mul\\([^{}]+\\{\\s*rtdb_storage_encoding::byte_sum::ByteSum::of\\(value\\)\\.times\\(factor\\)\\.bytes_or\\(allocation_size_overflow\\)\\s*\\}"
       }
     },
     {

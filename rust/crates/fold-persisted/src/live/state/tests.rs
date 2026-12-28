@@ -386,7 +386,7 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
 #[test]
 fn a_row_with_a_cell_that_no_reader_decodes_is_kept_and_erased_like_any_other() {
     use arrow_array::{FixedSizeListArray, Int64Array, TimestampMicrosecondArray};
-    use rtdb_value::logical::{ListKind, ScalarType, TimeUnit};
+    use rtdb_storage_encoding::logical::{ListKind, ScalarType, TimeUnit};
 
     let memory = MemoryBudget::new(16 << 20);
     let table = TableRef::new("public", "docs");

@@ -3,7 +3,7 @@
 use crate::expected::{ObservedVersions, VersionChange, VersionExpectation, aligned as observations_align, entry_moved};
 use crate::frame_step::{TimeProblem, cut_time, exact_frame, write_cut_time};
 use crate::id::TableRef;
-use crate::lawful_keys::one_table;
+use crate::identity_order::one_table;
 use crate::mask::VersionMask;
 use crate::mismatch_step::{ChangeProblem, InputProblem, changed, read_inputs, same_claim, write_mismatch};
 use vstd::prelude::*;

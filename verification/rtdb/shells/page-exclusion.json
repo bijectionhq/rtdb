@@ -195,7 +195,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/order.rs"
+        "rust/crates/storage-encoding/src/order.rs"
       ],
       "require": {
         "SQL equality treats only NULL apart": "pub\\ fn\\ sql_eq\\(\\&self,\\ other:\\ \\&OrderKey<'a>\\)\\ \\->\\ Option<bool>\\ \\{\\s*self\\.equality\\(other,\\ truth::NullEquality::Unknown\\)\\s*\\}(?s:.*?)node::equal\\(left,\\ right,\\ nulls,\\ \\|left,\\ right\\|\\ left\\.place\\(right\\)\\.into\\(\\)\\)",
@@ -207,7 +207,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/order/settled.rs"
+        "rust/crates/storage-encoding/src/order/settled.rs"
       ],
       "require": {
         "two dates or local timestamps order by their stored readings": "\\(OrderKey::Day\\(a\\),\\ OrderKey::Day\\(b\\)\\)\\ =>\\ scalar_order::integers\\(\\*a\\ as\\ i128,\\ \\*b\\ as\\ i128\\),\\s*\\(OrderKey::Local\\(a\\),\\ OrderKey::Local\\(b\\)\\)\\ =>\\ instants\\(a\\.reading\\(\\),\\ b\\.reading\\(\\)\\),\\s*\\(OrderKey::Day\\(day\\),\\ OrderKey::Local\\(local\\)\\)\\ =>\\ day_instant\\(\\*day,\\ local\\.reading\\(\\)\\),\\s*\\(OrderKey::Local\\(local\\),\\ OrderKey::Day\\(day\\)\\)\\ =>\\ scalar_order::reversed\\(day_instant\\(\\*day,\\ local\\.reading\\(\\)\\)\\),",

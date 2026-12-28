@@ -15,12 +15,14 @@ use rtdb_storage_encoding::{
     id::Iid,
     index_key::{Comparison, KeyRange, compared_range, intersection, ordered_component, prefix_range},
 };
-use rtdb_value::{
-    error::{Anomaly, Result},
-    id::TableRef,
-    order::{Direction, OrderKey},
-    truth::Relation,
-    value::Value,
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_scalar::truth::Relation,
+    rtdb_storage_encoding::{
+        id::TableRef,
+        order::{Direction, OrderKey},
+        value::Value,
+    },
 };
 
 use crate::common::{
@@ -311,7 +313,7 @@ mod tests {
         use rtdb_format::event::{StoredEvent, StoredOperation};
         use rtdb_index::section::{EraseMask, IndexRead, Section};
         use rtdb_storage_encoding::{position::TxId, time::EventPosition};
-        use rtdb_value::{ordered::StructFields, time::{Interval, TemporalBounds}, timestamp::Timestamp};
+        use {rtdb_storage_encoding::ordered::StructFields, rtdb_value::{time::{Interval, TemporalBounds}, timestamp::Timestamp}};
 
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "scores"),
@@ -523,7 +525,7 @@ mod tests {
         assert_eq!(bound(Family::Integer, Value::I64(5)), [(Comparison::Eq, Atom::Integer(5))]);
         // SQL finds 5 equal to 5.0, whose key is a float's.
         assert!(bound(Family::Integer, Value::F64(5.0)).is_empty());
-        assert!(bound(Family::Day, Value::instant(0, rtdb_value::logical::TimeUnit::Microsecond, "UTC")).is_empty());
+        assert!(bound(Family::Day, Value::instant(0, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC")).is_empty());
         assert!(bound(Family::Float, Value::F64(0.0)).is_empty());
         assert!(bound(Family::Integer, Value::Null).is_empty());
         let empty = BoundParameters::empty();
@@ -540,7 +542,7 @@ mod tests {
 
     #[test]
     fn a_date_range_holds_exactly_the_dates_that_answer_in_every_session_zone() {
-        use rtdb_value::zone::ZoneId;
+        use rtdb_storage_encoding::zone::ZoneId;
 
         let skipped = 15_338; // 2011-12-30, which Samoa skipped.
         let apia = ZoneId::parse("Pacific/Apia").unwrap();
@@ -568,7 +570,7 @@ mod tests {
     #[test]
     fn an_order_with_a_range_on_its_leading_column_claims_only_the_range() {
         use rtdb_plan::{ColumnId, Field, QualifiedTable, SortExpr, TableBinding};
-        use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
+        use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
         let table = TableRef::new("public", "scores");
         let field = |id, name: &str, scalar| Field {

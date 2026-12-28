@@ -1,5 +1,9 @@
 use crate::{Edn, EdnKind, bind_step::subquery_arity_valid, error, literal};
-use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value}};
+use {
+    rtdb_budget::memory::MemoryBudget,
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::{id::TableRef, value::Value},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -216,7 +220,7 @@ fn parse_expr(&self, form: &Edn) -> Result<Expr> {
 
 fn symbol(&self, name: &str) -> Result<Expr> {
     if name == "rtdb.xtql/end-of-time" {
-        return Ok(Expr::Literal(Value::instant(i64::MAX, rtdb_value::logical::TimeUnit::Microsecond, "UTC")));
+        return Ok(Expr::Literal(Value::instant(i64::MAX, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC")));
     }
     self.symbol_name(name).map(Expr::Variable)
 }

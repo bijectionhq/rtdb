@@ -182,7 +182,7 @@ mod tests {
     use super::*;
     use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
     use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, Seed}};
-    use rtdb_value::{
+    use rtdb_storage_encoding::{
         instant_text::Instant,
         logical::{LogicalType, ScalarType},
         ordered::OrderedSet,
@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn interval_storage_and_cast_agree_on_months_and_subsecond_precision() {
         use IntervalField::{Minute, Second, Year};
-        use rtdb_value::logical::TimeUnit;
+        use rtdb_storage_encoding::logical::TimeUnit;
         let det = DeterministicEffects::new(Seed(42), FaultPlan::empty()).unwrap();
         let effects = det.effects();
         let budget = MemoryBudget::new(1 << 20);
@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(overload(Value::FixedSizeBinary(vec![1; 2])).unwrap(), 1);
         assert_eq!(overload(Value::Bool(true)).unwrap_err().code, crate::errors::FUNCTION_TYPE_MISMATCH);
 
-        let argument = union([ScalarType::F64, ScalarType::Duration(rtdb_value::logical::TimeUnit::Second)]);
+        let argument = union([ScalarType::F64, ScalarType::Duration(rtdb_storage_encoding::logical::TimeUnit::Second)]);
         let Selected::Effect { dispatch: EffectDispatch::PerLeg(legs), .. } = catalog.select_scalar(ScalarId::Sleep, &argument).unwrap()
         else {
             panic!("a union has a leg for each type");
@@ -490,7 +490,7 @@ mod tests {
                 TypePattern::Bool => Value::Bool(true),
                 TypePattern::Int | TypePattern::SignedInt | TypePattern::Numeric => Value::I32(1),
                 TypePattern::Date | TypePattern::Temporal => Value::DateDay(1),
-                TypePattern::Timestamp | TypePattern::ZonedTimestamp => Value::instant(1, rtdb_value::logical::TimeUnit::Microsecond, "UTC"),
+                TypePattern::Timestamp | TypePattern::ZonedTimestamp => Value::instant(1, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC"),
                 TypePattern::List => Value::list(vec![Value::I32(1)]),
                 TypePattern::Binary => Value::Binary(vec![1]),
                 _ => return None,

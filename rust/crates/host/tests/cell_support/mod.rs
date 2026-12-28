@@ -97,7 +97,7 @@ use rtdb_schema_vocab::index_declaration::KindId;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}};
 use rtdb_history::attachment::read_selector::ReadSelector;
 use rtdb_tx_contract::transaction_api::RANKED_INDEX_DECLARATIONS;
 use logkeeper::PortError;

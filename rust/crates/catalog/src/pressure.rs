@@ -4,7 +4,11 @@ mod pressure_step;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use {rtdb_value::{error::{Anomaly, Overload, Result}, id::TableRef}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {
+    rtdb_value::error::{Anomaly, Overload, Result},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_budget::memory::{MemoryBudget, MemoryReservation},
+};
 
 /// Write-pressure overload dimensions owned by the table catalog's admission gate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

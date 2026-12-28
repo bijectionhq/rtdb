@@ -7,8 +7,8 @@ use arrow_array::{
 };
 use arrow_buffer::IntervalMonthDayNano;
 use arrow_schema::{DataType, Field};
-use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
-use rtdb_value::{calendar::CivilDate, temporal_text::iso_interval};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::logical::{LogicalType, ScalarType}};
+use rtdb_storage_encoding::{calendar::CivilDate, temporal_text::iso_interval};
 
 use crate::{
     Format, PgType,
@@ -79,7 +79,7 @@ fn read_day(format: Format, bytes: &[u8]) -> Result<i32> {
 
 fn read_time(format: Format, bytes: &[u8]) -> Result<i64> {
     match format {
-        Format::Text => Ok(rtdb_value::calendar::parse_iso_local_time(utf8(bytes)?)? as i64),
+        Format::Text => Ok(rtdb_storage_encoding::calendar::parse_iso_local_time(utf8(bytes)?)? as i64),
         Format::Binary => read_fixed(bytes, Input::time_nanos),
     }
 }

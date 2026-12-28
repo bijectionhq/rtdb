@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+extern crate self as rtdb_scalar;
+
+#[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
 pub mod time_unit;
 
 pub mod logical {
@@ -11,7 +13,7 @@ pub mod logical {
 
 #[path = "../../../rust/crates/scalar/src/division.rs"]
 pub mod division;
-#[path = "../../../rust/crates/value/src/exact_ticks.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/exact_ticks.rs"]
 pub mod exact_ticks;
 
 fn main() {}

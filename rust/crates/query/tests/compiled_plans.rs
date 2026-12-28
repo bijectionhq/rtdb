@@ -3,7 +3,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, CastTarget, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {

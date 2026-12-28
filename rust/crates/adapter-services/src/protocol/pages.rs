@@ -853,7 +853,7 @@ mod tests {
     use std::sync::Mutex;
 
     use rtdb_typed_model::{changes::PutOrigin, model::TableDef};
-    use rtdb_value::{id::TableRef, time::Interval, timestamp::Timestamp};
+    use {rtdb_storage_encoding::id::TableRef, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
     use super::*;
     use std::sync::Arc;
@@ -1175,8 +1175,8 @@ mod tests {
             interests.register(interest, rtdb_typed_model::interest::Selection { filter, ..selection("items", &[b"home"]) }, 0, None).unwrap();
         }
         for (visible, expected) in [(false, &[1][..]), (true, &[1, 2])] {
-            let cells = rtdb_value::ordered::StructFields::from([(
-                rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_value::value::Value::Binary(b"home".to_vec()),
+            let cells = rtdb_storage_encoding::ordered::StructFields::from([(
+                rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_storage_encoding::value::Value::Binary(b"home".to_vec()),
             )]);
             let source = Recording(Mutex::default(), vec![rtdb_adapter_feeds::feeds::AdapterTouch {
                 origin: PutOrigin::Unstated, transition_cut: None,
@@ -1200,8 +1200,8 @@ mod tests {
             at, event_key: [at as u8; 32], key: rtdb_storage_encoding::row_key::row_key(place, id),
             change, before, visible: true, withheld: false, latest_erasure: None,
         };
-        let cells = rtdb_value::ordered::StructFields::from([(
-            rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
+        let cells = rtdb_storage_encoding::ordered::StructFields::from([(
+            rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_storage_encoding::value::Value::Binary(place.to_vec()),
         )]);
         let source = Recording(Mutex::default(), vec![
             touch(1, AdapterChange::Put { cells: cells.clone(), valid: Interval::ALL }, vec![]),
@@ -1236,7 +1236,7 @@ mod tests {
     #[tokio::test]
     async fn projected_interests_share_only_identical_images_and_keep_the_original_receipt() {
         use rtdb_typed_model::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, Value}};
-        use rtdb_value::{ordered::StructFields, value::Value as Stored};
+        use rtdb_storage_encoding::{ordered::StructFields, value::Value as Stored};
         use proto::row_event::Event;
 
         struct Products { width: usize, full: bool, masked: bool }
@@ -1731,8 +1731,8 @@ mod tests {
             origin: PutOrigin::Unstated, transition_cut: Some(rtdb_storage_encoding::coord::Cut::new([1; 16], at)),
             at, event_key: [at as u8; 32], key: rtdb_storage_encoding::row_key::row_key(place, id),
             change: AdapterChange::Put {
-                cells: rtdb_value::ordered::StructFields::from([(
-                    rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
+                cells: rtdb_storage_encoding::ordered::StructFields::from([(
+                    rtdb_typed_model::model::KEY_PREFIX.to_owned(), rtdb_storage_encoding::value::Value::Binary(place.to_vec()),
                 )]),
                 valid: Interval::ALL,
             },

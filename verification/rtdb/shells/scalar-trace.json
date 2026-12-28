@@ -26,7 +26,7 @@
     {
       "paths": ["rust/crates/plan/src/side_index.rs"],
       "require": {
-        "projection order resolves by the first output identity and preserves both ordering flags": "(?s)expr: substitute_named\\(&sort\\.expr, expressions\\),.*?descending: sort\\.descending,.*?nulls_first: sort\\.nulls_first,.*?let source = rtdb_value::walks::find\\(expressions\\.iter\\(\\), \\|named\\| order_source\\(id\\.0, named\\.field\\.id\\.0, &named\\.expr\\)\\);.*?crate::bound_reach::substitution_step\\(source, expr\\)\\.clone\\(\\)"
+        "projection order resolves by the first output identity and preserves both ordering flags": "(?s)expr: substitute_named\\(&sort\\.expr, expressions\\),.*?descending: sort\\.descending,.*?nulls_first: sort\\.nulls_first,.*?let source = rtdb_storage_encoding::walks::find\\(expressions\\.iter\\(\\), \\|named\\| order_source\\(id\\.0, named\\.field\\.id\\.0, &named\\.expr\\)\\);.*?crate::bound_reach::substitution_step\\(source, expr\\)\\.clone\\(\\)"
       }
     },
     {

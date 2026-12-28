@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/field.rs"]
 mod field;
 
 #[path = "../../../rust/crates/storage-encoding/src/hll/register_step.rs"]

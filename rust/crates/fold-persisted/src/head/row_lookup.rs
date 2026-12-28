@@ -13,15 +13,16 @@ use rtdb_fold_core::erasure::{EraseMark, ErasedIids, Slot};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{
+use {rtdb_value::{
     error::Result,
+    time::Interval,
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     id::{EntityId, TableRef},
     logical::TimeUnit,
     ordered::StructFields,
-    time::Interval,
-    timestamp::Timestamp,
     value::Value,
-};
+}};
 use rtdb_domain::cell::Cell;
 use rtdb_storage_encoding::{coord::TimedCut as Cut, time::EventOp};
 
@@ -48,7 +49,7 @@ pub trait StoredKeptGroups: Send + Sync {
         &self, defined: &rtdb_typed_model::model::Defined, projection: &rtdb_index::projection::Projection,
         added: &[rtdb_typed_model::model::ColumnDef], key: &[u8],
         valid: rtdb_value::time::Interval, version: rtdb_index::projection::VersionId,
-        cells: &rtdb_value::ordered::StructFields<Value>,
+        cells: &rtdb_storage_encoding::ordered::StructFields<Value>,
     ) -> Result<Option<rtdb_index::kept_total::KeptGroup>>;
 }
 

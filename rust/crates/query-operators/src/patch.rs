@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times};
 use rtdb_plan::{ColumnId, PatchEndpoint, Schema};
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{instant_text::Instant, value::Value}};
 
 use crate::{expression_execution::ExpressionExecution, invalid};
 
@@ -47,7 +47,7 @@ fn bound(
         PatchEndpoint::Default if !lower => Ok(Timestamp::MAX),
         PatchEndpoint::Default | PatchEndpoint::CurrentTime => execution.context.current_time().as_micros(),
         PatchEndpoint::At(dt) => {
-            let zone = rtdb_value::zone::ZoneId::parse(execution.context.timezone())?;
+            let zone = rtdb_storage_encoding::zone::ZoneId::parse(execution.context.timezone())?;
             dt.resolve(zone)?.as_micros()
         }
         PatchEndpoint::Parameter(index) => {
@@ -109,7 +109,7 @@ impl BatchPatchGaps {
 
 fn batch_iid(batch: &ColumnBatch, position: usize, row: usize) -> Result<Iid> {
     use arrow_array::Array;
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     let ids = crate::column_at(batch, position)?;
     if let Some(Some((array, _, Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))), offset))) = ids.arrow_cell(row)
@@ -123,7 +123,7 @@ fn batch_iid(batch: &ColumnBatch, position: usize, row: usize) -> Result<Iid> {
 
 fn iid_column(spans: &[PatchSpan<Iid>]) -> Result<Column> {
     use arrow_array::builder::FixedSizeBinaryBuilder;
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     let mut values = FixedSizeBinaryBuilder::with_capacity(spans.len(), 16);
     for span in spans {
@@ -172,7 +172,7 @@ impl PatchLayout {
             _ => Column::Arrow {
                 array: Arc::new(arrow_array::NullArray::new(spans.len())),
                 field: Arc::new(arrow_schema::Field::new("null", arrow_schema::DataType::Null, true)),
-                logical: Some(rtdb_value::logical::LogicalType::Null),
+                logical: Some(rtdb_storage_encoding::logical::LogicalType::Null),
             },
         })
     }

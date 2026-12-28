@@ -23,7 +23,7 @@
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, convert::Infallible, sync::Arc};
 
 use rtdb_storage_encoding::{coord::Version, id::Iid};
-use rtdb_value::{id::TableRef, time::Interval, timestamp::Timestamp};
+use {rtdb_storage_encoding::id::TableRef, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
 use crate::{ancestry::Ancestor, each_step::each_entry};
 use super::left_walk::latest_erase;

@@ -525,7 +525,7 @@ fn floor(witnessed: Option<WitnessedLower>) -> Option<i64> {
 /// The refusal of a pin that would take its account past its quota, naming the account and the refused pin.
 pub fn account_refusal(account: PinAccount, holder: &str) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinCount)).code(), "Pin account full")
-        .with_context("pin-account", rtdb_value::ordered_hex::hex_bytes(&account.id).into())
+        .with_context("pin-account", rtdb_storage_encoding::ordered_hex::hex_bytes(&account.id).into())
         .with_context("pin-quota", i64::from(account.quota).into())
         .with_context("pin", holder.into())
 }
@@ -533,7 +533,7 @@ pub fn account_refusal(account: PinAccount, holder: &str) -> Anomaly {
 /// The quota account a capacity refusal names, if the pin register refused over an account's quota.
 pub fn refused_account(refusal: &Anomaly) -> Option<[u8; 32]> {
     if !history_pin_step::refused_account_matches_limit(refusal.limit() == Some(LimitKind::PinCount)) { return None; }
-    rtdb_value::ordered_hex::parse_hex_bytes(refusal.context.get("pin-account")?.as_str()?)
+    rtdb_storage_encoding::ordered_hex::parse_hex_bytes(refusal.context.get("pin-account")?.as_str()?)
 }
 
 /// Replays a cursor enrollment or a move of that same generation in the shared pin register.

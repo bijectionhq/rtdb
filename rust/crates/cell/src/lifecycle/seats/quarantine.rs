@@ -117,7 +117,7 @@ mod tests {
     use rtdb_log::database_scope::HistoryRead;
     use rtdb_store::register::{Cell, NodeId, Pool};
     use rtdb_tx::transact::{Effects, GuardedWrite, Row, RowEffect, Window};
-    use rtdb_value::{id::{EntityId, TableRef}, value::Value};
+    use rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value};
     use uuid::Uuid;
 
     use super::*;

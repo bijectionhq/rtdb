@@ -13,7 +13,7 @@ use rtdb_dr_recovery::family_head::{
 use rtdb_recovery_proof::{HeadIdentity, Bucket, CertificateBody, Generation, IssuerMark, Object, RegionalKey};
 use rtdb_tx::transact::{Cell as TxCell, Effects, GuardedWrite, Row, RowEffect, Window};
 use rtdb_storage_encoding::coord::TimedCut;
-use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{id::{EntityId, TableRef}, ordered::StructFields, value::Value}, rtdb_value::timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 

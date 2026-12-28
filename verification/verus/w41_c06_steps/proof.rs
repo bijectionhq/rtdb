@@ -4,7 +4,7 @@
 mod floors_w41_step;
 #[path = "../../../rust/crates/log/src/segment_log/segment_log_w41_step.rs"]
 mod segment_log_w41_step;
-#[path = "../../../rust/crates/value/src/column_type/column_type_w41_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/column_type/column_type_w41_step.rs"]
 mod column_type_w41_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs"]
 mod reads_w41_step;

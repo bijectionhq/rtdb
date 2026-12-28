@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::sections::FlushCut;
-use rtdb_value::submessage;
+use rtdb_storage_encoding::submessage;
 #[cfg(verus_keep_ghost)]
 use {super::cut_wire, vstd::prelude::*};
 

@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, FixedSizeListArray, Int32Array, Int64Array, L
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, UnnestRows, expanded_column, expansion_source, readable_list_type, size_error, stable_read_layout, take_arrow_rows};
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
+use {rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, value::Value}, rtdb_value::error::Result};
 
 use crate::invalid;
 

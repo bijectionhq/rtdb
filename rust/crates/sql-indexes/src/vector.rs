@@ -13,7 +13,7 @@ use rtdb_format_keys::vector_index_spec::{Method, VECTOR_KIND, VectorSpec};
 use rtdb_schema_vocab::{SystemColumn, index_declaration::{IndexDeclaration, IndexSpec, KindId}};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, Expr, ScalarId, SortExpr};
 use rtdb_plan::index_read::SideIndexPlugin;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::TableRef, numeric, value::Value}};
 
 pub struct VectorSpecCodec;
 

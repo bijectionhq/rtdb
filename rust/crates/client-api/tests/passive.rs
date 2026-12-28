@@ -2,7 +2,7 @@
 
 use rtdb_client_api::{
     changes::whole::coalesce,
-    model::{ColumnType, MAX_VECTOR_DIMS},
+    model::{ColumnRules, ColumnType, MAX_VECTOR_DIMS},
 };
 
 #[test]

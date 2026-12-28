@@ -12,7 +12,7 @@ use execution::{
     eval_integer_date_bin, eval_age, eval_range_bins, eval_epoch_nanos_be, eval_at_time_zone,
 };
 use crate::temporal_step::{self, ClockUnitTag};
-use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit, IntervalUnit};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit, IntervalUnit};
 use rtdb_value::error::{Anomaly, Result};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::{Kernel, RowFn};
@@ -281,12 +281,12 @@ pub fn defs() -> Vec<FunctionDef> {
 
 /// Struct element type produced by `RANGE_BINS`.
 pub fn range_bin_element_type() -> LogicalType {
-    rtdb_value::list_value::TimeBins::element_type()
+    rtdb_storage_encoding::list_value::TimeBins::element_type()
 }
 
 /// Validates and parses a timezone string for `DATE_TRUNC`.
-pub fn truncation_zone(timezone: &str) -> Result<rtdb_value::zone::ZoneId> {
-    rtdb_value::zone::ZoneId::parse(timezone).map_err(|error| {
+pub fn truncation_zone(timezone: &str) -> Result<rtdb_storage_encoding::zone::ZoneId> {
+    rtdb_storage_encoding::zone::ZoneId::parse(timezone).map_err(|error| {
         rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_TIMEZONE, error.message.unwrap_or_default())
             .with_context("timezone", timezone.into())
     })
@@ -294,5 +294,5 @@ pub fn truncation_zone(timezone: &str) -> Result<rtdb_value::zone::ZoneId> {
 
 /// Validates and canonicalizes an IANA or fixed-offset timezone string.
 pub fn normalize_timezone(timezone: &str) -> Result<String> {
-    Ok(rtdb_value::zone::ZoneId::parse(timezone)?.to_string())
+    Ok(rtdb_storage_encoding::zone::ZoneId::parse(timezone)?.to_string())
 }

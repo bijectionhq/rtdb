@@ -1,12 +1,12 @@
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_plan::{Expr, Schema};
-use rtdb_value::{error::Result, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::value::Value};
 use super::{BatchExpressions, BatchFilter, fixture_context, typed_predicate_mask};
 use {rtdb_columnar::{BatchCursor, ColumnBatch}, crate::BatchProject};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
-use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
+use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::timestamp::Timestamp};
 use rtdb_eval::parameters::BoundParameters;
 use crate::expression_execution::{ExpressionExecution, OuterRows};
 
@@ -48,7 +48,7 @@ fn invalid_pattern() -> Expr {
 #[tokio::test]
 async fn pending_filter_rows_hide_the_suffix_and_projection_forgets_its_iid() {
     use rtdb_storage_encoding::{id::Iid, order::OrderBound};
-    use rtdb_value::order::{Direction, OrderKey};
+    use rtdb_storage_encoding::order::{Direction, OrderKey};
 
     struct Suffix(OrderBound);
     #[async_trait]
@@ -403,7 +403,7 @@ fn cancellation_in_a_later_column_releases_the_unpublished_page() {
             parameters: Arc::new(BoundParameters::infer(vec![], &memory).unwrap()),
             outer: OuterRows::empty(&memory).unwrap(),
         };
-        let sleep_args = vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_value::logical::TimeUnit::Millisecond })];
+        let sleep_args = vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_storage_encoding::logical::TimeUnit::Millisecond })];
         assert_eq!(Expr::call(rtdb_plan::ScalarId::Sleep, sleep_args).unwrap_err().code.name, "rtdb.plan/effect-in-expression");
         let baseline = execution.context.memory().used_bytes();
         let mut cursor = cursor(Some(vec![1,2]),vec![Expr::Literal(Value::Utf8("retained".repeat(1024)))],&execution);

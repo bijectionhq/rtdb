@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
 

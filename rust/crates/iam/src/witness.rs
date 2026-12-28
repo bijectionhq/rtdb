@@ -21,7 +21,7 @@ pub struct WitnessFacts {
 fn alphabet() -> Value {
     Value::Object((0u8..=127).filter_map(|byte| {
         let name = CellName::try_from(char::from(byte).to_string()).ok()?;
-        Some((name.as_str().to_owned(), json!(rtdb_value::ordered_hex::hex_bytes(name.as_str().as_bytes()))))
+        Some((name.as_str().to_owned(), json!(rtdb_storage_encoding::ordered_hex::hex_bytes(name.as_str().as_bytes()))))
     }).collect())
 }
 

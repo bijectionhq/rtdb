@@ -38,7 +38,7 @@ use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::{coord::DatabaseId, id::Iid, position::{TransactionKey, TxId}};
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_storage_encoding::id::TableRef};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -1551,7 +1551,7 @@ mod tests {
             time::{EventOrigin, EventPosition},
             key_id::{UNITS, KeyId},
         };
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
         use sha2::{Digest, Sha256};
 
         let store = rtdb_unit_store::memory::writer();
@@ -1704,7 +1704,7 @@ mod tests {
             object::{ObjectName, PhysicalObjectName, published_object_key},
             key_id::{UNITS, KeyId},
         };
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         let store = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(64 << 20);
@@ -1909,13 +1909,12 @@ mod tests {
         use rtdb_store::ObjectRead;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
         use rtdb_storage_encoding::{coord::{Lsn, Version}, id::Iid, object::{ObjectName, PhysicalObjectName, published_object_key}};
-        use rtdb_value::{
+        use {rtdb_storage_encoding::{
             calendar::CivilDate,
             logical::{LogicalType, RunEndWidth, ScalarType},
             ordered::StructFields,
-            time::Interval,
             value::Value,
-        };
+}, rtdb_value::time::Interval};
 
         let database = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0077);
         let store = rtdb_unit_store::memory::publisher(

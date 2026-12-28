@@ -11,12 +11,11 @@ use rtdb_lang::{
 };
 use rtdb_plan::{ColumnId, Expr, Schema, parameters::ParameterIndex};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection, expression_value};
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     instant_text::Instant,
     logical::LogicalType,
     value::Value,
-};
+}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{RuntimeSchema, expression_execution_step, invalid};
@@ -345,7 +344,7 @@ impl ExpressionExecution {
         scope: &rtdb_budget::allocation::AllocationScope,
         program: &Program,
         row: ExpressionRow<'_>,
-        builder: &mut rtdb_value::list_value::ListBuilder,
+        builder: &mut rtdb_storage_encoding::list_value::ListBuilder,
     ) -> Result<()> {
         let value = self.evaluate_invocation_row(scope, program, row).await?;
         let is_list = matches!(value, Value::List(_) | Value::FixedSizeList(_));
@@ -465,7 +464,7 @@ pub struct ExpressionInputs<'a> {
 }
 
 impl ParameterValues for ExpressionInputs<'_> {
-    fn parameter_type(&self, index: ParameterIndex) -> Option<rtdb_value::logical::LogicalType> {
+    fn parameter_type(&self, index: ParameterIndex) -> Option<rtdb_storage_encoding::logical::LogicalType> {
         self.parameters.parameter_type(index)
     }
 

@@ -15,7 +15,7 @@ use rtdb_query_operators::{Predicates, expressions::BatchFilter, join_filters::P
 use rtdb_plan::CandidateIids;
 use rtdb_query_scan::{BoundMerge, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanFragmenter, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
 use rtdb_storage_encoding::{id::Iid, order::OrderBound};
-use rtdb_value::{error::Result, order::{Direction, OrderKey}, time::TemporalBounds};
+use {rtdb_value::{error::Result, time::TemporalBounds}, rtdb_storage_encoding::order::{Direction, OrderKey}};
 
 use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, OrderedStep, OrderedSteps, PartitionReadContext};
 use rtdb_query_scan::side_index::PartitionCapture;
@@ -392,12 +392,12 @@ fn text_scorer<'a>(
         Expr::Parameter { index, .. } => execution.parameters.as_parameters().get(*index)?,
         _ => None,
     };
-    if matches!(probe, Some(rtdb_value::value::Value::Null | rtdb_value::value::Value::Undefined)) {
+    if matches!(probe, Some(rtdb_storage_encoding::value::Value::Null | rtdb_storage_encoding::value::Value::Undefined)) {
         return Ok(None);
     }
     let analyzer = rtdb_plan::call_analyzer(ScalarId::SearchScore, args)?;
     let scorer = match probe {
-        Some(rtdb_value::value::Value::Utf8(probe)) => execution.context.text_bindings.as_ref()
+        Some(rtdb_storage_encoding::value::Value::Utf8(probe)) => execution.context.text_bindings.as_ref()
             .and_then(|binding| binding.scorer(*id, probe, analyzer)),
         _ => None,
     };
@@ -412,7 +412,7 @@ fn plan_bound_parameters(
         let value = params
             .get(idx)?
             .cloned()
-            .unwrap_or(rtdb_value::value::Value::Null);
+            .unwrap_or(rtdb_storage_encoding::value::Value::Null);
         values.push(value);
     }
     rtdb_plan::BoundParameters::bind(&[], values)

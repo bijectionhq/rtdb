@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use parking_lot::RwLock;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_plan::{BinaryOp, Expr, QualifiedTable, Scan, Schema, TableBinding};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::LogicalType, ordered::StructFields, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::TableRef, logical::LogicalType, ordered::StructFields, value::Value}};
 
 use crate::{execution::Execution, invalid};
 
@@ -257,9 +257,9 @@ impl ExternalCursor {
     fn page(&self, batch: &RecordBatch) -> Result<ColumnBatch> {
         self.check(batch)?;
         let rows = batch.num_rows();
-        let bytes = rtdb_value::byte_sum::ByteSum::of(batch.get_array_memory_size())
+        let bytes = rtdb_storage_encoding::byte_sum::ByteSum::of(batch.get_array_memory_size())
             .plus(256)
-            .with(rtdb_value::byte_sum::ByteSum::of(self.output.len()).times(size_of::<Column>() + 256))
+            .with(rtdb_storage_encoding::byte_sum::ByteSum::of(self.output.len()).times(size_of::<Column>() + 256))
             .bytes_or(too_large)?;
         let reservation = self.execution.context.memory.reserve(bytes)?;
         let columns = self.output.iter().map(|output| Ok(match output {

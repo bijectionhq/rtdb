@@ -3,7 +3,7 @@
 //! it. SRIDs, M, EWKB, trailing bytes and malformed topology refuse.
 use std::borrow::Cow;
 
-use rtdb_value::byte_reader::{Misread, Reader};
+use rtdb_storage_encoding::byte_reader::{Misread, Reader};
 
 use crate::{
     Coords,

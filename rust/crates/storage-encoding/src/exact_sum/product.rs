@@ -6,7 +6,7 @@
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::limbs::{base, low, place};
+use rtdb_scalar::limbs::{base, low, place};
 
 #[path = "product_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

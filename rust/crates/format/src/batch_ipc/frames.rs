@@ -5,10 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
 use {
-    rtdb_value::field::{be_number, bytes32, number32, taken},
+    rtdb_storage_encoding::field::{be_number, bytes32, number32, taken},
     vstd::prelude::*,
 };
 

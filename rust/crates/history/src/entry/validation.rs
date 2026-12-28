@@ -61,7 +61,7 @@ verus! {
     proof fn names_compare()
         ensures obeys_cmp::<&str>(), obeys_cmp_deep_eq::<&str>(),
     {
-        rtdb_value::text_order::texts_are_ordered();
+        rtdb_scalar::text_order::texts_are_ordered();
         reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
         reveal(vstd::laws_cmp::obeys_cmp_ord);
         reveal(obeys_cmp_deep_eq);

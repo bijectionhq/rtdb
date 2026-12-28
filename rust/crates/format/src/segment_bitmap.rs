@@ -16,7 +16,7 @@
 //!
 //! Every varint is minimal and the decoder refuses any other form, so one set has exactly one encoding.
 
-use rtdb_value::{error::{Anomaly, Result}, varint};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_scalar::varint};
 
 use crate::segment_bitmap_step;
 use chunks::{Chunk, Chunks, Merge};

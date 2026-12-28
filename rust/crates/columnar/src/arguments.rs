@@ -7,11 +7,10 @@ use std::sync::Arc;
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{
-    error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result},
+use {rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result}, rtdb_storage_encoding::{
     logical::LogicalType,
     value::Value,
-};
+}};
 
 use crate::{FundedBatch, arguments_step::{self, RowCharge}, batch_step::{ArgumentAdmission, admit_arguments}, from_field};
 

@@ -2,7 +2,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::{control_schema, transaction_settings}};
 use rtdb_session::session::{AccessSettings, OptionUpdate};
 use rtdb_plan::{ControlStatement, Schema};
-use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::timestamp::Timestamp};
 
 fn parse(source: &str) -> ControlStatement { rtdb_sql::parse_control_in(source, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap().unwrap() }
 
@@ -15,7 +15,7 @@ async fn retained_control_cast_uses_each_execution_timezone() {
         let memory = MemoryBudget::new(32 << 20);
         let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let session = rtdb_lang::SessionEnv::new(
-            rtdb_value::zone::ZoneId::parse(zone).unwrap(),
+            rtdb_storage_encoding::zone::ZoneId::parse(zone).unwrap(),
             rtdb_lang::DeclaredLocale::root(),
             rtdb_lang::Asker::in_public(Some("rtdb")),
             "rtdb",
@@ -28,7 +28,7 @@ async fn retained_control_cast_uses_each_execution_timezone() {
             &memory,
         ).unwrap();
         let eval = session.eval_context(
-            rtdb_lang::StatementInstant::pinned(rtdb_value::instant_text::Instant::default()),
+            rtdb_lang::StatementInstant::pinned(rtdb_storage_encoding::instant_text::Instant::default()),
             &memory,
             &scope,
             &rtdb_lang::NeverCancelled,
@@ -36,7 +36,7 @@ async fn retained_control_cast_uses_each_execution_timezone() {
             None,
         );
         let value = rtdb_eval::evaluate(expression, &Schema::default(), &[], &(&[] as &[Value]), &eval).unwrap();
-        assert_eq!(value,Value::instant(0, rtdb_value::logical::TimeUnit::Microsecond, zone));
+        assert_eq!(value,Value::instant(0, rtdb_storage_encoding::logical::TimeUnit::Microsecond, zone));
     }
 }
 
@@ -120,19 +120,19 @@ async fn clock_literal_is_resolved_after_timezone_without_arrow_microsecond_admi
     let ControlStatement::Begin(options) = parse("BEGIN READ ONLY WITH (CLOCK_TIME +(TIMESTAMP '1970-01-01T01:00:00.000000999'), TIMEZONE '+01:00')") else { panic!() };
     let settings = transaction_settings(&options,&[],"UTC","UTC",Timestamp(0),&memory,&allocation,None).await.unwrap();
     let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };
-    assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_value::instant_text::Instant::new(0,999).unwrap()));
+    assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_storage_encoding::instant_text::Instant::new(0,999).unwrap()));
     let ControlStatement::Begin(options) = parse("BEGIN READ ONLY WITH (CLOCK_TIME ?)") else { panic!() };
-    let parameter = Value::instant(-1, rtdb_value::logical::TimeUnit::Nanosecond, "UTC");
+    let parameter = Value::instant(-1, rtdb_storage_encoding::logical::TimeUnit::Nanosecond, "UTC");
     let settings = transaction_settings(&options,&[parameter],"UTC","UTC",Timestamp(0),&memory,&allocation,None).await.unwrap();
     let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };
-    assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_value::instant_text::Instant::new(-1,999_999_999).unwrap()));
+    assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_storage_encoding::instant_text::Instant::new(-1,999_999_999).unwrap()));
 }
 
 #[tokio::test]
 async fn clock_string_date_fallback_differs_from_a_typed_timestamp_literal() {
     let memory = MemoryBudget::new(1_000_000);
     let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
-    for (value,expected) in [("'1970-01-01T12:00:00.000000999'",rtdb_value::instant_text::Instant::default()),("TIMESTAMP '1970-01-01T12:00:00.000000999'",rtdb_value::instant_text::Instant::new(43_200,999).unwrap())] {
+    for (value,expected) in [("'1970-01-01T12:00:00.000000999'",rtdb_storage_encoding::instant_text::Instant::default()),("TIMESTAMP '1970-01-01T12:00:00.000000999'",rtdb_storage_encoding::instant_text::Instant::new(43_200,999).unwrap())] {
         let ControlStatement::Begin(options) = parse(&format!("BEGIN READ ONLY WITH (CLOCK_TIME {value})")) else { panic!() };
         let settings = transaction_settings(&options,&[],"UTC","UTC",Timestamp(0),&memory,&allocation,None).await.unwrap();
         let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };

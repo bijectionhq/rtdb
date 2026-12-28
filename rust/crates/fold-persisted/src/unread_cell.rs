@@ -7,7 +7,11 @@ use std::convert::Infallible;
 
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::{batch::EventBatch, event::StoredEvent};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef}, rtdb_reclaim::row_fate::row_fate};
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_reclaim::row_fate::row_fate,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::live::RowSource;

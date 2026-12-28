@@ -21,7 +21,7 @@ use rtdb_storage_encoding::{
     keyed_index::least_times,
     position::TransactionKey,
 };
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, value::Value}};
 
 use self::sql_step::Maintained;
 use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, replay_events, version_of}, repaired_sections_at, section_missing};
@@ -132,7 +132,7 @@ pub fn ended_text_sections(
 
 struct SqlImage<'a> {
     event: &'a StoredEvent,
-    cells: &'a rtdb_value::ordered::StructFields<Value>,
+    cells: &'a rtdb_storage_encoding::ordered::StructFields<Value>,
     place: Vec<u8>,
 }
 
@@ -197,7 +197,7 @@ fn protected_identities(
 
 /// Locates a retained or staged SQL put using the same identity and locality cells as apply.
 pub fn put_place(
-    table: &TableRef, class: &PlacementClass, cells: &rtdb_value::ordered::StructFields<Value>,
+    table: &TableRef, class: &PlacementClass, cells: &rtdb_storage_encoding::ordered::StructFields<Value>,
 ) -> Result<Vec<u8>> {
     let id = cells.get("_id").ok_or_else(|| section_missing(table))?.owned_entity_id()?;
     sql_place_key(table, class, &id, Some(cells))
@@ -499,7 +499,7 @@ mod tests {
     use rtdb_format_keys::ordered_index_key::Atom;
     use rtdb_index::section::{EraseMask, IndexRead, ScanDirection};
     use rtdb_storage_encoding::{index_key::prefix_range, position::TxId, time::EventPosition};
-    use rtdb_value::{ordered::StructFields, time::{Interval, TemporalBounds}};
+    use {rtdb_storage_encoding::ordered::StructFields, rtdb_value::time::{Interval, TemporalBounds}};
 
     /// `events` as one write over rows that hold `before`.
     fn wrote(events: &[StoredEvent], before: &[StoredEvent]) -> WrittenRows {
@@ -698,7 +698,7 @@ mod tests {
         use crate::{HeadState, catalog::PageCache, live::TransactionBuffer, meta::BranchTable,
             read::{self, HeldOwner, OwnerPin, PartitionPin, partition_share::PartitionShare}};
         use rtdb_storage_encoding::coord::{Cut, SpaceId, TimedCut};
-        use rtdb_value::id::EntityId;
+        use rtdb_storage_encoding::id::EntityId;
 
         #[derive(Debug)]
         struct Held;
@@ -827,7 +827,7 @@ mod tests {
     fn sql_spatial_sections_retain_residuals_and_retract_the_old_inline_filters() {
         use rtdb_format_keys::spatial_index_spec::TAGGED_WKB_V1;
         use rtdb_index::spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL};
-        use rtdb_value::spatial_geometry::SpatialValue;
+        use rtdb_storage_encoding::spatial_geometry::SpatialValue;
 
         let mut declaration = IndexDeclaration {
             table: TableRef::new("public", "places"),
@@ -958,7 +958,7 @@ mod tests {
         let model = RouterModel::train(2, &inputs).unwrap().unwrap();
         let key = SectionKey { table: flat.key.table.clone(), identity: router_section_identity(Iid([3; 16])), generation: 0 };
         let class = PlacementClass::PartitionBy { column: "region".into() };
-        let locality = rtdb_value::id::EntityId::String("east".into()).handle_bytes();
+        let locality = rtdb_storage_encoding::id::EntityId::String("east".into()).handle_bytes();
         let router = CommittedRouter {
             generation: RouterGeneration::staged(RouterScope {
                 table: key.table.clone(), projection: flat.key.identity, table_generation: key.generation, place: locality.clone(),
@@ -1270,7 +1270,7 @@ mod tests {
             spec: vec![1],
         };
         let class = PlacementClass::PartitionBy { column: "region".into() };
-        let locality = rtdb_value::id::EntityId::String("west".into());
+        let locality = rtdb_storage_encoding::id::EntityId::String("west".into());
         let target = targets(&declaration, 0).unwrap().pop().unwrap();
         let key = target.key.clone();
         let put = |at, score, start, end| StoredEvent {

@@ -21,7 +21,7 @@ mod erasure_behind_step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use parking_lot::Mutex;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 use uuid::Uuid;
 
 pub use crate::erasure_stage_step::ErasureStage;

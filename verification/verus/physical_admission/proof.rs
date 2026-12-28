@@ -3,9 +3,12 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;
-#[path = "../../../rust/crates/value/src/submessage.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/submessage.rs"]
 pub mod submessage;
 #[path = "../../../rust/crates/unit-store/src/retirement/codec.rs"]
 mod codec;

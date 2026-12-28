@@ -23,11 +23,13 @@ verus = [
     "rtdb-trust/verus",
     "rtdb-typed-model/verus",
     "rtdb-storage-encoding/verus",
+    "rtdb-scalar/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
 
 [dependencies]
+rtdb-scalar.workspace = true
 arrow-array.workspace = true
 async-trait.workspace = true
 base64.workspace = true

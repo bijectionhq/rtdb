@@ -1,10 +1,10 @@
-use rtdb_value::calendar_value::CalendarValue;
+use rtdb_storage_encoding::calendar_value::CalendarValue;
 use arrow_array::Array;
 use arrow_schema::Field;
-use rtdb_value::{logical::LogicalType, error::Result, value::Value};
+use {rtdb_storage_encoding::{logical::LogicalType, value::Value}, rtdb_value::error::Result};
 use crate::raw_cell::raw_cell_step;
 
-pub use rtdb_value::logical::execution_type;
+pub use rtdb_storage_encoding::logical::execution_type;
 
 /// Reads an execution type from a validated native Arrow field without changing its physical metadata.
 pub fn execution_field_type(field: &Field) -> Result<LogicalType> { Ok(execution_type(&crate::from_field(field)?)) }

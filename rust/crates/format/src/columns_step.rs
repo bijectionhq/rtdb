@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::logical::{IntervalUnit, ScalarType, TimeUnit};
+use rtdb_storage_encoding::logical::{IntervalUnit, ScalarType, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

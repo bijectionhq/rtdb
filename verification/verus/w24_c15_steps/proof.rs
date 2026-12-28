@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/text/src/score/counts.rs"]
 mod counts;
-#[path = "../../../rust/crates/value/src/order/node_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/node_step.rs"]
 mod node_step;
 #[path = "../../../rust/crates/effects/src/actor/tla_step.rs"]
 mod tla_step;

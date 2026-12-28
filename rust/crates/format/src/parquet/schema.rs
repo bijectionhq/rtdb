@@ -10,7 +10,7 @@
 //! tagged structs `Struct { _tag: Int8, v0, v1, ... }`, `Interval` types are encoded losslessly in
 //! fixed-width primitives/binary, and empty structs carry a single nullable `Null` placeholder leaf.
 //! A decimal that Parquet cannot declare is written as its whole coefficient in fixed-width binary.
-//! The exact logical Arrow schema (including all `rtdb_value::logical::LogicalType` extension metadata)
+//! The exact logical Arrow schema (including all `rtdb_storage_encoding::logical::LogicalType` extension metadata)
 //! is persisted under Parquet file key-value metadata `rtdb.logical_schema`.
 
 use std::sync::Arc;
@@ -37,7 +37,7 @@ use rtdb_columnar::IidView;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::batch::EventBatch;
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 
 use super::{
     decimals, OP_DELETE, OP_ERASE, OP_PUT, OP_REDACTED, PHYSICAL_EMPTY_STRUCT_FIELD, PHYSICAL_OP_FIELD,

@@ -12,7 +12,7 @@ mod index_step;
 mod root_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/pages_step.rs"]
 mod pages_step;
-#[path = "../../../rust/crates/value/src/ordered_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/ordered_step.rs"]
 mod ordered_step;
 #[path = "../../../rust/crates/ipc/src/canonical_step.rs"]
 mod canonical_step;

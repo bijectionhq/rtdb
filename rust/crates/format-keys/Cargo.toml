@@ -10,12 +10,13 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-schema-vocab/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["rtdb-schema-vocab/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-scalar.workspace = true
 rtdb-schema-vocab.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["owned"] }
+rtdb-storage-encoding = { workspace = true, features = ["owned"] }
+rtdb-value.workspace = true
 serde.workspace = true
 uuid.workspace = true
 

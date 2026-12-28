@@ -7,7 +7,7 @@ use rtdb_index::section::ValidSlice;
 use crate::model::ValidTime;
 
 #[cfg(verus_keep_ghost)]
-use crate::filter::instants::meets;
+use rtdb_value::valid_time::meets;
 #[cfg(verus_keep_ghost)]
 use crate::model::valid_time::{holds, made, stored_end};
 #[cfg(verus_keep_ghost)]

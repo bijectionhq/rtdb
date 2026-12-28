@@ -44,7 +44,7 @@ pub(crate) async fn table_point_rows_with_pages(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, pages: Option<&PointPages>,
 ) -> Result<Option<Vec<ResolvedPointRow>>> {
     let table = &request.scan.table.name.table;
-    let retired = rtdb_value::id::TableRef::retired_owned_schema(&table.schema);
+    let retired = rtdb_storage_encoding::id::TableRef::retired_owned_schema(&table.schema);
     if !step::answers(retired, request.bounds.system_time.is_point(), request.bounds.valid_time.is_point()) {
         return Ok(None);
     }

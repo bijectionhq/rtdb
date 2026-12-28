@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::key;
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

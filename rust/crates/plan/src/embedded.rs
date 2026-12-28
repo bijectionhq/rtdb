@@ -5,7 +5,7 @@
 use std::{fmt::Debug, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::{error::Result, logical::LogicalType};
+use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType};
 
 use crate::{Binder, Catalog, Relation};
 

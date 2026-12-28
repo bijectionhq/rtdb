@@ -1,4 +1,4 @@
-use rtdb_value::ordered::{OrderedSet, StructFields};
+use rtdb_storage_encoding::ordered::{OrderedSet, StructFields};
 
 #[cfg(test)]
 use rtdb_storage_encoding::id::IidReader;
@@ -16,10 +16,11 @@ use rtdb_format::batch::{EventBatch, owned_event_batch};
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_storage_encoding::{id::{Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, Place, PlacementClass, RowIids, TableIids}, time::{EventHeader, EventOp, EventPosition, RowVersion}, position::TransactionKey},
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, logical::LogicalType, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::LogicalType, value::Value},
 };
 
-use rtdb_value::byte_sum::ByteSum;
+use rtdb_storage_encoding::byte_sum::ByteSum;
 use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, SqlTable, StagedWrite, TableWrite, document_type_bytes};
 #[cfg(test)]
 use crate::live::{LiveIndex, identical_types};

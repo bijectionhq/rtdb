@@ -53,8 +53,8 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-schema-vocab.workspace = true
 rtdb-tx.workspace = true
 rtdb-typed-model.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 rtdb-scratch.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-store.workspace = true

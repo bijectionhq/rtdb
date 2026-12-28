@@ -1,6 +1,6 @@
 //! Both coordinates of a Total frame have independent presence.
 
-use rtdb_value::needed::{Refused, present};
+use rtdb_storage_encoding::needed::{Refused, present};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

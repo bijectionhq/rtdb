@@ -1,10 +1,9 @@
 use super::session_info_step;
 
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     numeric::integer,
     value::Value,
-};
+}};
 
 use crate::context::EvalContext;
 use crate::privilege_words::{Asked, Object, Privilege, any_held};
@@ -115,7 +114,7 @@ pub(super) fn eval_format_type(args: &[Value], _ctx: &EvalContext<'_>) -> Result
     if session_info_step::answers_null(args.first().map(is_null)) { return Ok(Value::Null); }
     let oid = args.first().and_then(small_integer);
     let modifier = session_info_step::modifier(args.get(1).and_then(small_integer));
-    let pg_type = oid.and_then(rtdb_value::pg_type::PgType::from_oid).filter(|ty| *ty != rtdb_value::pg_type::PgType::Default);
+    let pg_type = oid.and_then(rtdb_storage_encoding::pg_type::PgType::from_oid).filter(|ty| *ty != rtdb_storage_encoding::pg_type::PgType::Default);
     Ok(Value::Utf8(pg_type.map_or_else(|| "unknown".to_owned(), |ty| ty.format_type(modifier))))
 }
 

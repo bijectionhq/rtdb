@@ -37,14 +37,15 @@ use rtdb_columnar::{
     to_field,
 };
 use rtdb_storage_encoding::{id::Iid, time::{EventHeader, EventOp, EventOrigin, EventPosition}};
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
-    logical::{LogicalType, RunEndWidth, ScalarType},
-    ordered::StructFields,
     time::Interval,
     timestamp::Timestamp,
+}, rtdb_storage_encoding::{
+    logical::{LogicalType, RunEndWidth, ScalarType},
+    ordered::StructFields,
     value::Value,
-};
+}};
 
 use batch_step::{PositionLayoutAction, PositionLayoutTag, PutEncodeMode};
 use layout::EventLayout;
@@ -1691,7 +1692,7 @@ mod tests {
         let new = event(2, vec![
             ("added", Value::I64(3)), ("id", Value::I64(2)), ("place", nested(vec![("x", Value::I64(2)), ("y", Value::I64(4))])),
         ]);
-        let int = || LogicalType::Scalar(rtdb_value::logical::ScalarType::I64).maybe();
+        let int = || LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64).maybe();
         let place = LogicalType::Struct([("x".into(), int()), ("y".into(), int())].into_iter().collect());
         let fields = [("added".into(), int()), ("id".into(), int()), ("place".into(), place)].into_iter().collect();
         let page = EventBatch::new(build_event_batch(&[old.clone(), new], Some(fields), None).unwrap()).unwrap();
@@ -1734,7 +1735,7 @@ mod tests {
             origin: Some(EventOrigin([2; 32])), iid: Iid([5; 16]),
             ..bounded.clone()
         };
-        let put_fields = StructFields::from([("v".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))]);
+        let put_fields = StructFields::from([("v".into(), LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64))]);
         let raw = build_event_batch(&[bounded, perpetual], Some(put_fields), None).unwrap();
         let funded = FundedBatch::admit_raw(raw, &memory).unwrap();
         let with_horizons = append_retry_horizons(&funded, [Some(Timestamp(250)), None].into_iter(), &memory).unwrap();
@@ -1780,7 +1781,7 @@ mod tests {
         assert!(crate::ipc::ArrowFile::open(bytes.into(), projection).is_err());
     }
 
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     #[test]
     fn summary_uses_the_authenticated_history_coordinate() {

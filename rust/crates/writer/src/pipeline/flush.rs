@@ -47,8 +47,11 @@ use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_log::physical::Lsn;
 use {
     rtdb_storage_encoding::{id::StatsSeed, coord::Version},
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp},
-    rtdb_budget::memory::MemoryBudget, rtdb_storage_encoding::object::ObjectRef, rtdb_catalog::publish::RootPublish,
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_budget::memory::MemoryBudget,
+    rtdb_storage_encoding::object::ObjectRef,
+    rtdb_catalog::publish::RootPublish,
 };
 
 use rtdb_fold_persisted::obligations::Disposition;
@@ -3440,7 +3443,7 @@ pub(super) mod publication_tests {
             if scoped {
                 let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
                 let mut second = rows[0].clone();
-                second.id = rtdb_value::id::EntityId::Integer(4);
+                second.id = rtdb_storage_encoding::id::EntityId::Integer(4);
                 rows.push(second);
             }
             write

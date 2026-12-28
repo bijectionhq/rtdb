@@ -33,14 +33,18 @@ use rtdb_columnar::{
 };
 use rtdb_eval::{LoweredNode, ParameterValues, Program, ProgramNode, SelectionNode};
 use rtdb_plan::{BinaryOp, UnaryOp};
-use rtdb_value::{
-    error::Result,
-    flat_truth,
-    float_bits,
-    logical::{LogicalType, ScalarType, TimeUnit},
-    scalar_order,
-    truth::Definite,
-    value::Value,
+use {
+    rtdb_value::{
+        error::Result,
+        float_bits,
+        scalar_order,
+    },
+    rtdb_scalar::truth::Definite,
+    rtdb_storage_encoding::{
+        flat_truth,
+        logical::{LogicalType, ScalarType, TimeUnit},
+        value::Value,
+    },
 };
 
 use crate::expression_execution::{ExpressionExecution, ExpressionInputs};

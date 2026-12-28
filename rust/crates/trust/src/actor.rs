@@ -64,18 +64,18 @@ pub fn credential_digest(cell: &CellName, member: &[u8; 32]) -> ActorDigest {
 pub fn lifecycle_principal(member: ActorDigest, actor: &PrincipalIdentity) -> String {
     let digest: ActorDigest = Sha256::new_with_prefix(b"rtdb.authz/lifecycle-reservation/v1\0")
         .chain_update(member).chain_update(digest(Purpose::ReceiptOwner, actor)).finalize().into();
-    format!("assigned.{}", rtdb_value::ordered_hex::hex_bytes(&digest))
+    format!("assigned.{}", rtdb_storage_encoding::ordered_hex::hex_bytes(&digest))
 }
 
 /// Pool retirement binds the retry to the named operator across changes of holder key.
 pub fn retirement_principal(proved_key: ActorDigest) -> String {
-    format!("retire-pool.{}", rtdb_value::ordered_hex::hex_bytes(&proved_key))
+    format!("retire-pool.{}", rtdb_storage_encoding::ordered_hex::hex_bytes(&proved_key))
 }
 
 pub fn administrator_principal(actor: &PrincipalIdentity) -> String {
     let digest: ActorDigest = Sha256::new_with_prefix(b"rtdb.authz/installed-administrator/v1\0")
         .chain_update(digest(Purpose::ReceiptOwner, actor)).finalize().into();
-    format!("installed-admin.{}", rtdb_value::ordered_hex::hex_bytes(&digest))
+    format!("installed-admin.{}", rtdb_storage_encoding::ordered_hex::hex_bytes(&digest))
 }
 
 #[cfg(test)]

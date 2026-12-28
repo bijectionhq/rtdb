@@ -60,9 +60,9 @@ fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatc
 fn encode_numeric_key(order: WindowNumericOrderColumn, value: ScalarKey<'_>) -> Option<NumericKey> {
     let word = match value {
         ScalarKey::Null => None,
-        ScalarKey::Signed(value) if top_k_step::numeric_kind(order.float, false) => Some(rtdb_value::signed_word::signed_order(value)),
+        ScalarKey::Signed(value) if top_k_step::numeric_kind(order.float, false) => Some(rtdb_storage_encoding::signed_word::signed_order(value)),
         ScalarKey::Float(value) if top_k_step::numeric_kind(order.float, true) => {
-            let normalized = rtdb_value::order::TotalF64::new(value);
+            let normalized = rtdb_storage_encoding::order::TotalF64::new(value);
             Some(rtdb_value::float_order::f64_key(normalized.get()))
         }
         _ => return None,
@@ -200,7 +200,7 @@ impl TopKWindow {
         let room = top_k_step::has_room(heap.len(), self.limit.count);
         let better = !room && heap.peek().is_some_and(|worst| {
             let keys = order.0.cmp(&worst.order.0);
-            window_target::compare_candidate(keys.into(), order.1, worst.order.1) == rtdb_value::truth::Order::Less
+            window_target::compare_candidate(keys.into(), order.1, worst.order.1) == rtdb_scalar::truth::Order::Less
         });
         if !window_target::takes_candidate(heap.len(), self.limit.count, better) {
             return Ok(());

@@ -2,7 +2,12 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout_step;
 
-use {rtdb_value::{error::{Anomaly, Result}, ordered_hex::lex_hex}, rtdb_storage_encoding::position::StorageEpoch, rtdb_storage_encoding::position::StorageVersion};
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::ordered_hex::lex_hex,
+    rtdb_storage_encoding::position::StorageEpoch,
+    rtdb_storage_encoding::position::StorageVersion,
+};
 
 pub fn storage_root(version: StorageVersion, epoch: StorageEpoch, partition: u32, partitions: u32) -> Result<String> {
     Ok(StorageRoot::partitioned(version, epoch, partition, partitions)?.key())

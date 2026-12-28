@@ -19,7 +19,7 @@ use rtdb_typed_model::filter::leaf;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_typed_model::filter::meaning::{connectives, each_is, holds_null, holds_value, null, one_is, one_more, truth};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::truth::membership;
+use rtdb_scalar::truth::membership;
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

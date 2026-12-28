@@ -16,12 +16,13 @@ use rtdb_plan::{QuerySettings, SettingValue};
 #[cfg(test)]
 use rtdb_query::QueryContext;
 use rtdb_query::StatementSettings;
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
-    instant_text::Instant,
     timestamp::Timestamp,
+}, rtdb_storage_encoding::{
+    instant_text::Instant,
     value::Value,
-};
+}};
 
 use statement_settings_w35_step as settings_step;
 use token_step::clears_token;
@@ -108,7 +109,7 @@ fn stated(setting: Option<&SettingValue>) -> Option<&SettingValue> {
 /// The instant that a time setting names, or none where its value is null.
 fn setting_instant(expression: &SettingValue, parameters: rtdb_eval::Parameters<'_>, timezone: &str) -> Result<Option<Instant>> {
     if let SettingValue::TimestampLiteral(text) = expression {
-        return rtdb_value::sql_time::parse_sql_timestamp_instant(text, timezone).map(Some);
+        return rtdb_storage_encoding::sql_time::parse_sql_timestamp_instant(text, timezone).map(Some);
     }
     let value = setting_value(expression, parameters)?;
     if is_null(value) { return Ok(None); }
@@ -150,7 +151,7 @@ mod tests {
     use rtdb_query::{CatalogSnapshot, PreparedQuery, QueryOptions};
     use rtdb_sql::PrepareOptions;
     use rtdb_storage_encoding::position::{TransactionKey, TxId};
-    use rtdb_value::{id::TableRef, logical::TimeUnit, ordered::StructFields, time::Interval};
+    use {rtdb_storage_encoding::{id::TableRef, logical::TimeUnit, ordered::StructFields}, rtdb_value::time::Interval};
     use tokio_util::sync::CancellationToken;
 
     fn timestamp(value: i64) -> Value {

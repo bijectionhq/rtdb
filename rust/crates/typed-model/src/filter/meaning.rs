@@ -2,7 +2,7 @@
 //!
 //! [`truth`] is the meaning: a test is true, false or unknown beside a null, and `And`, `Or` and `Not` follow SQL's
 //! three-valued logic. [`decided`] answers whether that truth is known to be the value asked for, so a row is kept exactly
-//! when the filter is true of it. The connectives are those of `rtdb_value::truth`, which link area `three_valued` equates
+//! when the filter is true of it. The connectives are those of `rtdb_scalar::truth`, which link area `three_valued` equates
 //! with Lean `RTDB.Query.Relational.{conj, disj, neg, membership}`. The Verus area is `filter_meaning`.
 
 #![allow(unexpected_cfgs)]
@@ -19,7 +19,7 @@ use super::leaf::{self, Cell};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{ordered_merge::{keyset::{by_length, shorter}, page::refined, position::{Steps, answers, settled}}, seek::term::admits};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::truth::{conjunction, disjunction, membership, negation};
+use rtdb_scalar::truth::{conjunction, disjunction, membership, negation};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

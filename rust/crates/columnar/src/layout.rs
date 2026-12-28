@@ -3,9 +3,9 @@ use std::sync::Arc;
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, StructArray, UnionArray};
 use arrow_schema::{DataType, Field as ArrowField, UnionMode};
 use crate::copy_selected_cells;
-use rtdb_value::{column_type::ColumnKind, scalar_table::{is_flat, is_nested}};
+use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::{is_flat, is_nested}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
+use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::error::Result};
 
 use crate::size_error;
 
@@ -89,7 +89,7 @@ pub fn primitive_numeric(ty: &LogicalType) -> bool {
 
 pub fn readable_numeric_union(field: &ArrowField) -> bool {
     let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return false; };
-    rtdb_value::list_value::ListValue::supports_numeric_arrow(field)
+    rtdb_storage_encoding::list_value::ListValue::supports_numeric_arrow(field)
         && legs.iter().all(|(_, leg)| readable_leg(leg))
 }
 

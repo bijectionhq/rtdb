@@ -5,7 +5,7 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_storage_encoding::schema::{Framed, SchemaId};
-use rtdb_value::submessage;
+use rtdb_storage_encoding::submessage;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
@@ -53,7 +53,7 @@ verus! {
         submessage::appended(18, parts.1, last);
         submessage::appended(26, parts.2, Seq::empty());
         assert(last + Seq::<u8>::empty() =~= last);
-        assert(rtdb_value::varint::bytes(32).len() == 1);
+        assert(rtdb_scalar::varint::bytes(32).len() == 1);
     }
 }
 

@@ -7,7 +7,7 @@
 
 use rtdb_blob::Walked;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits::{bit, marked, no_bit_of_zero};
+use rtdb_scalar::word_bits::{bit, marked, no_bit_of_zero};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

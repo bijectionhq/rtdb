@@ -6,7 +6,7 @@ use imbl::{OrdMap, OrdSet};
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_format::event::StoredEvent;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{error::Result, id::TableRef, time::Interval, timestamp::Timestamp};
+use {rtdb_value::{error::Result, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use serde::{Deserialize, Serialize};
 
 use super::{Aggregate, Contribution, CountedChange, RowSize, RowTimeline, held, totals_mismatch};

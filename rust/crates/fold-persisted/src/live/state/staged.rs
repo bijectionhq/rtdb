@@ -697,7 +697,7 @@ enum BasisPlan<'a> {
 /// Where the basis of `puts` rows comes from: a binary one from the slab, any other from a column of its own.
 fn plan_basis<'a>(slab: &mut RebindSlab, batch: &'a IndexBatch, puts: usize, basis_bytes: &'a [u8]) -> Moved<BasisPlan<'a>> {
     let ty = batch.put_types().get(rtdb_schema_vocab::SystemColumn::WrittenBasis.name()).ok_or(Unmoved::Declined)?;
-    Ok(if *ty == LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary) {
+    Ok(if *ty == LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Binary) {
         BasisPlan::Slab(slab.push_binary_uniform(puts, basis_bytes)?)
     } else {
         BasisPlan::Generic(ty, basis_bytes)

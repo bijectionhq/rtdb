@@ -1,5 +1,5 @@
 use rtdb_keys::{pool_keys::POOL_SIGNER, names::directory, session_state::SESSION_STATE};
-use rtdb_value::ordered_hex::hex_bytes;
+use rtdb_storage_encoding::ordered_hex::hex_bytes;
 use serde_json::Value;
 
 use super::super::{Policy, Root, concrete, tests::{covers, facts, statement, strings}};

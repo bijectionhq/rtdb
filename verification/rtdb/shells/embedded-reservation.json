@@ -69,11 +69,11 @@
         "rust/crates/typed-model/src/instant.rs",
         "rust/crates/typed-model/src/model.rs",
         "rust/crates/domain/src/typed_tables/table_name.rs",
-        "rust/crates/typed-model/src/model/valid_time.rs",
+        "rust/crates/value/src/valid_time.rs",
         "rust/crates/typed-model/src/submit.rs",
         "rust/crates/typed-engine/src/submit.rs",
         "rust/crates/typed-model/src/submit/recorded.rs",
-        "rust/crates/value/src/id/table.rs",
+        "rust/crates/storage-encoding/src/id/table.rs",
         "rust/crates/domain/src/scope.rs",
         "rust/crates/value/src/timestamp.rs",
         "rust/crates/storage-encoding/src/key_id/stored.rs"
@@ -106,7 +106,7 @@
           "rust/crates/domain/src/typed_tables/table_name.rs": {
             "TableName": "Deserialize Serialize serde ( try_from = \" String \" , into = \" String \" ) struct TableName { schema : String , name : String }"
           },
-          "rust/crates/typed-model/src/model/valid_time.rs": {
+          "rust/crates/value/src/valid_time.rs": {
             "ValidTime": "Deserialize Serialize struct ValidTime { from : i64 , to : Option < i64 > }"
           },
           "rust/crates/typed-model/src/submit.rs": {
@@ -119,7 +119,7 @@
           "rust/crates/typed-model/src/submit/recorded.rs": {
             "Commitments": "Deserialize Serialize struct Commitments { premises : Option < Digest > , primary : Digest }"
           },
-          "rust/crates/value/src/id/table.rs": {
+          "rust/crates/storage-encoding/src/id/table.rs": {
             "TableRef": "Deserialize Serialize struct TableRef { schema : String , table : String }"
           },
           "rust/crates/domain/src/scope.rs": {

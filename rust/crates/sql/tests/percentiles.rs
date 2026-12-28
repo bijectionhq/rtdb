@@ -7,7 +7,7 @@ use rtdb_plan::{Schema, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -51,7 +51,7 @@ async fn percentile_filter_preserves_trailing_groups_and_excludes_null_input() {
 async fn discrete_preserves_text_and_decimal_values_while_continuous_emits_double() {
     assert_eq!(query("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY s), PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY s DESC) AS test_output_2 FROM (VALUES ('z'),('a'),('m'),(NULL)) t(s)", vec![]).await.unwrap().1, [vec![Value::Utf8("m".into()), Value::Utf8("m".into())]]);
     let (schema, rows) = query("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY d), PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY d) FROM (VALUES (CAST(1 AS DECIMAL(8,2))), (CAST(2 AS DECIMAL(8,2)))) t(d)", vec![]).await.unwrap();
-    let decimal = rtdb_value::decimal_text::DecimalValue::new(100i128.to_be_bytes().to_vec(), 8, 2, 128).unwrap();
+    let decimal = rtdb_storage_encoding::decimal_text::DecimalValue::new(100i128.to_be_bytes().to_vec(), 8, 2, 128).unwrap();
     assert_eq!(rows, [vec![Value::Decimal(decimal.clone()), Value::F64(1.5)]]);
     assert_eq!(schema.fields()[0].data_type, Value::Decimal(decimal).logical_type().maybe());
 }
@@ -61,7 +61,7 @@ async fn a_percentile_over_a_decimal_sum_holds_its_digits() {
     let input = "(SELECT SUM(n) AS n FROM (VALUES (CAST(9 AS DECIMAL(1,0))), (CAST(9 AS DECIMAL(1,0)))) t(n)) s";
     assert_eq!(query(&format!("SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY n) FROM {input}"), vec![]).await.unwrap().1, [vec![Value::F64(18.0)]]);
     assert_eq!(query(&format!("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n) FROM {input}"), vec![]).await.unwrap().1,
-        [vec![Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(18i128.to_be_bytes().to_vec(), 38, 0, 128).unwrap())]]);
+        [vec![Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(18i128.to_be_bytes().to_vec(), 38, 0, 128).unwrap())]]);
 }
 
 #[tokio::test]
@@ -114,7 +114,7 @@ async fn percentile_comparator_rejects_list_and_struct_inputs_even_without_compa
 async fn percentiles_and_orderings_tell_close_decimals_apart() {
     let source = "(VALUES (CAST(9007199254740993 AS DECIMAL(20,0))), (CAST(9007199254740992 AS DECIMAL(20,0)))) t(n)";
     for (direction, first) in [("ASC", 9_007_199_254_740_992i128), ("DESC", 9_007_199_254_740_993)] {
-        let expected = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(first.to_be_bytes().to_vec(), 20, 0, 128).unwrap());
+        let expected = Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(first.to_be_bytes().to_vec(), 20, 0, 128).unwrap());
         assert_eq!(query(&format!("SELECT PERCENTILE_DISC(0) WITHIN GROUP (ORDER BY n {direction}) FROM {source}"), vec![]).await.unwrap().1, [vec![expected.clone()]]);
         assert_eq!(query(&format!("SELECT n FROM {source} ORDER BY n {direction} LIMIT 1"), vec![]).await.unwrap().1, [vec![expected.clone()]]);
         assert_eq!(query(&format!("SELECT n,ROW_NUMBER() OVER (ORDER BY n {direction}) AS r FROM {source} ORDER BY r LIMIT 1"), vec![]).await.unwrap().1, [vec![expected.clone(), Value::I64(1)]]);

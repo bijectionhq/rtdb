@@ -3,6 +3,8 @@
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -110,7 +112,7 @@ pub mod meaning;
 #[path = "../../../rust/crates/typed-model/src/filter/needs.rs"]
 pub mod needs;
 
-#[path = "../../../rust/crates/value/src/signed_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 mod signed_word;
 
 fn main() {}

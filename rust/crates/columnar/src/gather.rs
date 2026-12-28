@@ -2,7 +2,11 @@ use std::{borrow::Borrow, mem::size_of, ops::Range, sync::Arc};
 
 use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field as ArrowField};
-use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {
+    rtdb_storage_encoding::logical::LogicalType,
+    rtdb_value::error::Result,
+    rtdb_budget::memory::{MemoryBudget, MemoryReservation},
+};
 
 use crate::{batch_step, gather_step, memory::sole_charge};
 use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, gather_column_cells, invalid, picks, scalar_layout, size_error};

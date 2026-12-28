@@ -8,10 +8,10 @@ mod loss_step;
 mod ended_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs"]
 mod bucket_ledger_step;
-#[path = "../../../rust/crates/value/src/column_type.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/column_type.rs"]
 mod column_type;
 // It names the types of a column by its parent, which is this root here.
-#[path = "../../../rust/crates/value/src/column_type/column_type_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/column_type/column_type_step.rs"]
 mod column_type_step;
 
 use column_type::{ColumnKind, EndWidth, KeyWidth};

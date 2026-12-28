@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/value/src/compat/type_edn.rs"],
+      "paths": ["rust/crates/storage-encoding/src/compat/type_edn.rs"],
       "require": {
         "a column exposes the original form as JSON": "fn column_type_data\\([^{}]+\\{ Ok\\(type_json\\(form\\)\\) \\}",
         "a vector tags the same JSON form as a type": "fn vector_type_data\\([^{}]+\\{\\s*Ok\\(serde_json::json!\\(\\{\"\\$transit/type\": \"tagged\", \"tag\": \"rtdb/type\", \"value\": type_json\\(form\\)\\}\\)\\)\\s*\\}",
@@ -12,7 +12,7 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/diagnostics.rs"],
+      "paths": ["rust/crates/storage-encoding/src/diagnostics.rs"],
       "require": {
         "the anomaly uses its own category code message and counted context": "fn from\\(error: &'a Anomaly\\) -> Self \\{\\s*Self \\{ category: error\\.category\\(\\), code: error_code\\(error\\), message: error\\.message\\.as_deref\\(\\),\\s*data: step::include_context\\(error\\.context\\.len\\(\\)\\)\\.then_some\\(JsonContext \\{ entries: &error\\.context \\}\\) \\}\\s*\\}",
         "the inclusion decision receives the length of the code being returned": "fn error_code\\(error: &Anomaly\\) -> Option<&str> \\{\\s*let code = error\\.diagnostic_code\\(\\);\\s*step::include_code\\(code\\.len\\(\\)\\)\\.then_some\\(code\\)\\s*\\}",

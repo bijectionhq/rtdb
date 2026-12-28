@@ -194,7 +194,7 @@ fn finite_rows(input: &BatchValue, len: usize, ctx: &EvalContext<'_>) -> Result<
         if run_step::cancellation_check_due(row) {
             ctx.check_cancelled()?;
         }
-        finite.append(rtdb_value::numeric::number(&input.read(row)?).is_some_and(f64::is_finite));
+        finite.append(rtdb_storage_encoding::numeric::number(&input.read(row)?).is_some_and(f64::is_finite));
     }
     Ok(finite.finish())
 }

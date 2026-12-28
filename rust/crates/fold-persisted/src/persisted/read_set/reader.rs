@@ -2645,7 +2645,7 @@ mod batch_tests {
         use rtdb_ipc::write_file;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition, key_id::KeyId};
-        use rtdb_value::{id::{EntityId, TypedRange}, time::Interval};
+        use {rtdb_storage_encoding::id::{EntityId, TypedRange}, rtdb_value::time::Interval};
 
         let store_backend = rtdb_unit_store::memory::writer();
         let storage = Arc::new(BufferPool::new(store_backend, 16 << 20, rtdb_effects::system::monotonic()));
@@ -2881,7 +2881,7 @@ mod batch_tests {
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, position::TxId, time::EventPosition};
-        use rtdb_value::{id::{EntityId, TypedRange}, time::Interval};
+        use {rtdb_storage_encoding::id::{EntityId, TypedRange}, rtdb_value::time::Interval};
 
         const NUM_PAGES: usize = 16;
         const PAGE_DELAY: Duration = Duration::from_millis(10);
@@ -3133,7 +3133,7 @@ mod batch_tests {
             position::TxId,
             time::EventPosition,
         };
-        use rtdb_value::{id::{EntityId, TypedRange}, time::Interval};
+        use {rtdb_storage_encoding::id::{EntityId, TypedRange}, rtdb_value::time::Interval};
 
         let store_backend = rtdb_unit_store::memory::writer();
         let storage = Arc::new(BufferPool::new(store_backend, 32 << 20, rtdb_effects::system::monotonic()));

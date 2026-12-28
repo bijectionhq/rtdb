@@ -17,7 +17,7 @@ use rtdb_domain::storage_domain::StorageDomain;
 use rtdb_keys::lineage::LineageSecrets;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::{error::Result, id::TableRef};
+use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 
 use uuid::Uuid;
 

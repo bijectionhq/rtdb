@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits::{self, narrow, no_bit_of_zero, one};
+use rtdb_scalar::word_bits::{self, narrow, no_bit_of_zero, one};
 #[cfg(verus_keep_ghost)]
 use vstd::{
     prelude::*,

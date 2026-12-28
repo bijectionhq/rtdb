@@ -18,10 +18,12 @@ verus = [
     "rtdb-log/verus",
     "rtdb-reclaim-ledger/verus",
     "rtdb-reclaim/verus",
+    "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-scalar.workspace = true
 rtdb-blob.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true

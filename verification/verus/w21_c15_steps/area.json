@@ -1,7 +1,7 @@
 {
   "summary": "Decimal spelling and IPC, change feed refusals, family readings and requested dues.",
   "caller_sources": [
-    "rust/crates/value/src/decimal_text.rs",
+    "rust/crates/storage-encoding/src/decimal_text.rs",
     "rust/crates/adapter-services/src/protocol/change_feed.rs",
     "rust/crates/reclaim/src/readings.rs",
     "rust/crates/cell/src/lifecycle/seats/asked_dues.rs",
@@ -15,18 +15,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::decimal_text_step::layout": "rust/crates/value/src/decimal_text_step.rs",
+    "proof::decimal_text_step::layout": "rust/crates/storage-encoding/src/decimal_text_step.rs",
     "proof::laws::a_long_padding_run_is_always_scientific": "verification/verus/w21_c15_steps/laws.rs",
-    "proof::decimal_text_step::digit_at": "rust/crates/value/src/decimal_text_step.rs",
-    "proof::decimal_text_step::hex_letter": "rust/crates/value/src/decimal_text_step.rs",
-    "proof::decimal_text_step::consume": "rust/crates/value/src/decimal_text_step.rs",
-    "proof::decimal_text_step::numeric": "rust/crates/value/src/decimal_text_step.rs",
-    "proof::decimal_text_step::valid_exponent": "rust/crates/value/src/decimal_text_step.rs",
-    "proof::decimal_text_step::scale": "rust/crates/value/src/decimal_text_step.rs",
-    "proof::decimal_text_step::adjusted": "rust/crates/value/src/decimal_text_step.rs",
-    "proof::decimal_text_step::plain": "rust/crates/value/src/decimal_text_step.rs",
-    "proof::decimal_text_step::plus_sign": "rust/crates/value/src/decimal_text_step.rs",
-    "proof::decimal_text_step::fits_width": "rust/crates/value/src/decimal_text_step.rs",
+    "proof::decimal_text_step::digit_at": "rust/crates/storage-encoding/src/decimal_text_step.rs",
+    "proof::decimal_text_step::hex_letter": "rust/crates/storage-encoding/src/decimal_text_step.rs",
+    "proof::decimal_text_step::consume": "rust/crates/storage-encoding/src/decimal_text_step.rs",
+    "proof::decimal_text_step::numeric": "rust/crates/storage-encoding/src/decimal_text_step.rs",
+    "proof::decimal_text_step::valid_exponent": "rust/crates/storage-encoding/src/decimal_text_step.rs",
+    "proof::decimal_text_step::scale": "rust/crates/storage-encoding/src/decimal_text_step.rs",
+    "proof::decimal_text_step::adjusted": "rust/crates/storage-encoding/src/decimal_text_step.rs",
+    "proof::decimal_text_step::plain": "rust/crates/storage-encoding/src/decimal_text_step.rs",
+    "proof::decimal_text_step::plus_sign": "rust/crates/storage-encoding/src/decimal_text_step.rs",
+    "proof::decimal_text_step::fits_width": "rust/crates/storage-encoding/src/decimal_text_step.rs",
     "proof::change_feed_step::mebibytes": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
     "proof::change_feed_step::interest_budget": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
     "proof::change_feed_step::message_limit": "rust/crates/adapter-services/src/protocol/change_feed_step.rs",
@@ -163,14 +163,14 @@
       "defect": "The leading fractional zeroes are omitted.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "Layout::Leading((-point) as u8)",
           "replace": "Layout::Leading(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "layout",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +180,14 @@
       "defect": "The printed exponent forgets the coefficient length and uses the wrong sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "return Layout::Scientific(power);",
           "replace": "return Layout::Scientific(scale as i128);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "layout",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "The last fractional digit can instead appear in the integer part.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "let point = power + 1;",
           "replace": "let point = power + 2;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "layout",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "Drops the last digit of each decimal block.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "code - zero < 10 {",
           "replace": "code - zero < 9 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "digit_at",
           "category": "postcondition not satisfied"
         }
@@ -231,14 +231,14 @@
       "defect": "Excludes uppercase F.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "code >= 65 && code <= 70",
           "replace": "code >= 65 && code < 70"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "hex_letter",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +248,14 @@
       "defect": "Forgets that the coefficient has a digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "digits: true, fraction })",
           "replace": "digits: false, fraction })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "consume",
           "category": "postcondition not satisfied"
         }
@@ -265,14 +265,14 @@
       "defect": "Accepts a non-digit in the exponent.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "            return false;\n",
           "replace": "            return true;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "numeric",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +282,14 @@
       "defect": "Rejects ten significant exponent digits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "length != 0 && numeric && significant <= 10",
           "replace": "length != 0 && numeric && significant < 10"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "valid_exponent",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Rejects the smallest representable scale.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "value < i32::MIN as i128",
           "replace": "value <= i32::MIN as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "scale",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "Moves the scientific point one place.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "length as i128 - 1 - scale as i128",
           "replace": "length as i128 - scale as i128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "adjusted",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Prints the boundary exponent in scientific notation.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "scale >= 0 && adjusted >= -6",
           "replace": "scale >= 0 && adjusted > -6"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "plain",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Omits the plus sign on exponent zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "    adjusted >= 0\n",
           "replace": "    adjusted > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "plus_sign",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +367,14 @@
       "defect": "Accepts the wrong coefficient width.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "find": "bytes == (bits / 8) as usize",
           "replace": "bytes != (bits / 8) as usize"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/decimal_text_step.rs",
+          "file": "rust/crates/storage-encoding/src/decimal_text_step.rs",
           "function": "fits_width",
           "category": "postcondition not satisfied"
         }

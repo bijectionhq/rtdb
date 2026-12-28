@@ -756,6 +756,7 @@ mod tests {
 
     #[test]
     fn a_held_geometry_that_is_not_valid_is_refused_and_still_carried() {
+        use crate::model::ColumnRules;
         let held = Value::Geometry(vec![1, 2, 3]);
         assert!(ColumnType::Geometry.holds(&held) && !ColumnType::Geometry.admits(&held));
         let nested = ColumnType::List(Box::new(ColumnType::Geometry));

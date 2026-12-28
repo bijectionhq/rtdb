@@ -1,7 +1,7 @@
 //! Physical layout of a window key without an Arrow extension name.
 
 use rtdb_plan::WindowKeyLayout as K;
-use rtdb_value::{column_type::{ColumnKind as C, TimeUnit as Unit}, logical::TimeUnit};
+use rtdb_storage_encoding::{column_type::{ColumnKind as C, TimeUnit as Unit}, logical::TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

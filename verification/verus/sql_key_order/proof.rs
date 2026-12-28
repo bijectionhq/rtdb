@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/format-keys/src/ordered_index_key/family.rs"]
 pub mod family;
 
@@ -45,7 +47,7 @@ pub mod comparison;
 
 mod laws;
 
-#[path = "../../../rust/crates/value/src/signed_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 mod signed_word;
 
 fn main() {}

@@ -1,7 +1,7 @@
 {
   "summary": "EDN type forms, membership, LIKE matching, deadline sweeps, regional enrollment and spatial evaluation.",
   "caller_sources": [
-    "rust/crates/value/src/compat/type_edn.rs",
+    "rust/crates/storage-encoding/src/compat/type_edn.rs",
     "rust/crates/cell-membership/src/membership/agent.rs",
     "rust/crates/lang/src/like.rs",
     "rust/crates/lang/src/like_runs.rs",
@@ -16,17 +16,17 @@
     "silent"
   ],
   "required_functions": {
-    "proof::type_edn_step::run_keyword": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::interval_keyword": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::unit_keyword": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::separator": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::delimiters": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::short_escape": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::escape": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::after_escape": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::instant": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::decimal_fields": "rust/crates/value/src/compat/type_edn_step.rs",
-    "proof::type_edn_step::needs_conjunction": "rust/crates/value/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::run_keyword": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::interval_keyword": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::unit_keyword": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::separator": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::delimiters": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::short_escape": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::escape": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::after_escape": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::instant": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::decimal_fields": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
+    "proof::type_edn_step::needs_conjunction": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
     "proof::agent_step::heartbeat_divisor": "rust/crates/cell-membership/src/membership/agent_step.rs",
     "proof::agent_step::heartbeat_floor": "rust/crates/cell-membership/src/membership/agent_step.rs",
     "proof::agent_step::heartbeat_ns": "rust/crates/cell-membership/src/membership/agent_step.rs",
@@ -83,14 +83,14 @@
       "defect": "Render the 16-bit run end as the default 32-bit width.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "RunEndWidth::I16 => \"ree-i16\"",
           "replace": "RunEndWidth::I16 => \"ree\""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "run_keyword",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "Label a year-month interval as a day-time interval.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "IntervalUnit::YearMonth => \"year-month\"",
           "replace": "IntervalUnit::YearMonth => \"day-time\""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "interval_keyword",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "Render seconds as milliseconds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "TimeUnit::Second => \"second\"",
           "replace": "TimeUnit::Second => \"milli\""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "unit_keyword",
           "category": "postcondition not satisfied"
         }
@@ -238,14 +238,14 @@
       "defect": "Omits the first separator.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "    index != 0\n",
           "replace": "    index > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "separator",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "Closes a set as a vector.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "    if set { ('{', '}') } else { ('[', ']') }\n",
           "replace": "    if set { ('{', ']') } else { ('[', ']') }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "delimiters",
           "category": "postcondition not satisfied"
         }
@@ -272,14 +272,14 @@
       "defect": "Loses the short escape for line feed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "        '\\n' => Some('n'),\n",
           "replace": "        '\\n' => Some('r'),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "short_escape",
           "category": "postcondition not satisfied"
         }
@@ -289,14 +289,14 @@
       "defect": "Escapes an ordinary space as a control.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "        None if (ch as u32) < 32 => Escape::Hex,\n",
           "replace": "        None if (ch as u32) <= 32 => Escape::Hex,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "escape",
           "category": "postcondition not satisfied"
         }
@@ -306,14 +306,14 @@
       "defect": "Repeats an escaped character in the next span.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "    index + width\n",
           "replace": "    index\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "after_escape",
           "category": "postcondition not satisfied"
         }
@@ -323,14 +323,14 @@
       "defect": "Collapses local-unit or non-UTC timestamps to instants.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "    micros && utc\n",
           "replace": "    micros || utc\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "instant",
           "category": "postcondition not satisfied"
         }
@@ -340,14 +340,14 @@
       "defect": "Interchanges precision and scale.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "    (precision as i64, scale as i64, bits as i64)\n",
           "replace": "    (scale as i64, precision as i64, bits as i64)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "decimal_fields",
           "category": "postcondition not satisfied"
         }
@@ -357,14 +357,14 @@
       "defect": "Omits the conjunction between two types.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "find": "    preceding != 0\n",
           "replace": "    preceding > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/compat/type_edn_step.rs",
+          "file": "rust/crates/storage-encoding/src/compat/type_edn_step.rs",
           "function": "needs_conjunction",
           "category": "postcondition not satisfied"
         }

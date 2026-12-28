@@ -2,6 +2,9 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 #[path = "../../../rust/crates/scalar/src/float_bits.rs"]
@@ -10,7 +13,7 @@ pub mod float_bits;
 pub mod scalar_order;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/value/src/instant_text/instant.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/instant_text/instant.rs"]
 pub mod instant;
 #[path = "../../../rust/crates/scalar/src/native_order.rs"]
 pub mod native_order;
@@ -22,9 +25,9 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/lex_native.rs"]
 pub mod lex_native;
-#[path = "../../../rust/crates/value/src/flat_truth.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/flat_truth.rs"]
 pub mod flat_truth;
-#[path = "../../../rust/crates/value/src/tree.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/tree.rs"]
 pub mod tree;
 #[path = "../../../rust/crates/scalar/src/decimal_order.rs"]
 pub mod decimal_order;
@@ -50,7 +53,7 @@ pub mod error {
         pub fn from_code(_code: crate::errors::Code, _msg: &str) -> Self { Self }
     }
 }
-#[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/calendar/civil_date.rs"]
 pub mod civil_date;
 impl civil_date::CivilDate {
     pub fn from_epoch_day(_day: i64) -> crate::error::Result<Self> { Err(crate::error::Anomaly) }
@@ -66,32 +69,32 @@ pub mod calendar {
     }
 }
 pub fn overflow() -> crate::error::Anomaly { crate::error::Anomaly }
-#[path = "../../../rust/crates/value/src/zone/offsets.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/zone/offsets.rs"]
 pub mod offsets;
 pub mod zone {
     pub use crate::{offsets::*, overflow};
 }
-#[path = "../../../rust/crates/value/src/order/local_time.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/local_time.rs"]
 pub mod local_time;
-#[path = "../../../rust/crates/value/src/order/key.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/key.rs"]
 pub mod key;
-#[path = "../../../rust/crates/value/src/order/coefficient.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/coefficient.rs"]
 pub mod coefficient;
-#[path = "../../../rust/crates/value/src/order/matching.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/matching.rs"]
 pub mod matching;
-#[path = "../../../rust/crates/value/src/order/placed.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/placed.rs"]
 pub mod placed;
-#[path = "../../../rust/crates/value/src/order/settled.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/settled.rs"]
 pub mod settled;
-#[path = "../../../rust/crates/value/src/order/date_order.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/date_order.rs"]
 pub mod date_order;
-#[path = "../../../rust/crates/value/src/order/number.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/number.rs"]
 pub mod number;
-#[path = "../../../rust/crates/value/src/order/node.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/node.rs"]
 pub mod node;
-#[path = "../../../rust/crates/value/src/order/key_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/key_word.rs"]
 pub mod key_word;
-#[path = "../../../rust/crates/value/src/gather.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/gather.rs"]
 pub mod gather;
 pub mod instant_text { pub use crate::instant::Instant; }
 pub mod order { pub use crate::{key::OrderKey, key_word::Word, local_time::TimePlace}; }

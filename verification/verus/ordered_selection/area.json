@@ -13,7 +13,7 @@
     "rust/crates/format-keys/src/ordered_index_key.rs",
     "rust/crates/fold-persisted/src/index/sql.rs",
     "rust/crates/sql-indexes/src/ordered.rs",
-    "rust/crates/value/src/id.rs",
+    "rust/crates/storage-encoding/src/id.rs",
     "rust/crates/columnar/src/entity_id.rs",
     "rust/crates/sql-indexes/src/spatial.rs"
   ],
@@ -41,8 +41,8 @@
     "proof::field::keys_split": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::field::rows_split": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::field::same_head_keeps_order": "rust/crates/storage-encoding/src/index_key/field.rs",
-    "proof::signed_word::signed_order": "rust/crates/value/src/signed_word.rs",
-    "proof::signed_word::signed_words": "rust/crates/value/src/signed_word.rs",
+    "proof::signed_word::signed_order": "rust/crates/storage-encoding/src/signed_word.rs",
+    "proof::signed_word::signed_words": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::field::split_extends": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::field::split_orders": "rust/crates/storage-encoding/src/index_key/field.rs",
     "proof::field::words_split": "rust/crates/storage-encoding/src/index_key/field.rs",
@@ -130,7 +130,7 @@
     "proof::position::Ties::carried": "rust/crates/typed-model/src/ordered_merge/position.rs",
     "proof::position::Ties::kept": "rust/crates/typed-model/src/ordered_merge/position.rs",
     "proof::position::Ties::same": "rust/crates/typed-model/src/ordered_merge/position.rs",
-    "proof::signed_word::split_instant": "rust/crates/value/src/signed_word.rs",
+    "proof::signed_word::split_instant": "rust/crates/storage-encoding/src/signed_word.rs",
     "proof::keys::a_number_is_read_back": "verification/verus/ordered_selection/keys.rs",
     "proof::observed::part": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
     "proof::observed::observed": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
@@ -451,14 +451,14 @@
       "defect": "Write a signed number without moving its sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/signed_word.rs",
+          "file": "rust/crates/storage-encoding/src/signed_word.rs",
           "find": "-> u64 { (number as u64) ^ 0x8000_0000_0000_0000 }",
           "replace": "-> u64 { number as u64 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/signed_word.rs",
+          "file": "rust/crates/storage-encoding/src/signed_word.rs",
           "function": "signed_order",
           "category": "postcondition not satisfied"
         }
@@ -706,14 +706,14 @@
       "defect": "Read an ordered number without moving its sign back.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/signed_word.rs",
+          "file": "rust/crates/storage-encoding/src/signed_word.rs",
           "find": "Some(((word ^ 0x8000_0000_0000_0000) as i64, rest))",
           "replace": "Some((word as i64, rest))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/signed_word.rs",
+          "file": "rust/crates/storage-encoding/src/signed_word.rs",
           "function": "split_instant",
           "category": "postcondition not satisfied"
         }
@@ -893,14 +893,14 @@
       "defect": "A negative instant sorts last.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/signed_word.rs",
+          "file": "rust/crates/storage-encoding/src/signed_word.rs",
           "find": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(signed_order(micros)",
           "replace": "pub fn ordered_instant(micros: i64) -> [u8; 8] { big_endian::encode(micros as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/signed_word.rs",
+          "file": "rust/crates/storage-encoding/src/signed_word.rs",
           "function": "ordered_instant",
           "category": "postcondition not satisfied"
         }

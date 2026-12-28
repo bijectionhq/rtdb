@@ -11,9 +11,9 @@ use execution::{
     in_range_nonzero, eval_sql_power, eval_sql_log, eval_greatest, eval_least, eval_real_as_double,
     eval_double_as_real, eval_double, eval_meta_double,
 };
-use rtdb_value::{arithmetic::Arithmetic, decimal_row::whole_scale};
+use rtdb_scalar::{arithmetic::Arithmetic, decimal_row::whole_scale};
 use crate::types::arithmetic_result;
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use rtdb_value::error::Result;
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::{Kernel, RowFn};

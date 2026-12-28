@@ -4,10 +4,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{EmbeddedLanguage, EmbeddedQuery, QuerySettings, SettingValue, SourceSpan};
 use rtdb_sql_syntax::{Lexer, ParseBudget, ParseError, Punct, Span, Token, TokenKind, ast, parse_tokens_statement};
-use rtdb_value::{
-    error::{Anomaly, Result},
-    value::Value,
-};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
 
 use crate::parse_step::{
     self, EmptyTokensAction, ParamAllocStep, ProjectionOrder, XtqlArityVerdict,

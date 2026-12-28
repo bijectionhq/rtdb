@@ -8,16 +8,16 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::varint;
+use rtdb_scalar::varint;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::varint::{bytes, parse};
+use rtdb_scalar::varint::{bytes, parse};
 #[cfg(verus_keep_ghost)]
 use vstd::{bytes::*, prelude::*};
 
 use super::retraction_cut;
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::field::taken;
+use rtdb_storage_encoding::field::taken;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_BITMAP_BYTES: u64 = 0x400_0000;

@@ -6,7 +6,7 @@
     "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs",
     "rust/crates/adapter-services/src/cell/lifecycle.rs",
     "rust/crates/cell-registers/src/records/members.rs",
-    "rust/crates/value/src/zone.rs",
+    "rust/crates/storage-encoding/src/zone.rs",
     "rust/crates/text/src/query/syntax.rs"
   ],
   "flags": [
@@ -44,22 +44,22 @@
     "proof::members_step::statement_fits": "rust/crates/cell-registers/src/records/members/members_step.rs",
     "proof::members_step::shard_of": "rust/crates/cell-registers/src/records/members/members_step.rs",
     "proof::members_step::is_whole": "rust/crates/cell-registers/src/records/members/members_step.rs",
-    "proof::zone_step::form_of": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::colon_stands": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::is_digit": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::pair_value": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::sign_of": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::first_excess": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::total_seconds": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::clock_of": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::is_instant": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::shows_offset": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::suffix_of": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::is_region_byte": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::is_region_name": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::clock_at": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::instant_of": "rust/crates/value/src/zone/zone_step.rs",
-    "proof::zone_step::day_start": "rust/crates/value/src/zone/zone_step.rs",
+    "proof::zone_step::form_of": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::colon_stands": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::is_digit": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::pair_value": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::sign_of": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::first_excess": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::total_seconds": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::clock_of": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::is_instant": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::shows_offset": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::suffix_of": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::is_region_byte": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::is_region_name": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::clock_at": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::instant_of": "rust/crates/storage-encoding/src/zone/zone_step.rs",
+    "proof::zone_step::day_start": "rust/crates/storage-encoding/src/zone/zone_step.rs",
     "proof::syntax_step::within": "rust/crates/text/src/query/syntax/syntax_step.rs",
     "proof::syntax_step::has_room": "rust/crates/text/src/query/syntax/syntax_step.rs",
     "proof::syntax_step::ends_word": "rust/crates/text/src/query/syntax/syntax_step.rs",
@@ -547,14 +547,14 @@
       "defect": "Reads the minutes of a spelling with colons one unit too early.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "6 => Some(Form { minutes: Some(Place { colon: Some(3), digits: 4 })",
           "replace": "6 => Some(Form { minutes: Some(Place { colon: Some(3), digits: 3 })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "form_of",
           "category": "postcondition not satisfied"
         }
@@ -564,14 +564,14 @@
       "defect": "Takes any unit for a colon.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "Some(unit) => unit == 58,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "colon_stands",
           "category": "postcondition not satisfied"
         }
@@ -581,14 +581,14 @@
       "defect": "Takes a colon for a digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "    48 <= unit && unit <= 57\n",
           "replace": "    48 <= unit && unit <= 58\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "is_digit",
           "category": "postcondition not satisfied"
         }
@@ -598,14 +598,14 @@
       "defect": "Drops the tens.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "Some((tens as i32 - 48) * 10 + (ones as i32 - 48))",
           "replace": "Some(ones as i32 - 48)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "pair_value",
           "category": "postcondition not satisfied"
         }
@@ -615,14 +615,14 @@
       "defect": "Reads a minus as a plus.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "        Some(-1)\n",
           "replace": "        Some(1)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "sign_of",
           "category": "postcondition not satisfied"
         }
@@ -632,14 +632,14 @@
       "defect": "Admits an hour above 18.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "    if hours > 18 {",
           "replace": "    if hours > 19 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "first_excess",
           "category": "postcondition not satisfied"
         }
@@ -649,14 +649,14 @@
       "defect": "Loses the sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "if sign < 0 { -size } else { size }",
           "replace": "if sign < 0 { size } else { size }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "total_seconds",
           "category": "postcondition not satisfied"
         }
@@ -666,14 +666,14 @@
       "defect": "Shows the hours of a west offset as east.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "Clock { negative: offset < 0,",
           "replace": "Clock { negative: false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "clock_of",
           "category": "postcondition not satisfied"
         }
@@ -683,14 +683,14 @@
       "defect": "Asks the rules about a time before the first instant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "    -31_557_014_167_219_200 <= second && second <= 31_556_889_864_403_199\n}",
           "replace": "    second <= 31_556_889_864_403_199\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "is_instant",
           "category": "postcondition not satisfied"
         }
@@ -700,14 +700,14 @@
       "defect": "Leaves the offset of a prefixed zone out.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "    !utc || !prefixed\n",
           "replace": "    !utc && !prefixed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "shows_offset",
           "category": "postcondition not satisfied"
         }
@@ -717,14 +717,14 @@
       "defect": "Takes the rest of a longer name for an offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "        Suffix::Other\n",
           "replace": "        Suffix::Offset\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "suffix_of",
           "category": "postcondition not satisfied"
         }
@@ -734,14 +734,14 @@
       "defect": "Refuses the slash between an area and its city.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "| b'0'..=b'9' | b'/' |",
           "replace": "| b'0'..=b'9' |"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "is_region_byte",
           "category": "postcondition not satisfied"
         }
@@ -751,14 +751,14 @@
       "defect": "Takes a name with a blank for a region.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "            return false;\n        }\n        next += 1;",
           "replace": "            return true;\n        }\n        next += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "is_region_name",
           "category": "postcondition not satisfied"
         }
@@ -768,14 +768,14 @@
       "defect": "Shows an instant as if it were in UTC.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "{ Some(shown as i64) }",
           "replace": "{ Some(second) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "clock_at",
           "category": "postcondition not satisfied"
         }
@@ -785,14 +785,14 @@
       "defect": "Takes the reading of a clock for the instant.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "{ Some(second as i64) }",
           "replace": "{ Some(local) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "instant_of",
           "category": "postcondition not satisfied"
         }
@@ -802,14 +802,14 @@
       "defect": "Starts a skipped midnight at the reading that no clock showed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "find": "Some(transition) => transition, None => midnight - offset as i64",
           "replace": "Some(_) => midnight, None => midnight - offset as i64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/zone_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/zone_step.rs",
           "function": "day_start",
           "category": "postcondition not satisfied"
         }

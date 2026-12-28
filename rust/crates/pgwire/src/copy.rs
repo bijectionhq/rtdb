@@ -13,7 +13,7 @@ use rtdb_pg_codec::Format;
 use rtdb_scratch::{ScratchReader, ScratchRegion, ScratchWriter};
 use rtdb_schema_vocab::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};
-use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::{ending::WriteState, error::{Anomaly, Result}}, rtdb_storage_encoding::id::TableRef};
 use tokio_util::sync::CancellationToken;
 use crate::error::{Step, cancelled, protocol};
 use crate::wire::{Frame, Writer};
@@ -415,7 +415,7 @@ mod tests {
         RecordBatch, Writer,
         arrow_output_error, copy_output_size, send_copy_arrow, spill, stream_decoder_bound,
     };
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
     use std::sync::Arc;
 
     fn append(copy: &mut CopyInput, bytes: &[u8]) -> rtdb_value::error::Result<()> {
@@ -434,7 +434,7 @@ mod tests {
     fn copy_checks_disk_limit_before_spooling_and_releases_memory_on_drop() {
         for format in [CopyFormat::TransitJson, CopyFormat::ArrowStream] {
             let memory = MemoryBudget::new(1 << 20);
-            let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), rtdb_value::id::TableRef::new("public", "docs"), format, &memory, 3, true).unwrap();
+            let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), rtdb_storage_encoding::id::TableRef::new("public", "docs"), format, &memory, 3, true).unwrap();
             assert!(spool_bytes(&mut copy).is_none());
             assert_eq!(append(&mut copy, b"abcd").unwrap_err().code.name, "rtdb.pgwire/copy-limit");
             assert!(spool_bytes(&mut copy).is_none());
@@ -456,14 +456,14 @@ mod tests {
     fn copy_arrow_inspection_and_readers_preserve_signed_decimal_parameters() {
         for (precision, scale) in [(3, i32::MIN), (3, i32::MAX), (i32::MIN, 0), (256, 129), (i32::MAX, i32::MAX)] {
             let memory = MemoryBudget::new(1 << 24);
-            let ty = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Decimal { precision, scale, bit_width: 128 });
-            let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new((-123i128).to_be_bytes().to_vec(), precision, scale, 128).unwrap());
+            let ty = rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Decimal { precision, scale, bit_width: 128 });
+            let value = Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new((-123i128).to_be_bytes().to_vec(), precision, scale, 128).unwrap());
             let schema = Arc::new(arrow_schema::Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()]));
             let page = RecordBatch::try_new(schema.clone(), vec![rtdb_columnar::copy_array(&ty, std::slice::from_ref(&value)).unwrap()]).unwrap();
             for is_file in [false, true] {
                 let bytes = if is_file { rtdb_ipc::write_file(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() } else { rtdb_ipc::write_stream(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() };
                 let format = if is_file { CopyFormat::ArrowFile } else { CopyFormat::ArrowStream };
-                let table = rtdb_value::id::TableRef::new("public", "docs");
+                let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
                 let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, format, &memory, bytes.len() as u64, false).unwrap();
                 append(&mut copy, &bytes).unwrap();
                 let mut opened = copy.arrow_reader(&memory, false).unwrap();
@@ -494,7 +494,7 @@ mod tests {
         for (format, bytes) in [(CopyFormat::ArrowStream, stream), (CopyFormat::ArrowFile, file)] {
             for autocommit in [true, false] {
                 let memory = MemoryBudget::new(4 << 20);
-                let table = rtdb_value::id::TableRef::new("public", "docs");
+                let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
                 let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, format, &memory, bytes.len() as u64, autocommit).unwrap();
                 append(&mut copy, &bytes).unwrap();
                 let mut input = copy.arrow_reader(&memory, autocommit).unwrap();
@@ -534,7 +534,7 @@ mod tests {
             let mut input = stream[..end].to_vec();
             input.extend_from_slice(marker);
             input.resize(length, 255);
-            let table = rtdb_value::id::TableRef::new("public", "docs");
+            let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
             let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, length as u64, autocommit).unwrap();
             let scratch = memory.used_bytes();
             for chunk in input.chunks(11) { append(&mut copy, chunk).unwrap(); }
@@ -556,7 +556,7 @@ mod tests {
             let memory = MemoryBudget::new(1 << 20);
             let prefix = vec![7; cap];
             let limit = (prefix.len() + 2) as u64;
-            let table = rtdb_value::id::TableRef::new("public", "docs");
+            let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
             let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, limit, autocommit).unwrap();
             let baseline = memory.used_bytes();
             append(&mut copy, &prefix).unwrap();
@@ -583,7 +583,7 @@ mod tests {
         let bound = stream_decoder_bound(&mut Cursor::new(&bytes), bytes.len() as u64, &memory, |_, _, _| {}).unwrap();
 
         for pressure in [None, Some("append"), Some("preflight")] {
-            let table = rtdb_value::id::TableRef::new("public", "docs");
+            let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
             let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, u64::MAX, true).unwrap();
             let baseline = memory.used_bytes();
             let append_charge = (pressure == Some("append"))
@@ -640,7 +640,7 @@ mod tests {
                 let bytes = bytes.into_boxed_slice().into_vec();
                 let start = bytes.as_ptr() as usize;
                 let len = bytes.len();
-                let table = rtdb_value::id::TableRef::new("public", "docs");
+                let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
                 let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, format, &memory, len as u64, true).unwrap();
                 let scratch = memory.used_bytes();
                 copy.append(copy_data(&memory, bytes)).unwrap();
@@ -665,7 +665,7 @@ mod tests {
         for format in [CopyFormat::ArrowFile, CopyFormat::ArrowStream] {
             let memory = MemoryBudget::new(1 << 23);
             let (bytes, expected) = arrow_input(format, COPY_RETAINED_STREAM_BYTES / 2 + 64, 2);
-            let table = rtdb_value::id::TableRef::new("public", "docs");
+            let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
             let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, format, &memory, bytes.len() as u64, true).unwrap();
             append(&mut copy, &bytes).unwrap();
             let CopyStorage::Spool(spool) = std::mem::replace(&mut copy.storage, CopyStorage::Empty) else {
@@ -688,7 +688,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let (mut bytes, _) = arrow_input(CopyFormat::ArrowStream, COPY_RETAINED_STREAM_BYTES / 2 + 64, 2);
         bytes.truncate(bytes.len() - 9);
-        let table = rtdb_value::id::TableRef::new("public", "docs");
+        let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
         let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, true).unwrap();
         append(&mut copy, &bytes).unwrap();
         let error = copy.arrow_reader(&memory, true).err().unwrap();
@@ -718,7 +718,7 @@ mod tests {
 
         for limit in [4 << 20, 128 << 20] {
             let memory = MemoryBudget::new(limit);
-            let table = rtdb_value::id::TableRef::new("public", "docs");
+            let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
             let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, true).unwrap();
             append(&mut copy, &bytes).unwrap();
             assert!(matches!(&copy.storage, CopyStorage::Spool(_)));
@@ -758,7 +758,7 @@ mod tests {
 
         for autocommit in [true, false] {
             let memory = MemoryBudget::new(1 << 20);
-            let table = rtdb_value::id::TableRef::new("public", "docs");
+            let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
             let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, autocommit).unwrap();
             append(&mut copy, &bytes).unwrap();
             let mut reader = copy.arrow_reader(&memory, autocommit).unwrap();
@@ -772,7 +772,7 @@ mod tests {
 
     #[tokio::test]
     async fn copy_to_arrow_stream_round_trips_wide_decimal_parameters_through_copy_in() {
-        use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}};
+        use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}};
 
         let memory = MemoryBudget::new(1 << 24);
         let ty = LogicalType::Scalar(ScalarType::Decimal { precision: 256, scale: -130, bit_width: 128 }).maybe();
@@ -788,7 +788,7 @@ mod tests {
         let frames = wire.into_inner();
         drop(page);
 
-        let table = rtdb_value::id::TableRef::new("public", "docs");
+        let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
         let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, frames.len() as u64, true).unwrap();
         let mut wire = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
         while let Some(frame) = wire.read(1 << 20).await.unwrap() { copy.append(frame).unwrap(); }
@@ -828,7 +828,7 @@ mod tests {
             let frames = wire.into_inner();
             drop(page);
 
-            let table = rtdb_value::id::TableRef::new("public", "docs");
+            let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
             let mut copy = CopyInput::new(rtdb_effects::system::entropy(), &std::env::temp_dir(), table, CopyFormat::ArrowStream, &memory, frames.len() as u64, true).unwrap();
             let mut wire = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
             while let Some(frame) = wire.read(1 << 20).await.unwrap() { copy.append(frame).unwrap(); }

@@ -5,7 +5,7 @@
     "rust/crates/geometry/src/predicates/collection.rs",
     "rust/crates/telemetry/src/metric_export/mod.rs",
     "rust/crates/typed-model/src/submit/columnar.rs",
-    "rust/crates/value/src/numeric.rs"
+    "rust/crates/storage-encoding/src/numeric.rs"
   ],
   "flags": [
     "--edition",

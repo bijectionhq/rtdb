@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_plan::{Expr,JoinKind,Relation,RelationNode,Schema};
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::value::Value;
 
 #[test]
 fn a_let_visits_its_definition_before_the_body_and_a_reference_does_not_visit_it_again() {
@@ -47,7 +47,7 @@ fn cross_join_accepts_only_the_conditionless_operator_form() {
 #[test]
 fn a_probe_reaches_its_scan_through_projections_but_stops_at_limits_and_joins() {
     use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter, pushdown::probe_scan};
-    use rtdb_value::{id::TableRef, ordered::StructFields};
+    use rtdb_storage_encoding::{id::TableRef, ordered::StructFields};
 
     let base = Arc::new(Relation::scan(Scan {
         table: TableBinding::new(

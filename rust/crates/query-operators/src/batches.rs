@@ -287,7 +287,7 @@ impl BatchSet {
                 let shape = self.shape[0];
                 batches_step::set_selection(self.all, (&mut *run, bits),
                     |(run, bits), consume| {
-                        rtdb_value::walks::each(&mut (&mut run.built, bits), 0..batch.len, |(built, bits), row| {
+                        rtdb_storage_encoding::walks::each(&mut (&mut run.built, bits), 0..batch.len, |(built, bits), row| {
                             context.check_cancelled_at(row)?;
                             let matched = built.matches(&batch, row, shape, consume, context)?;
                             bits.append(join_sides::keeps_member(intersect, matched));
@@ -467,9 +467,9 @@ fn captured_list(
 }
 
 fn scalar_list(
-    value: rtdb_value::value::Value, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    value: rtdb_storage_encoding::value::Value, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
-    use rtdb_value::{error::Anomaly, value::Value};
+    use {rtdb_value::error::Anomaly, rtdb_storage_encoding::value::Value};
     use rtdb_columnar::pack_evaluated_column;
     let elements = match value {
         Value::Null | Value::Undefined => Vec::new(),

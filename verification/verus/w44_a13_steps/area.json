@@ -1,7 +1,7 @@
 {
   "summary": "Scalar types of value heads preserve widths, signedness, date units and decimal parameters.",
   "caller_sources": [
-    "rust/crates/value/src/value.rs"
+    "rust/crates/storage-encoding/src/value.rs"
   ],
   "flags": [
     "--edition",
@@ -11,8 +11,8 @@
     "silent"
   ],
   "required_functions": {
-    "proof::value_w44_step::integer_type": "rust/crates/value/src/value/value_w44_step.rs",
-    "proof::value_w44_step::plain_scalar": "rust/crates/value/src/value/value_w44_step.rs",
+    "proof::value_w44_step::integer_type": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
+    "proof::value_w44_step::plain_scalar": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
     "proof::laws::signedness_survives_projection": "verification/verus/w44_a13_steps/laws.rs",
     "proof::laws::calendar_and_physical_types_agree": "verification/verus/w44_a13_steps/laws.rs",
     "proof::laws::decimal_payload_does_not_set_precision": "verification/verus/w44_a13_steps/laws.rs"
@@ -22,14 +22,14 @@
       "defect": "Reports an unsigned 16-bit cell as signed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_w44_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
           "find": "        16 => if signed { S::I16 } else { S::U16 },",
           "replace": "        16 => S::I16,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_w44_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
           "function": "integer_type",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "Reports physical millisecond dates as day counts.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/value/value_w44_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
           "find": "        Held::Date { millis: true, .. } | Held::DateMilli(_) => S::DateMilli,",
           "replace": "        Held::Date { millis: true, .. } | Held::DateMilli(_) => S::DateDay,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/value/value_w44_step.rs",
+          "file": "rust/crates/storage-encoding/src/value/value_w44_step.rs",
           "function": "plain_scalar",
           "category": "postcondition not satisfied"
         }

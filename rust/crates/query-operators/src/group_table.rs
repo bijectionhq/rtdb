@@ -15,10 +15,7 @@ use arrow_array::{Array, ArrayRef, BooleanArray, PrimitiveArray, StringArray};
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, OffsetBuffer, ScalarBuffer};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
-use rtdb_value::{
-    error::Result,
-    logical::{LogicalType, ScalarType, TimeUnit},
-};
+use {rtdb_value::error::Result, rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit}};
 
 use crate::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
 use crate::group_order::{Numbers, Refused};
@@ -616,7 +613,7 @@ fn admit_rows<'k, G: Numbering>(
 mod tests {
     use arrow_array::Int64Array;
     use rtdb_plan::{ColumnId, Field, Schema};
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     use super::*;
 

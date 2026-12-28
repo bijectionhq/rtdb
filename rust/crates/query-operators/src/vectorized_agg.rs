@@ -25,16 +25,22 @@ use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch, PredicateSelection};
 use rtdb_plan::{AggregateExpr, AggregateFunction, Field as PlanField};
 use rtdb_storage_encoding::exact_sum::{LinearSum, Total};
-use rtdb_value::{
-    error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
-    extremum,
-    lex_native,
-    logical::{LogicalType, ScalarType},
-    scalar_order,
-    sum_total,
-    truth::Order,
-    value::Value,
+use {
+    rtdb_value::{
+        error::{Anomaly, Result},
+        errors::OVERFLOW_ERROR,
+        lex_native,
+        scalar_order,
+    },
+    rtdb_scalar::truth::Order,
+    rtdb_scalar::{
+        extremum,
+        sum_total,
+    },
+    rtdb_storage_encoding::{
+        logical::{LogicalType, ScalarType},
+        value::Value,
+    },
 };
 
 use crate::aggregate::AggregateWork;

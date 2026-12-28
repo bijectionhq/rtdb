@@ -10,6 +10,12 @@ use vstd::{prelude::*, utf8::encode_utf8};
 
 use crate::model::{Value, plain_components};
 
+/// The projections of a typed value used by an index.
+pub trait IndexValue {
+    fn field(&self) -> FieldValue<'_>;
+    fn ordered_scalar(&self) -> Option<Scalar<'_>>;
+}
+
 #[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 /// The key of `value`, and `None` where no ordered index holds it. A float is its order word.
@@ -37,14 +43,14 @@ pub open spec fn float_word(value: Value) -> u64 {
 }
 
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
-impl Value {
+impl IndexValue for Value {
     /// The value as an index reads it from a row ([`FieldValue`]).
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
         key_with(out, float_word(*self)) == value_key(*self),
         *self matches Value::Float64(float) ==> out == FieldValue::Float64(float.held()),
         *self matches Value::Decimal { unscaled, .. } ==> out == FieldValue::Decimal(unscaled),
     ))]
-    pub fn field(&self) -> FieldValue<'_> {
+    fn field(&self) -> FieldValue<'_> {
         match self {
             Self::Null => FieldValue::Null,
             Self::Bool(flag) => FieldValue::Bool(*flag),
@@ -67,7 +73,7 @@ impl Value {
         out matches Some(scalar) ==> value_key(*self) == Some(rtdb_storage_encoding::index_key::key(scalar)),
         out is None ==> value_key(*self) is None,
     ))]
-    pub fn ordered_scalar(&self) -> Option<Scalar<'_>> {
+    fn ordered_scalar(&self) -> Option<Scalar<'_>> {
         match self {
             Self::Null => Some(Scalar::Null),
             Self::Bool(flag) => Some(Scalar::Bool(*flag)),

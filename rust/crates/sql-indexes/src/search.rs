@@ -7,13 +7,14 @@ use rtdb_plan::index_read::{HeldSections, IndexAnswer, IndexReader, PartitionRea
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, SignedEntry}};
 use rtdb_text::{Analyzer, query::Query, score::weights::stored_length, spec::SearchSpec};
 use rtdb_storage_encoding::{id::Iid, index_key::{ordered_bytes, ordered_component, prefix_range}};
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
+    time::TemporalBounds,
+}, rtdb_storage_encoding::{
     id::TableRef,
     order::{Direction, OrderKey, OwnedOrderKey, TotalF64},
-    time::TemporalBounds,
     value::Value,
-};
+}};
 
 use crate::common::{
     Candidates, OrderedCandidates, capture, check_cancellation, claim, declarations, decode_fixed,
@@ -440,7 +441,7 @@ pub fn scalar_defs() -> Vec<rtdb_lang::FunctionDef> {
 mod tests {
     use super::*;
     use rtdb_plan::{ColumnId, Field, QualifiedTable, SortExpr, TableBinding};
-    use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
+    use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
     fn wrote(events: &[rtdb_format::event::StoredEvent], before: &[rtdb_format::event::StoredEvent]) -> rtdb_fold_persisted::index::sql::WrittenRows {
         rtdb_fold_persisted::index::sql::WrittenRows::read(events.to_vec(), rtdb_value::timestamp::Timestamp::MIN, |iid, _, _| {

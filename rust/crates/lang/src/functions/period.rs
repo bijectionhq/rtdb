@@ -12,8 +12,8 @@ use execution::{
     eval_period, eval_lower_inf, eval_upper_inf, period_pair, eval_contains, eval_overlaps,
 };
 #[cfg(feature = "eval")]
-use rtdb_value::period_relation::Relation;
-use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit, ListKind};
+use rtdb_storage_encoding::period_relation::Relation;
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType, TimeUnit, ListKind};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::Kernel;
 use crate::volatility::Volatility;

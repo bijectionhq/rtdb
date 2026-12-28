@@ -2,7 +2,7 @@
 
 use super::big_endian::{self, value_bytes};
 use super::legs::{leg, rank_grows, tag_of, Leg, Legs, Unplaced};
-use rtdb_value::sequence::rank;
+use crate::sequence::rank;
 use super::position_bytes::{self, position_spec};
 use vstd::prelude::*;
 

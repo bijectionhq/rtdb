@@ -37,6 +37,12 @@ mod transaction_api {
     }
 }
 
+extern crate self as rtdb_scalar;
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/typed-model/src/submit/evidence.rs"]
 mod submission_evidence;
 #[path = "../../../rust/crates/typed-model/src/submit/reply_cut.rs"]
@@ -69,7 +75,7 @@ mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 mod coord {
-    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
+    pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::WriterEpoch, database::Version};
 }
 
 #[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]
@@ -127,7 +133,7 @@ mod ancestry;
 // The writer and transaction fold share the native mutable frame.
 // The paired payloads below are borrowed without inspecting their internals.
 use std::sync::Arc;
-use line::Version;
+use database::Version;
 type Binding = Payload<12>;
 use transact::ResolvedTransact;
 // The one value that holds a record with the rows staged from it, and the batch the pending queue keeps of it.
@@ -330,7 +336,7 @@ fn staged_origin<F: Fn() -> Option<canonical::RecordedRequest>>(
 {
     let receipt = tx.receipt.source.timed_cut();
     let time = tx.receipt.source.system_time;
-    let placed = order::candidate_position(last, proposed, line::Version(tx.version), footprint);
+    let placed = order::candidate_position(last, proposed, database::Version(tx.version), footprint);
     let owned = owner.matches_staged(proposed, write, tx.receipt.source, tx.receipt.namespace);
     let adopt = identity::matches_cut(proposed, receipt, write);
     assert(adopt.is_none() == (proposed == receipt && proposed.basis.version.0 > i64::MAX));
@@ -345,9 +351,9 @@ fn staged_origin<F: Fn() -> Option<canonical::RecordedRequest>>(
     // promotion. Projecting the batch receipt checks the same metadata,
     // predecessor and issued version, including mismatches and overflow.
     let promoted = tx.receipt.source.promotion_version(metadata, previous, expected);
-    assert((owned && promoted == Some(line::Version(tx.version))) == (
+    assert((owned && promoted == Some(database::Version(tx.version))) == (
         owned && proposed.basis.version.0 == tx.version && metadata == proposed && previous == expected));
-    let live = receipt.basis.version().transaction_key(receipt.system_time);
+    let live = position::TransactionKey::from_version(receipt.basis.version(), receipt.system_time);
     assert(owned ==> live == Some(write));
     assert(metadata == receipt ==> (identity::agrees(metadata, receipt, write) == (live == Some(write))));
 
@@ -364,7 +370,7 @@ fn staged_origin<F: Fn() -> Option<canonical::RecordedRequest>>(
     assert(tx.receipt.source.request_local() ==> !owned && !bound && original.is_none());
     if placed.is_some() && owned && bound {
         let version = version_line::version(at, offset);
-        let key = tx.receipt.source.basis.version().transaction_key(time);
+        let key = position::TransactionKey::from_version(tx.receipt.source.basis.version(), time);
         assert(key == Some(write));
         assert((version == Some(tx.version)) == (original == Some(at)));
         assert((original == Some(at)) == (at + offset == write.tx_id.0 as int));
@@ -378,7 +384,7 @@ enum Turn<B, M> {
     Stage(cut::TimedCut, TxKey, B, M),
     Probe(TxKey),
     Edit(usize, B, M),
-    Checked(usize, line::Version, bool),
+    Checked(usize, database::Version, bool),
     Anchor(u64, u64, TxKey),
     Withdraw(u64),
 }
@@ -1033,7 +1039,7 @@ fn the_sent_reply_names_its_own_record<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
         a.basis.database.same(b.basis.database) && a.basis.version.0 == b.basis.version.0
             && a.system_time.0 == b.system_time.0
     };
-    let sql = sent.basis.version().transaction_key(sent.system_time);
+    let sql = position::TransactionKey::from_version(sent.basis.version(), sent.system_time);
     assert(sql == Some(write)) by {
         assert(sent.basis.version.0 as int == write.tx_id.0 as int);
         assert(sent.basis.version.0 as i64 == write.tx_id.0);

@@ -1,9 +1,8 @@
 use rtdb_sql_syntax::ast;
-use rtdb_value::{
-    error::Result,
+use {rtdb_value::error::Result, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType, TimeUnit},
     value::Value,
-};
+}};
 
 use crate::bind::{error, grammar_rejected, identifiers, unsupported};
 use crate::sql_step::{self, NumericShape, TemporalSyntax, TemporalTarget, TemporalUnit};

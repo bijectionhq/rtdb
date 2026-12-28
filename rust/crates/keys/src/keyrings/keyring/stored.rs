@@ -10,10 +10,12 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{byte_reader::{Misread, Reader}, field, lex_native::compare};
+use {rtdb_storage_encoding::{byte_reader::{Misread, Reader}, field}, rtdb_value::lex_native::compare};
 #[cfg(verus_keep_ghost)]
 use {
-    rtdb_value::{big_endian::bytes32, byte_reader::bytes16_be, field::{joined, one_more_entry}, lex::{before, order, transitive}},
+    rtdb_value::big_endian::bytes32,
+    rtdb_scalar::lex::{before, order, transitive},
+    rtdb_storage_encoding::{byte_reader::bytes16_be, field::{joined, one_more_entry}},
     vstd::prelude::*,
 };
 

@@ -1,4 +1,4 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, Int64Array, NullArray, RecordBatch, StringArray, StructArray, UnionArray, cast::AsArray};
@@ -6,7 +6,7 @@ use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema, TimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{FundedBatch, conform_batch, copy_array, read_value, to_field};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value};
 
 #[test]
 fn signed_execution_buffers_retain_bits_in_unsigned_declared_fields() {
@@ -117,7 +117,7 @@ fn declared_conformance_does_not_charge_shared_result_buffers_again() {
 #[test]
 fn run_end_width_conformance_rebases_the_selected_runs() {
     use arrow_array::{Int32Array, RunArray, types::{Int16Type, Int32Type}};
-    use rtdb_value::logical::RunEndWidth;
+    use rtdb_storage_encoding::logical::RunEndWidth;
 
     let memory = MemoryBudget::new(128 * 1024);
     let repeated = "v".repeat(8192);
@@ -149,7 +149,7 @@ fn run_end_width_conformance_rebases_the_selected_runs() {
 fn sliced_list_conformance_rebases_nested_run_ends() {
     use arrow_array::{Int32Array, ListArray, RunArray, cast::AsArray, types::{Int16Type, Int32Type}};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
-    use rtdb_value::logical::RunEndWidth;
+    use rtdb_storage_encoding::logical::RunEndWidth;
 
     let list_type = |width| LogicalType::list(LogicalType::RunEndEncoded {
         width, value: Box::new(LogicalType::Scalar(ScalarType::I64).maybe()),
@@ -580,7 +580,7 @@ fn nulls_already_in_a_nullable_leg_read_as_null_and_rewrite_into_the_null_leg() 
 fn a_nullable_vector_union_conforms_to_its_declared_plain_layout_with_typed_components() {
     use arrow_array::{ArrayRef, FixedSizeListArray, Float32Array};
     let memory = MemoryBudget::new(1 << 22);
-    let vector = LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(2), element: Box::new(LogicalType::Scalar(ScalarType::F32).maybe()) };
+    let vector = LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::FixedSizeList(2), element: Box::new(LogicalType::Scalar(ScalarType::F32).maybe()) };
     let vector_field = to_field(rtdb_columnar::leg_name(&vector).unwrap(), &vector).unwrap();
     let null_field = to_field(rtdb_columnar::leg_name(&LogicalType::Null).unwrap(), &LogicalType::Null).unwrap();
     let DataType::FixedSizeList(item, _) = vector_field.data_type() else { panic!("vector layout") };

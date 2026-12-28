@@ -1,6 +1,6 @@
 //! Protobuf fields for admission and restore. Writers emit the declaration's numbered fields in order.
 //! Readers accept reordered fields and skip unknown ones, including bounded groups, as the schema reader did.
-use rtdb_value::proto_field::{put_bytes, put_number, put_signed};
+use rtdb_storage_encoding::proto_field::{put_bytes, put_number, put_signed};
 
 type Read<T> = Result<T, &'static str>;
 

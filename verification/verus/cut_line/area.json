@@ -7,7 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::cut::DatabaseId::from_slice": "rust/crates/storage-encoding/src/coord/basis.rs",
+    "proof::database::DatabaseId::from_slice": "rust/crates/value/src/database/identity.rs",
     "proof::basis::LogId::from_bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
     "proof::basis::LogId::bytes": "rust/crates/storage-encoding/src/coord/basis.rs",
     "proof::basis::LogCut::order": "rust/crates/storage-encoding/src/coord/basis.rs",
@@ -17,7 +17,7 @@
     "proof::laws::a_suspension_survives_relocation": "verification/verus/cut_line/laws.rs",
     "proof::cut_line::same_log": "rust/crates/storage-encoding/src/coord/cut_line.rs",
     "proof::cut_line::order": "rust/crates/storage-encoding/src/coord/cut_line.rs",
-    "proof::cut_line::database": "rust/crates/storage-encoding/src/coord/cut_line.rs",
+    "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
     "proof::cut_line::encode": "rust/crates/storage-encoding/src/coord/cut_line.rs",
     "proof::cut_line::decode": "rust/crates/storage-encoding/src/coord/cut_line.rs",
     "proof::laws::a_basis_reads_back": "verification/verus/cut_line/laws.rs",
@@ -98,9 +98,9 @@
       "defect": "The first sixteen bytes of a longer identity name a database.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/coord/cut_line.rs",
-          "find": "if bytes.len() != 16 {",
-          "replace": "if bytes.len() < 16 {"
+          "file": "rust/crates/value/src/record_field.rs",
+          "find": "if bytes.len() != N {",
+          "replace": "if bytes.len() < N {"
         }
       ],
       "expect": [

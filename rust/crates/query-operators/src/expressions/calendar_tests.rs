@@ -5,7 +5,7 @@ use arrow_array::{Array, Date32Array, Date64Array, IntervalDayTimeArray, Interva
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, IntervalField, IntervalQualifier, Schema};
-use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
+use {rtdb_storage_encoding::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_value::timestamp::Timestamp};
 
 use {rtdb_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, crate::single_batch, super::BatchExpressions};
 use rtdb_eval::parameters::BoundParameters;

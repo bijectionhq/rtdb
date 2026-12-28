@@ -5,7 +5,7 @@
     "rust/crates/cell/src/lifecycle/seats/loss.rs",
     "rust/crates/cell/src/head_access/ended.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/buckets.rs",
-    "rust/crates/value/src/column_type.rs"
+    "rust/crates/storage-encoding/src/column_type.rs"
   ],
   "flags": [
     "--edition",
@@ -41,14 +41,14 @@
     "proof::bucket_ledger_step::older": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
     "proof::bucket_ledger_step::counted": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
     "proof::bucket_ledger_step::with_overdue": "rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs",
-    "proof::column_type_step::size": "rust/crates/value/src/column_type/column_type_step.rs",
-    "proof::column_type_step::dictionary_keys": "rust/crates/value/src/column_type/column_type_step.rs",
-    "proof::column_type_step::run_ends": "rust/crates/value/src/column_type/column_type_step.rs",
-    "proof::column_type::TimeUnit::eq": "rust/crates/value/src/column_type.rs",
-    "proof::column_type::IntervalUnit::eq": "rust/crates/value/src/column_type.rs",
-    "proof::column_type::KeyWidth::eq": "rust/crates/value/src/column_type.rs",
-    "proof::column_type::EndWidth::eq": "rust/crates/value/src/column_type.rs",
-    "proof::column_type::ColumnKind::eq": "rust/crates/value/src/column_type.rs",
+    "proof::column_type_step::size": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
+    "proof::column_type_step::dictionary_keys": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
+    "proof::column_type_step::run_ends": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
+    "proof::column_type::TimeUnit::eq": "rust/crates/storage-encoding/src/column_type.rs",
+    "proof::column_type::IntervalUnit::eq": "rust/crates/storage-encoding/src/column_type.rs",
+    "proof::column_type::KeyWidth::eq": "rust/crates/storage-encoding/src/column_type.rs",
+    "proof::column_type::EndWidth::eq": "rust/crates/storage-encoding/src/column_type.rs",
+    "proof::column_type::ColumnKind::eq": "rust/crates/storage-encoding/src/column_type.rs",
     "proof::laws::the_register_is_read_last": "verification/verus/w20_c01_steps/laws.rs",
     "proof::laws::a_record_agrees_with_its_own_head": "verification/verus/w20_c01_steps/laws.rs",
     "proof::laws::an_old_record_is_judged_by_its_place": "verification/verus/w20_c01_steps/laws.rs",
@@ -503,14 +503,14 @@
       "defect": "A negative size is taken for an empty one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
           "find": "    if stated < 0 { None } else { Some(stated as u32) }",
           "replace": "    if stated < 0 { Some(0) } else { Some(stated as u32) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
           "function": "size",
           "category": "postcondition not satisfied"
         }
@@ -520,14 +520,14 @@
       "defect": "Unsigned keys are taken for signed ones.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
           "find": "        ColumnKind::UInt16 => Some(KeyWidth::UInt16),",
           "replace": "        ColumnKind::UInt16 => Some(KeyWidth::Int16),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
           "function": "dictionary_keys",
           "category": "postcondition not satisfied"
         }
@@ -537,14 +537,14 @@
       "defect": "Wide run ends are read as narrow ones.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
           "find": "        ColumnKind::Int64 => Some(EndWidth::Int64),",
           "replace": "        ColumnKind::Int64 => Some(EndWidth::Int32),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/column_type/column_type_step.rs",
+          "file": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
           "function": "run_ends",
           "category": "postcondition not satisfied"
         }
@@ -554,14 +554,14 @@
       "defect": "Microseconds and nanoseconds are one unit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "find": "(Self::Nanosecond, Self::Nanosecond) => true,",
           "replace": "(Self::Nanosecond, Self::Nanosecond) | (Self::Microsecond, Self::Nanosecond) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -571,14 +571,14 @@
       "defect": "Two units of intervals are one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "find": "| (Self::MonthDayNano, Self::MonthDayNano) => true,",
           "replace": "| (Self::MonthDayNano, Self::MonthDayNano) | (Self::DayTime, Self::MonthDayNano) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -588,14 +588,14 @@
       "defect": "Signed and unsigned keys are one width.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "find": "(Self::UInt64, Self::UInt64) => true,",
           "replace": "(Self::UInt64, Self::UInt64) | (Self::Int64, Self::UInt64) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -605,14 +605,14 @@
       "defect": "Run ends of two widths are one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "find": "(Self::Int32, Self::Int32) | (Self::Int64, Self::Int64) => true,",
           "replace": "(Self::Int32, Self::Int32) | (Self::Int64, Self::Int64) | (Self::Int32, Self::Int64) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -622,14 +622,14 @@
       "defect": "Dictionaries are equal whatever their keys.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "find": "(Self::Dictionary(a), Self::Dictionary(b)) => *a == *b,",
           "replace": "(Self::Dictionary(_), Self::Dictionary(_)) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/column_type.rs",
+          "file": "rust/crates/storage-encoding/src/column_type.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }

@@ -3,13 +3,12 @@
 use std::mem::size_of;
 
 use rtdb_budget::allocation::AllocationScope;
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     calendar::CivilDate,
-    error::{Anomaly, Result},
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     value::Value,
     zone::ZoneId,
-};
+}, rtdb_value::error::{Anomaly, Result}};
 
 use crate::date_shift::{series_point, series_ticks};
 use crate::series_args_step::{Argument, SeriesRoute, SeriesValue, operands, scratch_total, series_route, typed_operands};
@@ -370,7 +369,7 @@ pub(crate) fn nth(arguments: &[Value], context: &EvalContext<'_>) -> Result<Valu
         Series::Integer(series) => match index {
             Value::Null | Value::Undefined => Ok(Value::Null),
             value => {
-                let index = rtdb_value::numeric::integer(value).ok_or_else(mismatch)?;
+                let index = rtdb_storage_encoding::numeric::integer(value).ok_or_else(mismatch)?;
                 Ok(series.lookup(index).map_or(Value::Null, Value::I64))
             }
         },

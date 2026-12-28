@@ -6,7 +6,7 @@ mod kept_total_step;
 
 use rtdb_value::error::public;
 use rtdb_storage_encoding::index_key::{ordered_component, retained_field};
-use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result}, rtdb_storage_encoding::id::TableRef};
 use serde::{Deserialize, Serialize};
 
 use super::{encoding::hash_field, projection::{Kind as ProjectionKind, Ordered, Projection, RowImage, SumColumn, VersionId}, section::Summary};

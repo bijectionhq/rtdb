@@ -1,11 +1,11 @@
 use rtdb_query_operators::EmittedRelation;
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use super::*;
 use rtdb_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field,JoinKind,ScalarId};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
+use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
@@ -276,7 +276,7 @@ fn outer_build_estimates_use_catalog_rows_and_preserve_unknown_live_only_counts(
     use rtdb_fold_persisted::live::LiveIndex;
     use rtdb_catalog::{TableCatalog, TableMeta};
     use rtdb_plan::{QualifiedTable,Scan,TableBinding,TemporalFilter};
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
     let table_name = TableRef::new("public","docs");
     let scan = Arc::new(Relation::scan(Scan {
         table: TableBinding::new(QualifiedTable { database: "xtdb".into(),table: table_name.clone() }, None, StructFields::from([("c0".into(),LogicalType::Scalar(ScalarType::I64))])),

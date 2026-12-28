@@ -1,9 +1,9 @@
 use arrow_array::{Array, StructArray};
 use arrow_schema::{DataType, Field, Fields, UnionMode};
-use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}, value::Value};
+use {rtdb_storage_encoding::{byte_sum::ByteSum, value::Value}, rtdb_value::error::{Anomaly, Result}};
 
 use crate::{interleave::Padding, raw_cell::{self, Raw}};
-use rtdb_value::{column_type::ColumnKind, scalar_table::{carrier, has_scalar}};
+use rtdb_storage_encoding::{column_type::ColumnKind, scalar_table::{carrier, has_scalar}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod allocation_step;

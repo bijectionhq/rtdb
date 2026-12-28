@@ -1,3 +1,4 @@
+use rtdb_typed_model::model::ColumnRules;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;

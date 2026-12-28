@@ -9,7 +9,7 @@ use rtdb_typed_model::{
 use rtdb_tx::request::RequestKind;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 use super::{CLOCK_RETRY, WriterCore, sweep_error};
 use crate::pipeline::{Role, writer::fewer_rows};

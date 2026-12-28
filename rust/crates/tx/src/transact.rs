@@ -11,8 +11,11 @@ pub(crate) use {
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_domain::scope::DecisionScope;
 use {
-    rtdb_storage_encoding::{id::Place, coord::Cut as Basis}, rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier}, rtdb_domain::claim::footprint::ClaimRegion,
+    rtdb_storage_encoding::{id::Place, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::{LogicalType, TimeUnit}, ordered::StructFields, value::Value},
+    rtdb_domain::claim::evidence::{Claim, ClaimEvidence, ClaimVerifier},
+    rtdb_domain::claim::footprint::ClaimRegion,
 };
 use rtdb_schema_vocab::SystemColumn;
 

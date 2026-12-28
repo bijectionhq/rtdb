@@ -2,7 +2,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use uuid::Uuid;
 
 /// The erase job's evidence of what it covered, read as stored: the erasure subsystem keeps the progress records

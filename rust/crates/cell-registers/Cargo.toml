@@ -28,10 +28,12 @@ verus = ["rtdb-identity-records/verus", "logkeeper-proto/verus", "logkeeper-law/
     "rtdb-store/verus",
     "rtdb-trust/verus",
     "rtdb-storage-encoding/verus",
+    "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-scalar.workspace = true
 rtdb-identity-records.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-law.workspace = true

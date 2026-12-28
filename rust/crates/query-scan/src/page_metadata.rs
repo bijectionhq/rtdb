@@ -15,14 +15,18 @@ use rtdb_format::{
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_plan::{BinaryOp, Expr, Field, Scan, UnaryOp};
 use rtdb_storage_encoding::{id::StatsSeed, time::EventHeader, key_id::KeyId};
-use rtdb_value::{
-    error::Result,
-    flat_truth::mirrored,
-    logical::{LogicalType, ScalarType},
-    timestamp::Timestamp,
-    truth::Relation,
-    value::Value,
-    zone::{FixedOffset, ZoneId},
+use {
+    rtdb_value::{
+        error::Result,
+        timestamp::Timestamp,
+    },
+    rtdb_scalar::truth::Relation,
+    rtdb_storage_encoding::{
+        flat_truth::mirrored,
+        logical::{LogicalType, ScalarType},
+        value::Value,
+        zone::{FixedOffset, ZoneId},
+    },
 };
 
 use self::page_metadata_step::{Clock, Side, Times};
@@ -426,7 +430,7 @@ fn number_double(value: &Value) -> Option<f64> {
 }
 
 fn time_double(value: &Value) -> Option<(&'static str, f64)> {
-    let per_second = |unit: rtdb_value::logical::TimeUnit| unit.units_per_second() as f64;
+    let per_second = |unit: rtdb_storage_encoding::logical::TimeUnit| unit.units_per_second() as f64;
     Some(match value {
         Value::Timestamp { value, unit, .. } => ("date-times", *value as f64 / per_second(*unit)),
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => ("date-times", value.date_days()? as f64 * 86_400.0),
@@ -503,7 +507,7 @@ pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafSt
 mod tests {
     use super::*;
     use rtdb_format::metadata::{BYTE_BOUND_PREFIX, LeafColumns};
-    use rtdb_value::{id::Keyword, ordered::StructFields};
+    use rtdb_storage_encoding::{id::Keyword, ordered::StructFields};
 
     fn comparison(op: BinaryOp, name: &str, data_type: &LogicalType, value: Value, column_first: bool) -> PageTest {
         PageTest::comparison(op, Compared { name, data_type, zone: ZoneId::utc() }, value, column_first,
@@ -512,7 +516,7 @@ mod tests {
 
     /// The page test's verdict on one page of `cells`, beside the engine's own verdict on each of them.
     fn verdicts(op: BinaryOp, cells: &[Value], value: &Value, zone: ZoneId) -> (bool, bool) {
-        use rtdb_value::order::{OrderKey, compare_predicate_values};
+        use rtdb_storage_encoding::order::{OrderKey, compare_predicate_values};
         let ty = LogicalType::from_legs(cells.iter().flat_map(|cell| cell.logical_type().legs()));
         let field = rtdb_columnar::to_field("x", &ty).unwrap();
         let array = rtdb_columnar::build_array(&ty, cells).unwrap();
@@ -536,7 +540,7 @@ mod tests {
 
     #[test]
     fn a_page_holding_a_row_the_engine_accepts_is_never_excluded() {
-        use rtdb_value::logical::TimeUnit::{Microsecond, Nanosecond, Second};
+        use rtdb_storage_encoding::logical::TimeUnit::{Microsecond, Nanosecond, Second};
         let at = |value, unit, zoned: bool| Value::timestamp(value, unit, zoned.then(|| "UTC".into())).unwrap();
         let instant = 1_835_899_331_714_642;
         let midnight = 1_767_193_200; // 2025-12-31T15:00:00Z, the start of 2026 in Tokyo.
@@ -576,7 +580,7 @@ mod tests {
     #[tokio::test]
     async fn a_page_is_kept_for_a_backfilled_column_where_a_shown_cell_passes_the_filter() {
         use rtdb_plan::{Binder, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
-        use rtdb_value::id::TableRef;
+        use rtdb_storage_encoding::id::TableRef;
 
         let seed = rtdb_keys::memory::stats_seed();
         let ty = LogicalType::Scalar(ScalarType::I64).maybe();
@@ -619,7 +623,7 @@ mod tests {
 
     #[test]
     fn a_page_of_narrow_floats_decimals_times_or_durations_is_never_excluded_wrongly() {
-        use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit::{Millisecond, Nanosecond, Second}};
+        use rtdb_storage_encoding::{decimal_text::DecimalValue, logical::TimeUnit::{Millisecond, Nanosecond, Second}};
         let decimal = |unscaled: i128, scale| Value::Decimal(DecimalValue {
             unscaled: unscaled.to_be_bytes().to_vec(), precision: 38, scale, bit_width: 128,
         });
@@ -656,7 +660,7 @@ mod tests {
 
     #[test]
     fn a_bound_excludes_only_what_the_full_comparison_excludes() {
-        use rtdb_value::logical::TimeUnit::{Microsecond, Nanosecond, Second};
+        use rtdb_storage_encoding::logical::TimeUnit::{Microsecond, Nanosecond, Second};
         let utc = ZoneId::utc();
         let tokyo = ZoneId::parse("Asia/Tokyo").unwrap();
         let zoned = |value, unit| Value::instant(value, unit, "UTC");
@@ -833,7 +837,7 @@ mod tests {
         };
         use rtdb_plan::{ColumnId, Field, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
         use rtdb_storage_encoding::id::Iid;
-        use rtdb_value::{id::TableRef, logical::{ListKind, LogicalType, ScalarType}, time::Interval, timestamp::Timestamp};
+        use {rtdb_storage_encoding::{id::TableRef, logical::{ListKind, LogicalType, ScalarType}}, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
         let seed = rtdb_keys::memory::stats_seed();
         let salt = derive_zone_map_salt(&[0x55; 32]);
@@ -896,7 +900,7 @@ mod tests {
 
         for column in [SystemColumn::ValidFrom, SystemColumn::ValidTo, SystemColumn::SystemTo] {
             let field = Field { name: column.name().into(), data_type: column.logical_type().unwrap(), ..place_col.clone() };
-            let edge = Expr::Literal(Value::instant(42, rtdb_value::logical::TimeUnit::Microsecond, "UTC"));
+            let edge = Expr::Literal(Value::instant(42, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC"));
             let mut scan = make_scan(vec![Expr::binary(BinaryOp::Eq, field.expression(), edge)]);
             scan.columns = vec![field];
             let test = PageTest::for_scan(&scan, seed, ZoneId::utc(), eval_const).await.unwrap();

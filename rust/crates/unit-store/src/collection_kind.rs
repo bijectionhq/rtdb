@@ -9,7 +9,7 @@
 mod collection_kind_step;
 
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
-use rtdb_value::ordered_hex::parse_simple_uuid;
+use rtdb_storage_encoding::ordered_hex::parse_simple_uuid;
 use uuid::Uuid;
 
 use crate::{scoped_path::ScopedObjectPath, unit_name::KeyFamily};

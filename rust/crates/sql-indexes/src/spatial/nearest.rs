@@ -6,7 +6,7 @@ use rtdb_geometry::predicates::{MAX_POINT_DISTANCE_METRES, prepared::{Preparatio
 use rtdb_index::spatial::{LeafRange, uncovered};
 use rtdb_plan::index_read::{HeldSections, OrderedEntry, OrderedStep, ReadCharge};
 use rtdb_storage_encoding::order::OrderBound;
-use rtdb_value::order::{Direction, OrderKey, TotalF64};
+use rtdb_storage_encoding::order::{Direction, OrderKey, TotalF64};
 
 pub(super) async fn read(
     order_key: &Expr, payload: &SpatialClaimPayload, declaration: &IndexDeclaration, partition: &PartitionReadContext<'_>,
@@ -224,7 +224,7 @@ mod tests {
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind, spatial_index::{empty_key, point_key}};
     use rtdb_index::{projection::VersionId, section::{EraseMask, Section, Sign, Summary, ValidSlice}};
     use rtdb_storage_encoding::index_key::ordered_bytes;
-    use rtdb_value::spatial_geometry::SpatialValue;
+    use rtdb_storage_encoding::spatial_geometry::SpatialValue;
 
     struct Sections {
         places: [Vec<u8>; 1],

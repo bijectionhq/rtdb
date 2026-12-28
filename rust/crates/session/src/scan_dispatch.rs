@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_query_scan::{FragmentDepth, FragmentDispatch, FragmentReply, ScanFragment, ScanFragmenter};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 use tokio::task::JoinHandle;
 
 pub struct ScanDispatch(pub Arc<dyn ScanFragmenter>);

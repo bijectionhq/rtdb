@@ -300,6 +300,6 @@ pub(super) fn masked_subject_message(subject: SubjectRow) -> MaskedSubjectEntry 
     };
     MaskedSubjectEntry {
         issuer_slot: Some(issuer_slot), schema: Some(schema), table: Some(table), row: Some(row),
-        through_time, through_version, through_ordinal, exact_count: Some(rtdb_value::needed::counted(exact.as_slice())), exact,
+        through_time, through_version, through_ordinal, exact_count: Some(rtdb_storage_encoding::needed::counted(exact.as_slice())), exact,
     }
 }

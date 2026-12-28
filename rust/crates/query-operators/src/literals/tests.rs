@@ -1,5 +1,5 @@
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_value::logical::ScalarType;
+use rtdb_storage_encoding::logical::ScalarType;
 
 use crate::{expression_execution::OuterRows, expressions::fixtures::fixture_context};
 

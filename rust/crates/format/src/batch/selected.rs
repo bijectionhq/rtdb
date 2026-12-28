@@ -7,13 +7,13 @@ use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionFields, UnionMode};
 use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedGenericByteBuilder, FundedPrimitiveBuilder, copy_event_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
-use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value}};
 
 use crate::event::{EncodedEvent, PutColumn, event_size};
 use rtdb_ipc::funded::sole_grant;
 use super::cell_rules::{cells_meet, names_apart};
 use super::columns::columns_step;
-use rtdb_value::column_type::ColumnKind;
+use rtdb_storage_encoding::column_type::ColumnKind;
 
 #[path = "selected_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -441,7 +441,7 @@ fn fixed_column<E: EncodedEvent>(
 }
 
 fn has_packed_null_payload(item: &Field, values: &dyn Array, start: usize, end: usize) -> bool {
-    if !rtdb_value::list_value::ListValue::supports_numeric_arrow(item) { return false; }
+    if !rtdb_storage_encoding::list_value::ListValue::supports_numeric_arrow(item) { return false; }
     match item.data_type() {
         DataType::Union(..) => {
             let union = values.as_union();
@@ -491,7 +491,7 @@ impl<'a> PackedSpans<'a> {
         for &cell in cells {
             if let Cell::Stored(source, array, row) = cell {
                 let (source, values, start, end) = list_span(source, array, row);
-                if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return None; }
+                if !rtdb_storage_encoding::list_value::ListValue::supports_numeric_arrow(source) { return None; }
                 if start == end { continue; }
                 if source.data_type() != item.data_type() || source.metadata() != item.metadata() { return None; }
                 spans.stored(values, start, end);
@@ -584,7 +584,7 @@ fn relayout_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usiz
 /// The values of one stored list in the layout of `item`, or none where they have no such layout.
 fn relayout_list(item: &Field, source: &Field, array: &dyn Array, row: usize) -> Result<Option<ArrayRef>> {
     let (source, values, start, end) = list_span(source, array, row);
-    if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return Ok(None); }
+    if !rtdb_storage_encoding::list_value::ListValue::supports_numeric_arrow(source) { return Ok(None); }
     let values = values.slice(start, end - start);
     let _length = i32::try_from(values.len()).map_err(|_| event_size())?;
     let picks = (0..values.len()).map(|row| Some((0, row))).collect::<Vec<_>>();
@@ -883,7 +883,7 @@ fn gather_ranges(target: &Field, item: &Field, cells: &[Cell<'_>]) -> Result<Opt
 
 fn needs_packed_children(target: &Field, item: &Field, cells: &[Cell<'_>]) -> bool {
     if !selected_step::may_pack(target.metadata().contains_key(EXTENSION_NAME_KEY),
-        rtdb_value::list_value::ListValue::supports_numeric_arrow(item)) {
+        rtdb_storage_encoding::list_value::ListValue::supports_numeric_arrow(item)) {
         return false;
     }
     cells.iter().any(|&cell| match cell {
@@ -1045,7 +1045,7 @@ mod tests {
     use rtdb_columnar::{copy_array, to_field};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_storage_encoding::{time::{EventHeader, EventOp}, id::Iid};
-    use rtdb_value::{time::Interval, logical::{ListKind, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
+    use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{ListKind, ScalarType}, ordered::StructFields, value::Value}};
     use crate::{event::{StoredEvent, StoredOperation}, batch::{copy_encoded_batch_with_recency, copy_compaction_batch, copy_event_batch_with_recency}};
     use rtdb_ipc::write_stream;
 

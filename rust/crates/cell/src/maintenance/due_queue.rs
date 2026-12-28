@@ -21,7 +21,7 @@ use rtdb_cell_records::records::ControlFamily;
 use crate::maintenance::marker_token;
 use crate::maintenance::pacing::pacing_millis;
 
-use rtdb_value::{error::{Anomaly, Result}, ordered_hex::parse_simple_uuid};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex::parse_simple_uuid};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 

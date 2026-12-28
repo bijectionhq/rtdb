@@ -109,7 +109,7 @@ pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
 mod tests {
     use super::*;
     use crate::{BinaryOp, SetOperator};
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     fn columns(ids: [u32; 2]) -> Schema {
         Schema::new(ids.map(|id| Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false,
@@ -134,7 +134,7 @@ mod tests {
         let left = build.get(ColumnId(1)).unwrap().expression();
         let right = probe.get(ColumnId(3)).unwrap().expression();
         let mixed = Expr::binary(BinaryOp::Add, left.clone(), right.clone());
-        let constant = Expr::Literal(rtdb_value::value::Value::I64(1));
+        let constant = Expr::Literal(rtdb_storage_encoding::value::Value::I64(1));
         let equal = |expr| Expr::binary(BinaryOp::Eq, right.clone(), expr);
         let condition = Expr::binary(BinaryOp::And, equal(left.clone()),
             Expr::binary(BinaryOp::And, equal(constant), equal(mixed)));

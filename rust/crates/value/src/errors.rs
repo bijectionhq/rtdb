@@ -7,11 +7,9 @@ use crate::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind, Un
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod temporal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod coercion;
-pub use coercion::{OVERFLOW_ERROR, UNSIGNED_RANGE};
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod key_range;
-pub use key_range::INVALID_KEY_RANGE;
+mod admission;
+
+pub use admission::{INVALID_KEY_RANGE, OVERFLOW_ERROR, UNSIGNED_RANGE};
 pub use temporal::{
     INVALID_DATE, INVALID_INSTANT, INVALID_TEMPORAL_RANGE, INVALID_TIME, INVALID_TIMESTAMP,
     INVALID_TIMEZONE, TIMED_LOG_CUTOFF, TIME_OVERFLOW, ZONE_TIME_OVERFLOW,
@@ -59,7 +57,7 @@ pub const INVALID_POOL_NAME: Code = Code { detail: None, name: "rtdb/invalid-poo
 pub const INVALID_ROOT_ID: Code = Code { detail: None, name: "rtdb/invalid-root-id", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const INVALID_TABLE_REF: Code = Code::new("rtdb.value/invalid-table-ref", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TYPE: Code = Code::new("rtdb.value/invalid-type", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_TYPED_RANGE: Code = Code::new(crate::id::INVALID_TYPED_RANGE, Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_TYPED_RANGE: Code = Code::new("rtdb/invalid-typed-range", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_URI: Code = Code::new("rtdb.value/invalid-uri", Kind::Incorrect(IncorrectKind::Invalid));
 pub const NUMBER_FORMAT: Code = Code::new("rtdb.expression/number-format-error", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ORDER_KEY: Code = Code::new("rtdb/order-key", Kind::Incorrect(IncorrectKind::Invalid));
@@ -102,10 +100,6 @@ pub const UNSUPPORTED_NUMERIC_WIDTH: Code = Code::new("rtdb.pg-codec/unsupported
 pub const VECTOR_COMPONENT: Code = Code::new("rtdb.vector/component", Kind::Incorrect(IncorrectKind::Invalid));
 /// A vector without a direction where a cosine distance to it is asked for, now or by an index.
 pub const VECTOR_ZERO_NORM: Code = Code::new("rtdb.vector/zero-norm", Kind::Incorrect(IncorrectKind::Invalid));
-
-impl From<crate::coercion::Refusal> for crate::error::Anomaly {
-    fn from(refusal: crate::coercion::Refusal) -> Self { refusal.anomaly() }
-}
 
 pub const ENTROPY: Code = Code::new(
     "rtdb.effects/entropy",

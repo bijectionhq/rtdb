@@ -2,7 +2,7 @@
 
 use super::expression_step::{SumInputs, sum_widens};
 use super::lowering_step::mixes_exact;
-use rtdb_value::logical::ScalarType;
+use rtdb_storage_encoding::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

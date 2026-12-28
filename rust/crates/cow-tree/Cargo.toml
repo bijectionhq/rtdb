@@ -11,9 +11,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-effects/verus", "rtdb-ipc/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-effects/verus", "rtdb-ipc/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-scalar.workspace = true
 rtdb-buggify.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true

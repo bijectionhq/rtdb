@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
 use tokio_util::sync::CancellationToken;
 
 async fn query_with(source: &str, effects: Option<&rtdb_effects::Effects>) -> Result<Vec<Vec<Value>>> {

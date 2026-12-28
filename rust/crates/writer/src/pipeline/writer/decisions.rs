@@ -2324,7 +2324,7 @@ pub(super) mod tests {
         let first = put(1, 1, "first");
         let mut second = put(2, 1, "second");
         second.guards.push(rtdb_tx::transact::Guard::Version {
-            table: crate::pipeline::tests::table(), id: rtdb_value::id::EntityId::Integer(1),
+            table: crate::pipeline::tests::table(), id: rtdb_storage_encoding::id::EntityId::Integer(1),
             valid_at: None, expect: rtdb_tx::transact::Version::Absent,
         });
         let claims = VerifiedClaims::default();
@@ -2435,14 +2435,14 @@ pub(super) mod tests {
             let mut req = put(10 + i, 100 + i64::from(i) * 16, "v0");
             if i % 2 == 1 {
                 let rows = (0..8i64).map(|offset| rtdb_tx::transact::Row {
-                    id: rtdb_value::id::EntityId::Integer(100 + i64::from(i) * 16 + offset),
+                    id: rtdb_storage_encoding::id::EntityId::Integer(100 + i64::from(i) * 16 + offset),
                     valid: Some(rtdb_tx_contract::valid_time::ValidTime::new(
                         rtdb_tx_contract::valid_time::ValidTimeBound::TransactionMicros(0),
                         rtdb_tx_contract::valid_time::ValidTimeBound::Instant(Timestamp::MAX),
                     ).unwrap()),
-                    cells: rtdb_value::ordered::StructFields::from([(
+                    cells: rtdb_storage_encoding::ordered::StructFields::from([(
                         "text".into(),
-                        rtdb_tx::transact::Cell::Value(rtdb_value::value::Value::Utf8(format!("batch-{i}-{offset}"))),
+                        rtdb_tx::transact::Cell::Value(rtdb_storage_encoding::value::Value::Utf8(format!("batch-{i}-{offset}"))),
                     )]),
                 }).collect();
                 req.then = rtdb_tx::transact::Effects::rows(vec![rtdb_tx::transact::RowEffect::Put {

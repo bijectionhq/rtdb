@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use arrow_schema::{Schema, SchemaRef};
 use rtdb_columnar::map_schema_fields;
-use rtdb_value::decimal_arrow::{
+use rtdb_storage_encoding::decimal_arrow::{
     DecimalParameters, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters,
     decimal_parameters, with_decimal_parameters,
 };

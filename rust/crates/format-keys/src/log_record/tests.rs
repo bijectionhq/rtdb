@@ -44,7 +44,7 @@ fn reservation_records() -> [ReservationRecord; 4] {
 
 #[test]
 fn dedicated_turn_records_round_trip_and_refuse_the_retired_outer_tag() {
-    use rtdb_value::proto_field::{put_bytes, put_number};
+    use rtdb_storage_encoding::proto_field::{put_bytes, put_number};
     use rtdb_storage_encoding::schema::{Framed, Schema};
 
     for record in reservation_records() {
@@ -70,8 +70,8 @@ fn dedicated_turn_records_round_trip_and_refuse_the_retired_outer_tag() {
 
 fn field(tag: u32, body: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
-    rtdb_value::varint::append(&mut bytes, u64::from(tag) * 8 + 2);
-    rtdb_value::varint::append(&mut bytes, body.len() as u64);
+    rtdb_scalar::varint::append(&mut bytes, u64::from(tag) * 8 + 2);
+    rtdb_scalar::varint::append(&mut bytes, body.len() as u64);
     bytes.extend_from_slice(body);
     bytes
 }
@@ -93,7 +93,7 @@ fn the_base_operation_checks_only_canonical_outer_framing() {
     let mut noncanonical_length = live[..live.len() - 1].to_vec();
     noncanonical_length.extend([0x80, 0]);
     let mut varint = Vec::new();
-    rtdb_value::varint::append(&mut varint, 49 * 8);
+    rtdb_scalar::varint::append(&mut varint, 49 * 8);
     varint.push(0);
     let mut duplicate = live.clone();
     duplicate.extend(&live);

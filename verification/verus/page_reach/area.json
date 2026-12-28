@@ -26,7 +26,7 @@
     "rust/crates/unit-store/src/retirement.rs",
     "rust/crates/unit-store/src/publication/claims.rs",
     "rust/crates/scalar/src/ordered_hex.rs",
-    "rust/crates/value/src/ordered_hex.rs",
+    "rust/crates/storage-encoding/src/ordered_hex.rs",
     "rust/crates/erasure/src/passes/collection/disposal_evidence.rs",
     "rust/crates/erasure/src/passes/erasure/images.rs",
     "rust/crates/fold-persisted/src/catalog.rs",

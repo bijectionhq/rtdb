@@ -454,7 +454,7 @@ impl LifecycleDesk {
         // The reservation of a placed create was asked before its receipt.
         if let LifecycleRequest::Create { founder: FounderProvision::Declare { id_chosen: true, .. }, planned, .. } = request_ref {
             let owner = rtdb_cell_registers::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
-            self.refuse_ended_unborn(*planned, &owner, &rtdb_value::ordered_hex::hex_bytes(&fingerprint)).await?;
+            self.refuse_ended_unborn(*planned, &owner, &rtdb_storage_encoding::ordered_hex::hex_bytes(&fingerprint)).await?;
         }
         if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
             self.records.require_open_route_pool(&self.cell, pool_ref).await?;
@@ -474,7 +474,7 @@ impl LifecycleDesk {
             FounderProvision::Declare { stale_work_bound_micros, id_chosen } => {
                 let provision = rtdb_cell_registers::records::Provisioned {
                     owner: owner.clone(),
-                    request: rtdb_value::ordered_hex::hex_bytes(&fingerprint),
+                    request: rtdb_storage_encoding::ordered_hex::hex_bytes(&fingerprint),
                     pool: pool_ref.clone(),
                     stale_work_bound_micros: *stale_work_bound_micros,
                     held_until_micros: id_chosen.then(|| rtdb_cell_registers::records::Provisioned::held_from(now_millis)),

@@ -12,11 +12,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     value::Value,
-};
+}};
 use serde::{Deserialize, Serialize};
 
 use crate::aggregate::AggregateDef;
@@ -225,9 +224,9 @@ impl TypePattern {
         }
     }
 
-    fn matches_list(&self, kind: &rtdb_value::logical::ListKind) -> bool {
+    fn matches_list(&self, kind: &rtdb_storage_encoding::logical::ListKind) -> bool {
         match (self, kind) {
-            (Self::Period, rtdb_value::logical::ListKind::TimestampTzRange) => true,
+            (Self::Period, rtdb_storage_encoding::logical::ListKind::TimestampTzRange) => true,
             (Self::List, _) => true,
             _ => false,
         }

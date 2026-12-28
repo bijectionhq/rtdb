@@ -10,6 +10,7 @@ publish.workspace = true
 oidc = ["rtdb-auth/oidc"]
 
 [dependencies]
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-tx-contract.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-buggify.workspace = true
@@ -18,7 +19,7 @@ rtdb-domain.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-net.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
 rtdb-observe.workspace = true

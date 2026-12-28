@@ -11,9 +11,9 @@ use super::{
     column_store::{write_cells, write_integers, word_bytes},
     column_values::{self, read_bits, read_cells, read_integers},
 };
-use rtdb_value::packed_bits::PackedBits;
+use rtdb_scalar::packed_bits::PackedBits;
 use crate::packed_cells::PackedCells;
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
 use {
     super::{
@@ -21,7 +21,7 @@ use {
         column_values::{cells_in, ends_in, integers_in, words_in},
     },
     crate::packed_cells::{cells_of, cuts},
-    rtdb_value::{varint, word_bits::{bit, needed}},
+    rtdb_scalar::{varint, word_bits::{bit, needed}},
     vstd::{prelude::*, utf8::{encode_utf8, is_char_boundary}},
 };
 

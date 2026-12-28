@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, collections::BTreeMap, fmt, str::FromStr};
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::TableRef, value::Value}};
 use serde::{Deserialize, Serialize};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

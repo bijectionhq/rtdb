@@ -6,7 +6,7 @@
 //! database that created the group: a fork child that creates a group of the same id keys it apart. Revocation
 //! overwrites the key with a tombstone in both buckets, after which no fork of the family derives it again.
 
-use rtdb_value::ordered_hex::hex_bytes;
+use rtdb_storage_encoding::ordered_hex::hex_bytes;
 
 use crate::names::directory::{CUSTODY, LINEAGES};
 

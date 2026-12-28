@@ -47,10 +47,10 @@ use rtdb_log::physical::Lsn;
 use rtdb_frame_evidence::frame_header::{ContinuingTime, FrameHeader};
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::error::{Anomaly, Code, FaultKind, Kind, Result};
-use rtdb_value::id::{EntityId, TableRef};
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::id::{EntityId, TableRef};
+use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_value::timestamp::Timestamp;
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::value::Value;
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
 

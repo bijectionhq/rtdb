@@ -4,7 +4,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_tx::transact::RecordRoom;
 use rtdb_storage_encoding::{id::Iid, position::TransactionKey};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value}};
 use rtdb_storage_encoding::id::RowIids;
 
 use super::{ResolveContext, check_table, check_writer_table};

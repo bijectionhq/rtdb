@@ -197,7 +197,7 @@ mod tests {
     use rtdb_identity_records::{NodeSubject, PoolAddress};
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobRoot, serve_connection};
     use rtdb_net::{MemoryNetwork, NetAddress, Network};
-    use rtdb_value::{id::TableRef, timestamp::Timestamp};
+    use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
 
     fn unrenewed() -> Renewals<'static> { Renewals::none(rtdb_effects::system::monotonic()) }

@@ -1,4 +1,4 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 pub use crate::write_intent::write_intent_step::ArrowDocumentWrite;
 use std::{borrow::Cow, ops::Deref, sync::Arc};
 
@@ -12,14 +12,14 @@ use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_columnar::{FundedBatch, from_field};
 use rtdb_columnar::documents::{ArrowDocuments, Documents, plain_scalar_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::LogicalType, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::LogicalType, value::Value}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod values_step;
 
 #[test]
 fn temporal_ingest_preserves_arrow_layout_and_document_values() {
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
     use arrow_schema::Field;
 
     let memory = MemoryBudget::new(1 << 24);

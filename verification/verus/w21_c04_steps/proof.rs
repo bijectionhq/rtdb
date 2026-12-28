@@ -6,7 +6,7 @@ mod cut_step;
 mod ending_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/section_sizes/section_step.rs"]
 mod section_step;
-#[path = "../../../rust/crates/value/src/canonical_size/size_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/canonical_size/size_step.rs"]
 mod size_step;
 
 mod laws;

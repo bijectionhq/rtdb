@@ -3,6 +3,8 @@
 extern crate self as rtdb_value;
 extern crate self as rtdb_cow_tree;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/framing.rs"]

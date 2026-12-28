@@ -19,7 +19,7 @@ use super::waiting::{ahead, body_of, comes, comes_before_what_does_not, is_settl
 #[cfg(verus_keep_ghost)]
 use rtdb_format::key_bound::{cut, cuts_order, encloses, tagged, trailing_page_holds_later_keys, trails};
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::near_list, rtdb_value::{byte_order_keys::arrays_are_ordered, lex}};
+use {rtdb_storage_encoding::near_list, rtdb_scalar::{byte_order_keys::arrays_are_ordered, lex}};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 

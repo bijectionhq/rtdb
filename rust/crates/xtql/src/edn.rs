@@ -287,7 +287,7 @@ impl<'a> Reader<'a> {
         let ch = self.next().ok_or_else(|| self.failure("Unterminated escape"))?;
         if let Some(character) = edn_step::letter_escape(ch) { return Ok(character); }
         if ch == 'u' { return self.unicode_character(); }
-        if rtdb_value::decimal_text::decimal_digit(ch).is_some() { return self.octal_character(ch); }
+        if rtdb_storage_encoding::decimal_text::decimal_digit(ch).is_some() { return self.octal_character(ch); }
         Err(self.failure("Unknown string escape"))
     }
 
@@ -354,13 +354,13 @@ fn named_character(name: &str) -> Option<char> {
 fn edn_digit(ch: char, radix: u32) -> Option<u32> {
     let digit = edn_step::full_width_letter(u32::from(ch))
         .or_else(|| ch.to_digit(16))
-        .or_else(|| rtdb_value::decimal_text::decimal_digit(ch).map(u32::from))?;
+        .or_else(|| rtdb_storage_encoding::decimal_text::decimal_digit(ch).map(u32::from))?;
     xtql_step::edn_radix_digit(digit, radix)
 }
 
 fn numeric_token(value: &str) -> bool {
     let value = value.strip_prefix(['+', '-']).unwrap_or(value);
-    value.chars().next().and_then(rtdb_value::decimal_text::decimal_digit).is_some()
+    value.chars().next().and_then(rtdb_storage_encoding::decimal_text::decimal_digit).is_some()
 }
 
 const TOO_LONG: &str = "An exact number has at most 1024 digits";
@@ -380,7 +380,7 @@ fn parse_number(value: &str) -> Parsed<EdnKind> {
 
 fn decimal(value: &str) -> Parsed<EdnKind> {
     if !edn_step::digits_fit(value.len()) { return Err(TOO_LONG); }
-    if rtdb_value::decimal_text::decimal_text_scale(value).is_err() { return Err("Invalid decimal literal"); }
+    if rtdb_storage_encoding::decimal_text::decimal_text_scale(value).is_err() { return Err("Invalid decimal literal"); }
     Ok(EdnKind::Decimal(value.into()))
 }
 

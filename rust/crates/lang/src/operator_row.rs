@@ -8,12 +8,12 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::arithmetic::{Arithmetic, whole};
-use rtdb_value::column_type::ColumnKind;
-use rtdb_value::coercion::Width;
-use rtdb_value::division::Refusal;
-use rtdb_value::held::Held;
-use rtdb_value::logical::TimeUnit;
+use rtdb_scalar::arithmetic::{Arithmetic, whole};
+use rtdb_storage_encoding::column_type::ColumnKind;
+use rtdb_storage_encoding::coercion::Width;
+use rtdb_scalar::division::Refusal;
+use rtdb_storage_encoding::held::Held;
+use rtdb_storage_encoding::logical::TimeUnit;
 
 use crate::common_type::Number;
 use crate::integer_result::{common_width, result_width};
@@ -22,14 +22,14 @@ use crate::operator_type::{Computation, Kind, Operator, Span, operator_of};
 #[cfg(verus_keep_ghost)]
 use crate::operator_type::{number_result, result, takes};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::arithmetic::whole_result;
+use rtdb_scalar::arithmetic::whole_result;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::coercion::{fits, most};
+use rtdb_storage_encoding::coercion::{fits, most};
 #[cfg(verus_keep_ghost)]
 #[cfg(verus_keep_ghost)]
-use rtdb_value::held::{Shown, shown};
+use rtdb_storage_encoding::held::{Shown, shown};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::logical::units;
+use rtdb_storage_encoding::logical::units;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

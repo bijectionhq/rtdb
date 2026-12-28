@@ -1,5 +1,5 @@
 //! Pure value-level query-language helpers: timezone/timestamp conversion, scalar casts,
-//! SQL equality via `rtdb_value::order::OrderKey`, decimal arithmetic helpers, Arrow cell
+//! SQL equality via `rtdb_storage_encoding::order::OrderKey`, decimal arithmetic helpers, Arrow cell
 //! formatting.
 
 use std::{ops::Range, sync::Arc};
@@ -21,24 +21,26 @@ use rtdb_budget::{
     memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_columnar::ArrowCell;
-use rtdb_value::{
+use {rtdb_scalar::{
     arithmetic::Arithmetic,
-    calendar::{CivilDate, CivilDateTime},
     decimal_row::{self, DecimalFault, Exact, Parts, Toward},
     decimal_shape::DecimalShape,
+    wide::Wide,
+}, rtdb_storage_encoding::{
+    calendar::{CivilDate, CivilDateTime},
     decimal_text::{DecimalValue, decimal_spelling},
-    error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
     instant_text::Instant,
     list_value::{FloatComponent, ListValue, ListView},
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
     order::OrderKey,
     sql_time::{parse_query_clock, parse_timestamp},
-    timestamp::Timestamp,
     value::Value,
-    wide::Wide,
     zone::ZoneId,
-};
+}, rtdb_value::{
+    error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
+    timestamp::Timestamp,
+}};
 
 use crate::{
     CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
@@ -305,11 +307,11 @@ fn convert_f32_array(values: &dyn Array) -> Result<ArrayRef> {
     let lost = std::cell::Cell::new(false);
     let real = |number: f64| {
         let real = number as f32;
-        if rtdb_value::numeric::real_is_lost(number, real) { lost.set(true); }
+        if rtdb_storage_encoding::numeric::real_is_lost(number, real) { lost.set(true); }
         real
     };
     let array = convert_float::<Float32Type>(values, real, |n| n as f32)?;
-    if lost.get() { return Err(rtdb_value::numeric::past_real()); }
+    if lost.get() { return Err(rtdb_storage_encoding::numeric::past_real()); }
     Ok(Arc::new(array))
 }
 
@@ -435,7 +437,7 @@ fn convert_primitive_int_to_float<T: ArrowPrimitiveType>(
     })
 }
 
-/// Three-valued SQL equality in UTC via `rtdb_value::order::OrderKey`.
+/// Three-valued SQL equality in UTC via `rtdb_storage_encoding::order::OrderKey`.
 pub fn sql_eq(
     left: &Value,
     right: &Value,
@@ -444,7 +446,7 @@ pub fn sql_eq(
     sql_eq_in_timezone(left, right, "UTC", allocation)
 }
 
-/// Three-valued SQL equality in `timezone` via `rtdb_value::order::OrderKey`.
+/// Three-valued SQL equality in `timezone` via `rtdb_storage_encoding::order::OrderKey`.
 pub fn sql_eq_in_timezone(
     left: &Value,
     right: &Value,
@@ -457,7 +459,7 @@ pub fn sql_eq_in_timezone(
     sql_eq_values(left, right, parse_zone(timezone)?)
 }
 
-pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone::ZoneId) -> Result<Option<bool>> {
+pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_storage_encoding::zone::ZoneId) -> Result<Option<bool>> {
     if matches!(left, Value::Null | Value::Undefined) || matches!(right, Value::Null | Value::Undefined) {
         return Ok(None);
     }
@@ -473,16 +475,16 @@ pub(crate) fn sql_eq_values(left: &Value, right: &Value, zone: rtdb_value::zone:
 fn sql_eq_list_views(
     left: ListView<'_>,
     right: ListView<'_>,
-    zone: rtdb_value::zone::ZoneId,
+    zone: rtdb_storage_encoding::zone::ZoneId,
 ) -> Result<Option<bool>> {
     if !value_ops_step::sql_list_lengths_equal(left.len(), right.len()) {
         return Ok(Some(false));
     }
     let mut equal = Some(true);
     for (left, right) in left.iter().zip(right.iter()) {
-        equal = rtdb_value::truth::and(equal, sql_eq_values(left.as_ref(), right.as_ref(), zone)?);
+        equal = rtdb_scalar::truth::and(equal, sql_eq_values(left.as_ref(), right.as_ref(), zone)?);
         // A false element decides the conjunction (verified `truth::absorbs`), so the rest is not read.
-        if rtdb_value::truth::absorbs(true, equal) {
+        if rtdb_scalar::truth::absorbs(true, equal) {
             break;
         }
     }
@@ -541,7 +543,7 @@ fn refused(fault: DecimalFault) -> Anomaly {
 pub(crate) fn decimal_arithmetic(op: Arithmetic, left: &Value, right: &Value, gives: &ScalarType) -> Result<Value> {
     let exact = |value: &Value| match value {
         Value::Decimal(value) => limbs(&value.unscaled).map(|limbs| Exact { limbs, scale: value.scale }).map(Some),
-        _ => rtdb_value::numeric::integer(value).map(|value| {
+        _ => rtdb_storage_encoding::numeric::integer(value).map(|value| {
             limbs(&value.to_be_bytes()).map(|limbs| Exact { limbs, scale: 0 })
         }).transpose(),
     };
@@ -605,7 +607,7 @@ fn limbs(bytes: &[u8]) -> Result<[u64; 4]> { decimal_bytes::limbs_of(bytes).ok_o
 
 /// Rounds a decimal to binary64, retaining signed underflow and IEEE infinities.
 pub fn decimal_to_f64(value: &DecimalValue) -> f64 {
-    rtdb_value::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale)
+    rtdb_storage_encoding::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale)
 }
 
 /// Formats an ordinary Arrow string or floating-point list with SQL `str` semantics.
@@ -651,11 +653,11 @@ pub(crate) fn float_list_text(view: ListView<'_>, range: Range<usize>) -> Option
             FloatComponent::Null => output.push_str("nil"),
             FloatComponent::F32(value) => {
                 is_float = true;
-                output.push_str(&rtdb_value::float_text::java_f32_text(value));
+                output.push_str(&rtdb_scalar::float_text::java_f32_text(value));
             }
             FloatComponent::F64(value) => {
                 is_float = true;
-                output.push_str(&rtdb_value::float_text::java_f64_text(value));
+                output.push_str(&rtdb_scalar::float_text::java_f64_text(value));
             }
         }
     }
@@ -671,5 +673,5 @@ pub fn is_true(value: &Value) -> Result<bool> {
         Value::Null | Value::Undefined => None,
         _ => return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "Boolean predicate requires a boolean value")),
     };
-    Ok(rtdb_value::truth::tested(truth, rtdb_value::truth::Definite::IsTrue))
+    Ok(rtdb_scalar::truth::tested(truth, rtdb_scalar::truth::Definite::IsTrue))
 }

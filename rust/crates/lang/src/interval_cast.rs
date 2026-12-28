@@ -3,14 +3,13 @@
 use bigdecimal::RoundingMode;
 use num_traits::ToPrimitive;
 use regex::Regex;
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     cut_tick::{Cut, cut_tick},
     day_carry::carried,
-    error::{Anomaly, Result},
     numeric::integer,
     temporal_text::interval_parts,
     value::Value,
-};
+}, rtdb_value::error::{Anomaly, Result}};
 
 use crate::{
     EvalContext, IntervalField as F, IntervalQualifier,
@@ -100,13 +99,13 @@ fn whole_text(text: &str, field: F) -> Result<IntervalParts> {
     let invalid = || {
         Anomaly::from_code(errors::INVALID_INTERVAL, "Parse error. Single field INTERVAL string must contain a positive or negative integer.").with_context("interval", text.into())
     };
-    let normalized = rtdb_value::decimal_text::decimal_spelling(text).map_err(|_| invalid())?;
+    let normalized = rtdb_storage_encoding::decimal_text::decimal_spelling(text).map_err(|_| invalid())?;
     let value = normalized.ascii().parse::<i32>().map_err(|_| invalid())?;
     integer_interval(i128::from(value), field).ok_or_else(overflow)
 }
 
 fn seconds_text(text: &str) -> Result<IntervalParts> {
-    let decimal = rtdb_value::decimal_text::parse_decimal(text).map_err(|_| {
+    let decimal = rtdb_storage_encoding::decimal_text::parse_decimal(text).map_err(|_| {
         Anomaly::from_code(errors::INVALID_INTERVAL, "Parse error. SECOND INTERVAL string must contain a positive or negative integer or decimal.")
             .with_context("interval", text.into())
     })?;

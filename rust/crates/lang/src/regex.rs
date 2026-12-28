@@ -9,10 +9,7 @@ use rtdb_budget::{
     credit::{FundedVec, try_push},
     memory::MemoryReservation,
 };
-use rtdb_value::{
-    error::{Anomaly, Result},
-    value::Value,
-};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::value::Value};
 
 use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT};
 use crate::regex_step::unmatched_start;
@@ -28,7 +25,7 @@ const QUERY_NEST_LIMIT: u32 = 128;
 
 /// XTQL `like` over BINARY applies the wildcard substitutions to the hexadecimal text.
 pub fn binary_like(input: &[u8], pattern: &[u8], allocation: &AllocationScope) -> Result<bool> {
-    use rtdb_value::ordered_hex::hex_bytes;
+    use rtdb_storage_encoding::ordered_hex::hex_bytes;
 
     allocation.reserve(crate::regex_work::binary_like_bytes(input.len(), pattern.len()))?;
     let hex = hex_bytes(pattern);

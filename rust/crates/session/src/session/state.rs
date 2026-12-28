@@ -6,12 +6,12 @@ use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_schema_vocab::control_modes::{AccessMode, CommitMode};
 use {rtdb_storage_encoding::coord::Cut, rtdb_domain::cut_selection::FloorHeld};
-use rtdb_value::instant_text::Instant;
+use rtdb_storage_encoding::instant_text::Instant;
 use rtdb_tx_contract::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
 use rtdb_tx_contract::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_storage_encoding::position::{TimeBasis, TransactionKey};
-use rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, OutcomeEffect, Result, WriteEnd}, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, OutcomeEffect, Result, WriteEnd}, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
 use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, ends_as_rollback, stays_open, unasked}, access_step::{Opens, has_access, lone_opens, read_begins, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
@@ -217,7 +217,7 @@ impl RetainedBasis {
             .and_then(|bytes| basis.search_path.iter().try_fold(bytes, |bytes, schema| bytes.checked_add(schema.capacity())?.checked_add(std::mem::size_of::<String>())))
             .ok_or_else(allocation_overflow)?;
         for (name, values) in &basis.snapshot.databases {
-            bytes = bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(values.capacity().checked_mul(std::mem::size_of::<Option<rtdb_value::instant_text::Instant>>())?)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?;
+            bytes = bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(values.capacity().checked_mul(std::mem::size_of::<Option<rtdb_storage_encoding::instant_text::Instant>>())?)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?;
         }
         let reservation = memory.reserve(bytes)?;
         let held = match &basis.capture {

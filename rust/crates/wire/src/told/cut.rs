@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::needed::{exact, present, Lack, Refused};
+use rtdb_storage_encoding::needed::{exact, present, Lack, Refused};
 
 /// The fields of `rtdb.v1.tables.Cut` or `rtdb.v1.tables.NamedCut` as they came or as they go.
 #[derive(Clone, Copy)]

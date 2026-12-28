@@ -2,8 +2,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::documents::Documents;
 use rtdb_tx_contract::values::SqlArguments;
 use rtdb_tx_contract::transaction_api::submission::UserMetadata;
-use rtdb_value::{error::AnomalyCategory, ordered::StructFields, value::Value};
-use rtdb_value::calendar::{CivilDate, DateUnit};
+use {rtdb_value::error::AnomalyCategory, rtdb_storage_encoding::{ordered::StructFields, value::Value}};
+use rtdb_storage_encoding::calendar::{CivilDate, DateUnit};
 
 #[test]
 fn transaction_object_owners_reject_wide_dates_before_durable_copying() {

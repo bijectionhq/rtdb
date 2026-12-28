@@ -7,7 +7,7 @@ use arrow_schema::{Schema as ArrowSchema, SchemaRef};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_ipc::RecordSpans;
 use rtdb_plan::Schema;
-use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
+use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::error::Result};
 
 use {
     crate::{batch_join::JoinWork, invalid, join_key::hash_join_row, spill::{BlockingReader, BlockingWriter,SpillFile, SpillPosition, SpillReader, SpillWriter}},
@@ -43,7 +43,7 @@ pub fn compatible_schema(schema: &Schema) -> bool {
                 | ScalarType::FixedSizeBinary(_) | ScalarType::Uuid
             ) => true,
             LogicalType::Maybe(ty) => compatible(ty),
-            LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::FixedSizeList(_), element } => compatible(element),
+            LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::List | rtdb_storage_encoding::logical::ListKind::FixedSizeList(_), element } => compatible(element),
             LogicalType::Struct(fields) => fields.values().all(compatible),
             _ => false,
         }

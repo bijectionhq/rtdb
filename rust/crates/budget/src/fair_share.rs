@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use rtdb_storage_encoding::{coord::DatabaseId, tally};
 #[cfg(verus_keep_ghost)]
-use rtdb_storage_encoding::{algebra::fold::sum, lawful_keys::databases_are_ordered, tally::{amounts, any_listing_totals, held, orderly, stands, total}};
+use {rtdb_value::database::order::databases_are_ordered, rtdb_storage_encoding::{algebra::fold::sum, tally::{amounts, any_listing_totals, held, orderly, stands, total}}};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 

@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/period_relation.rs"]
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/storage-encoding/src/period_relation.rs"]
 mod production;
 mod laws;
 

@@ -17,7 +17,7 @@ use rtdb_fold_persisted::index::{FileSection, file_section, read_section};
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_storage_encoding::{id::{Iid, StatsSeed}, key_id::KeyId};
-use rtdb_value::{calendar::CivilDate, timestamp::Timestamp};
+use {rtdb_storage_encoding::calendar::CivilDate, rtdb_value::timestamp::Timestamp};
 use rtdb_scratch::ScratchFile;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
@@ -516,7 +516,7 @@ mod tests {
     async fn runs_that_are_stored_early_hold_the_entries_of_the_one_section() -> Result<()> {
         let store = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(64 << 20);
-        let table = rtdb_value::id::TableRef::new("public", "docs");
+        let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
         let key = |identity: u8| SectionKey { table: table.clone(), identity: [identity; 32], generation: 3 };
         let parts = [entry(3, 5, 5, Sign::Plus), entry(1, 10, 10, Sign::Plus), entry(2, 7, 7, Sign::Plus)];
         let mut decoded = Vec::new();
@@ -550,7 +550,7 @@ mod tests {
     fn a_carried_section_names_no_erased_version() {
         use rtdb_fold_core::erasure::EraseMark;
 
-        let table = rtdb_value::id::TableRef::new("public", "docs");
+        let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
         let key = SectionKey { table: table.clone(), identity: [7; 32], generation: 0 };
         let mut mask = LineageErasures::default();
         mask.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), version: 10, ordinal: u64::MAX });
@@ -566,7 +566,7 @@ mod tests {
         use rtdb_fold_core::erasure::EraseMark;
         use rtdb_index::section::{EraseMask, IndexRead};
 
-        let table = rtdb_value::id::TableRef::new("public", "docs");
+        let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
         let key = SectionKey { table: table.clone(), identity: [7; 32], generation: 0 };
         let mut mask = LineageErasures::default();
         mask.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), version: 10, ordinal: u64::MAX });

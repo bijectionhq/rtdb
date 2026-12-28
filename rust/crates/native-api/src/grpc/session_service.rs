@@ -32,7 +32,7 @@ use rtdb_session::key_births::{require_home, settle_origin};
 use rtdb_database::transaction::native_receipt;
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::{Admitted, NativeWrite, PreparedSql, ReplicaAdmission, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
-use rtdb_value::{ending::WriteState, error::{Anomaly, Code, Key, Result as ValueResult, WriteEnd}, logical::LogicalType};
+use {rtdb_value::{ending::WriteState, error::{Anomaly, Code, Key, Result as ValueResult, WriteEnd}}, rtdb_storage_encoding::logical::LogicalType};
 use rtdb_adapter_api::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
 use tonic::{

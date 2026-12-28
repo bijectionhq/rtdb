@@ -18,7 +18,7 @@ pub enum LeaseScope {
     /// A retired catalog/root record at `at` (holds erases whose oldest kept root bound is at or above `at`).
     RetirementAt { at: u64 },
     /// An erase-job, unprojected upload, final-retirement, or staged-payload keyring whose lease holds every erase.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_value::bare_variant::alone"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone"))]
     Unbounded,
 }
 

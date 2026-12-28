@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/scalar/src/truth.rs",
     "rust/crates/scalar/src/float_order.rs",
-    "rust/crates/value/src/order.rs"
+    "rust/crates/storage-encoding/src/order.rs"
   ],
   "flags": [
     "--no-external-by-default"

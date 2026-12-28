@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use rtdb_fold_core::{erasure::{EraseBasis, LineageErasures}, temporal::time_map::batches_table};
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, ReadCut};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 
 use super::{DatabaseHandle, head_choice::{InstantHead, instant_head, same_masks}};
 use rtdb_adapter_feeds::{read_capture::{self, UnopenedHead}, read_files::DatabaseFiles};

@@ -7,7 +7,7 @@ use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_columnar::{ColumnReader, FundedBatch, documents::{ArrowDocuments, DocumentBuilder, Documents}};
 use rtdb_tx_contract::{values::{SqlArguments, SqlBinding, BoundArgumentRow}, returned_rows::ReturnedRows};
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, value::Value}};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
 use rtdb_plan::{Ddl, RecordFields};

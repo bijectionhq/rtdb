@@ -5,19 +5,20 @@ use std::sync::{Arc, OnceLock};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
-use rtdb_value::byte_sum::ByteSum;
+use rtdb_storage_encoding::byte_sum::ByteSum;
 use super::relation::{self, BatchStore, Packing, Part};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
 use rtdb_storage_encoding::{id::TableIids, time::{EventHeader, EventOp}};
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     logical::LogicalType,
     ordered::{OrderedSet, StructFields},
-    timestamp::Timestamp,
     value::Value,
-};
+}};
 use rtdb_schema_vocab::relation_types::{absent_type, declare_column_types};
 
 /// Open the deadline on a receipt before any masking, removal or summary.
@@ -25,7 +26,7 @@ use rtdb_schema_vocab::relation_types::{absent_type, declare_column_types};
 /// column. Deletion and erasure markers carry no authority to retire a key.
 pub fn receipt_horizon(event: &impl EncodedEvent) -> Result<Option<Timestamp>> {
     use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
-    use {rtdb_value::logical::ScalarType, rtdb_domain::retry_identity::ReceiptKey};
+    use {rtdb_storage_encoding::logical::ScalarType, rtdb_domain::retry_identity::ReceiptKey};
 
     match event.header().op {
         EventOp::Put => {
@@ -349,7 +350,7 @@ impl IndexBatch {
     }
 
     fn text_input<'a>(&self, put: &'a StructArray, index: usize) -> Option<&'a arrow_array::StringArray> {
-        use rtdb_value::logical::ScalarType;
+        use rtdb_storage_encoding::logical::ScalarType;
 
         let ty = self.put_field_type(index)?;
         let scalar = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };

@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/value/src/scalar_list.rs"],
+      "paths": ["rust/crates/storage-encoding/src/scalar_list.rs"],
       "require": {
         "only a dense union with no unreadable leg reaches plain mixture admission": "fn is_mixture\\(field: &Field\\) -> bool \\{\\s*let DataType::Union\\(fields, UnionMode::Dense\\) = field\\.data_type\\(\\) else \\{ return false \\};\\s*let unreadable = walks::find\\(fields\\.iter\\(\\), \\|\\(tag, leg\\)\\| Self::leaf_type\\(leg\\)\\.is_none\\(\\)\\.then_some\\(tag\\)\\);\\s*plain_mixture\\(field\\.metadata\\(\\)\\.contains_key\\(EXTENSION_NAME_KEY\\), unreadable\\.is_none\\(\\)\\)\\s*\\}",
         "only timestamp columns ask the scalar judge about local seconds": "fn counts_local_seconds\\(data_type: &DataType\\) -> bool \\{\\s*matches!\\(data_type, DataType::Timestamp\\(\\.\\.\\)\\)\\s*&& crate::column_type::ColumnKind::of\\(data_type\\)\\.is_some_and\\(crate::scalar_table::is_judged\\)\\s*\\}",

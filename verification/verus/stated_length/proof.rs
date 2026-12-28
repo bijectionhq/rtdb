@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/stated.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/stated.rs"]
 mod stated;
 
 mod laws;

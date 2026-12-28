@@ -11,7 +11,7 @@ use rtdb_session::UploadedSqlArguments;
 use rtdb_session::restart::{Snapshot, judged_loss, on_newest_root};
 use rtdb_columnar::FundedBatch;
 use rtdb_storage_encoding::coord::{Cut as LogCut, DatabaseId};
-use rtdb_value::{error::Anomaly, instant_text::Instant, logical::LogicalType, time::Interval, timestamp::Timestamp};
+use {rtdb_value::{error::Anomaly, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{instant_text::Instant, logical::LogicalType}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};

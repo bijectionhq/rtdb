@@ -9,9 +9,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::varint;
+use rtdb_scalar::varint;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::word_bits::narrow;
+use rtdb_scalar::word_bits::narrow;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::bits::{axiom_u64_leading_zeros, u64_leading_zeros}};
 

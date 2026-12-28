@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/order/number_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/order/number_step.rs"]
 mod number_step;
 #[path = "../../../rust/crates/geometry/src/exact_step.rs"]
 mod exact_step;

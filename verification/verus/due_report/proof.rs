@@ -10,7 +10,7 @@ pub struct Uuid([u8; 16]);
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/value/src/id/table.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/table.rs"]
 pub mod id;
 #[path = "../../../rust/crates/history/src/attachment/due/due_step.rs"]
 mod due_step;

@@ -48,7 +48,7 @@ impl PageStore {
         Ok((top, bytes.len()))
     }
 
-    pub(super) async fn load_table(&self, table: &rtdb_value::id::TableRef, slot: &TableSlot, cache: &PageCache) -> Result<Arc<TableBody>> {
+    pub(super) async fn load_table(&self, table: &rtdb_storage_encoding::id::TableRef, slot: &TableSlot, cache: &PageCache) -> Result<Arc<TableBody>> {
         let bytes = self.fetch(slot.page).await?;
         let mut weight = bytes.len();
         let page = decode_table(slot.page, &bytes)?;

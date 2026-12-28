@@ -7,7 +7,7 @@
 //! documents for `u128::from_be_bytes`. It stays in this file, so that only the areas that need it take it.
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -84,7 +84,7 @@ mod tests {
         }
         for left in &ids {
             for right in &ids {
-                assert_eq!(super::before(left, right), rtdb_value::lex::compare(left, right).is_lt(), "{left:?} {right:?}");
+                assert_eq!(super::before(left, right), rtdb_scalar::lex::compare(left, right).is_lt(), "{left:?} {right:?}");
             }
         }
     }

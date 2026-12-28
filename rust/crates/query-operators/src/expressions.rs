@@ -22,7 +22,7 @@ use rtdb_columnar::{
     BatchCursor, BoxBatchCursor, Column, ColumnBatch, PredicateSelection, UnnestRows,
     expression_value, finish_expression_page, poll_nested_batch, projection_page_bytes, size_error,
 };
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::expression_execution::ExpressionExecution;
 use crate::batch_shape::{ProjectionOrder, projection_order};
@@ -720,10 +720,7 @@ mod tests {
     use rtdb_eval::parameters::BoundParameters;
     use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema, UnaryOp};
     use rtdb_columnar::SelectedColumn;
-    use rtdb_value::{
-        logical::{LogicalType, ScalarType},
-        timestamp::Timestamp,
-    };
+    use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::timestamp::Timestamp};
 
     use fixtures::fixture_context;
 

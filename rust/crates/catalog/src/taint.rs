@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_storage_encoding::{id::Iid, coord::Version};
-use rtdb_value::{id::TableRef, timestamp::Timestamp};
+use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
 use super::CatalogEvent;
 

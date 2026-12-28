@@ -23,10 +23,10 @@ use rtdb_format_keys::table_keys::{TableSlug, TrieKey};
 use rtdb_format::trie::FileClass;
 use rtdb_unit_store::page_view::PATCH_RATIO_DENOMINATOR;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::calendar::CivilDate;
+use rtdb_storage_encoding::calendar::CivilDate;
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::Result;
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_storage_encoding::key_id::KeyId;
 

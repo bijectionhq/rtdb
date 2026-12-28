@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_storage_encoding::coord::Cut as Basis;
-use rtdb_value::{error::{Anomaly, WriteEnd}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, WriteEnd}, timestamp::Timestamp}, rtdb_storage_encoding::{id::{EntityId, TableRef}, value::Value}};
 use rtdb_tx_contract::{valid_time::{ValidTime, ValidTimeBound}, transaction_api::{NativeOutcome, NativeReceipt, request::{Anchor, Branch,
     Cell, CountRange, Declaration, GroupedCount, Guard, HistoryAccess, ClientWrite, Row, RowWrite, Version, When, Window}}};
 use rtdb_domain::claim::evidence::Claim;
@@ -42,7 +42,7 @@ pub fn request(
     let actual_conditions = request.held_conditions();
     let WriteForm { retry_key, mut require, window: WindowForm { not_before, before }, requires, guards, then, otherwise, anchor, conditions } =
         native_fields::write(request);
-    rtdb_value::needed::agrees("conditions", conditions, actual_conditions).map_err(lost)?;
+    rtdb_storage_encoding::needed::agrees("conditions", conditions, actual_conditions).map_err(lost)?;
     let key = decode_retry_key(retry_key.as_ref())?.native_ledger_key();
     require.sort_unstable();
     require.dedup();
@@ -242,7 +242,7 @@ fn schema_declaration(message: &[u8], memory: &Arc<MemoryBudget>) -> Result<Decl
                 rtdb_columnar::from_field(field).map_err(rtdb_wire::grpc::anomaly)?,
             ))
         })
-        .collect::<Result<rtdb_value::ordered::StructFields<_>, Status>>()?;
+        .collect::<Result<rtdb_storage_encoding::ordered::StructFields<_>, Status>>()?;
     if !step::columns_match(columns.len(), schema.fields().len()) {
         return Err(status::incorrect("Duplicate column in schema"));
     }

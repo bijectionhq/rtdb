@@ -5,7 +5,7 @@ use arrow_buffer::i256;
 use arrow_schema::Field;
 use num_bigint::{BigInt, Sign};
 use num_traits::ToPrimitive;
-use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, error::Result, value::Value};
+use {rtdb_storage_encoding::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value}, rtdb_value::error::Result};
 
 use crate::codec_step;
 use crate::errors::{invalid, numeric_overflow};
@@ -23,13 +23,13 @@ enum Coefficient {
 const TOO_PRECISE: &str = "Decimal exceeds the pinned value writer precision";
 
 pub(crate) fn parse(text: &str) -> Result<Numeric> {
-    let spelling = rtdb_value::decimal_text::decimal_spelling(text).map_err(invalid)?;
+    let spelling = rtdb_storage_encoding::decimal_text::decimal_spelling(text).map_err(invalid)?;
     let digits = spelling.ascii().bytes().take_while(|byte| !matches!(byte, b'e' | b'E')).filter(u8::is_ascii_digit);
     // The time to read a coefficient grows with the square of its digits, so one that no value holds is not read.
     if !codec_step::numeric_text_digits_within_limit(digits.skip_while(|digit| *digit == b'0').count()) {
         return Err(invalid(TOO_PRECISE));
     }
-    let decimal = rtdb_value::decimal_text::parse_decimal(spelling.ascii()).map_err(invalid)?;
+    let decimal = rtdb_storage_encoding::decimal_text::parse_decimal(spelling.ascii()).map_err(invalid)?;
     let (coefficient, scale) = decimal.into_bigint_and_scale();
     Numeric::new(coefficient, i32::try_from(scale).map_err(invalid)?)
 }

@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 
 /// What one answer says of a token. A part that is absent, empty or no text says nothing.
 #[derive(Clone, Copy)]

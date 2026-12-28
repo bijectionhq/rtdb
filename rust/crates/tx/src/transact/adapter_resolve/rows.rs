@@ -16,7 +16,7 @@ use rtdb_typed_engine::judge::row_history::{self, changed_slices, Kind, Masks, S
 use super::{basis_held, counted_erase::{self, RowErase}, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
 use crate::typed::derive::RowHistories;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::walks;
+use rtdb_storage_encoding::walks;
 
 /// The events of one entity of `table`, newest first, as the lineage's erase ledgers leave them: without the versions
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an

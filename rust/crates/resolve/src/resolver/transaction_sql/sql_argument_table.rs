@@ -10,7 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, QualifiedTable, Relation, RelationNode, Schema};
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef, logical::LogicalType};
+use {rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result}, rtdb_storage_encoding::{id::TableRef, logical::LogicalType}};
 
 use rtdb_columnar::documents::plain_scalar_field;
 use rtdb_tx_contract::values::{SqlArguments, BoundArgumentRow};

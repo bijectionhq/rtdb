@@ -33,8 +33,8 @@
     "rust/crates/fold-persisted/src/head.rs"
   ],
   "required_functions": {
-    "proof::line::Version::tx_id": "rust/crates/storage-encoding/src/position/key.rs",
-    "proof::line::Version::transaction_key": "rust/crates/storage-encoding/src/position/key.rs",
+    "proof::position::TxId::from_version": "rust/crates/storage-encoding/src/position/key.rs",
+    "proof::position::TransactionKey::from_version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::laws::transaction_key": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::installed_tail": "verification/verus/segment_boundary/laws.rs",
     "proof::selection::between": "rust/crates/log/src/seat/selection.rs",
@@ -267,8 +267,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/position/key.rs",
-          "find": "if self.0 > i64::MAX as u64 {",
-          "replace": "if self.0 >= i64::MAX as u64 {"
+          "find": "if version.0 > i64::MAX as u64 {",
+          "replace": "if version.0 >= i64::MAX as u64 {"
         }
       ],
       "expect": [
@@ -284,7 +284,7 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/position/key.rs",
-          "find": "if self.0 > i64::MAX as u64 { return None; }",
+          "find": "if version.0 > i64::MAX as u64 { return None; }",
           "replace": ""
         }
       ],
@@ -301,8 +301,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/position/key.rs",
-          "find": "tx_id: self.tx_id()?, system_time",
-          "replace": "tx_id: self.tx_id()?, system_time: Timestamp(0)"
+          "find": "tx_id: TxId::from_version(version)?, system_time",
+          "replace": "tx_id: TxId::from_version(version)?, system_time: Timestamp(0)"
         }
       ],
       "expect": [
@@ -318,8 +318,8 @@
       "mutate": [
         {
           "file": "verification/verus/segment_boundary/laws.rs",
-          "find": "let rebuilt = written.unwrap().transaction_key(time);",
-          "replace": "let rebuilt = written.unwrap().transaction_key(at);"
+          "find": "let rebuilt = TransactionKey::from_version(written.unwrap(), time);",
+          "replace": "let rebuilt = TransactionKey::from_version(written.unwrap(), at);"
         }
       ],
       "expect": [
@@ -340,8 +340,8 @@
         },
         {
           "file": "rust/crates/storage-encoding/src/position/key.rs",
-          "find": "tx_id: self.tx_id()?, system_time",
-          "replace": "tx_id: self.tx_id()?, system_time: Timestamp(0)"
+          "find": "tx_id: TxId::from_version(version)?, system_time",
+          "replace": "tx_id: TxId::from_version(version)?, system_time: Timestamp(0)"
         }
       ],
       "expect": [

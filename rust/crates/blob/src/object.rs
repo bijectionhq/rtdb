@@ -412,7 +412,7 @@ impl UploadOperationId {
 
     /// The id that [`Self::as_hex`] writes as `raw`, and no other spelling of it.
     pub fn parse_hex(raw: &str) -> Option<Self> {
-        rtdb_value::ordered_hex::parse_simple_uuid(raw).map(Self)
+        rtdb_storage_encoding::ordered_hex::parse_simple_uuid(raw).map(Self)
     }
 }
 

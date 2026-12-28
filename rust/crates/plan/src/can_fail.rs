@@ -1,6 +1,6 @@
 //! Which expressions can fail for a row, and predicates that keep one from failing for a row that another left out.
 
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
+use rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, value::Value};
 use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp, failure_step::{Asks, Operand, never_fails}, test_stages::{Rising, Stage, held_before, in_order, rising}};
 
 #[path = "can_fail_step.rs"]
@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn comparisons_of_scalars_cannot_fail_and_arithmetic_and_intervals_can() {
-        let interval = ScalarType::Interval(rtdb_value::logical::IntervalUnit::YearMonth);
+        let interval = ScalarType::Interval(rtdb_storage_encoding::logical::IntervalUnit::YearMonth);
         assert!(infallible(&positive(0)));
         assert!(infallible(&Expr::binary(BinaryOp::Eq, column(0, ScalarType::I64), column(1, ScalarType::Utf8))));
         assert!(!infallible(&divides(0)));
@@ -316,7 +316,7 @@ mod tests {
 
     #[test]
     fn a_comparison_of_lists_fails_only_for_what_they_can_hold() {
-        let interval = LogicalType::Scalar(ScalarType::Interval(rtdb_value::logical::IntervalUnit::YearMonth));
+        let interval = LogicalType::Scalar(ScalarType::Interval(rtdb_storage_encoding::logical::IntervalUnit::YearMonth));
         let of = |kind, element| LogicalType::List { kind, element: Box::new(element) };
         let equal = |ty: LogicalType| Expr::binary(BinaryOp::Eq, Expr::column(ColumnId(0), ty.clone()), Expr::column(ColumnId(1), ty));
         let number = LogicalType::Scalar(ScalarType::I64).maybe();
@@ -335,7 +335,7 @@ mod tests {
         let call = |scalar, args: Vec<Expr>| Expr::call(scalar, args).unwrap();
         let bounds = |symmetric| Expr::Between {
             operand: Box::new(column(0, ScalarType::I64)), low: Box::new(parameter(0)), high: Box::new(one()),
-            symmetric, order: rtdb_value::order::PredicateOrder::Shared,
+            symmetric, order: rtdb_storage_encoding::order::PredicateOrder::Shared,
         };
         let name = || column(0, ScalarType::Utf8);
         for total in [

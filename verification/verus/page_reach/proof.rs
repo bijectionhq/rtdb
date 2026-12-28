@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/gc/src/catalog_candidates.rs"]
 mod catalog_candidates;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/walk.rs"]

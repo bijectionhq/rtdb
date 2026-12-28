@@ -77,11 +77,11 @@
     "proof::varint::width": "rust/crates/scalar/src/varint.rs",
     "proof::varint::canonical": "rust/crates/scalar/src/varint.rs",
     "proof::sections::FlushCut::seal_width": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
-    "proof::submessage::appended": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::canonical": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::interrupted": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::append": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::split": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::appended": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::canonical": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::interrupted": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::append": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::split": "rust/crates/storage-encoding/src/submessage.rs",
     "proof::cut_wire::with_version": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
     "proof::cut_wire::read_version": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
     "proof::sections::FlushCut::appended": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
@@ -103,9 +103,9 @@
     "proof::head_wire::encode": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
     "proof::head_wire::take_optional": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
     "proof::head_wire::decode": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
-    "proof::submessage::pack": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::unpack": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::with_rows": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::pack": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::unpack": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::with_rows": "rust/crates/storage-encoding/src/submessage.rs",
     "proof::schema::Framed::from_parts": "rust/crates/storage-encoding/src/schema/frame.rs",
     "proof::schema::Framed::family": "rust/crates/storage-encoding/src/schema/frame.rs",
     "proof::schema::Framed::schema": "rust/crates/storage-encoding/src/schema/frame.rs",
@@ -304,14 +304,14 @@
       "defect": "Emit a repeated body under a different key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/submessage.rs",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
           "find": "append(&mut out, tag, &values[i]);",
           "replace": "append(&mut out, 18, &values[i]);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/submessage.rs",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
           "function": "pack",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -608,14 +608,14 @@
       "defect": "Allow another protobuf field to replace the length-delimited field.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/submessage.rs",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
           "find": "input.is_empty() || input[0] != tag",
           "replace": "input.is_empty()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/submessage.rs",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }
@@ -625,14 +625,14 @@
       "defect": "Reject a field ending exactly at the end of the record.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/submessage.rs",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
           "find": "if size > data.len() as u64",
           "replace": "if size >= data.len() as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/submessage.rs",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }
@@ -642,14 +642,14 @@
       "defect": "Leave the complete payload for the next field to parse.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/submessage.rs",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
           "find": "&data[size as usize..]",
           "replace": "data"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/submessage.rs",
+          "file": "rust/crates/storage-encoding/src/submessage.rs",
           "function": "split",
           "category": "postcondition not satisfied"
         }

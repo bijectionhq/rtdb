@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/maintenance/src/compact/resolution_step.rs"]
 mod resolution_step;
-#[path = "../../../rust/crates/value/src/zone/offsets_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/zone/offsets_step.rs"]
 mod offsets_step;
 #[path = "../../../rust/crates/deploy/src/providers/key_home/companion_step.rs"]
 mod companion_step;

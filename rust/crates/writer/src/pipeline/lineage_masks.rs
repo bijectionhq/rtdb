@@ -8,7 +8,7 @@ use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{head::{HeadState, MaskedEvidence}, history::{MaskedTextSubjects, record_masked_text_subjects}};
 use rtdb_store::register::Db;
 use rtdb_storage_encoding::{coord::Version, schema::Framed};
-use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use super::{WriterCore, erasure::unreflected_erase, writer::fewer_rows};
 

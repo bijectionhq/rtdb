@@ -24,7 +24,7 @@ use super::{
     write_bytes, write_range, write_timestamp,
 };
 
-use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, period_relation::Period};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::TimeUnit, period_relation::Period}};
 
 enum Temporal<'a> {
     Date(i64),
@@ -44,7 +44,7 @@ impl<'a> Temporal<'a> {
         Some(match field.data_type() {
             DataType::Date32 => Self::Date(i64::from(get!(Date32Type))),
             DataType::Date64 => {
-                Self::Date(get!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))
+                Self::Date(get!(Date64Type).div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY))
             }
             DataType::Time32(Second) => Self::Time(scalar_step::seconds(get!(Time32SecondType))),
             DataType::Time32(Millisecond) => Self::Time(scalar_step::millis(get!(Time32MillisecondType))),
@@ -177,7 +177,7 @@ fn write_time(format: Format, value: i128, output: &mut impl Write) -> Result<()
 
 fn write_other(ty: PgType, cell: ArrowCell<'_>, output: &mut impl Write) -> Result<bool> {
     match ty {
-        PgType::TsTzRange if cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::TimestampTzRange.name()) => {
+        PgType::TsTzRange if cell.field.extension_type_name() == Some(rtdb_storage_encoding::extension::ExtensionType::TimestampTzRange.name()) => {
             let Some(period) = range_bounds(cell)? else {
                 return Ok(false);
             };

@@ -80,7 +80,7 @@ fn authenticated_fixture() -> (support::Front, rtdb_auth::AuthConfig, serde_json
 
     let mut random = [0; 24];
     rtdb_effects::system::entropy().fill_bytes(&mut random).expect("generate a private fixture password");
-    let password = rtdb_value::ordered_hex::hex_bytes(&random);
+    let password = rtdb_storage_encoding::ordered_hex::hex_bytes(&random);
     // The password is random and valid only for this short-lived fixture.
     let password_hash = bcrypt::hash(&password, 4).expect("hash the fixture password");
     let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write).with(Right::Erase));

@@ -5,7 +5,7 @@ use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
 use rtdb_sql::{PrepareOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{ListKind, LogicalType as L, ScalarType as S}, error::Result, timestamp::Timestamp, value::Value as V};
+use {rtdb_storage_encoding::{logical::{ListKind, LogicalType as L, ScalarType as S}, value::Value as V}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -29,7 +29,7 @@ async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
 }
 #[tokio::test]
 async fn emitted_byte_buffer_equality_applies_to_operators_and_nested_values() {
-    let keyword = V::Keyword(rtdb_value::id::Keyword::from_name("ns/medusa"));
+    let keyword = V::Keyword(rtdb_storage_encoding::id::Keyword::from_name("ns/medusa"));
     for value in [V::Utf8("ns/medusa".into()), V::Binary(b"ns/medusa".to_vec()), V::FixedSizeBinary(b"ns/medusa".to_vec())] {
         assert_eq!(query("SELECT $1 = $2, $2 = $1, $1 <> $2, $1 IS DISTINCT FROM $2, ARRAY[$1] = ARRAY[$2]", vec![keyword.clone(), value]).await.unwrap(),
             [vec![V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(false), V::Bool(true)]]);
@@ -49,7 +49,7 @@ async fn distinct_from_is_never_unknown_and_puts_nested_nulls_together() {
 
 #[tokio::test]
 async fn emitted_byte_buffers_keep_their_types_through_hash_join_and_membership() {
-    let keyword = V::Keyword(rtdb_value::id::Keyword::from_name("abc"));
+    let keyword = V::Keyword(rtdb_storage_encoding::id::Keyword::from_name("abc"));
     assert_eq!(query("SELECT a.id AS keyword_id, b.id AS string_id FROM (VALUES (KEYWORD 'abc')) a(id) JOIN (VALUES ('abc')) b(id) ON a.id = b.id", vec![]).await.unwrap(),
         [vec![keyword.clone(), V::Utf8("abc".into())]]);
     for source in [
@@ -71,7 +71,7 @@ async fn byte_buffer_predicates_and_vector_ordering_follow_their_respective_type
 
 #[tokio::test]
 async fn ordered_predicates_over_two_byte_kinds_agree_with_equality_in_every_form() {
-    let keyword = |name| V::Keyword(rtdb_value::id::Keyword::from_name(name));
+    let keyword = |name| V::Keyword(rtdb_storage_encoding::id::Keyword::from_name(name));
     for source in [
         "SELECT KEYWORD 'é' > 'z' AND KEYWORD 'é' >= 'z' AND NOT KEYWORD 'é' <= 'z'",
         "SELECT KEYWORD 'a' <= 'a' AND KEYWORD 'a' >= 'a' AND KEYWORD 'a' = 'a' AND NOT KEYWORD 'a' < 'a' AND NOT KEYWORD 'a' > 'a'",

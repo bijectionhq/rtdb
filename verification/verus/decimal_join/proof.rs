@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/logical/decimal_join.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/decimal_join.rs"]
 mod decimal_join;
 
 mod laws;

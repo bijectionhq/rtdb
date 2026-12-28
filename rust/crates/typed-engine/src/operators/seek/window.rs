@@ -14,7 +14,7 @@
 
 use crate::key_walk::narrow;
 use rtdb_storage_encoding::index_key::{KeyRange, RangeCut, Scalar, append_scalar, lower_cut, successor, upper_cut};
-use rtdb_value::truth::Relation;
+use rtdb_scalar::truth::Relation;
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use {crate::key_walk::holds as spans, rtdb_typed_model::key_span::bytes};
@@ -24,9 +24,9 @@ use rtdb_storage_encoding::index_key::{
     successor_spec, tag,
 };
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(all(verus_keep_ghost, typed_area))]
-use rtdb_value::truth::{Order, holds};
+use rtdb_scalar::truth::{Order, holds};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 

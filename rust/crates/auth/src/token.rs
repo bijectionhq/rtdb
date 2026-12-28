@@ -7,7 +7,7 @@ use rtdb_trust::{
     access::Access, acl::{Coverage, PoolCeiling, NonemptyPools, MAX_COVERAGE_RANGES, MAX_TOKEN_BYTES, DatabaseRole},
     policy::PoolPolicy, rights::{Right, RightSet},
 };
-use rtdb_value::{error::{Anomaly, Result}, key_range::KeyRange, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::key_range::KeyRange};
 
 pub const MAX_TOKEN_MICROS: i64 = 300_000_000;
 

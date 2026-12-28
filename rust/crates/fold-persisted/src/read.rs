@@ -32,7 +32,12 @@ use std::{collections::BTreeMap, ops::Deref, sync::Arc};
 
 use read_step::{self as step, PrefixCheck, RowPrefix};
 
-use {rtdb_storage_encoding::{coord::{Cut, TimedCut, Version}, order_time::OrderTime}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::cut_selection::FloorHeld};
+use {
+    rtdb_storage_encoding::{coord::{Cut, TimedCut, Version}, order_time::OrderTime},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_domain::cut_selection::FloorHeld,
+};
 
 use crate::HeadState;
 use crate::live::TransactionBuffer;
@@ -491,7 +496,7 @@ mod tests {
     fn empty_and_populated_transaction_reads_preserve_the_base_observation() -> Result<()> {
         use rtdb_fold_core::erasure::EraseBasis;
         use rtdb_storage_encoding::position::{TransactionKey, TxId};
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         let mut masks = LineageErasures::default();
         masks.close_units([[1; 32]], Timestamp(99));

@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use crate::binary_op::BinaryOp;
-use rtdb_value::logical::ScalarType;
+use rtdb_storage_encoding::logical::ScalarType;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

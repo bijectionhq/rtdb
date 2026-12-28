@@ -647,11 +647,11 @@ fn buffer_alignment_overhead(data: &ArrayData) -> Result<usize> {
 }
 
 fn sum_bound(left: usize, right: usize) -> Result<usize> {
-    rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(builder_overflow)
+    rtdb_storage_encoding::byte_sum::ByteSum::of(left).plus(right).bytes_or(builder_overflow)
 }
 
 fn mul_bound(left: usize, right: usize) -> Result<usize> {
-    rtdb_value::byte_sum::ByteSum::of(left).times(right).bytes_or(builder_overflow)
+    rtdb_storage_encoding::byte_sum::ByteSum::of(left).times(right).bytes_or(builder_overflow)
 }
 
 #[cfg(test)]

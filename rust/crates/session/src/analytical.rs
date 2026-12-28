@@ -15,7 +15,7 @@ use slice_step::{contains_id, has_slice, id_slices, inhabited};
 /// Statement-level read parameters for admitting a cut-pinned stateless analytical query.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnalyticalStatementSettings {
-    pub current_time: rtdb_value::instant_text::Instant,
+    pub current_time: rtdb_storage_encoding::instant_text::Instant,
     pub timezone: String,
     pub search_path: Vec<String>,
     pub snapshot_time: Option<rtdb_value::timestamp::Timestamp>,

@@ -304,7 +304,7 @@ fn empty_funded_buffers_and_ipc_body_freeze_with_zero_retained_bytes() {
 #[test]
 fn funded_value_column_builders_and_interleave_distinct_rows_release_budget_on_drop() {
     use arrow_schema::{Field, Schema};
-    use rtdb_value::{
+    use rtdb_storage_encoding::{
         logical::{LogicalType, ScalarType},
         value::Value,
     };

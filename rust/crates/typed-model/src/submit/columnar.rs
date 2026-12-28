@@ -4,6 +4,8 @@
 //! [`Row::charged_bytes`](crate::model::Row::charged_bytes) without materializing per-row
 //! `BTreeMap`s, and extracts [`PutRow`]s on demand when lowering into [`crate::submit::Submit`].
 
+use rtdb_value::model::charge as wire_charge;
+use crate::model::ColumnRules;
 use std::collections::{BTreeMap, BTreeSet};
 
 use arrow_array::{
@@ -175,7 +177,7 @@ impl ColumnarSubmitBatch {
         for (col_def, &col_idx) in self.layout.columns.iter().zip(&self.declared_indices) {
             let array = batch.column(col_idx);
             if !array.is_null(row) {
-                columns = charge::named(columns, col_def.name.len(), arrow_value_charged_bytes(&col_def.ty, array.as_ref(), row));
+                columns = wire_charge::named(columns, col_def.name.len(), arrow_value_charged_bytes(&col_def.ty, array.as_ref(), row));
             }
         }
         columns
@@ -469,11 +471,11 @@ pub fn arrow_value_charged_bytes(ty: &ColumnType, array: &dyn Array, index: usiz
 /// The charge of a type whose values are all of one size. The size of any other is in its array.
 fn fixed_charge(ty: &ColumnType) -> usize {
     match ty {
-        ColumnType::Bool => charge::BOOL,
-        ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp => charge::WORD,
-        ColumnType::Decimal { .. } => charge::DECIMAL,
-        ColumnType::Point => charge::POINT,
-        ColumnType::Vector { dims } => charge::vector(usize::from(*dims)),
+        ColumnType::Bool => wire_charge::BOOL,
+        ColumnType::Int64 | ColumnType::Float64 | ColumnType::Timestamp => wire_charge::WORD,
+        ColumnType::Decimal { .. } => wire_charge::DECIMAL,
+        ColumnType::Point => wire_charge::POINT,
+        ColumnType::Vector { dims } => wire_charge::vector(usize::from(*dims)),
         ColumnType::Utf8 | ColumnType::Binary | ColumnType::Id | ColumnType::Geometry | ColumnType::List(_) | ColumnType::Struct(_) => 0,
     }
 }
@@ -487,7 +489,7 @@ fn charged_items(element: &ColumnType, array: &dyn Array, index: usize) -> usize
         return 0;
     };
     let Some(items) = row_span(list.value_offsets(), index, list.values().len()) else { return 0 };
-    items.fold(0, |total, item| charge::plus(total, arrow_value_charged_bytes(element, list.values().as_ref(), item)))
+    items.fold(0, |total, item| wire_charge::plus(total, arrow_value_charged_bytes(element, list.values().as_ref(), item)))
 }
 
 fn charged_members(fields: &[FieldType], array: &dyn Array, index: usize) -> usize {
@@ -499,7 +501,7 @@ fn charged_members(fields: &[FieldType], array: &dyn Array, index: usize) -> usi
         if let Some(col) = members.column_by_name(&field_type.name)
             && !col.is_null(index)
         {
-            total = charge::named(total, field_type.name.len(), arrow_value_charged_bytes(&field_type.ty, col.as_ref(), index));
+            total = wire_charge::named(total, field_type.name.len(), arrow_value_charged_bytes(&field_type.ty, col.as_ref(), index));
         }
     }
     total
@@ -683,7 +685,7 @@ mod tests {
     use arrow_schema::{DataType, Field};
 
     use super::{arrow_value_at, column_type_from_field, validate_column_array, NO_INSTANT, TYPED_KEY};
-    use crate::model::{ColumnType, F32, FieldType, Value};
+    use crate::model::{ColumnRules, ColumnType, F32, FieldType, Value};
 
     #[test]
     fn list_validity_and_declaration_bounds_precede_projection() {

@@ -21,11 +21,11 @@ impl ListContinuation {
 
     /// Ordered providers resume strictly after the last emitted object or directory.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (rtdb_value::text_order::text_order(self.text(), name@) == std::cmp::Ordering::Less),
+        out == (rtdb_scalar::text_order::text_order(self.text(), name@) == std::cmp::Ordering::Less),
     ))]
     pub(crate) fn precedes(&self, name: &str) -> bool {
         #[cfg(verus_keep_ghost)]
-        proof! { rtdb_value::text_order::texts_compare_by_their_bytes(); }
+        proof! { rtdb_scalar::text_order::texts_compare_by_their_bytes(); }
         matches!(self.as_str().cmp(name), std::cmp::Ordering::Less)
     }
 }
@@ -59,7 +59,7 @@ verus! {
     proof fn compare()
         ensures obeys_cmp::<String>(), obeys_cmp_deep_eq::<String>(),
     {
-        rtdb_value::text_order::texts_are_ordered();
+        rtdb_scalar::text_order::texts_are_ordered();
         reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
         reveal(vstd::laws_cmp::obeys_cmp_ord);
         reveal(obeys_cmp_deep_eq);

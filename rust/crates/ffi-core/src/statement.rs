@@ -9,7 +9,7 @@ use rtdb_session::{
     AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions, StatementRead,
     connection::{ControlExecutionOptions, ControlKind, ControlResult}, restart::{Snapshot, judged_loss, on_newest_root}, session::Session,
 };
-use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
+use {rtdb_value::{ending::WriteState, error::{Anomaly, Result}}, rtdb_storage_encoding::{logical::LogicalType, id::TableRef}};
 use tokio_util::sync::CancellationToken;
 use crate::{arrow::BoundArguments, calls::Running, fault::Answer, handles, held::{CursorCell, SessionState}, region::EmbeddedRegion};
 

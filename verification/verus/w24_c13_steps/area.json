@@ -2,7 +2,7 @@
   "summary": "Compaction cohorts, clock offsets, companion writes, scoped cuts and database attachments.",
   "caller_sources": [
     "rust/crates/maintenance/src/compact/step.rs",
-    "rust/crates/value/src/zone/offsets.rs",
+    "rust/crates/storage-encoding/src/zone/offsets.rs",
     "rust/crates/deploy/src/providers/key_home/companion.rs",
     "rust/crates/fold-persisted/src/persisted/read_demand.rs",
     "rust/crates/session/src/node_runtime/database.rs"
@@ -23,14 +23,14 @@
     "proof::resolution_step::after_event": "rust/crates/maintenance/src/compact/resolution_step.rs",
     "proof::resolution_step::fragment_count": "rust/crates/maintenance/src/compact/resolution_step.rs",
     "proof::resolution_step::same_time": "rust/crates/maintenance/src/compact/resolution_step.rs",
-    "proof::offsets_step::middle_index": "rust/crates/value/src/zone/offsets_step.rs",
-    "proof::offsets_step::in_effect": "rust/crates/value/src/zone/offsets_step.rs",
-    "proof::offsets_step::requested": "rust/crates/value/src/zone/offsets_step.rs",
-    "proof::offsets_step::candidate": "rust/crates/value/src/zone/offsets_step.rs",
-    "proof::offsets_step::window": "rust/crates/value/src/zone/offsets_step.rs",
-    "proof::offsets_step::middle_second": "rust/crates/value/src/zone/offsets_step.rs",
-    "proof::offsets_step::representable": "rust/crates/value/src/zone/offsets_step.rs",
-    "proof::offsets_step::endpoints": "rust/crates/value/src/zone/offsets_step.rs",
+    "proof::offsets_step::middle_index": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
+    "proof::offsets_step::in_effect": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
+    "proof::offsets_step::requested": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
+    "proof::offsets_step::candidate": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
+    "proof::offsets_step::window": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
+    "proof::offsets_step::middle_second": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
+    "proof::offsets_step::representable": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
+    "proof::offsets_step::endpoints": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
     "proof::companion_step::region_present": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
     "proof::companion_step::never_versioned": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
     "proof::companion_step::object_lock": "rust/crates/deploy/src/providers/key_home/companion_step.rs",
@@ -201,14 +201,14 @@
       "defect": "Probes the excluded upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "find": "    low + (high - low) / 2\n",
           "replace": "    high\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "function": "middle_index",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "Excludes the second of the transition.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "find": "    transition <= second\n",
           "replace": "    transition < second\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "function": "in_effect",
           "category": "postcondition not satisfied"
         }
@@ -235,14 +235,14 @@
       "defect": "Honors a preference for a different offset.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "find": "    match preferred { Some(offset) => offset == after, None => false }\n",
           "replace": "    match preferred { Some(offset) => offset != after, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "function": "requested",
           "category": "postcondition not satisfied"
         }
@@ -252,14 +252,14 @@
       "defect": "Adds the zone offset when finding UTC.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "find": "    local as i128 - offset as i128\n",
           "replace": "    local as i128 + offset as i128\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "function": "candidate",
           "category": "postcondition not satisfied"
         }
@@ -269,14 +269,14 @@
       "defect": "Drops the upper seventeen hours of the search.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "find": "    (candidate(local, 64_800), candidate(local, -64_800))\n",
           "replace": "    (candidate(local, 64_800), candidate(local, -3_600))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "function": "window",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +286,14 @@
       "defect": "Leaves the lower probe unchanged.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "find": "    held + (ended - held) / 2\n",
           "replace": "    held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "function": "middle_second",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +303,14 @@
       "defect": "Rejects the final representable second.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "find": "    i64::MIN as i128 <= second && second <= i64::MAX as i128\n",
           "replace": "    i64::MIN as i128 <= second && second < i64::MAX as i128\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "function": "representable",
           "category": "postcondition not satisfied"
         }
@@ -320,14 +320,14 @@
       "defect": "Exchanges offsets on either side of a gap.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "find": "    match at(high) { Ok(after) => Ok((before, after)), Err(e) => Err(e) }\n",
           "replace": "    match at(high) { Ok(after) => Ok((after, before)), Err(e) => Err(e) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/offsets_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/offsets_step.rs",
           "function": "endpoints",
           "category": "postcondition not satisfied"
         }

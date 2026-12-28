@@ -46,11 +46,10 @@ use rtdb_session::{
 };
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use rtdb_tx_contract::values::TxOp;
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Code, Kind, OutcomeEffect, UnavailableKind},
     timestamp::Timestamp,
-    value::Value,
-};
+}, rtdb_storage_encoding::value::Value};
 use rtdb_host::simulation::{CellMedia, backoff, history_law};
 
 /// Parse the engine defaults once. An explicit nodeId keeps the initializer off the

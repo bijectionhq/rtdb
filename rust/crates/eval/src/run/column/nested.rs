@@ -1,7 +1,7 @@
 use arrow_array::{ListArray, StructArray};
 use arrow_buffer::{OffsetBuffer, ScalarBuffer};
 use arrow_schema::Fields;
-use rtdb_value::logical::ListKind;
+use rtdb_storage_encoding::logical::ListKind;
 
 use super::*;
 

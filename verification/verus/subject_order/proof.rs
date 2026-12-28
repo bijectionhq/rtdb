@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
@@ -31,7 +33,7 @@ pub mod page_merge;
 mod ordered_merge;
 mod laws;
 
-#[path = "../../../rust/crates/value/src/signed_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 mod signed_word;
 
 fn main() {}

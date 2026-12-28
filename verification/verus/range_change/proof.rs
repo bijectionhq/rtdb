@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/scalar/src/lex_native.rs"]

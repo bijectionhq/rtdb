@@ -16,7 +16,7 @@ use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use rtdb_format::key_bound::trails;
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::near_list::{come_from, held, is_near, orders, Ahead}, rtdb_value::lex};
+use {rtdb_storage_encoding::near_list::{come_from, held, is_near, orders, Ahead}, rtdb_scalar::lex};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

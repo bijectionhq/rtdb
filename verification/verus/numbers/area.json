@@ -8,9 +8,9 @@
     "proof::counter::follows": "rust/crates/storage-encoding/src/counter.rs",
     "proof::counter::next_or_last": "rust/crates/storage-encoding/src/counter.rs",
     "proof::counter::previous_or_first": "rust/crates/storage-encoding/src/counter.rs",
-    "proof::line::Version::next": "rust/crates/storage-encoding/src/coord/line.rs",
-    "proof::line::Version::next_or_last": "rust/crates/storage-encoding/src/coord/line.rs",
-    "proof::line::Version::previous_or_first": "rust/crates/storage-encoding/src/coord/line.rs",
+    "proof::database::Version::next": "rust/crates/value/src/database/identity.rs",
+    "proof::database::Version::next_or_last": "rust/crates/value/src/database/identity.rs",
+    "proof::database::Version::previous_or_first": "rust/crates/value/src/database/identity.rs",
     "proof::timestamp::Timestamp::preceding_or_first": "rust/crates/value/src/timestamp.rs",
     "proof::timestamp::Timestamp::after_or_never": "rust/crates/value/src/timestamp.rs",
     "proof::timestamp::Timestamp::after_at_the_latest": "rust/crates/value/src/timestamp.rs",
@@ -208,7 +208,7 @@
       "defect": "No version comes after the last but one.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/coord/line.rs",
+          "file": "rust/crates/value/src/database/identity.rs",
           "find": "/// The version after this one, none past the last.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 == u64::MAX { return None; }",
           "replace": "/// The version after this one, none past the last.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n        out == if self.0 < u64::MAX { Some(Version((self.0 + 1) as u64)) } else { None },\n    ))]\n    pub fn next(self) -> Option<Self> {\n        if self.0 >= u64::MAX - 1 { return None; }"
         }
@@ -225,7 +225,7 @@
       "defect": "The bound above a version is the version, so what stands at the version is left out.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/coord/line.rs",
+          "file": "rust/crates/value/src/database/identity.rs",
           "find": "if self.0 == u64::MAX { self } else { Self(self.0 + 1) }",
           "replace": "self"
         }
@@ -242,7 +242,7 @@
       "defect": "What lies below a version ends at the version itself.",
       "mutate": [
         {
-          "file": "rust/crates/storage-encoding/src/coord/line.rs",
+          "file": "rust/crates/value/src/database/identity.rs",
           "find": "Self(self.0.saturating_sub(1))",
           "replace": "self"
         }

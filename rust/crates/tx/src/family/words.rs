@@ -15,8 +15,8 @@ use rtdb_typed_model::filter::{Column, Compare, KeysetSide, ValidSelect};
 use rtdb_typed_model::model::{OnExpire, TableName, ValidTime};
 use rtdb_typed_model::submit::{HistoryWindow, Instant, VersionAt};
 use rtdb_storage_encoding::id::PlacementClass;
-use rtdb_value::id::TableRef;
-use rtdb_value::logical::TimeUnit;
+use rtdb_storage_encoding::id::TableRef;
+use rtdb_storage_encoding::logical::TimeUnit;
 use rtdb_value::timestamp::Timestamp;
 #[cfg(all(verus_keep_ghost, stored_words_model))]
 use vstd::prelude::*;

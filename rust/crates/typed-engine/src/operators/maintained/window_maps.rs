@@ -9,9 +9,9 @@
 
 use std::{cmp::Ordering, collections::BTreeMap};
 
-use rtdb_value::lookup;
+use rtdb_scalar::lookup;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::comparison::{comparison, same};
+use rtdb_scalar::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_ord}, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 

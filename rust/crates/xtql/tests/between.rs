@@ -2,7 +2,7 @@ mod common;
 
 use std::collections::BTreeSet;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
-use rtdb_value::{logical::LogicalType, error::Result, value::Value};
+use {rtdb_storage_encoding::{logical::LogicalType, value::Value}, rtdb_value::error::Result};
 use rtdb_xtql::{CompileOptions};
 
 struct EmptyCatalog;

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, RecordBatch};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType as L, ScalarType}, ordered::{OrderedSet, StructFields}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::{LogicalType as L, ScalarType}, ordered::{OrderedSet, StructFields}}};
 
 use crate::declared_places::{Placed, declared_places};
 use crate::memory::sole_charge;
@@ -282,6 +282,6 @@ fn require_legs(target: &OrderedSet<L>, source: &OrderedSet<L>) -> Result<()> {
 }
 
 fn fault(code: rtdb_value::error::Code, message: &str) -> Anomaly { Anomaly::from_code(code, message) }
-fn add(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
-fn multiply(value: usize, factor: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(value).times(factor).bytes_or(oversized) }
+fn add(left: usize, right: usize) -> Result<usize> { rtdb_storage_encoding::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
+fn multiply(value: usize, factor: usize) -> Result<usize> { rtdb_storage_encoding::byte_sum::ByteSum::of(value).times(factor).bytes_or(oversized) }
 fn oversized() -> Anomaly { fault(crate::errors::PAGE_ALLOCATION_SIZE, "Page allocation exceeds addressable memory") }

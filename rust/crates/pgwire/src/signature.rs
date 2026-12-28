@@ -5,7 +5,7 @@
 
 use rtdb_value::error::public;
 use arrow_schema::Schema;
-use rtdb_value::pg_type::PgType;
+use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_value::error::{Anomaly, Code, Result};
 use serde::{Deserialize, Serialize};
 

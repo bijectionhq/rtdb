@@ -1,7 +1,7 @@
 use rtdb_query_operators::BatchInput;
 use super::*;
 use rtdb_query_operators::sort::{BatchSort, sort_ordinals};
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::value::Value;
 use std::collections::BTreeMap;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_unit_store::cache::BufferPool;
@@ -54,7 +54,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
     use std::collections::VecDeque;
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
     use rtdb_eval::parameters::BoundParameters;
     use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
@@ -79,7 +79,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
         options.batch_rows = 3;
         let context = &execution.context;
         let baseline = context.memory.used_bytes();
-        let decimal = |unscaled: i128| Value::Decimal(rtdb_value::decimal_text::DecimalValue {
+        let decimal = |unscaled: i128| Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue {
             unscaled: unscaled.to_be_bytes().to_vec(), precision: 38, scale: 1, bit_width: 128,
         });
         let ty = decimal(0).logical_type().maybe();
@@ -139,7 +139,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
 async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
     use std::collections::VecDeque;
     use {
         rtdb_columnar::{BatchCursor, Column, ColumnBatch},
@@ -205,11 +205,11 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
 mod limited {
     use super::*;
 use rtdb_query_operators::sort::{BatchSort, sort_ordinals};
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::value::Value;
     use std::collections::VecDeque;
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
     use {
         rtdb_columnar::{BatchCursor, Column, ColumnBatch},
         rtdb_query_operators::expression_execution::OuterRows,
@@ -284,7 +284,7 @@ use rtdb_value::value::Value;
 
     #[tokio::test]
     async fn mixed_timestamp_sort_preserves_checked_units_and_stable_peers_through_spill() {
-        use rtdb_value::logical::TimeUnit;
+        use rtdb_storage_encoding::logical::TimeUnit;
 
         let timestamp = |value, unit, zoned| Value::timestamp(value, unit, if zoned { Some("America/New_York".into()) } else { None }).unwrap();
         let values = [
@@ -302,11 +302,11 @@ use rtdb_value::value::Value;
             let order = SortExpr { expr: key.expression(), descending: false, nulls_first: false };
             let mut expected: Vec<_> = (0..rows.len()).collect();
             expected.sort_by(|&left, &right| {
-                rtdb_value::order::compare_values(
+                rtdb_storage_encoding::order::compare_values(
                     &rows[left],
                     &rows[right],
-                    rtdb_value::order::Direction::ASC_NULLS_LAST,
-                    rtdb_value::zone::ZoneId::utc(),
+                    rtdb_storage_encoding::order::Direction::ASC_NULLS_LAST,
+                    rtdb_storage_encoding::zone::ZoneId::utc(),
                 )
                 .unwrap()
             });
@@ -439,7 +439,7 @@ use rtdb_value::value::Value;
 
     /// Nullable keys with many duplicates, through the Arrow comparator (integers) and the scalar one (decimals).
     fn key_cases(rows: i64) -> Vec<(Field, Arc<[Value]>)> {
-        let decimal = |value: i64| Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(i128::from(value).to_be_bytes().to_vec(), 32, 1, 128).unwrap());
+        let decimal = |value: i64| Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(i128::from(value).to_be_bytes().to_vec(), 32, 1, 128).unwrap());
         let cases: [(LogicalType, fn(i64) -> Value); 2] = [
             (LogicalType::Scalar(ScalarType::I64).maybe(), Value::I64),
             (LogicalType::Scalar(ScalarType::Decimal { precision: 32, scale: 1, bit_width: 128 }).maybe(), decimal),
@@ -511,7 +511,7 @@ use rtdb_value::value::Value;
 
     #[tokio::test]
     async fn a_limited_sort_uses_the_same_interval_keys_as_a_full_sort() {
-        let key = field(0, "key", LogicalType::Scalar(ScalarType::Interval(rtdb_value::logical::IntervalUnit::MonthDayNano)).maybe());
+        let key = field(0, "key", LogicalType::Scalar(ScalarType::Interval(rtdb_storage_encoding::logical::IntervalUnit::MonthDayNano)).maybe());
         let mut keys = vec![Value::Null; 1000];
         keys[500] = Value::IntervalMonthDayNano { months: 1, days: 0, nanoseconds: 0 };
         keys[900] = Value::IntervalMonthDayNano { months: 0, days: 2, nanoseconds: 0 };
@@ -526,12 +526,12 @@ use rtdb_value::value::Value;
 }
 
 fn compare_keys(order: &[SortExpr], left: &[Value], right: &[Value], timezone: &str) -> std::cmp::Ordering {
-    let zone = rtdb_value::zone::ZoneId::parse(timezone).unwrap();
+    let zone = rtdb_storage_encoding::zone::ZoneId::parse(timezone).unwrap();
     for ((order, left), right) in order.iter().zip(left).zip(right) {
-        let comparison = rtdb_value::order::compare_values(
+        let comparison = rtdb_storage_encoding::order::compare_values(
             left,
             right,
-            rtdb_value::order::Direction::new(order.descending, order.nulls_first),
+            rtdb_storage_encoding::order::Direction::new(order.descending, order.nulls_first),
             zone,
         )
         .unwrap();

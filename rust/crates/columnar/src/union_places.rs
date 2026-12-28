@@ -6,7 +6,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::sequence::{rank, rank_of_prefix};
+use rtdb_storage_encoding::sequence::{rank, rank_of_prefix};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

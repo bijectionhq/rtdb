@@ -7,13 +7,16 @@ pub mod id {
     pub struct Iid(pub [u8; 16]);
 }
 
+extern crate self as rtdb_scalar;
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 
 #[path = "../../../rust/crates/format/src/iid_native.rs"]
 mod iid_native;
 
-#[path = "../../../rust/crates/value/src/field.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/field.rs"]
 mod field;
 
 #[path = "../../../rust/crates/format/src/entity_history/tiling.rs"]

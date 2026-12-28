@@ -6,12 +6,11 @@ use arrow_array::Array;
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_budget::allocation::AllocationScope;
 use crate::{ArrowCell, Cells, Raw};
-use rtdb_value::{
-    error::Result,
+use {rtdb_value::error::Result, rtdb_storage_encoding::{
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
     period_relation::Period,
     value::Value,
-};
+}};
 
 use crate::{Column, nonnull};
 

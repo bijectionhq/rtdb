@@ -14,19 +14,19 @@
     "proof::edit_time::written": "rust/crates/typed-model/src/submit/edit_time.rs",
     "proof::edit_time::deleted": "rust/crates/typed-model/src/submit/edit_time.rs",
     "proof::edit_time::or_always": "rust/crates/typed-model/src/submit/edit_time.rs",
-    "proof::valid_time::kept_parts": "rust/crates/typed-model/src/model/valid_time.rs",
-    "proof::valid_time::one_more_part": "rust/crates/typed-model/src/model/valid_time.rs",
+    "proof::valid_time::kept_parts": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::one_more_part": "rust/crates/value/src/valid_time.rs",
     "proof::laws::a_write_changes_only_the_instants_it_covers": "verification/verus/valid_selection/laws.rs",
     "proof::laws::an_instant_has_what_the_last_write_over_it_left": "verification/verus/valid_selection/laws.rs",
     "proof::laws::a_retract_ends_the_slices_within_its_interval": "verification/verus/valid_selection/laws.rs",
-    "proof::valid_time::ValidTime::new": "rust/crates/typed-model/src/model/valid_time.rs",
-    "proof::valid_time::ValidTime::from": "rust/crates/typed-model/src/model/valid_time.rs",
-    "proof::valid_time::ValidTime::to": "rust/crates/typed-model/src/model/valid_time.rs",
-    "proof::valid_time::ValidTime::contains": "rust/crates/typed-model/src/model/valid_time.rs",
-    "proof::valid_time::ValidTime::overlaps": "rust/crates/typed-model/src/model/valid_time.rs",
-    "proof::valid_time::ValidTime::overwrite_edges": "rust/crates/typed-model/src/model/valid_time.rs",
-    "proof::valid_time::ValidTime::beside": "rust/crates/typed-model/src/model/valid_time.rs",
-    "proof::valid_time::ValidTime::intersection": "rust/crates/typed-model/src/model/valid_time.rs",
+    "proof::valid_time::ValidTime::new": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::ValidTime::from": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::ValidTime::to": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::ValidTime::contains": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::ValidTime::overlaps": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::ValidTime::overwrite_edges": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::ValidTime::beside": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::ValidTime::intersection": "rust/crates/value/src/valid_time.rs",
     "proof::valid::ValidSelect::section_window": "rust/crates/typed-model/src/filter/valid.rs",
     "proof::valid::ValidSelect::admits": "rust/crates/typed-model/src/filter/valid.rs",
     "proof::valid::ValidSelect::within": "rust/crates/typed-model/src/filter/valid.rs",
@@ -37,8 +37,8 @@
     "proof::valid::ValidSelect::before_present": "rust/crates/typed-model/src/filter/valid.rs",
     "proof::instant::Instant::at_commit": "rust/crates/typed-model/src/submit/instant.rs",
     "proof::instant::Instant::retract_interval": "rust/crates/typed-model/src/submit/instant.rs",
-    "proof::valid_time::an_overwrite_leaves_the_rest": "rust/crates/typed-model/src/model/valid_time.rs",
-    "proof::valid_time::ValidTime::stored": "rust/crates/typed-model/src/model/valid_time.rs"
+    "proof::valid_time::an_overwrite_leaves_the_rest": "rust/crates/value/src/valid_time.rs",
+    "proof::valid_time::ValidTime::stored": "rust/crates/value/src/valid_time.rs"
   },
   "controls": {
     "a_put_accepts_an_end_on_a_timeless_table": {
@@ -164,14 +164,14 @@
       "defect": "An overwrite inside a slice drops the part after it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "if let Some(after) = edges[1] {",
           "replace": "if let (Some(after), false) = (edges[1], true) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "kept_parts",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -181,14 +181,14 @@
       "defect": "An overwrite drops each slice that it does not meet.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "kept.push((next, slice));",
           "replace": "{}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "kept_parts",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -198,14 +198,14 @@
       "defect": "A version made after another one begins where its span began, so it covers the earlier one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "from: if self.from < end { end } else { self.from }",
           "replace": "from: self.from"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "beside",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "A version made before two others ends at the start of the one that was asked last.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "Some(to) if to < other.from => to, _ => other.from",
           "replace": "Some(to) if to < other.from => other.from, _ => other.from"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "beside",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "An overwrite keeps the old version from the start of the edit on.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "Some(end) => Self::new(end, self.to),",
           "replace": "Some(_) => Self::new(overlap.from, self.to),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "overwrite_edges",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "Two versions are held to meet until the later one ends.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "Some(if left < right { left } else { right }),\n            (Some(left), None) => Some(left),\n            (None, right) => right,\n        };\n        Self::new",
           "replace": "Some(if left < right { right } else { left }),\n            (Some(left), None) => Some(left),\n            (None, right) => right,\n        };\n        Self::new"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "intersection",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "`new` compares `from < to.unwrap_or(i64::MAX)` with `<=` in place of `<`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "if from < to.unwrap_or(i64::MAX) { Some(Self { from, to }) } else { None }",
           "replace": "if from <= to.unwrap_or(i64::MAX) { Some(Self { from, to }) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "`from` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "pub fn from(&self) -> i64 { self.from }",
           "replace": "pub fn from(&self) -> i64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "from",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +436,14 @@
       "defect": "`to` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "pub fn to(&self) -> Option<i64> { self.to }",
           "replace": "pub fn to(&self) -> Option<i64> { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "to",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +453,14 @@
       "defect": "`contains` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "pub fn contains(&self, instant: i64) -> bool { instants::contains(self.from, self.to, instant) }",
           "replace": "pub fn contains(&self, instant: i64) -> bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "`overlaps` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "instants::overlaps(self.from, self.to, other.from, other.to)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "overlaps",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "A version without an end is read back as one that ends at the greatest instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "if end == i64::MAX { None } else { Some(end) }",
           "replace": "if false { None } else { Some(end) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "stored",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "Extends the gap past the next held interval.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "find": "    free\n}",
           "replace": "    ValidTime { from: free.from, to: None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/valid_time.rs",
+          "file": "rust/crates/value/src/valid_time.rs",
           "function": "gap_at",
           "category": "postcondition not satisfied"
         }

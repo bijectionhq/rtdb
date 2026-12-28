@@ -11,7 +11,12 @@ use std::collections::BTreeSet;
 use rtdb_fold_core::{erasure::{EraseMark, LineageErasures, Slot}, temporal::time_map::UNKNOWN_LABEL};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_typed_model::{changes::prior_images, model::ValidTime};
-use {rtdb_storage_encoding::id::Iid, rtdb_value::{error::Result, id::TableRef, time::Interval}, rtdb_domain::scope::ScopeTagColumn};
+use {
+    rtdb_storage_encoding::id::Iid,
+    rtdb_value::{error::Result, time::Interval},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_domain::scope::ScopeTagColumn,
+};
 
 use super::db_writer::{DbHead, HeadState};
 use crate::ended_label_step::{Declared, Left, Part, Taking, Version, asks_history, part, takes_unnamed};

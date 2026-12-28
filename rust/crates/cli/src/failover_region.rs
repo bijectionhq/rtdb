@@ -1,7 +1,7 @@
 //! `rtdb failover-region`: every order about a lost cell, given to the Control of the cell that replaces it.
 
 use rtdb_deploy::operator::failover_region::{Order, Replacement, execute};
-use rtdb_value::{error::Result, ordered_hex::parse_hex_bytes};
+use {rtdb_value::error::Result, rtdb_storage_encoding::ordered_hex::parse_hex_bytes};
 
 use crate::{arguments::{Arguments, usage}, operator_dialer, parse_db_id};
 

@@ -41,7 +41,7 @@ use async_trait::async_trait;
 use rtdb_crypto::ConnectionProof;
 use bijection_effects::{Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_effects::HeldSince;
-use rtdb_value::{error::{Anomaly, Result}, stated::Stated};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::stated::Stated};
 use rustls_pki_types::CertificateDer;
 use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
 use tokio_util::sync::CancellationToken;

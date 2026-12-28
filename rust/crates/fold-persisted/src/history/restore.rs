@@ -14,7 +14,11 @@ use rtdb_history::basis::{RestoreLink, UndoneSpan, restored_at};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
-use {rtdb_domain::cut_selection::{FloorHeld, floor_held}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}};
+use {
+    rtdb_domain::cut_selection::{FloorHeld, floor_held},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+};
 use serde::{Deserialize, Serialize};
 
 use rtdb_storage_encoding::coord::{Cut as Basis, TimedCut};

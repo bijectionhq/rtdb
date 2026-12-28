@@ -18,14 +18,15 @@ use rtdb_typed_model::{
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::coord::{TimedCut, Version};
-use rtdb_value::{
+use {rtdb_value::{
     error::Result,
+    timestamp::Timestamp,
+}, rtdb_storage_encoding::{
     id::TableRef,
     logical::LogicalType,
     ordered::StructFields,
-    timestamp::Timestamp,
     value::Value,
-};
+}};
 
 use crate::{
     HeadState, erasure::masked_stored_event, meta::{Defined as AppliedDefinition, Map}, persisted::{ReadKey, read_with_limit}, read::{AdmittedCut, Read},

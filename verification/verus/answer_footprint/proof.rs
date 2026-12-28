@@ -25,9 +25,11 @@ mod refusal {
 }
 use refusal::refused;
 
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/value/src/id/table.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/table.rs"]
 mod table;
 pub mod id { pub use crate::table::TableRef; }
 #[path = "../../../rust/crates/index/src/section/key.rs"]

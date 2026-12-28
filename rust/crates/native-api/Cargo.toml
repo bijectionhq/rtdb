@@ -41,8 +41,8 @@ rtdb-schema-vocab.workspace = true
 rtdb-session.workspace = true
 rtdb-tx-contract.workspace = true
 rtdb-domain.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-grpc.workspace = true
 arrow-buffer.workspace = true

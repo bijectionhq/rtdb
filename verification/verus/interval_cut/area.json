@@ -8,19 +8,19 @@
   ],
   "required_functions": {
     "proof::laws::a_sign_does_not_move_a_cut": "verification/verus/interval_cut/laws.rs",
-    "proof::cut_tick::cut_tick": "rust/crates/value/src/cut_tick.rs",
+    "proof::cut_tick::cut_tick": "rust/crates/storage-encoding/src/cut_tick.rs",
     "proof::laws::a_sign_does_not_move_a_carry": "verification/verus/interval_cut/laws.rs",
     "proof::laws::a_carry_keeps_the_length": "verification/verus/interval_cut/laws.rs",
     "proof::laws::one_interval_has_one_result": "verification/verus/interval_cut/laws.rs",
-    "proof::day_carry::a_cut_toward_zero_is_no_larger": "rust/crates/value/src/day_carry.rs",
-    "proof::day_carry::carried": "rust/crates/value/src/day_carry.rs"
+    "proof::day_carry::a_cut_toward_zero_is_no_larger": "rust/crates/storage-encoding/src/day_carry.rs",
+    "proof::day_carry::carried": "rust/crates/storage-encoding/src/day_carry.rs"
   },
   "controls": {
     "a_negative_interval_is_cut_downward": {
       "defect": "A cut toward zero of a negative value goes to the tick before it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/cut_tick.rs",
+          "file": "rust/crates/storage-encoding/src/cut_tick.rs",
           "find": "if cut is TowardZero && value < 0 {",
           "replace": "if cut is TowardZero && value < 0 && tick == 1 {"
         }
@@ -32,7 +32,7 @@
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/value/src/cut_tick.rs",
+          "file": "rust/crates/storage-encoding/src/cut_tick.rs",
           "function": "cut_tick",
           "category": "postcondition not satisfied"
         }
@@ -42,7 +42,7 @@
       "defect": "The full days of a negative interval are counted downward.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/day_carry.rs",
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
           "find": "if nanos < 0 { -((-nanos) / (DAY as int)) } else { nanos / (DAY as int) }",
           "replace": "nanos / (DAY as int)"
         }
@@ -54,7 +54,7 @@
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/value/src/day_carry.rs",
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
           "function": "carried",
           "category": "postcondition not satisfied"
         }
@@ -64,7 +64,7 @@
       "defect": "The full days are added to the days and not taken from the nanoseconds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/day_carry.rs",
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
           "find": "(days + full_days(nanos), nanos - full_days(nanos) * DAY)",
           "replace": "(days + full_days(nanos), nanos)"
         }
@@ -76,7 +76,7 @@
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/value/src/day_carry.rs",
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
           "function": "carried",
           "category": "postcondition not satisfied"
         }
@@ -86,19 +86,19 @@
       "defect": "The full days of a negative interval are added.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/day_carry.rs",
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
           "find": "let full = if cut < 0 { -count } else { count };",
           "replace": "let full = count;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/day_carry.rs",
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
           "function": "carried",
           "category": "possible arithmetic underflow/overflow"
         },
         {
-          "file": "rust/crates/value/src/day_carry.rs",
+          "file": "rust/crates/storage-encoding/src/day_carry.rs",
           "function": "carried",
           "category": "postcondition not satisfied"
         }

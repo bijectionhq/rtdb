@@ -38,7 +38,7 @@ use rtdb_dr_recovery::family_head::{
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_storage_encoding::{coord::{DatabaseId, Version}, id::Iid};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, ordered_hex, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, ordered_hex}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

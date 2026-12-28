@@ -62,11 +62,10 @@ use rtdb_log::memory::SimDiskFaults;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_session::{node_runtime::NodeServices, session::AutonomousTxOptions};
 use rtdb_tx_contract::values::TxOp;
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, OutcomeEffect, Result},
     timestamp::Timestamp,
-    value::Value,
-};
+}, rtdb_storage_encoding::value::Value};
 use tokio::time::Instant;
 
 use rtdb_host::simulation::history_law;
@@ -252,7 +251,7 @@ impl Op {
     /// Fixed parameterized SQL templates so the resolver's `MutationPlans` cache hits across every step.
     fn tx_ops(&self, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Vec<TxOp> {
         use rtdb_tx_contract::values::SqlArguments;
-        use rtdb_value::logical::{LogicalType, ScalarType};
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
         let i64_ty = || LogicalType::Scalar(ScalarType::I64);
         let str_ty = || LogicalType::Scalar(ScalarType::Utf8);
         let op = |sql: &'static str, types: Vec<LogicalType>, row: Vec<Value>| -> TxOp {
@@ -352,7 +351,7 @@ fn timestamp_literal(micros: i64) -> String {
     let frac = micros.rem_euclid(1_000_000);
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
-    let (y, m, d) = rtdb_value::calendar::CivilDate::from_epoch_day(days).unwrap().ymd();
+    let (y, m, d) = rtdb_storage_encoding::calendar::CivilDate::from_epoch_day(days).unwrap().ymd();
     format!(
         "TIMESTAMP '{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{frac:06}Z'",
         rem / 3600,
@@ -365,10 +364,10 @@ fn micros(value: &Value) -> Option<i64> {
     match value {
         Value::Null => None,
         Value::Timestamp { value, unit, .. } => Some(match unit {
-            rtdb_value::logical::TimeUnit::Second => value * 1_000_000,
-            rtdb_value::logical::TimeUnit::Millisecond => value * 1_000,
-            rtdb_value::logical::TimeUnit::Microsecond => *value,
-            rtdb_value::logical::TimeUnit::Nanosecond => value / 1_000,
+            rtdb_storage_encoding::logical::TimeUnit::Second => value * 1_000_000,
+            rtdb_storage_encoding::logical::TimeUnit::Millisecond => value * 1_000,
+            rtdb_storage_encoding::logical::TimeUnit::Microsecond => *value,
+            rtdb_storage_encoding::logical::TimeUnit::Nanosecond => value / 1_000,
         }),
         other => panic!("expected a timestamp, got {other:?}"),
     }
@@ -491,7 +490,7 @@ impl World {
             *snapshot = Some(AuditSnapshot { session, context });
         }
         let AuditSnapshot { session, context } = snapshot.as_ref().unwrap();
-        let arguments: Vec<_> = at.iter().map(|&value| Value::instant(value, rtdb_value::logical::TimeUnit::Microsecond, "UTC")).collect();
+        let arguments: Vec<_> = at.iter().map(|&value| Value::instant(value, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC")).collect();
         let statement = {
             let mut reads = self.reads.lock().unwrap();
             if let Some(statement) = reads.get(sql) {
@@ -632,7 +631,7 @@ impl World {
                             Some(stmt) => Ok(stmt),
                             None => {
                                 let opts = rtdb_session::StatementOptions::in_public().typed(&[
-                                    rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64),
+                                    rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::I64),
                                 ]);
                                 let res = admission.binding().prepare(opts, IXFER_READ, session.shared_plans());
                                 if let Ok(ref stmt) = res {
@@ -1795,7 +1794,7 @@ async fn verify_cold_parquet_corruption_controls(
     );
 
     let head = world.placed.head(DB).await;
-    let table_ref = rtdb_value::id::TableRef::new("public", table);
+    let table_ref = rtdb_storage_encoding::id::TableRef::new("public", table);
     let archive = head.meta.cold_archive(&table_ref).unwrap_or_else(|| {
         panic!(
             "seed {}: expected ColdArchiveRoot for public.{table} before corruption control",
@@ -2405,7 +2404,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProf
                 assert!(res.committed(), "seed {seed}: cold_probe insert failed: {:?}", res.error());
                 world.flush_checked(&format!("cold-probe-r{round}")).await;
             }
-            let cold_table = rtdb_value::id::TableRef::new("public", "cold_probe");
+            let cold_table = rtdb_storage_encoding::id::TableRef::new("public", "cold_probe");
             for attempt in 0..4 {
                 world.sync_keeper_clock();
                 let _ = world.placed.compact_and_offload(DB).await;
@@ -3838,7 +3837,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
             let (_, offloads_pass2) = world.placed.compact_and_offload(DB).await;
             let total_offloads = offloads + offloads_pass2;
             let head_after_offload = world.placed.head(DB).await;
-            let docs_table = rtdb_value::id::TableRef::new("public", "docs");
+            let docs_table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
             let archive = head_after_offload.meta.cold_archive(&docs_table);
             assert!(
                 total_offloads > 0 || archive.is_some_and(|a| !a.manifests.is_empty()),

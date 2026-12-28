@@ -22,8 +22,8 @@ rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-scalar.workspace = true
 rtdb-schema-vocab.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 rtdb-observe.workspace = true
 async-lock = "3.5"
 async-trait.workspace = true

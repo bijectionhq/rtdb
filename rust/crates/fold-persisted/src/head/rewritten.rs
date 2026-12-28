@@ -18,7 +18,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::rebuild_account::RebuildAccount;
 use rtdb_fold_core::{erasure::EventMask, temporal::time_map::{batch_pos, batches_table}};
 use rtdb_storage_encoding::{coord::Version, time::RowVersion};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::TableRef};
 
 use super::HeadState;
 use crate::erasure::page_event_mask;

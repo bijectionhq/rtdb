@@ -14,15 +14,16 @@ use rtdb_storage_encoding::{
     id::Iid,
     index_key::{KeyRange, ordered_component, prefix_range, skip_ordered_field, split_ordered_component_cow, split_wide_field, successor},
 };
-use rtdb_value::{
+use {rtdb_value::{
     error::{Anomaly, Result},
+    time::TemporalBounds,
+}, rtdb_storage_encoding::{
     id::TableRef,
     signed_word::split_instant,
     numeric,
     spatial_geometry::SpatialValue,
-    time::TemporalBounds,
     value::Value,
-};
+}};
 
 use crate::common::{
     Candidates, capture, check_cancellation, claim, declarations, decode_fixed, encode_fixed,
@@ -835,13 +836,14 @@ mod tests {
         use rtdb_index::section::{EraseMask, Section};
         use rtdb_plan::{ColumnId, Field, QualifiedTable, TableBinding};
         use rtdb_storage_encoding::{id::PlacementClass, position::TxId, time::EventPosition};
-        use rtdb_value::{
+        use {rtdb_storage_encoding::{
             logical::{LogicalType, ScalarType},
             ordered::StructFields,
             spatial_geometry::SpatialValue,
+}, rtdb_value::{
             time::Interval,
             timestamp::Timestamp,
-        };
+}};
 
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "places"), name: "by_location".into(), kind: SPATIAL_KIND,
@@ -933,7 +935,7 @@ mod tests {
     #[test]
     fn standard_calls_claim_only_positive_conjuncts_and_preserve_operands_and_filters() {
         use rtdb_plan::{ColumnId, Field, QualifiedTable, SortExpr, TableBinding, UnaryOp};
-        use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
+        use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
         let declaration = IndexDeclaration {
             table: TableRef::new("public", "places"), name: "geo".into(), kind: SPATIAL_KIND,
@@ -1140,7 +1142,7 @@ mod tests {
 
     #[test]
     fn constructor_probes_bind_literals_and_parameters_after_claim_decoding() {
-        use rtdb_value::logical::{LogicalType, ScalarType};
+        use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
         let memory = MemoryBudget::new(32 << 20);
         for (id, args, expected) in [

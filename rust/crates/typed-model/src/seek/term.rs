@@ -7,9 +7,9 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::truth::Relation;
+use rtdb_scalar::truth::Relation;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::truth::{self, Order};
+use rtdb_scalar::truth::{self, Order};
 
 use crate::filter::Compare;
 

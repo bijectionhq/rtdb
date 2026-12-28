@@ -1,4 +1,4 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::collections::BTreeMap;
 
 use rtdb_format::catalog::entry::TableEntry;
@@ -6,7 +6,7 @@ use rtdb_format_keys::table_keys::TableSlug;
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use rtdb_catalog::{TableCatalog, TableMeta};
 use rtdb_schema_vocab::relation_types::merge_column_types;
-use rtdb_value::{logical::{LogicalType, ScalarType}, id::TableRef};
+use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, id::TableRef};
 
 fn table() -> TableRef { TableRef::new("public", "foo") }
 fn published(key: &str, sequence: u64) -> CatalogTrie {

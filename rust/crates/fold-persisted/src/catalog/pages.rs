@@ -40,9 +40,12 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_format::trie::FileMeta;
 use {
     rtdb_storage_encoding::coord::{Lsn, Version},
-    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::{logical::LogicalType, ordered::StructFields, id::TableRef},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_storage_encoding::object::{ObjectName, ObjectRef}, rtdb_storage_encoding::coord::SpaceId, rtdb_storage_encoding::hash::Digest,
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef},
+    rtdb_storage_encoding::coord::SpaceId,
+    rtdb_storage_encoding::hash::Digest,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};

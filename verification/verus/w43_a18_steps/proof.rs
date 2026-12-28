@@ -6,12 +6,12 @@ use acts::Act;
 #[path = "../../../rust/crates/iam/src/acts/acts_w43_step.rs"]
 mod acts_w43_step;
 
-#[path = "../../../rust/crates/value/src/column_type.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/column_type.rs"]
 mod column_type;
 use column_type::{ColumnKind, EndWidth, KeyWidth};
-#[path = "../../../rust/crates/value/src/column_type/column_type_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/column_type/column_type_step.rs"]
 mod column_type_step;
-#[path = "../../../rust/crates/value/src/column_type/column_type_w43_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/column_type/column_type_w43_step.rs"]
 mod column_type_w43_step;
 
 mod laws;

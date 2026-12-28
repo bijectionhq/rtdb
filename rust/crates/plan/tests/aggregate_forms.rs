@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_plan::{AggregateExpr, AggregateFunction, ColumnId, Expr, Field, PercentileFraction, Relation, RelationNode, Schema};
-use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
 
 fn field() -> Field {
     Field { id: ColumnId(0), name: "sum".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64).maybe() }

@@ -1,7 +1,7 @@
 {
   "summary": "A narrowed read respects the parent’s authority and lifetime, unsigned refusals report their width, and overloads retain their wire names.",
   "caller_sources": [
-    "rust/crates/value/src/client_input.rs",
+    "rust/crates/storage-encoding/src/client_input.rs",
     "rust/crates/value/src/error.rs"
   ],
   "flags": [
@@ -12,7 +12,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::client_input_w43_step::unsigned_bits": "rust/crates/value/src/client_input_w43_step.rs",
+    "proof::client_input_w43_step::unsigned_bits": "rust/crates/storage-encoding/src/client_input_w43_step.rs",
     "proof::error_w43_step::overload_code": "rust/crates/value/src/error_w43_step.rs",
     "proof::laws::reported_width_orders_the_signed_limits": "verification/verus/w43_a17_steps/laws.rs"
   },
@@ -21,14 +21,14 @@
       "defect": "Reports a 32-bit input as 16 bits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/client_input_w43_step.rs",
+          "file": "rust/crates/storage-encoding/src/client_input_w43_step.rs",
           "find": "        Width::W32 => 32,",
           "replace": "        Width::W32 => 16,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/client_input_w43_step.rs",
+          "file": "rust/crates/storage-encoding/src/client_input_w43_step.rs",
           "function": "unsigned_bits",
           "category": "postcondition not satisfied"
         }

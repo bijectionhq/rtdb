@@ -7,7 +7,7 @@
 //!   ([`compare_values`]): `Null` has one place, decimals compare numerically across scales without rounding, `-0` is
 //!   below `+0`, and every `NaN` is one value, equal to itself and above `+inf`. This is the native typed
 //!   profile. In the SQL profile both zeros are one number (`spec/sql.allium`), and
-//!   `rtdb_value::order::OrderKey` decides it, never this module.
+//!   `rtdb_storage_encoding::order::OrderKey` decides it, never this module.
 //! - Logical `And`, `Or` and `Not` follow three-valued SQL logic. A false operand of `And` and a true one of `Or` decide
 //!   also beside an operand that fails, in every order (verified `connective`).
 //! - `Coalesce` and `Case` short-circuit so unreachable branches never evaluate.
@@ -17,7 +17,7 @@
 //!   operand, refuses `Int64`/`Decimal`/`Timestamp` overflow as [`ScalarError::OutOfRange`], returns `Null`
 //!   for non-finite floating results, and refuses rounding in checked decimal casts as
 //!   [`ScalarError::TypeInexact`]. `Int64` division is SQL's: it truncates toward zero and refuses a zero divisor as
-//!   [`ScalarError::ByZero`] (verified `rtdb_value::arithmetic::whole`, Lean `RTDB.Query.Arithmetic`), as every
+//!   [`ScalarError::ByZero`] (verified `rtdb_scalar::arithmetic::whole`, Lean `RTDB.Query.Arithmetic`), as every
 //!   integer division in RTDB does.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tuple_step;
@@ -53,12 +53,14 @@ use crate::{
     ordered_merge::keyset::componentwise,
     query::equijoin::join_key::has_order,
 };
-use rtdb_value::{
-    arithmetic::{self, Arithmetic},
-    decimal128::{self, Decimal},
-    division::Refusal,
-    error::Anomaly,
-    truth,
+use {
+    rtdb_scalar::{
+        arithmetic::{self, Arithmetic},
+        decimal128::{self, Decimal},
+        division::Refusal,
+    },
+    rtdb_value::error::Anomaly,
+    rtdb_scalar::truth,
 };
 use std::cmp::Ordering;
 
@@ -425,7 +427,7 @@ pub fn try_compare_values(left: &Value, right: &Value) -> Result<Ordering, Scala
 }
 
 /// The SQL truth of a comparison: unknown (`None`) beside a null, and otherwise decided by the canonical order of the
-/// operands (verified `rtdb_value::truth::compared`, Lean `Relational.decided`), so a predicate between two tables and a row
+/// operands (verified `rtdb_scalar::truth::compared`, Lean `Relational.decided`), so a predicate between two tables and a row
 /// filter on one of them select alike.
 /// Refuses what [`try_compare_values`] refuses, so a null operand hides no operand of a domain that has no order.
 pub fn compare_truth(op: Compare, left: &Value, right: &Value) -> Result<Option<bool>, ScalarError> {
@@ -1195,6 +1197,7 @@ mod tests {
                 assert_eq!(ab.reverse(), compare_values(b, a));
                 // Values of one column, or beside an absent one, sort as their index keys do.
                 let (mut left, mut right) = (Vec::new(), Vec::new());
+                use crate::model::IndexValue;
                 let keyed = rtdb_storage_encoding::index_key::ordered_field(&a.field(), &mut left)
                     && rtdb_storage_encoding::index_key::ordered_field(&b.field(), &mut right);
                 if keyed && (std::mem::discriminant(a) == std::mem::discriminant(b) || a.is_null() || b.is_null()) {

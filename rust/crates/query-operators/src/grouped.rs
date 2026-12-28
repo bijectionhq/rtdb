@@ -9,12 +9,11 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{ArrowCell, CellReadCheck, Cells, Raw, plain_scalar};
 use rtdb_plan::{AggregateExpr, AggregateFunction};
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
-use rtdb_value::{
-    error::Result,
+use {rtdb_value::error::Result, rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     numeric_list::{NumericCell, NumericSpan},
     value::Value,
-};
+}};
 
 use crate::{AggregateTypes, ScalarAccumulator, ScalarKey, SumFactory, without_nullability};
 
@@ -153,7 +152,7 @@ fn key_extremum(
     match ScalarKey::read_resolved(cell, logical)? {
         ScalarKey::Text(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory, || Value::Utf8(text.to_owned()))),
         ScalarKey::Keyword(text) => Some(state.byte_extremum(text.as_bytes(), minimum, memory,
-            || Value::Keyword(rtdb_value::id::Keyword::from_name(text)))),
+            || Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name(text)))),
         ScalarKey::Uri(text) => Some(state.uri_extremum(text, minimum, memory)),
         ScalarKey::Bytes(bytes) => Some(state.byte_extremum(bytes, minimum, memory, || Value::Binary(bytes.to_vec()))),
         _ => None,

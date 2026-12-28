@@ -152,7 +152,7 @@ fn writes(view: &View, ops: Vec<Mutation>) -> Vec<Write> {
 #[test]
 fn a_zero_maximum_survives_the_ordered_definition_and_catalog() {
     use crate::typed::cells::{DEFINITION_CELL, decode_definition, encode_definition};
-    use rtdb_value::ordered::StructFields;
+    use rtdb_storage_encoding::ordered::StructFields;
 
     let def = bounded(0, "amount");
     let request = submit(vec![Mutation::Define(def.clone())]);

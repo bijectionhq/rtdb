@@ -116,7 +116,7 @@ pub fn attach_claims_where(
 
 fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
     let rows = |expr: &Expr| match expr {
-        Expr::Literal(value) => rtdb_value::numeric::integer(value),
+        Expr::Literal(value) => rtdb_storage_encoding::numeric::integer(value),
         _ => None,
     };
     let fetch = fetch.and_then(rows).filter(|&count| count > 0);
@@ -139,7 +139,7 @@ fn attach_claims_inner(
                 let count = literal_top_k(offset.as_ref(), fetch.as_ref());
                 let has_fetch = match fetch {
                     Some(Expr::Parameter { .. }) => true,
-                    Some(Expr::Literal(value)) => rtdb_value::numeric::integer(value).is_some_and(|n| n > 0),
+                    Some(Expr::Literal(value)) => rtdb_storage_encoding::numeric::integer(value).is_some_and(|n| n > 0),
                     _ => false,
                 };
                 if has_fetch && count.is_none() {
@@ -266,7 +266,7 @@ fn spatial_join(
 /// The spatial provider handles both argument orders of ST predicates.
 /// SPATIAL_MATCH names the indexed value first, so reverse only its candidate test.
 fn spatial_probe(mut term: Expr, first: usize) -> Option<Expr> {
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
     let Expr::Call { dispatch, args, .. } = &mut term else { return None; };
     let scalar = dispatch.scalar_id();
     if !matches!(scalar, ScalarId::StIntersects | ScalarId::StContains | ScalarId::StWithin
@@ -334,7 +334,7 @@ fn translate_order(order_by: &[SortExpr], expressions: &[NamedExpr]) -> Vec<Sort
 fn substitute_named(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
     match expr {
         Expr::Column { id, .. } => {
-            let source = rtdb_value::walks::find(expressions.iter(), |named| order_source(id.0, named.field.id.0, &named.expr));
+            let source = rtdb_storage_encoding::walks::find(expressions.iter(), |named| order_source(id.0, named.field.id.0, &named.expr));
             crate::bound_reach::substitution_step(source, expr).clone()
         }
         Expr::Unary { op, expr } => Expr::unary(*op, substitute_named(expr, expressions)),
@@ -363,7 +363,7 @@ fn substitute_named(expr: &Expr, expressions: &[NamedExpr]) -> Expr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{
+    use rtdb_storage_encoding::{
         id::TableRef,
         logical::{LogicalType, ScalarType},
         ordered::StructFields,

@@ -5,6 +5,9 @@ extern crate self as logkeeper_contract;
 extern crate self as rtdb_history;
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/framing.rs"]
@@ -20,13 +23,13 @@ mod line;
 #[path = "../../../rust/crates/storage-encoding/src/coord/cut.rs"]
 mod cut;
 pub mod coord {
-    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
+    pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::WriterEpoch, database::Version};
 }
 pub use line::Lsn;
 
 /// What the header carries and no checked function looks into, and the refusals, whose words nobody reads here.
 mod carried {
-    use crate::{coordinates::FrameCoordinates, line::{Lsn, Version}};
+    use crate::{coordinates::FrameCoordinates, line::Lsn, database::Version};
     use vstd::prelude::*;
 
     verus! {

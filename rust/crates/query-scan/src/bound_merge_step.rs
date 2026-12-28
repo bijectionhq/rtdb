@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::truth::Order;
+use rtdb_scalar::truth::Order;
 
 #[cfg(verus_keep_ghost)]
 use crate::bound_tie::covers;

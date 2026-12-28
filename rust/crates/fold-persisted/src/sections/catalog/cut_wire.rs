@@ -5,12 +5,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_storage_encoding::coord::{Lsn, Version};
-use rtdb_value::varint;
+use rtdb_scalar::varint;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use crate::sections::{BATCH_SEAL_BYTES, FlushCut};
-use rtdb_value::submessage;
+use rtdb_storage_encoding::submessage;
 
 const THROUGH: u8 = 8;
 const SEAL: u8 = 18;

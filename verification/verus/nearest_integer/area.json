@@ -1,7 +1,7 @@
 {
   "summary": "A number that lies between two integers goes to the nearest one: to the integer above its whole part where the rest is more than a half, and at a half where the tie rule or an odd whole part asks for it.",
   "caller_sources": [
-    "rust/crates/value/src/numeric.rs"
+    "rust/crates/storage-encoding/src/numeric.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -28,7 +28,7 @@
     "rust/crates/session/src/connection/control.rs",
     "rust/crates/session/src/sql_preparation.rs",
     "rust/crates/sql/src/batch.rs",
-    "rust/crates/value/src/value.rs"
+    "rust/crates/storage-encoding/src/value.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -41,12 +41,12 @@
     "proof::laws::declaration_replacement": "verification/verus/byte_sum/laws.rs",
     "proof::charge_step::definition": "rust/crates/session/src/sql_preparation/charge_step.rs",
     "proof::charge_step::with_schema": "rust/crates/session/src/sql_preparation/charge_step.rs",
-    "proof::byte_sum::ByteSum::of": "rust/crates/value/src/byte_sum.rs",
-    "proof::byte_sum::ByteSum::plus": "rust/crates/value/src/byte_sum.rs",
-    "proof::byte_sum::ByteSum::with": "rust/crates/value/src/byte_sum.rs",
-    "proof::byte_sum::ByteSum::times": "rust/crates/value/src/byte_sum.rs",
-    "proof::byte_sum::ByteSum::get": "rust/crates/value/src/byte_sum.rs",
-    "proof::byte_sum::ByteSum::bytes_or": "rust/crates/value/src/byte_sum.rs",
+    "proof::byte_sum::ByteSum::of": "rust/crates/storage-encoding/src/byte_sum.rs",
+    "proof::byte_sum::ByteSum::plus": "rust/crates/storage-encoding/src/byte_sum.rs",
+    "proof::byte_sum::ByteSum::with": "rust/crates/storage-encoding/src/byte_sum.rs",
+    "proof::byte_sum::ByteSum::times": "rust/crates/storage-encoding/src/byte_sum.rs",
+    "proof::byte_sum::ByteSum::get": "rust/crates/storage-encoding/src/byte_sum.rs",
+    "proof::byte_sum::ByteSum::bytes_or": "rust/crates/storage-encoding/src/byte_sum.rs",
     "proof::laws::a_reservation_is_the_whole_sum": "verification/verus/byte_sum/laws.rs",
     "proof::laws::a_refusal_is_the_callers": "verification/verus/byte_sum/laws.rs"
   },
@@ -208,14 +208,14 @@
       "defect": "A part that exceeds addressable memory is left out of the sum.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "find": "            None => other,",
           "replace": "            None => self,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "A bound for many counts the size of one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "find": "Some(bytes) => bytes.checked_mul(count),",
           "replace": "Some(bytes) => Some(bytes),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "function": "times",
           "category": "assertion failed"
         }
@@ -242,14 +242,14 @@
       "defect": "A sum over addressable memory answers a reservation of nothing.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "find": "            None => Err(refuse()),",
           "replace": "            None => Ok(0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "function": "bytes_or",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "`of` answers `None` in place of `Some(bytes)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "find": "pub fn of(bytes: usize) -> Self { Self { bytes: Some(bytes) } }",
           "replace": "pub fn of(bytes: usize) -> Self { Self { bytes: None } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -276,14 +276,14 @@
       "defect": "`plus` answers `None` where it must answer `bytes.checked_add(more)` for `Some(bytes)`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "find": "Some(bytes) => bytes.checked_add(more),",
           "replace": "Some(bytes) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "function": "plus",
           "category": "postcondition not satisfied"
         }
@@ -293,14 +293,14 @@
       "defect": "`get` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "find": "pub fn get(self) -> Option<usize> { self.bytes }",
           "replace": "pub fn get(self) -> Option<usize> { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/byte_sum.rs",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
           "function": "get",
           "category": "postcondition not satisfied"
         }

@@ -67,7 +67,7 @@ use ring_step::{Bind, Copies};
 use {crate::names::KeyringId, crate::names::LineageId, crate::names::UnitSeal};
 
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
-use rtdb_value::ordered_hex::hex_bytes;
+use rtdb_storage_encoding::ordered_hex::hex_bytes;
 
 /// The plaintext lineage key of one source fork family, from the recovery-region replica of the source key home.
 /// Only this crate reads its bytes, to wrap it under the replacement Cell's key home.

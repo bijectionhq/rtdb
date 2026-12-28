@@ -1,11 +1,10 @@
 use arrow_array::{BinaryArray, FixedSizeBinaryArray, StringArray, types::Int32Type};
 use rtdb_columnar::{ChargedColumn, FundedBinaryBuilder, FundedColumnBuilder, FundedStringBuilder};
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::LogicalType,
     numeric::integer,
     value::Value,
-};
+}};
 
 use crate::arrow_kernel::{ArrowInput, check_row, filled_column, primitive_column};
 use crate::context::EvalContext;
@@ -88,7 +87,7 @@ fn append_str_extended(arg: &Value, out: &mut String, ctx: &EvalContext<'_>) -> 
         Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_)
         | Value::Binary(_) | Value::FixedSizeBinary(_) => out.push_str(&crate::cast::cast_to_text(arg, ctx)?),
         Value::List(values) | Value::FixedSizeList(values) => {
-            rtdb_value::canonical_size::value_bytes(arg)?;
+            rtdb_storage_encoding::canonical_size::value_bytes(arg)?;
             append_str_list(values.view(), out, ctx)?;
         }
         other => out.push_str(&format!("{other:?}")),
@@ -137,7 +136,7 @@ fn append_escaped_utf8_item(text: &str, out: &mut String, ctx: &EvalContext<'_>)
 fn append_list_item(value: &Value, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
     match value {
         Value::Uri(text) => {
-            let uri = rtdb_value::uri::UriParts::parse(text)?;
+            let uri = rtdb_storage_encoding::uri::UriParts::parse(text)?;
             let bytes = string_step::str_list_uri_reserve_bytes(uri.ascii_allocation_bound()?)
                 .ok_or_else(crate::errors::overflow)?;
             ctx.reserve(bytes)?;
@@ -159,7 +158,7 @@ fn append_list_item(value: &Value, out: &mut String, ctx: &EvalContext<'_>) -> R
     Ok(())
 }
 
-fn append_str_list(view: rtdb_value::list_value::ListView<'_>, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
+fn append_str_list(view: rtdb_storage_encoding::list_value::ListView<'_>, out: &mut String, ctx: &EvalContext<'_>) -> Result<()> {
     if let Some(text) = crate::value_ops::float_list_text(view, 0..view.len()) {
         ctx.reserve(text.len())?;
         out.push_str(&text);

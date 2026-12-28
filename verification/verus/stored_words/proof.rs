@@ -7,6 +7,8 @@ extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 extern crate self as uuid;
 
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]

@@ -4,7 +4,7 @@ use rtdb_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
+use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
@@ -475,7 +475,7 @@ fn page_rows(page: ColumnBatch) -> Vec<Vec<Value>> {
 
 #[tokio::test]
 async fn spilled_timestamp_membership_preserves_the_typed_multiset() {
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
     use Value::{Bool, Null};
 
     let timestamp = |value, zone: &str| Value::instant(value, TimeUnit::Microsecond, zone);
@@ -691,7 +691,7 @@ mod facts_tests {
         mark::{compare_page, mark_keys, membership_hash},
     };
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::{logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
+    use {rtdb_storage_encoding::{logical::{LogicalType, TimeUnit}, value::Value}, rtdb_value::timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
 
     fn hash_context() -> Arc<crate::QueryContext> {
@@ -728,7 +728,7 @@ mod facts_tests {
     async fn mark_compares_funded_text_and_binary_cells_below_the_decode_budget() {
         use arrow_array::{ArrayRef, BinaryArray, StringArray};
         use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
-        use rtdb_value::logical::ScalarType;
+        use rtdb_storage_encoding::logical::ScalarType;
         use rtdb_eval::parameters::BoundParameters;
         use crate::execution::Execution;
         use rtdb_query_operators::expressions::BatchRow;
@@ -808,7 +808,7 @@ mod facts_tests {
         assert!(column.bound(0).unwrap() > context.memory.limit_bytes());
         let charge = MemoryBudget::new(1 << 20).reserve(column.retained_bytes().unwrap() + 512).unwrap();
         let batch = ColumnBatch::settled(vec![column], 1, charge).unwrap();
-        let value = Value::List(rtdb_value::list_value::ListValue::from_f32(values));
+        let value = Value::List(rtdb_storage_encoding::list_value::ListValue::from_f32(values));
 
         assert_eq!(membership_hash(&batch, 0, 0, context.as_ref()).unwrap(),
             combine_cell_hash(0, KeyHash::join("UTC").value(&value).unwrap() as i32));

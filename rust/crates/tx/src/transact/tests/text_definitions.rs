@@ -9,7 +9,7 @@ use rtdb_typed_model::{
     submit::{Mutation, PutRow, Term},
 };
 use rtdb_storage_encoding::schema::Schema;
-use rtdb_value::{error::OutcomeEffect, logical::ScalarType};
+use {rtdb_value::error::OutcomeEffect, rtdb_storage_encoding::logical::ScalarType};
 
 use super::*;
 

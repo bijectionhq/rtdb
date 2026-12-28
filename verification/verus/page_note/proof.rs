@@ -6,6 +6,8 @@ extern crate self as rtdb_index_witness;
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
 #[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]

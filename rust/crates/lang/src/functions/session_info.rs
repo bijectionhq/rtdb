@@ -14,7 +14,7 @@ use execution::{
     eval_has_table_privilege, eval_has_any_column_privilege, eval_has_schema_privilege,
     eval_pg_table_is_visible, eval_pg_get_userbyid,
 };
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::Kernel;
 use crate::volatility::Volatility;

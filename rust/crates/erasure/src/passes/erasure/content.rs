@@ -9,7 +9,7 @@ use rtdb_catalog::{CatalogTrie, ForkCap};
 use rtdb_fold_persisted::persisted::{ErasedPages, HeldVersions, emptied_versions_of, erased_pages_of, held_versions_of};
 use rtdb_format_keys::table_keys::TableSlug;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, id::TableRef};
+use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 use tokio_util::sync::CancellationToken;
 
 pub(super) struct FileContent<'a> {

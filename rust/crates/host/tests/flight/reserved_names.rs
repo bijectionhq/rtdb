@@ -73,7 +73,7 @@ async fn a_native_transact_writes_no_owned_table_in_either_arm() {
     let mut client = V1::connect(&running.server, None).await;
     let first = client.transact(write(10)).await.unwrap();
     let receipt = rtdb_fold_core::temporal::time_map::receipt_id(None, &[1; 16]);
-    let rtdb_value::id::EntityId::Binary(receipt) = receipt else { panic!("a receipt has a binary id") };
+    let rtdb_storage_encoding::id::EntityId::Binary(receipt) = receipt else { panic!("a receipt has a binary id") };
     let id = scalar_cell(Arc::new(arrow_array::BinaryArray::from_vec(vec![receipt.as_slice()])));
 
     let mut key = 2u8;

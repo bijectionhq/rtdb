@@ -23,10 +23,12 @@ verus = [
     "rtdb-effects/verus",
     "rtdb-host/verus",
     "rtdb-iam/verus",
+    "rtdb-storage-encoding/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-storage-encoding.workspace = true
 rtdb-deploy-config.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-value.workspace = true

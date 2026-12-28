@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/limbs.rs"]
 mod limbs;
 #[path = "../../../rust/crates/storage-encoding/src/exact_sum/product.rs"]

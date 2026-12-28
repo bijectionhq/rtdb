@@ -238,7 +238,7 @@ impl Node {
     pub fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { Arc::clone(&self.factory.monotonic) }
     pub fn runtime_now(&self) -> tokio::time::Instant { tokio::time::Instant::from_std(self.factory.monotonic.now().into_std()) }
     /// Captures the query clock without narrowing to the durable timestamp unit.
-    pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { rtdb_lang::context::query_instant(self.factory.clock.now()) }
+    pub fn query_instant(&self) -> rtdb_storage_encoding::instant_text::Instant { rtdb_lang::context::query_instant(self.factory.clock.now()) }
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     pub(crate) fn ensure_open(&self) -> Result<()> { enter(self.run.ended(), false, false) }

@@ -427,7 +427,7 @@ pub fn fork_depth_overflow() -> Anomaly {
 mod tests {
     use {
         rtdb_storage_encoding::{coord::Version, schema::Schema},
-        rtdb_value::id::TableRef,
+        rtdb_storage_encoding::id::TableRef,
         rtdb_storage_encoding::coord::SpaceId, rtdb_keys::names::LineageId,
     };
 

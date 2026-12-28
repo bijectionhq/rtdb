@@ -247,7 +247,7 @@ impl DecimalSum {
     pub closed spec fn count(self) -> int { self.contributors as int }
     pub closed spec fn represents_zero(self) -> bool { self.total.stands(0) }
     pub closed spec fn residue(self) -> int {
-        rtdb_value::limbs::low(self.total.limbs@, 6)
+        rtdb_scalar::limbs::low(self.total.limbs@, 6)
     }
     pub closed spec fn number(self) -> int {
         coefficients::written(self.total.limbs@, 6)
@@ -325,7 +325,7 @@ impl DecimalSum {
             final(self).count() == if old(self).count() + other.count() > u64::MAX {
                 u64::MAX as int
             } else { old(self).count() + other.count() },
-            state::same(final(self).residue(), old(self).residue() + other.residue(), rtdb_value::limbs::place(6)),
+            state::same(final(self).residue(), old(self).residue() + other.residue(), rtdb_scalar::limbs::place(6)),
     ))]
     pub fn merge(&mut self, other: &Self) {
         self.contributors = sum_step::contributors_of(self.contributors, other.contributors);

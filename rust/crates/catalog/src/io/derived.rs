@@ -80,7 +80,7 @@ mod tests {
     use crate::PublishRecord;
     use rtdb_storage_encoding::object::PhysicalObjectName;
     use rtdb_storage_encoding::object::ObjectName;
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
 
     use super::*;
     use crate::{CatalogTrie, TrieCatalog};

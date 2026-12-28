@@ -33,7 +33,7 @@ impl<'s> Asked<'s> {
 /// What the expression of an [`Asked`] gave.
 enum Given<'s> {
     TimeZone(Option<String>),
-    Clock(Option<rtdb_value::instant_text::Instant>),
+    Clock(Option<rtdb_storage_encoding::instant_text::Instant>),
     AwaitToken(Option<String>),
     Parameter { name: &'s str, value: Option<String> },
 }

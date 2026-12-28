@@ -2,23 +2,25 @@ use super::{scalar_operand, meta_double_type};
 
 use arrow_array::{PrimitiveArray, types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type}};
 use rtdb_columnar::ChargedColumn;
-use rtdb_value::column_type::ColumnKind;
+use rtdb_storage_encoding::column_type::ColumnKind;
 
-use rtdb_value::{
+use {rtdb_scalar::{
     arithmetic::Arithmetic,
-    coercion::Width,
     decimal_row::Toward,
     division::{self, Refusal},
-    error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
     extremum,
+    whole_part::nearest_whole,
+}, rtdb_storage_encoding::{
+    coercion::Width,
     logical::{LogicalType, ScalarType, TimeUnit},
     numeric::{floating_value, integer, number},
     order::compare_extremum_values,
     temporal_text::{interval_parts, nanos},
     value::Value,
-    whole_part::nearest_whole,
-};
+}, rtdb_value::{
+    error::{Anomaly, Result},
+    errors::OVERFLOW_ERROR,
+}};
 
 use crate::arithmetic_step::{self, RangeVerdict, RoundScalePlan, TickScale};
 use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primitive_column};
@@ -134,7 +136,7 @@ fn tick_scale(unit: TimeUnit) -> TickScale {
 }
 
 fn calendar_shift(value: i64, unit: TimeUnit, timezone: Option<&str>, months: i64, days: i64) -> Result<i128> {
-    let zone = timezone.map_or_else(|| Ok(rtdb_value::zone::ZoneId::utc()), crate::functions::temporal::truncation_zone)?;
+    let zone = timezone.map_or_else(|| Ok(rtdb_storage_encoding::zone::ZoneId::utc()), crate::functions::temporal::truncation_zone)?;
     let (seconds, subsecond) = arithmetic_step::calendar_shift_subsecond_nanos(value, tick_scale(unit));
     Ok(i128::from(zone.moved(seconds, months, days)?) * 1_000_000_000 + i128::from(subsecond))
 }
@@ -192,7 +194,7 @@ fn refused(refusal: Refusal) -> Anomaly {
     }
 }
 
-/// SQL `/` on integers: truncation toward zero, a zero divisor refused (verified `rtdb_value::division::quotient`, Lean
+/// SQL `/` on integers: truncation toward zero, a zero divisor refused (verified `rtdb_scalar::division::quotient`, Lean
 /// `Arithmetic.quotient_truncates`). The result narrows once, so a BIGINT or INTEGER `MIN / -1` refuses overflow.
 fn integer_div(a: i128, b: i128) -> Result<i128> {
     division::quotient(a, b).map_err(refused)
@@ -206,7 +208,7 @@ fn float_div(a: f64, b: f64) -> Result<f64> {
 }
 
 /// SQL `%` on integers: what the truncated quotient leaves, with the dividend's sign, so `a = b * (a / b) + a % b`
-/// (verified `rtdb_value::division::remainder`); a zero divisor refused.
+/// (verified `rtdb_scalar::division::remainder`); a zero divisor refused.
 fn integer_mod(a: i128, b: i128) -> Result<i128> {
     division::remainder(a, b).map_err(refused)
 }
@@ -878,7 +880,7 @@ fn dates_times_durations_and_intervals_compute_exactly() {
 #[cfg(test)]
 #[test]
 fn each_operator_gives_a_value_of_the_type_that_the_table_gives() {
-    use rtdb_value::decimal_text::DecimalValue;
+    use rtdb_storage_encoding::decimal_text::DecimalValue;
     let decimal = |coefficient: i128, precision, scale| {
         Value::Decimal(DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128).unwrap())
     };
@@ -896,8 +898,8 @@ fn each_operator_gives_a_value_of_the_type_that_the_table_gives() {
         budget: &budget,
         allocation: &allocation,
         cancellation: &crate::NeverCancelled,
-        statement_instant: crate::StatementInstant::pinned(rtdb_value::instant_text::Instant::new(0, 0).unwrap()),
-        timezone: rtdb_value::zone::ZoneId::utc(),
+        statement_instant: crate::StatementInstant::pinned(rtdb_storage_encoding::instant_text::Instant::new(0, 0).unwrap()),
+        timezone: rtdb_storage_encoding::zone::ZoneId::utc(),
         entropy: None,
         names: &crate::EmptyCatalogNames,
         text_scores: None,

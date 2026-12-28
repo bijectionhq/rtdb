@@ -1,6 +1,6 @@
 //! Database and table policy values. No credential decoding or issuer selection.
 use rtdb_domain::{names::{CellName, PoolName}, scope::{DecisionScope, ScopeFilter, RowWrites}};
-use rtdb_value::{error::{Anomaly, Result}, key_range::{KeyRange, MAX_KEY_RANGE_BYTES}, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::key_range::{KeyRange, MAX_KEY_RANGE_BYTES}};
 use rtdb_crypto::KeyDigest;
 use serde::{Deserialize, Serialize};
 use crate::{access::{Access, RoleRights}, rights::{Right, RightSet}};
@@ -23,7 +23,7 @@ impl RightSet {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Coverage {
     /// Every database of the cell, in whichever of its pools serves it, and every pool-wide target.
-    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
+    #[serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone")]
     Cell,
     KeyRanges { ranges: Vec<KeyRange> },
     Database { id: [u8; 16], birth_key: Vec<u8> },
@@ -79,7 +79,7 @@ pub enum AccessTarget<'a> {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PoolCeiling {
-    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
+    #[serde(deserialize_with = "rtdb_storage_encoding::bare_variant::alone")]
     CellWide,
     Pools { pools: NonemptyPools },
 }

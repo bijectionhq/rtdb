@@ -10,7 +10,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::slice_bound::within": "rust/crates/value/src/slice_bound.rs",
+    "proof::slice_bound::within": "rust/crates/storage-encoding/src/slice_bound.rs",
     "proof::laws::an_admitted_slice_indexes_inside_its_source": "verification/verus/slice_bound/laws.rs",
     "proof::laws::a_slice_past_its_source_is_refused": "verification/verus/slice_bound/laws.rs",
     "proof::laws::an_empty_slice_at_the_end_fits": "verification/verus/slice_bound/laws.rs"
@@ -20,14 +20,14 @@
       "defect": "The bound checks only the start, so a slice from the last item reaches past its source.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/slice_bound.rs",
+          "file": "rust/crates/storage-encoding/src/slice_bound.rs",
           "find": "    length <= total && start <= total - length",
           "replace": "    length <= total && start <= total"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/slice_bound.rs",
+          "file": "rust/crates/storage-encoding/src/slice_bound.rs",
           "function": "within",
           "category": "postcondition not satisfied"
         }
@@ -37,14 +37,14 @@
       "defect": "The bound subtracts the length before checking it, which wraps (or panics) for a length past the source.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/slice_bound.rs",
+          "file": "rust/crates/storage-encoding/src/slice_bound.rs",
           "find": "    length <= total && start <= total - length",
           "replace": "    start <= total - length"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/slice_bound.rs",
+          "file": "rust/crates/storage-encoding/src/slice_bound.rs",
           "function": "within",
           "category": "possible arithmetic underflow/overflow"
         }
@@ -54,7 +54,7 @@
       "defect": "The bound promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/slice_bound.rs",
+          "file": "rust/crates/storage-encoding/src/slice_bound.rs",
           "find": "verus_spec(out => ensures out == (start as int + length as int <= total as int))",
           "replace": "verus_spec(out => ensures true)"
         }

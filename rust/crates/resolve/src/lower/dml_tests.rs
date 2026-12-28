@@ -11,8 +11,8 @@ use super::dml::{self, Lowered, RowKind, RowWrite};
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::position::{TransactionKey, TxId};
-use rtdb_value::{error::Result, id::TableRef, logical::{LogicalType, ScalarType}, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
-use rtdb_value::value::Value as V;
+use {rtdb_value::{error::Result, time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value}};
+use rtdb_storage_encoding::value::Value as V;
 use tokio_util::sync::CancellationToken;
 
 struct EmptyCatalog;

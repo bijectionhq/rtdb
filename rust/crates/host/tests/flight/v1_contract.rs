@@ -10,7 +10,7 @@ use rtdb_adapter_api::{client::RtdbClient, v1::Capabilities};
 use rtdb_wire::session::v1::Feature;
 use rtdb_wire::v1::sql as v1;
 use rtdb_adapter_api::v1::query_request::{Identity, Selector};
-use rtdb_value::{error::AnomalyCategory, id::EntityId};
+use {rtdb_value::error::AnomalyCategory, rtdb_storage_encoding::id::EntityId};
 
 #[path = "reserved_names.rs"]
 mod reserved_names;
@@ -977,7 +977,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
         UInt64Array, cast::AsArray, types::Float32Type,
     };
     use arrow_buffer::{OffsetBuffer, ScalarBuffer};
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     fn parameter(values: ArrayRef) -> Vec<u8> {
         let nullable = values.is_nullable();
@@ -1059,7 +1059,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
             ) as ArrayRef,
             DataType::Decimal128(8, 2),
             Value::Decimal(
-                rtdb_value::decimal_text::DecimalValue::new((-123_i128).to_be_bytes().to_vec(), 8, 2, 128)
+                rtdb_storage_encoding::decimal_text::DecimalValue::new((-123_i128).to_be_bytes().to_vec(), 8, 2, 128)
                     .unwrap(),
             ),
         ),
@@ -1185,7 +1185,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
 
     let uri = rtdb_columnar::to_field(
         "address",
-        &rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uri),
+        &rtdb_storage_encoding::logical::LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::Uri),
     )
     .unwrap();
     let schema = Arc::new(Schema::new(vec![
@@ -1217,7 +1217,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
 #[tokio::test]
 async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     use arrow_array::UInt64Array;
-    use {rtdb_value::id::TableRef, rtdb_domain::claim::evidence::Claim, rtdb_domain::claim::footprint::ClaimRegion};
+    use {rtdb_storage_encoding::id::TableRef, rtdb_domain::claim::evidence::Claim, rtdb_domain::claim::footprint::ClaimRegion};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
@@ -1372,7 +1372,7 @@ async fn scalar_run_query_conversion_preserves_rows_and_tracked_claims() {
 #[tokio::test]
 async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
     use arrow_array::{Array, BinaryArray, Int32Array, RunArray, StringArray, types::Int32Type};
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
@@ -1506,7 +1506,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
 
 #[tokio::test]
 async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
-    use {rtdb_value::id::{EntityId, TableRef}, rtdb_domain::claim::evidence::Claim, rtdb_domain::claim::footprint::ClaimRegion};
+    use {rtdb_storage_encoding::id::{EntityId, TableRef}, rtdb_domain::claim::evidence::Claim, rtdb_domain::claim::footprint::ClaimRegion};
 
     let mut request = input("SELECT n FROM wire_rows WHERE _id = 1 OR _id = 2 ORDER BY _id");
     // The Flight SQL update acknowledgement does not select an applied v1 cut.

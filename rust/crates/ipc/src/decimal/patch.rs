@@ -2,9 +2,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::decimal_storage::{decimal_storage_precision, decimal_storage_scale};
+use rtdb_storage_encoding::decimal_storage::{decimal_storage_precision, decimal_storage_scale};
 #[cfg(verus_keep_ghost)]
-use {rtdb_value::decimal_storage::carried, vstd::prelude::*};
+use {rtdb_storage_encoding::decimal_storage::carried, vstd::prelude::*};
 
 /// A replacement for the precision and one for the scale, each absent where the parameter already fits.
 pub(super) type Replacements = (Option<i32>, Option<i32>);

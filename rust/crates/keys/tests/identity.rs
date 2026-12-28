@@ -1,5 +1,5 @@
-use rtdb_value::value::Value;
-use rtdb_value::id::{EntityId, TableRef};
+use rtdb_storage_encoding::value::Value;
+use rtdb_storage_encoding::id::{EntityId, TableRef};
 
 fn iids() -> rtdb_storage_encoding::id::TableIids {
     rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap().table(&TableRef::new("public", "docs"))

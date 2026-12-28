@@ -8,7 +8,7 @@ use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_keys::names::{KeyringId, LineageId};
 use rtdb_storage_encoding::coord::{Version, WriterEpoch};
-use rtdb_value::{decimal20, ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_simple_uuid, parse_u64_hex16}};
+use {rtdb_scalar::decimal20, rtdb_storage_encoding::ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_simple_uuid, parse_u64_hex16}};
 use uuid::Uuid;
 
 use super::ending::{self, WriterKind};

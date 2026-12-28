@@ -8,9 +8,9 @@
 
 use std::{cmp::Ordering, collections::BTreeMap};
 
-use rtdb_value::text_lookup::under;
+use rtdb_scalar::text_lookup::under;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::text_order::{texts_compare_by_their_bytes, two_texts};
+use rtdb_scalar::text_order::{texts_compare_by_their_bytes, two_texts};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::btree::*};
 

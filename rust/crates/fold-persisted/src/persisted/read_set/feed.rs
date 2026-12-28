@@ -731,7 +731,7 @@ mod tests {
         position::{TransactionKey, TxId},
         time::EventPosition,
     };
-    use rtdb_value::{calendar::CivilDate, time::Interval};
+    use {rtdb_storage_encoding::calendar::CivilDate, rtdb_value::time::Interval};
 
     /// The versions that `window` leaves of `events`, given to the row in this order, and the most that was charged for them.
     fn within(window: FeedWindow, events: Vec<StoredEvent>) -> (Vec<StoredEvent>, usize) {

@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/id/table.rs"
+        "rust/crates/storage-encoding/src/id/table.rs"
       ],
       "forbid": {
         "table identity has no special routing for retired held copies": "\\b(?:RETENTION_HOLD_SCHEMA|RETENTION_HOLD_NAME|matches_retention_hold_table|is_retention_hold|stores_retention_holds)\\b"

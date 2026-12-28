@@ -1,5 +1,6 @@
 //! Columnar Arrow IPC wire codecs for `Answer.Groups`, `Answer.Fused` and `Query.Staged`.
 
+use rtdb_typed_model::model::ColumnRules;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,

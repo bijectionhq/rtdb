@@ -18,7 +18,7 @@
     "proof::manifest_step::record_turn": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
     "proof::manifest_step::history_is_whole": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
     "proof::manifest_step::cuts_are_read": "rust/crates/typed-memory/src/durable/local/family/manifest_step.rs",
-    "proof::errors_step::by_refusal": "rust/crates/value/src/errors_step.rs",
+    "proof::errors_step::by_refusal": "rust/crates/storage-encoding/src/errors_step.rs",
     "proof::history_step::ForkFrom::valid_time": "rust/crates/fold-persisted/src/persisted/history_step.rs",
     "proof::laws::an_edit_leaves_nothing_to_edit": "verification/verus/w28_c03_steps/laws.rs",
     "proof::laws::only_a_change_removes": "verification/verus/w28_c03_steps/laws.rs",
@@ -116,14 +116,14 @@
       "defect": "Tells an unsigned number that is too large as an overflow.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/errors_step.rs",
+          "file": "rust/crates/storage-encoding/src/errors_step.rs",
           "find": "        Refusal::AboveSigned => above_signed,\n        Refusal::Overflow => overflow,\n",
           "replace": "        Refusal::AboveSigned => overflow,\n        Refusal::Overflow => overflow,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/errors_step.rs",
+          "file": "rust/crates/storage-encoding/src/errors_step.rs",
           "function": "by_refusal",
           "category": "postcondition not satisfied"
         }

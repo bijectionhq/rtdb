@@ -8,7 +8,7 @@ use rtdb_typed_model::{
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
 use rtdb_storage_encoding::{index_key::{KeyRange, KeySpan}, row_key::row_key};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use super::{answer_step, primary, require_point_groups, row_page, QueryWork, RowTime, SECTION_PAGE_WORK, SectionSource};
 

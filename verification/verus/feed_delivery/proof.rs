@@ -1,5 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
 mod delivery;
 
@@ -27,7 +32,7 @@ mod signers;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 pub mod coord {
-    pub use crate::line::Version;
+    pub use crate::database::Version;
 }
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;

@@ -41,7 +41,7 @@ impl ScopedObjectPath {
 
     /// The directory of `database` in `family`, named by its catalog space.
     pub fn catalog(family: impl rtdb_value::error::Wording, database: Uuid) -> Result<Self> {
-        Self::named(family, database, rtdb_value::ordered_hex::hex_bytes(&SpaceId::catalog(database.into()).0))
+        Self::named(family, database, rtdb_storage_encoding::ordered_hex::hex_bytes(&SpaceId::catalog(database.into()).0))
     }
 
     fn named(family: impl rtdb_value::error::Wording, database: Uuid, component: String) -> Result<Self> {
@@ -84,7 +84,7 @@ mod tests {
     fn a_directory_ends_in_the_name_of_its_database() {
         assert_eq!(ScopedObjectPath::new("held-answers", OWN).unwrap().to_string(), format!("held-answers/{}", OWN.simple()));
         assert_eq!(ScopedObjectPath::hyphenated("db", OWN).unwrap().to_string(), format!("db/{OWN}"));
-        let space = rtdb_value::ordered_hex::hex_bytes(&SpaceId::catalog(OWN.into()).0);
+        let space = rtdb_storage_encoding::ordered_hex::hex_bytes(&SpaceId::catalog(OWN.into()).0);
         assert_eq!(ScopedObjectPath::catalog("catalog", OWN).unwrap().to_string(), format!("catalog/{space}"));
         for family in ["", "/db", "db/", "keys", "a/../b"] {
             assert!(ScopedObjectPath::new(family, OWN).is_err(), "{family:?}");

@@ -9,7 +9,7 @@
     "rust/crates/columnar/src/gather.rs",
     "rust/crates/columnar/src/memory.rs",
     "rust/crates/blob/src/spaces.rs",
-    "rust/crates/value/src/list_value.rs"
+    "rust/crates/storage-encoding/src/list_value.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -40,20 +40,20 @@
     "proof::history_step::series_lineage_mask_blocked": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::snapshot_family_claimed": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::wait_cut_verdict": "rust/crates/fold-persisted/src/history/history_step.rs",
-    "proof::list_value_step::both_packed_numeric": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::entity_id_arrow_admissible": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::float_slice_valid": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::index_in_bounds": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::list_lengths_equal": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::list_pack_kind": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::observed_numeric_range_valid": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::packed_element_kind": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::retained_bytes_add": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::retained_inline_bytes": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::scalar_slice_all_null": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::time_bins_range_nonempty": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::time_bins_unit": "rust/crates/value/src/list_value_step.rs",
-    "proof::list_value_step::time_bins_width_valid": "rust/crates/value/src/list_value_step.rs",
+    "proof::list_value_step::both_packed_numeric": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::entity_id_arrow_admissible": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::float_slice_valid": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::index_in_bounds": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::list_lengths_equal": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::list_pack_kind": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::observed_numeric_range_valid": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::packed_element_kind": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::retained_bytes_add": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::retained_inline_bytes": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::scalar_slice_all_null": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::time_bins_range_nonempty": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::time_bins_unit": "rust/crates/storage-encoding/src/list_value_step.rs",
+    "proof::list_value_step::time_bins_width_valid": "rust/crates/storage-encoding/src/list_value_step.rs",
     "proof::series_step::block_memory_add": "rust/crates/format/src/timeseries/series_step.rs",
     "proof::series_step::bool_index_in_bounds": "rust/crates/format/src/timeseries/series_step.rs",
     "proof::series_step::column_payload_mode": "rust/crates/format/src/timeseries/series_step.rs",
@@ -595,14 +595,14 @@
       "defect": "Uses numeric comparison when only one side is packed.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    left_packed && right_packed\n}",
           "replace": "    left_packed || right_packed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "both_packed_numeric",
           "category": "postcondition not satisfied"
         }
@@ -612,14 +612,14 @@
       "defect": "Accepts entity-id array containing nulls.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    valid && type_matches && null_count == 0\n}",
           "replace": "    valid && type_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "entity_id_arrow_admissible",
           "category": "postcondition not satisfied"
         }
@@ -629,14 +629,14 @@
       "defect": "Allows float_slice on non-float list.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    is_float && start <= end && end <= len\n}",
           "replace": "    start <= end && end <= len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "float_slice_valid",
           "category": "postcondition not satisfied"
         }
@@ -646,14 +646,14 @@
       "defect": "Accepts index equal to len.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    index < len\n}",
           "replace": "    index <= len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "index_in_bounds",
           "category": "postcondition not satisfied"
         }
@@ -663,14 +663,14 @@
       "defect": "Treats shorter left list as equal length.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    left_len == right_len\n}",
           "replace": "    left_len <= right_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "list_lengths_equal",
           "category": "postcondition not satisfied"
         }
@@ -680,14 +680,14 @@
       "defect": "Ignores supported flag on numeric range check.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    start <= end && end <= len && type_matches && supported\n}",
           "replace": "    start <= end && end <= len && type_matches\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "observed_numeric_range_valid",
           "category": "postcondition not satisfied"
         }
@@ -697,14 +697,14 @@
       "defect": "Falls through to GenericValues for all-F64 lists.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    } else if first_is_f64 && all_f64_or_null {\n        ListPackKind::AllF64",
           "replace": "    } else if first_is_f64 && all_f64_or_null {\n        ListPackKind::GenericValues"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "list_pack_kind",
           "category": "postcondition not satisfied"
         }
@@ -714,14 +714,14 @@
       "defect": "Classifies all-null column as Scalar.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    } else if nulls == length {\n        PackedElementKind::AllNull",
           "replace": "    } else if nulls == length {\n        PackedElementKind::Scalar"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "packed_element_kind",
           "category": "postcondition not satisfied"
         }
@@ -731,14 +731,14 @@
       "defect": "Subtracts extra instead of adding.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    base.checked_add(extra)\n}",
           "replace": "    base.checked_sub(extra)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "retained_bytes_add",
           "category": "postcondition not satisfied"
         }
@@ -748,14 +748,14 @@
       "defect": "Adds capacity and elem_size instead of multiplying.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    capacity.checked_mul(elem_size)\n}",
           "replace": "    capacity.checked_add(elem_size)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "retained_inline_bytes",
           "category": "postcondition not satisfied"
         }
@@ -765,14 +765,14 @@
       "defect": "Collapses union slices to NullArray.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    !is_union && null_count == length\n}",
           "replace": "    null_count == length\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "scalar_slice_all_null",
           "category": "postcondition not satisfied"
         }
@@ -782,14 +782,14 @@
       "defect": "Treats empty interval lower == upper as non-empty.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    lower < upper\n}",
           "replace": "    lower <= upper\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "time_bins_range_nonempty",
           "category": "postcondition not satisfied"
         }
@@ -799,14 +799,14 @@
       "defect": "Returns 1 even when both bounds are whole microseconds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    if past_lower == 0 && past_upper == 0 {\n        1_000",
           "replace": "    if past_lower == 0 && past_upper == 0 {\n        1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "time_bins_unit",
           "category": "postcondition not satisfied"
         }
@@ -816,14 +816,14 @@
       "defect": "Accepts zero width for time bins.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "find": "    width > 0\n}",
           "replace": "    width >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/list_value_step.rs",
+          "file": "rust/crates/storage-encoding/src/list_value_step.rs",
           "function": "time_bins_width_valid",
           "category": "postcondition not satisfied"
         }

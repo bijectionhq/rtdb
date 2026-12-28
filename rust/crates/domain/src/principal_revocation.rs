@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_storage_encoding::hash::Digest;
-use rtdb_value::lawful_keys::UuidKey;
+use rtdb_storage_encoding::identity_order::UuidKey;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use {
     rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind},
@@ -19,7 +19,7 @@ use {
     uuid::Uuid,
 };
 #[cfg(verus_keep_ghost)]
-use rtdb_value::byte_order_keys::{arrays_are_ordered, byte_order, byte_strings_compare_lexicographically};
+use rtdb_scalar::byte_order_keys::{arrays_are_ordered, byte_order, byte_strings_compare_lexicographically};
 #[cfg(verus_keep_ghost)]
 use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
@@ -43,7 +43,7 @@ pub struct TerminalPrincipalRevocation {
 /// A row is stored with its id as a [`Uuid`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 mod stored_id {
-    use rtdb_value::lawful_keys::UuidKey;
+    use rtdb_storage_encoding::identity_order::UuidKey;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use uuid::Uuid;
 

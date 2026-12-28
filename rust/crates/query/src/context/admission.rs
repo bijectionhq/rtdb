@@ -123,7 +123,7 @@ impl QueryAdmission {
         }
     }
 
-    pub fn clock(&self) -> rtdb_value::instant_text::Instant { self.settings.clock }
+    pub fn clock(&self) -> rtdb_storage_encoding::instant_text::Instant { self.settings.clock }
     pub fn observes_execution(&self) -> bool { self.observation.observer.is_some() }
     pub fn snapshot_token(&self) -> Option<&str> { self.settings.snapshot_token.as_deref() }
 

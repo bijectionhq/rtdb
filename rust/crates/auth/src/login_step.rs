@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 
 /// Where a caller stands to the address of a rule.
 #[derive(Clone, Copy)]

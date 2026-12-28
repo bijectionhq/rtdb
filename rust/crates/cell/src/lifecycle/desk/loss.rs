@@ -67,7 +67,7 @@ fn loss_receipt(retry_key: &[u8; 32], now_millis: i64, max_future_skew_millis: i
         )));
     }
     Ok(ReceiptKey {
-        issued_at_millis, principal: LOSS_PRINCIPAL.to_owned(), key: rtdb_value::ordered_hex::hex_bytes(retry_key),
+        issued_at_millis, principal: LOSS_PRINCIPAL.to_owned(), key: rtdb_storage_encoding::ordered_hex::hex_bytes(retry_key),
     })
 }
 

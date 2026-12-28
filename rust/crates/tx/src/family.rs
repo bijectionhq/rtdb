@@ -9,19 +9,20 @@
 //! builds it with the constructor its author used, never with a parser of text that a person writes.
 
 use rtdb_storage_encoding::{coord::{Cut, DatabaseId, Version}, id::{Iid, PlacementClass}};
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     calendar::{CalendarDate, CivilDate, DateUnit},
     decimal_text::DecimalValue,
-    error::{Anomaly, Result},
     id::{EntityId, Keyword, TableRef},
     list_value::ListValue,
     logical::TimeUnit,
     ordered::StructFields,
     period_relation::Period,
+    value::Value,
+}, rtdb_value::{
+    error::{Anomaly, Result},
     time::Interval,
     timestamp::Timestamp,
-    value::Value,
-};
+}};
 
 use rtdb_tx_contract::proto;
 
@@ -51,7 +52,7 @@ pub(crate) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 /// The list whose entries the record counted. One that got lost is refused: read as empty, it would leave versions, units or
 /// readers out of an erase.
 pub(crate) fn listed<T>(count: Option<u64>, list: Vec<T>, name: &'static str) -> Result<Vec<T>> {
-    rtdb_value::needed::whole(name, count, list).map_err(|refused| invalid(format!("A tx outcome record's {refused}")))
+    rtdb_storage_encoding::needed::whole(name, count, list).map_err(|refused| invalid(format!("A tx outcome record's {refused}")))
 }
 
 pub(crate) fn required<T>(field: Option<T>, name: &str) -> Result<T> {
@@ -449,7 +450,7 @@ mod tests {
             ],
             Value::Timestamp { .. } => [
                 Value::instant(7, TimeUnit::Microsecond, "UTC"),
-                Value::timestamp(rtdb_value::coercion::LEAST_LOCAL_SECOND, TimeUnit::Second, None).unwrap(),
+                Value::timestamp(rtdb_storage_encoding::coercion::LEAST_LOCAL_SECOND, TimeUnit::Second, None).unwrap(),
                 Value::instant(i64::MAX, TimeUnit::Nanosecond, String::new()),
                 Value::instant(0, TimeUnit::Millisecond, "no such zone"),
             ],

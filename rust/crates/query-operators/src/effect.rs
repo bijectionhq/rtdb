@@ -11,11 +11,10 @@ use async_trait::async_trait;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, pack_evaluated_column, poll_nested_batch};
 use rtdb_lang::{BuiltinEffect, EffectDispatch, EffectHandle, EffectId};
 use rtdb_plan::{Expr, Schema};
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     numeric::number,
     value::Value,
-};
+}};
 
 use crate::{
     expression_execution::{ExpressionContext, ExpressionExecution},
@@ -128,7 +127,7 @@ async fn wait_for_sleep(duration: Duration, context: &dyn ExpressionContext) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::logical::TimeUnit;
+    use rtdb_storage_encoding::logical::TimeUnit;
 
     #[test]
     fn numeric_sleep_refuses_the_first_second_outside_duration_and_all_nonfinite_values() {

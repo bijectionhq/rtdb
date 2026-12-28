@@ -70,7 +70,7 @@ fn denying_erasure_in_the_grant_refuses_mixed_writes() {
 
 #[test]
 fn a_transaction_that_is_not_one_typed_submit_is_a_write() {
-    use rtdb_value::id::EntityId;
+    use rtdb_storage_encoding::id::EntityId;
     use super::super::tests::{put, request, table as native_table};
     assert_eq!(transact_kind(&put(1, 1, "native")), RequestKind::Write);
     let native_erase = request(2, rtdb_tx::transact::RowEffect::Erase {
@@ -83,7 +83,7 @@ fn a_transaction_that_is_not_one_typed_submit_is_a_write() {
 #[test]
 fn an_erase_in_a_write_blocks_burst_entry_even_for_write_admission() {
     use super::super::tests::{put, request, table as native_table};
-    use rtdb_value::id::EntityId;
+    use rtdb_storage_encoding::id::EntityId;
 
     let batchable = |request| Work {
         request, origin: Origin::Local(oneshot::channel().0), claims: VerifiedClaims::default(),

@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_scalar;
+
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
 
@@ -13,13 +15,13 @@ mod lex_native;
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
-#[path = "../../../rust/crates/value/src/signed_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 pub mod signed_word;
 
-#[path = "../../../rust/crates/value/src/id/handle.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/handle.rs"]
 mod handle;
 
-#[path = "../../../rust/crates/value/src/id/entity.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/entity.rs"]
 mod entity;
 
 #[path = "../../../rust/crates/storage-encoding/src/id/placed.rs"]
@@ -40,7 +42,7 @@ mod placement_class;
 #[path = "../../../rust/crates/storage-encoding/src/id/placement_rule.rs"]
 mod placement_rule;
 
-#[path = "../../../rust/crates/value/src/id/table.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/table.rs"]
 mod table;
 pub mod id { pub use crate::table::TableRef; }
 

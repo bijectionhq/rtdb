@@ -1,6 +1,6 @@
 //! Comparison, equality, boolean, and type-predicate callables (Pass I §3.2, §3.4).
 //!
-//! All ordering delegates to `rtdb_value::order` (`OrderKey` and `compare_values`) as the single
+//! All ordering delegates to `rtdb_storage_encoding::order` (`OrderKey` and `compare_values`) as the single
 //! exact order in the workspace.
 
 #[cfg(feature = "eval")]
@@ -17,8 +17,8 @@ use execution::{
     eval_uuid_pred, eval_set_pred, eval_id_eq_any,
 };
 #[cfg(feature = "eval")]
-use rtdb_value::truth::Relation;
-use rtdb_value::logical::{LogicalType, ScalarType};
+use rtdb_scalar::truth::Relation;
+use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 use rtdb_value::error::Result;
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::kernel::{ColumnFn, Kernel, RowFn};

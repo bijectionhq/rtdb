@@ -1,7 +1,7 @@
 {
   "summary": "The keys of an ordered SQL index lie as SQL orders the values: booleans, integers, days, text, binary, ids, instants, decimals of one precision and scale, and floats beside any value that is no zero and no NaN. So the key range of a comparison holds exactly the values that SQL answers it for. A walk over floats in key order is in SQL order, where the two zeros are equal and nothing else is.",
   "caller_sources": [
-    "rust/crates/value/src/order.rs",
+    "rust/crates/storage-encoding/src/order.rs",
     "rust/crates/format-keys/src/ordered_index_key.rs",
     "rust/crates/sql-indexes/src/ordered.rs"
   ],

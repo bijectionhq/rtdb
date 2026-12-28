@@ -6,11 +6,11 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::coercion::Width;
-use rtdb_value::widening::widens;
+use rtdb_storage_encoding::coercion::Width;
+use rtdb_storage_encoding::widening::widens;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::coercion::{fits, most};
+use rtdb_storage_encoding::coercion::{fits, most};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -127,7 +127,12 @@ use crate::{
     },
 };
 use rtdb_format_keys::log_record::{ContinuingRecord as Record, reservation::ReservationRecord};
-use {rtdb_storage_encoding::coord::{Cut, TimedCut, Version}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedLower};
+use {
+    rtdb_storage_encoding::coord::{Cut, TimedCut, Version},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_domain::lapse::WitnessedLower,
+};
 use crate::meta::BranchTable;
 use lineage_mask::LineageMask;
 use event_listener::Event;
@@ -1638,7 +1643,7 @@ mod tests {
         let definition = BranchTable { erasable: true, ..BranchTable::default() };
         let request = HoldRequest {
             id: [4; 16], owner: [5; 32], basis: Cut::new([1; 16], 0), valid_at: Timestamp(1), expires_at: ExpiresAt(Timestamp(500)),
-            publication: PublicationRow { table: table.clone(), id: rtdb_value::id::EntityId::String("p".into()) },
+            publication: PublicationRow { table: table.clone(), id: rtdb_storage_encoding::id::EntityId::String("p".into()) },
             publication_written: WrittenAt(Cut::new([1; 16], 0)),
         };
         let address = PublicationAddress { table: 3, iid: rtdb_storage_encoding::id::Iid([6; 16]) };

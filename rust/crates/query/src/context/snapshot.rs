@@ -5,7 +5,7 @@ use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture as PersistedDatabas
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::typed_columns::{DefinedColumns, ReadDefinitions, may_define};
 use rtdb_plan::{Catalog, DroppedTable, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
-use rtdb_value::{error::Anomaly, id::TableRef, logical::LogicalType, ordered::StructFields};
+use {rtdb_value::error::Anomaly, rtdb_storage_encoding::{id::TableRef, logical::LogicalType, ordered::StructFields}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod snapshot_w39_step;
@@ -601,7 +601,7 @@ fn columns_at(mut stored: StructFields<LogicalType>, defined: &StructFields<Logi
 
 #[test]
 fn a_definition_leaves_out_later_columns_and_fixes_the_types_of_its_own() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
     let (int, text) = (LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8));
     let named = |columns: &[(&str, &LogicalType)]| -> StructFields<LogicalType> {
         columns.iter().map(|(name, ty)| ((*name).to_owned(), (*ty).clone())).collect()

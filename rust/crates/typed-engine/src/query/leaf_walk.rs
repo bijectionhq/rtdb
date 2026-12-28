@@ -11,7 +11,7 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 
 use crate::read::first_rows::{self, FirstRows};
 #[cfg(verus_keep_ghost)]

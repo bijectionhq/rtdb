@@ -152,5 +152,5 @@ fn ledger_database(raw: &str, from: usize) -> Option<uuid::Uuid> {
 }
 
 fn simple_uuid(raw: &str, (from, to): (usize, usize)) -> Option<uuid::Uuid> {
-    rtdb_value::ordered_hex::parse_simple_uuid(raw.get(from..to)?)
+    rtdb_storage_encoding::ordered_hex::parse_simple_uuid(raw.get(from..to)?)
 }

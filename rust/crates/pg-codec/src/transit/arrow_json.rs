@@ -9,9 +9,9 @@ use base64::write::EncoderWriter;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::ArrowCell;
 use rtdb_value::error::Result;
-use rtdb_value::logical::{ListKind, TimeUnit};
-use rtdb_value::period_relation::Period;
-use rtdb_value::temporal_text::{
+use rtdb_storage_encoding::logical::{ListKind, TimeUnit};
+use rtdb_storage_encoding::period_relation::Period;
+use rtdb_storage_encoding::temporal_text::{
     TextDialect, date as date_text, format_iso_duration, interval as interval_text, nanos,
     time_text, timestamp_with_dialect as timestamp_text,
 };
@@ -191,28 +191,28 @@ fn cell_stringable(cell: ArrowCell<'_>, typed_structs: bool) -> Result<bool> {
     let ArrowCell { field, array, row } = cell;
     let parsed_ext = match field.extension_type_name() {
         None => None,
-        Some(name) => Some(rtdb_value::extension::ExtensionType::from_name(name)),
+        Some(name) => Some(rtdb_storage_encoding::extension::ExtensionType::from_name(name)),
     };
     match (field.data_type(), parsed_ext) {
-        (DataType::Utf8, Some(Some(rtdb_value::extension::ExtensionType::Keyword)))
-        | (DataType::FixedSizeBinary(16), Some(Some(rtdb_value::extension::ExtensionType::Uuid)))
+        (DataType::Utf8, Some(Some(rtdb_storage_encoding::extension::ExtensionType::Keyword)))
+        | (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid)))
         | (DataType::FixedSizeBinary(_), None) => return Ok(true),
-        (DataType::Utf8, Some(Some(rtdb_value::extension::ExtensionType::Uri))) => {
-            rtdb_value::uri::UriParts::parse(array.as_string::<i32>().value(row))?;
+        (DataType::Utf8, Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uri))) => {
+            rtdb_storage_encoding::uri::UriParts::parse(array.as_string::<i32>().value(row))?;
             return Ok(true);
         }
         (
             DataType::Int32,
             Some(Some(
-                rtdb_value::extension::ExtensionType::Oid
-                | rtdb_value::extension::ExtensionType::RegClass
-                | rtdb_value::extension::ExtensionType::RegProc,
+                rtdb_storage_encoding::extension::ExtensionType::Oid
+                | rtdb_storage_encoding::extension::ExtensionType::RegClass
+                | rtdb_storage_encoding::extension::ExtensionType::RegProc,
             )),
         ) => {
             return Ok(false);
         }
         (DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..), None) => {
-            rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
+            rtdb_storage_encoding::decimal_arrow::decimal_field_parameters(field)?;
             return Ok(true);
         }
         _ => {}
@@ -395,7 +395,7 @@ fn wire(output: &mut impl Write, value: &T, key: bool, depth: usize) -> Result<(
         T::Float(value) => float(output, *value, key),
         T::Float32(value) if !value.is_finite() => float(output, f64::from(*value), key),
         T::Float32(value) => {
-            let value = rtdb_value::float_text::java_f32_text(*value);
+            let value = rtdb_scalar::float_text::java_f32_text(*value);
             if key {
                 return json(output, &format!("~d{value}"));
             }
@@ -538,17 +538,17 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
     }
     let parsed_ext = match extension {
         None => None,
-        Some(name) => Some(rtdb_value::extension::ExtensionType::from_name(name)),
+        Some(name) => Some(rtdb_storage_encoding::extension::ExtensionType::from_name(name)),
     };
     let (tag, text) = match (field.data_type(), parsed_ext) {
         (
             DataType::Utf8,
-            Some(Some(ext @ (rtdb_value::extension::ExtensionType::Keyword | rtdb_value::extension::ExtensionType::Uri))),
+            Some(Some(ext @ (rtdb_storage_encoding::extension::ExtensionType::Keyword | rtdb_storage_encoding::extension::ExtensionType::Uri))),
         ) => {
             let value = array.as_string::<i32>().value(row);
-            let is_uri = ext == rtdb_value::extension::ExtensionType::Uri;
+            let is_uri = ext == rtdb_storage_encoding::extension::ExtensionType::Uri;
             let prefix = if is_uri {
-                rtdb_value::uri::UriParts::parse(value)?;
+                rtdb_storage_encoding::uri::UriParts::parse(value)?;
                 "~r"
             } else {
                 "~:"
@@ -559,20 +559,20 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
         (
             DataType::Int32,
             Some(Some(
-                ext @ (rtdb_value::extension::ExtensionType::Oid
-                | rtdb_value::extension::ExtensionType::RegClass
-                | rtdb_value::extension::ExtensionType::RegProc),
+                ext @ (rtdb_storage_encoding::extension::ExtensionType::Oid
+                | rtdb_storage_encoding::extension::ExtensionType::RegClass
+                | rtdb_storage_encoding::extension::ExtensionType::RegProc),
             )),
         ) => {
             let wire_tag = match ext {
-                rtdb_value::extension::ExtensionType::Oid => "xt/oid",
-                rtdb_value::extension::ExtensionType::RegClass => "xt/regclass",
+                rtdb_storage_encoding::extension::ExtensionType::Oid => "xt/oid",
+                rtdb_storage_encoding::extension::ExtensionType::RegClass => "xt/regclass",
                 _ => "xt/regproc",
             };
             tagged(output, wire_tag, key, depth, |output| integer(output, i64::from(value!(Int32Type)), false))?;
             return Ok(true);
         }
-        (DataType::FixedSizeList(_, 2), Some(Some(rtdb_value::extension::ExtensionType::TimestampTzRange))) => {
+        (DataType::FixedSizeList(_, 2), Some(Some(rtdb_storage_encoding::extension::ExtensionType::TimestampTzRange))) => {
             let Some((field, values, range)) = cell.sequence_range() else { return Ok(false); };
             let DataType::Timestamp(ArrowTimeUnit::Microsecond, Some(timezone)) = field.data_type() else {
                 return Ok(false);
@@ -608,7 +608,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             })?;
             return Ok(true);
         }
-        (DataType::FixedSizeBinary(16), Some(Some(rtdb_value::extension::ExtensionType::Uuid))) => {
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid))) => {
             let array = array.as_any().downcast_ref::<FixedSizeBinaryArray>()
                 .ok_or_else(|| invalid("A Transit binary column has another layout"))?;
             let value = uuid::Uuid::from_slice(array.value(row)).map_err(invalid)?;
@@ -622,7 +622,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             return Ok(true);
         }
         (DataType::Date32, None) => ("time/date", date_text(i64::from(value!(Date32Type)))?),
-        (DataType::Date64, None) => ("time/date", date_text(value!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
+        (DataType::Date64, None) => ("time/date", date_text(value!(Date64Type).div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY))?),
         (DataType::Time32(ArrowTimeUnit::Second), None) => {
             ("time/time", time_text(nanos(i64::from(value!(Time32SecondType)), TimeUnit::Second), false)?)
         }
@@ -653,7 +653,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
         }
         (
             DataType::Interval(arrow_schema::IntervalUnit::MonthDayNano),
-            None | Some(Some(rtdb_value::extension::ExtensionType::Interval)),
+            None | Some(Some(rtdb_storage_encoding::extension::ExtensionType::Interval)),
         ) => {
             let value = value!(IntervalMonthDayNanoType);
             ("xtdb/interval", interval_text(value.months, value.days, value.nanoseconds))
@@ -665,7 +665,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
                 .and_then(|start| coefficient.get(start..))
                 .map(num_bigint::BigInt::from_signed_bytes_be)
                 .ok_or_else(|| invalid("A Transit decimal is wider than its coefficient"))?;
-            let value = rtdb_value::decimal_text::decimal_parts_text(&coefficient, parameters.scale);
+            let value = rtdb_storage_encoding::decimal_text::decimal_parts_text(&coefficient, parameters.scale);
             quoted(output, top, |output| json(output, &format!("~f{value}")))?;
             return Ok(true);
         }

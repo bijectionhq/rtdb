@@ -12,9 +12,10 @@ verify = true
 
 [features]
 test-support = []
-verus = ["bijection-effects/verus", "rtdb-frame-evidence/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format-keys/verus", "rtdb-store/verus", "rtdb-typed-model/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "rtdb-frame-evidence/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format-keys/verus", "rtdb-store/verus", "rtdb-typed-model/verus", "rtdb-unit-store/verus", "rtdb-storage-encoding/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-scalar.workspace = true
 bijection-effects.workspace = true
 rtdb-register-schema.workspace = true
 rtdb-frame-evidence.workspace = true

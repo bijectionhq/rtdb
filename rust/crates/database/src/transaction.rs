@@ -147,7 +147,7 @@ impl From<(Vec<CatalogEffect>, Vec<RowEffect>)> for ResolvedEffects {
 impl ResolvedEffects {
     /// The effects of one erase of the rows `ids` of `table`.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn erasing(table: rtdb_value::id::TableRef, ids: Vec<rtdb_value::id::EntityId>) -> Self {
+    pub fn erasing(table: rtdb_storage_encoding::id::TableRef, ids: Vec<rtdb_storage_encoding::id::EntityId>) -> Self {
         Self::from((Vec::new(), vec![RowEffect::Erase { table, ids }]))
     }
 
@@ -187,7 +187,7 @@ impl ResolvedEffects {
 fn a_native_anchor_is_placed_at_its_locality_value_and_no_anchor_keeps_home() {
     use rtdb_tx_contract::transaction_api::request as wire;
     use rtdb_storage_encoding::id::Place;
-    use rtdb_value::id::EntityId;
+    use rtdb_storage_encoding::id::EntityId;
 
     let memory = MemoryBudget::new(1 << 20);
     let request = |anchor| wire::ClientWrite {

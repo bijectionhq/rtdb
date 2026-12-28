@@ -4,8 +4,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{ColumnId,Expr,Field,PatchDateTime,PatchEndpoint,Relation,RelationNode,Schema};
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{calendar::CivilDate, instant_text::Instant};
-use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, timestamp::Timestamp, value::Value as V};
+use rtdb_storage_encoding::{calendar::CivilDate, instant_text::Instant};
+use {rtdb_storage_encoding::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, value::Value as V}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 fn timestamp(value: i64) -> V { V::instant(value, U::Microsecond, "UTC") }
@@ -58,7 +58,7 @@ async fn patch_parameters_use_object_time_conversion_and_do_not_default_null_val
 #[tokio::test]
 async fn patch_dates_resolve_midnight_through_zone_gaps_and_reject_empty_and_inverted_bounds() {
     let date = CivilDate::parse_iso("1919-03-31").unwrap();
-    let expected = rtdb_value::sql_time::parse_sql_timestamp_instant("1919-03-31T04:30Z","UTC").unwrap().as_micros().unwrap();
+    let expected = rtdb_storage_encoding::sql_time::parse_sql_timestamp_instant("1919-03-31T04:30Z","UTC").unwrap().as_micros().unwrap();
     let rows = run(PatchEndpoint::At(PatchDateTime::from_date(date)),PatchEndpoint::Default,vec![],Instant::default(),"America/Toronto",false).await.unwrap();
     assert_eq!(rows[0][1],timestamp(expected.0));
     assert_eq!(run(endpoint(0),endpoint(0),vec![],Timestamp(0).into(),"UTC",true).await.unwrap_err().code.name,"rtdb.query-operators/invalid-valid-times");

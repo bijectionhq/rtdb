@@ -9,7 +9,7 @@
 mod system_column_step;
 use system_column_step as step;
 
-use rtdb_value::logical::LogicalType;
+use rtdb_storage_encoding::logical::LogicalType;
 
 pub use system_column_step::{
     Addressability, Bound, DmlAdmissibility, EventKind, IdentityKind, Period, ProtectedKind, SystemColumn, SystemColumnClass,
@@ -109,7 +109,7 @@ impl SystemColumn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::logical::{ScalarType, TimeUnit};
+    use rtdb_storage_encoding::logical::{ScalarType, TimeUnit};
 
     #[test]
     fn every_system_column_round_trips_and_derives_addressability_from_class() {

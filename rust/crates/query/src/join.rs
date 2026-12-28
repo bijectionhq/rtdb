@@ -5,7 +5,7 @@ mod join_step;
 use join_step::{BuildSide, Rows};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{JoinKind, QualifiedTable, Relation, RelationNode};
-use rtdb_value::{error::Result, id::TableRef};
+use {rtdb_value::error::Result, rtdb_storage_encoding::id::TableRef};
 use crate::{execution::Execution, invalid};
 
 fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_SIZE,"Join output or comparator metadata exceeds supported allocation bounds") }

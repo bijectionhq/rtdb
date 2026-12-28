@@ -1,6 +1,7 @@
 //! Static access choices for declared indexes and predicates.
 //! A plan describes the ranges to ask for without opening any of them.
 
+use rtdb_typed_model::model::IndexValue;
 use rtdb_typed_model::{
     filter::{needs::{discharged, needed, Needs, Sought}, Column, Compare, Filter, Keyset, OrderKey, Predicate},
     model::{ColumnType, IndexKind, Row, TableDef, Value},

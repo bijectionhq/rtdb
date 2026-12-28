@@ -8,7 +8,7 @@ use rtdb_lang::{
     StatementInstant,
 };
 use rtdb_plan::{Expr, Schema};
-use rtdb_value::{error::Result, instant_text::Instant, value::Value, zone::ZoneId};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{instant_text::Instant, value::Value, zone::ZoneId}};
 
 pub struct TestEval<'a> {
     pub ctx: EvalContext<'a>,
@@ -38,7 +38,7 @@ pub async fn evaluate_async(
 pub async fn evaluate_projection(
     prepared: rtdb_plan::PreparedStatement,
     effects: &rtdb_effects::Effects,
-) -> Result<(rtdb_value::logical::LogicalType, Value)> {
+) -> Result<(rtdb_storage_encoding::logical::LogicalType, Value)> {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};
     let database = DatabaseSnapshot::without_partitions(
         Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, effects.monotonic().clone())),

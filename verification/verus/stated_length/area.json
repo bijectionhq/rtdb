@@ -11,10 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::stated::Stated::new": "rust/crates/value/src/stated.rs",
-    "proof::stated::Stated::items": "rust/crates/value/src/stated.rs",
-    "proof::stated::Stated::arriving": "rust/crates/value/src/stated.rs",
-    "proof::stated::Arriving::step": "rust/crates/value/src/stated.rs",
+    "proof::stated::Stated::new": "rust/crates/storage-encoding/src/stated.rs",
+    "proof::stated::Stated::items": "rust/crates/storage-encoding/src/stated.rs",
+    "proof::stated::Stated::arriving": "rust/crates/storage-encoding/src/stated.rs",
+    "proof::stated::Arriving::step": "rust/crates/storage-encoding/src/stated.rs",
     "proof::laws::every_counted_item_has_its_bytes": "verification/verus/stated_length/laws.rs",
     "proof::laws::a_stated_length_takes_room_as_it_arrives": "verification/verus/stated_length/laws.rs",
     "proof::laws::peer_frame_preserves_the_suffix": "verification/verus/stated_length/laws.rs",
@@ -40,14 +40,14 @@
       "defect": "A count is held to the bytes as if each item had one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "find": "if self.length > most as u64 {",
           "replace": "if self.length > there as u64 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "function": "items",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "A stream may state more than the caller grants.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "find": "        if self.length > grant as u64 { return Err(Overstated::Ungranted); }\n        Ok(Arriving",
           "replace": "        if grant == 0 && self.length > 0 { return Err(Overstated::Ungranted); }\n        if self.length > usize::MAX as u64 { return Err(Overstated::Ungranted); }\n        Ok(Arriving"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "function": "arriving",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "The whole stated length is given room before its bytes arrive.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "find": "start + if room < left { room } else { left };",
           "replace": "start + if room < left { left } else { left };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "The last bytes of a stream are never asked for.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "find": "if self.held >= self.stated { return None; }",
           "replace": "if self.held >= self.stated || (self.held > 0 && self.stated - self.held == 1) { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "A count that is one more than the bytes hold is given as a size.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "find": "if self.length > most as u64 {",
           "replace": "if self.length > 1 && self.length - 1 > most as u64 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "function": "items",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
       "defect": "A count that just fits is refused.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "find": "if self.length > most as u64 {",
           "replace": "if self.length >= most as u64 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "function": "items",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "Stated::new ignores the given length and stores zero.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "find": "    pub fn new(length: u64) -> Self { Self { length } }",
           "replace": "    pub fn new(length: u64) -> Self { let _ = length; Self { length: 0 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/stated.rs",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/value/src/diagnostics_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/diagnostics_step.rs"]
 mod diagnostics_step;
 #[path = "../../../rust/crates/adapter-services/src/admin/operator_step.rs"]
 mod operator_step;

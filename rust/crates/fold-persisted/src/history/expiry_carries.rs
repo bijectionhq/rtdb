@@ -19,7 +19,7 @@ use rtdb_storage_encoding::{
     index_key::{split_ordered_component, split_retained_field},
     schema::{Schema, SchemaId},
 };
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use super::{folded_fields::{carry, carry_message, CarryFields, CarryRow}, snapshots::SNAPSHOT, DbHead};
 use crate::{

@@ -17,14 +17,15 @@ use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_index::derive::{Edit, Timeline};
 use rtdb_storage_encoding::coord::Cut as Basis;
-use rtdb_value::{
+use {rtdb_value::{
     error::Result,
-    list_value::ListValue,
-    ordered::StructFields,
     time::Interval,
     timestamp::Timestamp,
+}, rtdb_storage_encoding::{
+    list_value::ListValue,
+    ordered::StructFields,
     value::Value as Stored,
-};
+}};
 
 use rtdb_typed_model::model::{
     ColumnType, Defined, EXPIRES, F32, F64, KEY_PREFIX, Row, TableDef, TableName, UNITS, ValidTime, Value,

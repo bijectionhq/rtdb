@@ -4465,7 +4465,7 @@ async fn a_fork_read_by_the_writers_own_recovery_or_roll_is_recorded_before_it_a
 
 /// A shard's delete of a row of `public.docs`, keyed `key`, anchored at `anchor`.
 fn shard_delete(key: &[u8], anchor: rtdb_storage_encoding::id::Place) -> rtdb_tx::transact::GuardedWrite {
-    use rtdb_value::id::{EntityId, TableRef};
+    use rtdb_storage_encoding::id::{EntityId, TableRef};
     rtdb_tx::transact::GuardedWrite {
         // An idempotency key holds 16 to 64 bytes: a fixed prefix keeps the tests' short names distinct and valid.
         key: rtdb_domain::retry_identity::RetryIdentity::perpetual([b"rtdb-shard-test/".as_slice(), key].concat()).unwrap(), require: Vec::new(), window: rtdb_tx::transact::Window::default(), guards: Vec::new(),

@@ -17,7 +17,10 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_typed_model::{model::TableName, submit::{self as tx, HistoryWindow}};
 use rtdb_budget::memory::MemoryBudget;
-use {rtdb_value::{error::Anomaly, id::TableRef, timestamp::Timestamp}};
+use {
+    rtdb_value::{error::Anomaly, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+};
 use tonic::Status;
 
 use crate::protocol::{

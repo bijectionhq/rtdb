@@ -4,9 +4,9 @@
 #![allow(unexpected_cfgs)]
 
 use crate::key_kind::{KeyKind, of_column};
-use rtdb_value::{column_type::ColumnKind, logical::TimeUnit};
+use rtdb_storage_encoding::{column_type::ColumnKind, logical::TimeUnit};
 #[cfg(verus_keep_ghost)]
-use {crate::key_kind::keyed, rtdb_value::{logical::ScalarType, scalar_table::plain}, vstd::prelude::*};
+use {crate::key_kind::keyed, rtdb_storage_encoding::{logical::ScalarType, scalar_table::plain}, vstd::prelude::*};
 
 /// Outer absence declines the direct path.
 /// Inner absence binds an all-null array without inventing a key kind.
@@ -47,7 +47,7 @@ pub(super) fn agrees(kind: KeyKind, declared: Option<KeyKind>) -> bool {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-    use rtdb_value::column_type::TimeUnit as Unit;
+    use rtdb_storage_encoding::column_type::TimeUnit as Unit;
 
     #[test]
     fn only_a_null_column_can_bind_without_a_kind() {

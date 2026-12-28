@@ -34,7 +34,7 @@ use rtdb_storage_encoding::index_key::{KeyRange, KeyRanges};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::decoded_page::ResidentSection;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
 
@@ -1369,7 +1369,7 @@ mod tests {
         use crate::live::{IndexBatch, LiveIndex, LiveTable, TableWrite};
         use rtdb_format::{event::StoredOperation, trie::TrieConfig};
         use rtdb_storage_encoding::{position::{TransactionKey, TxId}, key_id::KeyId};
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         let memory = MemoryBudget::new(1 << 24);
         let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));

@@ -9,7 +9,7 @@ use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_database::resolution::Resolver as _;
 use rtdb_tx_contract::transaction_api::submission::SubmitOptions;
 use rtdb_tx_contract::{values::SqlArguments, returned_rows::ReturnedRows};
-use rtdb_value::{timestamp::Timestamp, value::Value};
+use {rtdb_value::timestamp::Timestamp, rtdb_storage_encoding::value::Value};
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
@@ -78,13 +78,13 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
 async fn a_statement_acts_on_no_expired_row_before_its_sweep() {
     let memory = MemoryBudget::new(1 << 28);
     let text = |value: &str| Value::Utf8(value.into());
-    let expires = Value::instant(150, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
-    let table = rtdb_value::id::TableRef::new("public", "docs");
+    let expires = Value::instant(150, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC");
+    let table = rtdb_storage_encoding::id::TableRef::new("public", "docs");
     let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
     let key = rtdb_storage_encoding::position::TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(0), system_time: Timestamp(100) };
     let mut write = rtdb_fold_persisted::live::TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     for (id, expires) in [(1, Some(expires)), (2, None)] {
-        let mut cells = rtdb_value::ordered::StructFields::from([("_id".into(), Value::I64(id)), ("foo".into(), text("old"))]);
+        let mut cells = rtdb_storage_encoding::ordered::StructFields::from([("_id".into(), Value::I64(id)), ("foo".into(), text("old"))]);
         if let Some(expires) = expires { cells.insert("_expires".into(), expires); }
         write.put(table.clone(), cells, rtdb_value::time::Interval::ALL).unwrap();
     }
@@ -118,7 +118,7 @@ async fn a_placed_row_removed_and_put_again_is_removed_at_its_place() {
     use rtdb_tx_contract::values::TxOp;
     use rtdb_tx::transact::{PlacedEntity, RowEffect};
     use rtdb_storage_encoding::id::PlacementClass;
-    use rtdb_value::id::{EntityId, TableRef};
+    use rtdb_storage_encoding::id::{EntityId, TableRef};
 
     let memory = MemoryBudget::new(1 << 28);
     let table = TableRef::new("public", "orders");
@@ -126,7 +126,7 @@ async fn a_placed_row_removed_and_put_again_is_removed_at_its_place() {
     let key = rtdb_storage_encoding::position::TransactionKey { tx_id: rtdb_storage_encoding::position::TxId(0), system_time: Timestamp(100) };
     let mut write = rtdb_fold_persisted::live::TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     write.declare_placement(table.clone(), PlacementClass::PartitionBy { column: "customer".into() }).unwrap();
-    write.put(table.clone(), rtdb_value::ordered::StructFields::from([
+    write.put(table.clone(), rtdb_storage_encoding::ordered::StructFields::from([
         ("_id".into(), Value::I64(1)), ("customer".into(), Value::Utf8("acme".into())),
     ]), rtdb_value::time::Interval::ALL).unwrap();
     state.apply(&write.stage().unwrap()).unwrap();

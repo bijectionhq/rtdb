@@ -1,13 +1,13 @@
 //! Single source of type-promotion, temporal-unification, comparison/equality validation, and
 //! cast/temporal-field vocabulary in `rtdb-lang` below `rtdb-plan` (Pass I §3.4, M17).
 
-use rtdb_value::{
-    arithmetic::Arithmetic,
+use {rtdb_scalar::arithmetic::Arithmetic, rtdb_storage_encoding::{
     coercion::Width,
+    logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit},
+}, rtdb_value::{
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
-    logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit},
-};
+}};
 use serde::{Deserialize, Serialize};
 
 use crate::common_type::{CommonZone, Number, common_number, common_zone, finer_unit};
@@ -1264,8 +1264,8 @@ fn validate_equality_pair(l: &LogicalType, r: &LogicalType) -> Result<()> {
 }
 
 fn validate_struct_equality(
-    lf: &rtdb_value::ordered::StructFields<LogicalType>,
-    rf: &rtdb_value::ordered::StructFields<LogicalType>,
+    lf: &rtdb_storage_encoding::ordered::StructFields<LogicalType>,
+    rf: &rtdb_storage_encoding::ordered::StructFields<LogicalType>,
 ) -> Result<()> {
     for (name, lt) in lf {
         if let Some(rt) = rf.get(name) { validate_equality_types(lt, rt)?; }

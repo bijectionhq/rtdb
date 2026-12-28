@@ -11,7 +11,7 @@ mod terminal_step;
 #[path = "../../../rust/crates/columnar/src/client_input_step.rs"]
 mod client_input_step;
 
-#[path = "../../../rust/crates/value/src/client_input/parameter_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/client_input/parameter_step.rs"]
 mod parameter_step;
 
 mod laws;

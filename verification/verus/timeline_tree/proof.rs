@@ -2,6 +2,8 @@
 
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/framing.rs"]
@@ -12,7 +14,7 @@ pub mod record_field;
 pub mod codec;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
-#[path = "../../../rust/crates/value/src/signed_word.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/signed_word.rs"]
 pub mod signed_word;
 
 #[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]

@@ -14,7 +14,7 @@ use std::cmp::Ordering;
 use rtdb_storage_encoding::algebra::cut;
 use rtdb_value::lex_native::compare;
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::algebra::join::join, rtdb_value::lex::{before, order, transitive}};
+use {rtdb_storage_encoding::algebra::join::join, rtdb_scalar::lex::{before, order, transitive}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -5,7 +5,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, UnionMode};
 use rtdb_columnar::ArrowCell;
-use rtdb_value::logical::{ListKind, LogicalType};
+use rtdb_storage_encoding::logical::{ListKind, LogicalType};
 
 use super::{
     Anomaly, ArrayElement, EncodedValue, Format, JSON_ENCODE, MemoryBudget, MemoryReservation,
@@ -172,7 +172,7 @@ fn stored_as(field: &arrow_schema::Field, data_type: &DataType) -> Stored {
 }
 
 fn fixed_as(field: &arrow_schema::Field, size: i32) -> Stored {
-    if size == 16 && field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::Uuid.name()) {
+    if size == 16 && field.extension_type_name() == Some(rtdb_storage_encoding::extension::ExtensionType::Uuid.name()) {
         Stored::Uuid
     } else {
         Stored::FixedBytes
@@ -249,7 +249,7 @@ fn write_float4(value: f32, binary: bool, output: &mut impl Write) -> Result<()>
     if binary {
         write_bytes(output, &value.to_be_bytes())
     } else {
-        write_bytes(output, rtdb_value::float_text::java_f32_text(value).as_bytes())
+        write_bytes(output, rtdb_scalar::float_text::java_f32_text(value).as_bytes())
     }
 }
 
@@ -257,7 +257,7 @@ fn write_float8(value: f64, binary: bool, output: &mut impl Write) -> Result<()>
     if binary {
         write_bytes(output, &value.to_be_bytes())
     } else {
-        write_bytes(output, rtdb_value::float_text::java_f64_text(value).as_bytes())
+        write_bytes(output, rtdb_scalar::float_text::java_f64_text(value).as_bytes())
     }
 }
 
@@ -335,7 +335,7 @@ pub fn write_arrow_cell(
 /// Whether the cell is stored as the text of a keyword.
 fn is_keyword_text(cell: ArrowCell<'_>) -> bool {
     cell.field.data_type() == &DataType::Utf8
-        && cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::Keyword.name())
+        && cell.field.extension_type_name() == Some(rtdb_storage_encoding::extension::ExtensionType::Keyword.name())
 }
 
 /// Writes the text of a keyword. `None` for a cell of another storage.
@@ -423,7 +423,7 @@ fn write_rendered(
 }
 
 /// The bytes of a coefficient's declared width, at the end of its buffer.
-fn coefficient(buffer: &[u8; 32], parameters: rtdb_value::decimal_arrow::DecimalParameters) -> Result<&[u8]> {
+fn coefficient(buffer: &[u8; 32], parameters: rtdb_storage_encoding::decimal_arrow::DecimalParameters) -> Result<&[u8]> {
     arrow_step::coefficient_start(buffer.len(), parameters.bit_width)
         .and_then(|start| buffer.get(start..))
         .ok_or_else(size_error)
@@ -453,7 +453,7 @@ fn write_arrow_numeric(
             let sign = arrow_step::sign_byte(coefficient(&buffer, parameters)?.first().copied());
             let extension = arrow_step::coefficient_start(buffer.len(), parameters.bit_width).ok_or_else(size_error)?;
             buffer.iter_mut().take(extension).for_each(|byte| *byte = sign);
-            let decimal = rtdb_value::decimal_arrow::decimal_coefficient_display(buffer, parameters.scale);
+            let decimal = rtdb_storage_encoding::decimal_arrow::decimal_coefficient_display(buffer, parameters.scale);
             write!(output, "{decimal}").map_err(write_error)?;
         }
     }
@@ -488,7 +488,7 @@ pub fn encode_arrow(
 
 fn encode_numeric(
     format: Format,
-    parameters: rtdb_value::decimal_arrow::DecimalParameters,
+    parameters: rtdb_storage_encoding::decimal_arrow::DecimalParameters,
     buffer: &[u8; 32],
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<EncodedValue>> {
@@ -544,7 +544,7 @@ fn encode_sequence(
 }
 
 fn structured_bound(cell: ArrowCell<'_>) -> Result<usize> {
-    rtdb_value::byte_sum::ByteSum::of(cell.payload_bytes()?).times(32).plus(8192).bytes_or(size_error)
+    rtdb_storage_encoding::byte_sum::ByteSum::of(cell.payload_bytes()?).times(32).plus(8192).bytes_or(size_error)
 }
 
 fn array_bound(ty: PgType, cell: ArrowCell<'_>, len: usize) -> Result<usize> {
@@ -645,7 +645,7 @@ fn settle(bytes: Vec<u8>, reservation: Arc<MemoryReservation>) -> Result<Option<
 }
 
 fn decimal_parts_text(coefficient: &[u8], scale: i32) -> String {
-    rtdb_value::decimal_text::decimal_parts_text(
+    rtdb_storage_encoding::decimal_text::decimal_parts_text(
         &num_bigint::BigInt::from_signed_bytes_be(coefficient),
         scale,
     )
@@ -698,7 +698,7 @@ fn json_value(
 }
 
 fn json_decimal(
-    parameters: rtdb_value::decimal_arrow::DecimalParameters,
+    parameters: rtdb_storage_encoding::decimal_arrow::DecimalParameters,
     buffer: &[u8; 32],
     ld: bool,
     output: &mut impl Write,
@@ -795,8 +795,8 @@ fn json_scalar_text(output: &mut impl Write, ld: bool, tag: &str, text: &str) ->
 }
 
 /// The extension that a field names, where it names one: `None` inside for a name that is not known.
-fn extension_of(field: &arrow_schema::Field) -> Option<Option<rtdb_value::extension::ExtensionType>> {
-    field.extension_type_name().map(rtdb_value::extension::ExtensionType::from_name)
+fn extension_of(field: &arrow_schema::Field) -> Option<Option<rtdb_storage_encoding::extension::ExtensionType>> {
+    field.extension_type_name().map(rtdb_storage_encoding::extension::ExtensionType::from_name)
 }
 
 fn json_leaf(
@@ -812,9 +812,9 @@ fn json_leaf(
     match (field.data_type(), extension_of(field)) {
         (DataType::Boolean, None) => write_bytes(output, boolean_text(array.as_boolean().value(row))),
         (DataType::Float32 | DataType::Float64, None) => json_float(cell, output),
-        (DataType::Utf8, Some(Some(rtdb_value::extension::ExtensionType::Keyword))) =>
+        (DataType::Utf8, Some(Some(rtdb_storage_encoding::extension::ExtensionType::Keyword))) =>
             json_scalar_text(output, ld, "xt:keyword", array.as_string::<i32>().value(row)),
-        (DataType::FixedSizeBinary(16), Some(Some(rtdb_value::extension::ExtensionType::Uuid))) => json_uuid(cell, ld, output),
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid))) => json_uuid(cell, ld, output),
         _ => json_temporal(cell, ld, output, memory),
     }
 }
@@ -887,10 +887,10 @@ fn json_leaf_key(
             write_bytes(output, boolean_text(array.as_boolean().value(row)))?;
             write_bytes(output, b"\"")
         }
-        (DataType::Utf8, Some(Some(rtdb_value::extension::ExtensionType::Keyword))) => {
+        (DataType::Utf8, Some(Some(rtdb_storage_encoding::extension::ExtensionType::Keyword))) => {
             write_json(output, &array.as_string::<i32>().value(row))
         }
-        (DataType::FixedSizeBinary(16), Some(Some(rtdb_value::extension::ExtensionType::Uuid))) => json_leaf(key, false, output, None),
+        (DataType::FixedSizeBinary(16), Some(Some(rtdb_storage_encoding::extension::ExtensionType::Uuid))) => json_leaf(key, false, output, None),
         _ => {
             if let Some((_, text)) = temporal_text(key)? {
                 return write_json(output, &text);
@@ -905,8 +905,8 @@ fn validate_unrenderable_leaf(
     cell: ArrowCell<'_>,
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<()> {
-    if cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::Uri.name()) {
-        rtdb_value::uri::UriParts::parse(cell.array.as_string::<i32>().value(cell.row))?;
+    if cell.field.extension_type_name() == Some(rtdb_storage_encoding::extension::ExtensionType::Uri.name()) {
+        rtdb_storage_encoding::uri::UriParts::parse(cell.array.as_string::<i32>().value(cell.row))?;
         return Ok(());
     }
     let needs_layout_validation = match cell.sequence_kind() {
@@ -947,7 +947,7 @@ mod tests {
         ArrowCell, ArrowWrite, Format, MemoryBudget, PgType, SessionEnvironment, Value, encode,
         encode_arrow, encode_value, write_arrow_cell,
     };
-    use rtdb_value::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
+    use rtdb_storage_encoding::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
 
     #[test]
     fn arrow_array_codecs_emit_the_reference_row_bytes() {
@@ -1098,7 +1098,7 @@ mod tests {
     #[test]
     fn arrow_integer_and_keyword_cells_use_the_reached_union_leg() {
         let values = [Value::I32(-17), Value::Keyword(Keyword::from_name("active/key")), Value::U32(40)];
-        let logical = rtdb_value::logical::LogicalType::from_legs(values.iter().map(Value::logical_type));
+        let logical = rtdb_storage_encoding::logical::LogicalType::from_legs(values.iter().map(Value::logical_type));
         let field = rtdb_columnar::to_field("result", &logical).unwrap();
         let array = rtdb_columnar::copy_array(&logical, &values).unwrap();
         let environment = SessionEnvironment::default();

@@ -16,7 +16,7 @@ use super::{interval_step::{Told, Touch, selects}, posting_step::{Found, Ids, Ke
 #[cfg(verus_keep_ghost)]
 use super::posting_step::{among, grown, kept, named, named_alike, numbers_are_plain, plain, told as found_id};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::comparison::{comparison, same};
+use rtdb_scalar::comparison::{comparison, same};
 
 /// What a witness depends on in one table.
 pub(super) struct Depends<K> {

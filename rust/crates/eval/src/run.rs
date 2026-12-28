@@ -19,15 +19,17 @@ use rtdb_lang::kernel::{ArgumentOrder, LiteralNull, OperandAccess};
 use rtdb_plan::{BinaryOp, SubscriptBase, UnaryOp};
 use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
 use rtdb_lang::like::LikePatterns;
-use rtdb_value::{
-    error::{Anomaly, Result},
-    list_value::ListValue,
-    logical::{LogicalType, ScalarType},
-    numeric::integer,
-    order::{OrderKey, PredicateOrder},
-    ordered::StructFields,
-    truth::{self, Definite, Relation},
-    value::Value,
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_scalar::truth::{self, Definite, Relation},
+    rtdb_storage_encoding::{
+        list_value::ListValue,
+        logical::{LogicalType, ScalarType},
+        numeric::integer,
+        order::{OrderKey, PredicateOrder},
+        ordered::StructFields,
+        value::Value,
+    },
 };
 
 use crate::parameters::{ArrowBinding, OverlayValue, ParameterValues};
@@ -843,7 +845,7 @@ impl<'a> ProgramRun<'a> {
         match (order, args) {
             (ArgumentOrder::FiniteFirst, [input, scale]) => {
                 let input = self.eval_node_masked(input, batch, mask, ctx)?;
-                let scale = self.eval_selected(scale, batch, mask, &input, |v| rtdb_value::numeric::number(v).is_some_and(f64::is_finite), ctx)?;
+                let scale = self.eval_selected(scale, batch, mask, &input, |v| rtdb_storage_encoding::numeric::number(v).is_some_and(f64::is_finite), ctx)?;
                 Ok(vec![input, scale])
             }
             (ArgumentOrder::PresentSecond, [base, input]) => {

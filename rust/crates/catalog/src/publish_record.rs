@@ -624,7 +624,7 @@ pub struct PlannedRoot {
 #[derive(Clone, Copy, Debug)]
 pub struct ColdPlan<'a> {
     pub database: [u8; 16],
-    pub table: &'a rtdb_value::id::TableRef,
+    pub table: &'a rtdb_storage_encoding::id::TableRef,
     pub root: PlannedRoot,
     pub manifest_key: &'a rtdb_blob::key::ObjectKey,
     pub manifest: &'a crate::ColdManifest,
@@ -641,7 +641,7 @@ impl ColdPlan<'_> {
 }
 
 /// The database, the table and the root that a stored plan names.
-fn planned_at(plan: &ColdPlanFields<'_>) -> Result<([u8; 16], rtdb_value::id::TableRef, PlannedRoot)> {
+fn planned_at(plan: &ColdPlanFields<'_>) -> Result<([u8; 16], rtdb_storage_encoding::id::TableRef, PlannedRoot)> {
     let named = |name: &Option<String>, what: &str| name.clone().filter(|name| !name.is_empty()).ok_or_else(|| missing(what));
     let database = plan.database.as_deref().and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| missing("cold database"))?;
     let root = PlannedRoot {
@@ -649,14 +649,14 @@ fn planned_at(plan: &ColdPlanFields<'_>) -> Result<([u8; 16], rtdb_value::id::Ta
         through: plan.through.ok_or_else(|| missing("cold root position"))?,
         frontier: plan.frontier.ok_or_else(|| missing("cold frontier"))?,
     };
-    Ok((database, rtdb_value::id::TableRef::new(named(plan.schema, "cold schema")?, named(plan.table, "cold table")?), root))
+    Ok((database, rtdb_storage_encoding::id::TableRef::new(named(plan.schema, "cold schema")?, named(plan.table, "cold table")?), root))
 }
 
 /// Evidence checked once on construction and on every wire decode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdReplacement {
     pub database: [u8; 16],
-    pub table: rtdb_value::id::TableRef,
+    pub table: rtdb_storage_encoding::id::TableRef,
     pub root: PlannedRoot,
     pub manifest: crate::ColdManifest,
     pub summary: crate::ColdManifestSummary,
@@ -764,7 +764,7 @@ enum ColdChange {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColdSuccessor {
     pub database: [u8; 16],
-    pub table: rtdb_value::id::TableRef,
+    pub table: rtdb_storage_encoding::id::TableRef,
     pub root: PlannedRoot,
     pub manifest: crate::ColdManifest,
     pub summary: crate::ColdManifestSummary,
@@ -895,7 +895,7 @@ impl ColdSuccessor {
         settled: Option<&publication::ColdEraseSettlement>,
         manifest: &crate::ColdManifest,
         summary: &crate::ColdManifestSummary,
-        table: &rtdb_value::id::TableRef,
+        table: &rtdb_storage_encoding::id::TableRef,
     ) -> Result<(crate::ColdManifest, ColdSuccession)> {
         match step::cold_successor_mode(runs.is_empty(), settled.is_some()) {
             ColdSuccessorMode::Sections => Self::decode_sections(runs, manifest, table),
@@ -936,7 +936,7 @@ impl ColdSuccessor {
     }
 
     fn decode_sections(
-        sections: &[publication::ColdRunBackfill], manifest: &crate::ColdManifest, table: &rtdb_value::id::TableRef,
+        sections: &[publication::ColdRunBackfill], manifest: &crate::ColdManifest, table: &rtdb_storage_encoding::id::TableRef,
     ) -> Result<(crate::ColdManifest, ColdSuccession)> {
         let mut key = None;
         let mut runs = Vec::with_capacity(sections.len());
@@ -961,7 +961,7 @@ impl ColdSuccessor {
     fn decode_section_run(
         run: &publication::ColdRunBackfill,
         manifest: &crate::ColdManifest,
-        table: &rtdb_value::id::TableRef,
+        table: &rtdb_storage_encoding::id::TableRef,
         names: &mut std::collections::BTreeSet<ObjectName>,
     ) -> Result<(rtdb_format_keys::table_keys::TrieKey, publication::IndexBackfill, rtdb_blob::key::ObjectKey, ([u8; 32], u64))> {
         let trie_key: rtdb_format_keys::table_keys::TrieKey =
@@ -979,7 +979,7 @@ impl ColdSuccessor {
     fn check_section_fresh(
         file: &publication::File,
         backfill: &publication::IndexBackfill,
-        table: &rtdb_value::id::TableRef,
+        table: &rtdb_storage_encoding::id::TableRef,
         held: ([u8; 32], u64),
         names: &mut std::collections::BTreeSet<ObjectName>,
     ) -> Result<()> {
@@ -1542,7 +1542,7 @@ mod tests {
     }
 
     fn outputs() -> Vec<publication::File> {
-        let recency = rtdb_value::calendar::CivilDate::from_epoch_day(19_000).unwrap();
+        let recency = rtdb_storage_encoding::calendar::CivilDate::from_epoch_day(19_000).unwrap();
         vec![
             descriptor(7, TrieKey::new(1, None, vec![], rtdb_storage_encoding::coord::Version(4)).unwrap()),
             descriptor(8, TrieKey::new(2, Some(recency), vec![3, 0], rtdb_storage_encoding::coord::Version(4)).unwrap()),

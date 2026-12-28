@@ -81,7 +81,7 @@ def source_snapshot(commands, repository, revision, paths, directory):
 
 
 def retain_tzdb(context, override=None):
-    source = override if override is not None else context / "rust/crates/value/data/tzdb/2026e.dat"
+    source = override if override is not None else context / "rust/crates/storage-encoding/data/tzdb/2026e.dat"
     if not source.is_file():
         raise ValueError("selected TZDB input must be a regular file")
     with source.open("rb") as stream:

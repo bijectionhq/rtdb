@@ -1,5 +1,5 @@
 
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
@@ -11,7 +11,7 @@ use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_storage_encoding::position::{TransactionKey, TxId};
-use rtdb_value::{time::Interval, logical::{LogicalType, TimeUnit}, error::Result, id::TableRef, timestamp::Timestamp, value::Value as V};
+use {rtdb_value::{time::Interval, error::Result, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{LogicalType, TimeUnit}, id::TableRef, value::Value as V}};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -51,7 +51,7 @@ async fn query(sql: &str) -> Result<(Schema, Vec<Vec<V>>)> {
 }
 
 fn timestamp(value: i64) -> V { V::instant(value, TimeUnit::Microsecond, "UTC") }
-fn period(lower: i64, upper: i64) -> V { V::TimestampTzRange(rtdb_value::period_relation::Period::new(Some(lower), Some(upper)).unwrap()) }
+fn period(lower: i64, upper: i64) -> V { V::TimestampTzRange(rtdb_storage_encoding::period_relation::Period::new(Some(lower), Some(upper)).unwrap()) }
 
 #[tokio::test]
 async fn tsbs_period_constructor_preserves_zoned_ticks_infinite_bounds_and_errors() {
@@ -202,7 +202,7 @@ async fn system_table_runtime_types_propagate_through_correlated_nested_and_oute
 
 #[tokio::test]
 async fn system_table_runtime_type_narrowing_preserves_negative_round_scale() {
-    let value = V::Decimal(rtdb_value::decimal_text::DecimalValue::new(12i128.to_be_bytes().to_vec(), 19, -1, 128).unwrap());
+    let value = V::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(12i128.to_be_bytes().to_vec(), 19, -1, 128).unwrap());
     assert_eq!(query("SELECT ROUND(COALESCE(CAST(_valid_from AS BIGINT),123),-1) FROM pg_catalog.pg_namespace LIMIT 1").await.unwrap().1, [vec![value]]);
 }
 
@@ -235,7 +235,7 @@ async fn correlated_aggregate_uses_the_same_runtime_null_dispatch() {
 
 #[tokio::test]
 async fn decimal_min_max_keep_the_declared_type_across_multiple_pages() {
-    let decimal = |n: i128| V::Decimal(rtdb_value::decimal_text::DecimalValue::new(n.to_be_bytes().to_vec(), 4, 2, 128).unwrap());
+    let decimal = |n: i128| V::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(n.to_be_bytes().to_vec(), 4, 2, 128).unwrap());
     for (function, expected) in [("MIN", decimal(-240)), ("MAX", decimal(199))] {
         let sql = format!("SELECT {function}(CAST(n AS DECIMAL(4,2))) FROM (VALUES (1.99),(-2.40),(NULL),(1.10)) v(n)");
         let (schema, rows) = query(&sql).await.unwrap();

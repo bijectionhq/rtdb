@@ -76,8 +76,8 @@ rtdb-crypto.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-keys.workspace = true
-rtdb-storage-encoding.workspace = true
-rtdb-value = { workspace = true, features = ["arrow"] }
+rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
+rtdb-value.workspace = true
 rtdb-observe.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true

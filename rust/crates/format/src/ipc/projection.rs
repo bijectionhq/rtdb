@@ -647,7 +647,7 @@ impl<'a, 'b> Layout<'a, 'b> {
 fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
     use crate::{event::{PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::PageDecoder};
     use rtdb_ipc::write_file;
-    use rtdb_value::{time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
+    use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields, value::Value}};
 
     let event = |id, operation| StoredEvent {
         position: None, origin: None, entity_key: None, iid: doc_iid(id),

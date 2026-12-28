@@ -2,7 +2,7 @@
 
 use super::run_ends::{opened, opened_grows, opens, run_of, separates, RunEnds};
 use super::union_places::{UnionPlaces, float_null, offset_room_spec};
-use rtdb_value::sequence::rank;
+use crate::sequence::rank;
 use vstd::prelude::*;
 
 verus! {

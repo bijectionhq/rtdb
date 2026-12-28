@@ -9,7 +9,7 @@ use arrow_array::{Array, cast::AsArray, types::{Int16Type, TimestampMicrosecondT
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, SortExpr};
-use rtdb_value::{error::Anomaly, logical::TimeUnit};
+use {rtdb_value::error::Anomaly, rtdb_storage_encoding::logical::TimeUnit};
 
 fn finish_scalar_results(
     states: &[ScalarAccumulator],
@@ -395,7 +395,7 @@ async fn global_counts_fit_without_a_group_ordinal_for_each_row() {
 async fn grouped_count_excludes_null_runs_with_or_without_a_filter() {
     use arrow_array::{Float64Array, Int16Array, Int64Array, RecordBatch, RunArray, types::Int16Type};
     use arrow_schema::Schema as ArrowSchema;
-    use rtdb_value::logical::RunEndWidth;
+    use rtdb_storage_encoding::logical::RunEndWidth;
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -646,7 +646,7 @@ async fn typed_percentile_ranks_tell_close_decimals_apart_and_copy_nullable_winn
             percentile(4, PercentileKind::Continuous, LogicalType::Scalar(ScalarType::F64).maybe()),
         ];
         let decimal = |value: i128| Value::Decimal(
-            rtdb_value::decimal_text::DecimalValue::new(value.to_be_bytes().to_vec(), 20, 0, 128).unwrap()
+            rtdb_storage_encoding::decimal_text::DecimalValue::new(value.to_be_bytes().to_vec(), 20, 0, 128).unwrap()
         );
         let first = decimal(9_007_199_254_740_992);
         let second = decimal(9_007_199_254_740_993);
@@ -671,7 +671,7 @@ async fn typed_percentile_ranks_validate_only_the_discrete_decimal_winner() {
     let baseline = execution.context.memory.used_bytes();
     let ty = LogicalType::Scalar(ScalarType::Decimal { precision: 2, scale: 0, bit_width: 128 });
     let decimal = |value: i128| Value::Decimal(
-        rtdb_value::decimal_text::DecimalValue::new(value.to_be_bytes().to_vec(), 2, 0, 128).unwrap()
+        rtdb_storage_encoding::decimal_text::DecimalValue::new(value.to_be_bytes().to_vec(), 2, 0, 128).unwrap()
     );
     let percentile = |kind, fraction| primitive_cursor(
         &execution,
@@ -726,7 +726,7 @@ async fn mixed_discrete_percentiles_validate_only_the_selected_decimal_winner() 
 async fn discrete_keyword_percentile_reuses_the_winners_arrow_backing() {
     let execution = execution(8);
     let baseline = execution.context.memory.used_bytes();
-    let keyword = |value| Value::Keyword(rtdb_value::id::Keyword::from_name(value));
+    let keyword = |value| Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name(value));
     let winner = keyword("a");
     let ty = winner.logical_type();
     let function = AggregateFunction::Percentile {
@@ -1304,7 +1304,7 @@ async fn ordered_array_agg_past_its_sort_share_stays_in_memory_and_keeps_mixed_c
 async fn array_order_admission_includes_filtered_and_empty_input() {
     for pages in [vec![vec![vec![Value::I64(1),Value::Set(vec![Value::I64(1)])]]],vec![]] {
         let execution = execution(1);let baseline = execution.context.memory.used_bytes();
-        let schema = Schema::new(vec![field(0,LogicalType::Scalar(ScalarType::I64)),field(1,LogicalType::List { kind: rtdb_value::logical::ListKind::Set,element: Box::new(LogicalType::Scalar(ScalarType::I64)) })]).unwrap();
+        let schema = Schema::new(vec![field(0,LogicalType::Scalar(ScalarType::I64)),field(1,LogicalType::List { kind: rtdb_storage_encoding::logical::ListKind::Set,element: Box::new(LogicalType::Scalar(ScalarType::I64)) })]).unwrap();
         let aggregate = AggregateExpr { field: field(2,LogicalType::list(LogicalType::Scalar(ScalarType::I64)).maybe()),function: AggregateFunction::ArrayAgg,argument: Some(schema.fields()[0].expression()),distinct: false,filter: Some(Expr::Literal(Value::Bool(false))),order_by: vec![SortExpr { expr: schema.fields()[1].expression(),descending: false,nulls_first: false }] };
         let (mut cursor,_) = cursor(&execution,schema,pages,vec![],vec![aggregate],None);
         assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/function-type-mismatch");drop(cursor);
@@ -1609,8 +1609,8 @@ fn byte_extremum_result_owns_the_winners_and_keeps_empty_groups_null() {
     for winner in [
         Value::Utf8(String::new()), Value::Binary(Vec::new()),
         Value::Utf8("winner".repeat(1024)), Value::Binary(vec![0xff; 8192]),
-        Value::Keyword(rtdb_value::id::Keyword::from_name("")),
-        Value::Keyword(rtdb_value::id::Keyword::from_name(":ns/é".repeat(1024))),
+        Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name("")),
+        Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name(":ns/é".repeat(1024))),
     ] {
         let field = field(0, winner.logical_type().maybe());
         let (column, charge) = {
@@ -1733,7 +1733,7 @@ fn decimal_sum_to_f32_rounds_once_at_the_logical_scale() {
     let upper = ((1u64 << 54) + (1u64 << 31)) as f32;
     for (decimal, expected) in [
         (decimal128_value(midpoint + 1, 20, 0).unwrap(), upper),
-        (rtdb_value::decimal_text::DecimalValue::new(negative.to_be_bytes().to_vec(), 60, 40, 256).unwrap(), -upper),
+        (rtdb_storage_encoding::decimal_text::DecimalValue::new(negative.to_be_bytes().to_vec(), 60, 40, 256).unwrap(), -upper),
         (decimal128_value(-123, 20, 400).unwrap(), -0.0),
     ] {
         let scalar = vector_float(&Value::Decimal(decimal.clone())).unwrap();
@@ -1992,7 +1992,7 @@ fn keyword_extrema_fund_winners_and_borrow_losing_and_equal_names() {
         assert!(matches!(states.values[0].accumulator, ScalarState::Empty));
         drop(pressure);
 
-        let winner = Value::Keyword(rtdb_value::id::Keyword::from_name(winner));
+        let winner = Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name(winner));
         let winner_charge = winner.retained_bytes().unwrap() + 256;
         let pressure = memory.reserve(memory.available_bytes() - winner_charge).unwrap();
         states.aggregate(page, groups, |row| row != 5, 2, Some(0), &aggregate, &types, &scope, &execution.context, &execution.context.timezone).unwrap();
@@ -2044,7 +2044,7 @@ async fn keyword_extrema_keep_casted_and_tagged_spellings_across_pages() {
         assert_eq!(field.as_ref(), &rtdb_columnar::to_field("value", &keyword).unwrap());
         assert_eq!(logical.as_ref(), Some(&keyword));
         assert_eq!(array.as_string::<i32>().value(0), expected);
-        assert_eq!(result.columns[0].value(0).unwrap(), Value::Keyword(rtdb_value::id::Keyword::from_name(expected)));
+        assert_eq!(result.columns[0].value(0).unwrap(), Value::Keyword(rtdb_storage_encoding::id::Keyword::from_name(expected)));
     }
     assert_eq!(memory.used_bytes(), baseline);
 }
@@ -2059,11 +2059,11 @@ async fn uri_extrema_compare_raw_spellings_and_validate_losing_inputs() {
     let valid = Value::Uri("https://example.test/./z".into());
     let other = Value::Uri("https://example.test/a".into());
     assert_eq!(
-        rtdb_value::order::compare_values(
+        rtdb_storage_encoding::order::compare_values(
             &valid,
             &other,
-            rtdb_value::order::Direction::ASC_NULLS_LAST,
-            rtdb_value::zone::ZoneId::utc(),
+            rtdb_storage_encoding::order::Direction::ASC_NULLS_LAST,
+            rtdb_storage_encoding::zone::ZoneId::utc(),
         )
         .unwrap(),
         std::cmp::Ordering::Less,
@@ -2199,7 +2199,7 @@ fn uri_extrema_validate_unchecked_winners_at_publication() {
     states.ensure(1).unwrap();
     let text = "bad uri";
     states.values[0].byte_extremum(text.as_bytes(), true, &execution.context.memory, || Value::Uri(text.into())).unwrap();
-    let expected = rtdb_value::uri::UriParts::parse(text).unwrap_err();
+    let expected = rtdb_storage_encoding::uri::UriParts::parse(text).unwrap_err();
     let field = field(0, LogicalType::Scalar(ScalarType::Uri));
     let error = finish_scalar_results(&states.values, &AggregateFunction::Min, &field, &execution).err().unwrap();
     assert_eq!(error.code, expected.code);
@@ -2214,7 +2214,7 @@ async fn sum_factory_admits_complete_vectors_before_reading_the_mask() {
         (integer.clone(),integer.join(&LogicalType::Scalar(ScalarType::Utf8)),Value::I64(3),"rtdb.query/sum-input"),
         (LogicalType::Scalar(ScalarType::I32),LogicalType::Scalar(ScalarType::F64),Value::F64(3.0),"rtdb.query/sum-input"),
         (LogicalType::Scalar(ScalarType::Decimal { precision: 32,scale: 0,bit_width: 128 }),integer.clone(),Value::I64(3),"rtdb.query/decimal-sum-input"),
-        (integer.clone(),LogicalType::RunEndEncoded { width: rtdb_value::logical::RunEndWidth::I32,value: Box::new(integer.clone()) },Value::I64(3),"rtdb.query/sum-input"),
+        (integer.clone(),LogicalType::RunEndEncoded { width: rtdb_storage_encoding::logical::RunEndWidth::I32,value: Box::new(integer.clone()) },Value::I64(3),"rtdb.query/sum-input"),
         (LogicalType::Scalar(ScalarType::Duration(TimeUnit::Second)),LogicalType::Scalar(ScalarType::Duration(TimeUnit::Millisecond)),Value::Duration { value: 1,unit: TimeUnit::Millisecond },"rtdb.query/sum-input"),
     ] {
         for pages in [vec![vec![value]],vec![vec![]]] {
@@ -2318,7 +2318,7 @@ async fn a_decimal_sum_over_only_nulls_is_null() {
         let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 20, scale: 2, bit_width }).maybe();
         let mut unscaled = vec![0; usize::from(bit_width / 8)];
         *unscaled.last_mut().unwrap() = 125;
-        let number = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(unscaled, 20, 2, bit_width).unwrap());
+        let number = Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(unscaled, 20, 2, bit_width).unwrap());
         for (rows, expected) in [
             (vec![Value::Null, Value::Null], Value::Null),
             (vec![Value::Null, number.clone()], number.clone()),
@@ -2382,7 +2382,7 @@ async fn average_uses_vector_sums_and_counts_nonnull_cells_after_each_sum_pass()
     let value = primitive_result(primitive_cursor(&execution,AggregateFunction::Average,double.clone(),double.maybe(),vec![vec![Value::Null,Value::F64(-0.0)]],None)).await;
     let Value::F64(value) = value else { panic!("Expected double average"); };assert_eq!(value.to_bits(),0.0f64.to_bits());
     let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 32,scale: 1,bit_width: 128 }).maybe();
-    let decimal_value = |coefficient: i128|Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(),32,1,128).unwrap());
+    let decimal_value = |coefficient: i128|Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(),32,1,128).unwrap());
     assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Average,decimal.clone(),decimal,vec![vec![Value::Null,decimal_value(10)],vec![decimal_value(20)]],None)).await,Value::F64(1.5));
     let duration = LogicalType::Scalar(ScalarType::Duration(TimeUnit::Millisecond));
     assert_eq!(primitive_result(primitive_cursor(&execution,AggregateFunction::Average,duration.clone(),LogicalType::Null,vec![vec![Value::Null]],None)).await,Value::Null);
@@ -2400,7 +2400,7 @@ async fn average_uses_vector_sums_and_counts_nonnull_cells_after_each_sum_pass()
 async fn variance_admits_only_concrete_square_vector_factories_even_without_selected_rows() {
     let execution = execution(1);let baseline = execution.context.memory.used_bytes();
     let integer = LogicalType::Scalar(ScalarType::I64);
-    for input in [LogicalType::Scalar(ScalarType::I8),LogicalType::Scalar(ScalarType::F32),LogicalType::Scalar(ScalarType::Decimal { precision: 32,scale: 0,bit_width: 128 }),LogicalType::Null,integer.join(&LogicalType::Scalar(ScalarType::F64)),LogicalType::RunEndEncoded { width: rtdb_value::logical::RunEndWidth::I32,value: Box::new(integer.clone()) }] {
+    for input in [LogicalType::Scalar(ScalarType::I8),LogicalType::Scalar(ScalarType::F32),LogicalType::Scalar(ScalarType::Decimal { precision: 32,scale: 0,bit_width: 128 }),LogicalType::Null,integer.join(&LogicalType::Scalar(ScalarType::F64)),LogicalType::RunEndEncoded { width: rtdb_storage_encoding::logical::RunEndWidth::I32,value: Box::new(integer.clone()) }] {
         for function in [AggregateFunction::VariancePopulation,AggregateFunction::VarianceSample,AggregateFunction::StddevPopulation,AggregateFunction::StddevSample] {
             let mut cursor = primitive_cursor(&execution,function.clone(),input.clone(),input.clone(),vec![vec![]],Some(Expr::Literal(Value::Bool(false))));
             assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.query/variance-input");drop(cursor);

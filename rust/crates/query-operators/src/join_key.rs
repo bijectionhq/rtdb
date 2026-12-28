@@ -12,7 +12,7 @@ use rtdb_value::error::Result;
 use crate::{expression_execution::ExpressionExecution, expressions::{BatchRow, project_batch}, invalid};
 use rtdb_budget::paid::PaidVec;
 use rtdb_columnar::{BoxBatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}, poll_nested_batch};
-use rtdb_value::{error::Anomaly, value::Value};
+use {rtdb_value::error::Anomaly, rtdb_storage_encoding::value::Value};
 use crate::join_storage::HashIndex;
 use crate::keys::{KeyColumns, KeyHash, Key, KeyWork};
 
@@ -327,7 +327,7 @@ fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_LAYO
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::logical::{LogicalType, ScalarType};
+    use rtdb_storage_encoding::logical::{LogicalType, ScalarType};
 
     fn input(id: u32) -> Relation {
         Relation::empty(Schema::new(vec![Field { id: ColumnId(id), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap())

@@ -634,7 +634,7 @@ impl Authenticator {
     /// A certificate authenticates the local account named by the SHA-256 digest of its public key.
     pub fn admit_certificate(&self, proof: ConnectionProof) -> Result<Arc<Principal>> {
         let key = proof.key().ok_or_else(authentication_required)?;
-        let user = format!("mtls-{}", rtdb_value::ordered_hex::hex_bytes(&key));
+        let user = format!("mtls-{}", rtdb_storage_encoding::ordered_hex::hex_bytes(&key));
         let incarnation = self.local_incarnation(&user).ok_or_else(authentication_required)?;
         self.configured_proved(ProvedAccount {
             identity: AccountIdentity::Local { name: UserName::new(&user)?, incarnation: Some(incarnation) },

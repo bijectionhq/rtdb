@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions of the URI grammar, JSON log templates, certified Cell points, stored unit ranges, the log tier's feed and probes of family members.",
   "caller_sources": [
-    "rust/crates/value/src/uri.rs",
+    "rust/crates/storage-encoding/src/uri.rs",
     "rust/crates/telemetry/src/logging/template.rs",
     "rust/crates/recovery-proof/src/cell.rs",
     "rust/crates/recovery-proof/src/verified.rs",
@@ -21,22 +21,22 @@
     "proof::cell_step::collective_refusal": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::regional_generation": "rust/crates/recovery-proof/src/cell/cell_step.rs",
     "proof::cell_step::exposure_bound": "rust/crates/recovery-proof/src/cell/cell_step.rs",
-    "proof::uri_step::scan_byte": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::scheme_byte": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::label_byte": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::scope_byte": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::hex_digit": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::escaped_byte": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::escape_digits": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::octet_digit": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::port_digit": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::separator": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::fold_byte": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::group_width": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::groups_added": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::groups_complete": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::authority_shape": "rust/crates/value/src/uri/uri_step.rs",
-    "proof::uri_step::labels_end": "rust/crates/value/src/uri/uri_step.rs",
+    "proof::uri_step::scan_byte": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::scheme_byte": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::label_byte": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::scope_byte": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::hex_digit": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::escaped_byte": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::escape_digits": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::octet_digit": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::port_digit": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::separator": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::fold_byte": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::group_width": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::groups_added": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::groups_complete": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::authority_shape": "rust/crates/storage-encoding/src/uri/uri_step.rs",
+    "proof::uri_step::labels_end": "rust/crates/storage-encoding/src/uri/uri_step.rs",
     "proof::template_step::offset_seconds": "rust/crates/telemetry/src/logging/template/template_step.rs",
     "proof::template_step::offset_clock": "rust/crates/telemetry/src/logging/template/template_step.rs",
     "proof::template_step::zone_form": "rust/crates/telemetry/src/logging/template/template_step.rs",
@@ -316,14 +316,14 @@
       "defect": "Lets a bracket into a path.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "Component::Path => matches!(byte, b'@' | b'/'),",
           "replace": "Component::Path => matches!(byte, b'@' | b'/' | b'['),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "scan_byte",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Refuses a scheme with a plus sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "        || byte == b'+' || byte == b'-' || byte == b'.'",
           "replace": "        || byte == b'-' || byte == b'.'"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "scheme_byte",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Lets an underscore into a host name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "    byte == b'-' || (b'0' <= byte",
           "replace": "    byte == b'-' || byte == b'_' || (b'0' <= byte"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "label_byte",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +367,14 @@
       "defect": "Lets a percent sign into the scope of an address.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "    byte == b'_' || byte == b'.' || (b'0'",
           "replace": "    byte == b'%' || byte == b'_' || byte == b'.' || (b'0'"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "scope_byte",
           "category": "postcondition not satisfied"
         }
@@ -384,14 +384,14 @@
       "defect": "Reads the hexadecimal letters as zero to five.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "        Some(byte - b'a' + 10)",
           "replace": "        Some(byte - b'a')"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "hex_digit",
           "category": "postcondition not satisfied"
         }
@@ -401,14 +401,14 @@
       "defect": "Swaps the two digits of an escape.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "=> Some(high * 16 + low),",
           "replace": "=> Some(low * 16 + high),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "escaped_byte",
           "category": "postcondition not satisfied"
         }
@@ -418,14 +418,14 @@
       "defect": "Swaps the two digits that a byte is escaped with.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "    (first, second)\n",
           "replace": "    (second, first)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "escape_digits",
           "category": "postcondition not satisfied"
         }
@@ -435,14 +435,14 @@
       "defect": "Refuses the octet 255.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "    if next <= 255 {",
           "replace": "    if next < 255 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "octet_digit",
           "category": "postcondition not satisfied"
         }
@@ -452,14 +452,14 @@
       "defect": "Refuses the greatest port.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "    if next <= i32::MAX as i64 {",
           "replace": "    if next < i32::MAX as i64 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "port_digit",
           "category": "postcondition not satisfied"
         }
@@ -469,14 +469,14 @@
       "defect": "Lets the line separator into a component.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "        scalar <= 0x2029 ||",
           "replace": "        scalar == 0x2029 ||"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "separator",
           "category": "postcondition not satisfied"
         }
@@ -486,14 +486,14 @@
       "defect": "Folds three bytes after a percent sign.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "            (2, byte)",
           "replace": "            (3, byte)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "fold_byte",
           "category": "postcondition not satisfied"
         }
@@ -503,14 +503,14 @@
       "defect": "Admits a group of five digits.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "length != 0 && length < 5",
           "replace": "length != 0 && length < 6"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "group_width",
           "category": "postcondition not satisfied"
         }
@@ -520,14 +520,14 @@
       "defect": "Counts a dotted part as one group.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "if dotted { groups + 2 }",
           "replace": "if dotted { groups + 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "groups_added",
           "category": "postcondition not satisfied"
         }
@@ -537,14 +537,14 @@
       "defect": "Lets a compressed address stand for no group.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "    if compressed { groups < 8 }",
           "replace": "    if compressed { groups <= 8 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "groups_complete",
           "category": "postcondition not satisfied"
         }
@@ -554,14 +554,14 @@
       "defect": "Takes a malformed authority for a registry one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "        (false, false) => AuthorityShape::Malformed,",
           "replace": "        (false, false) => AuthorityShape::Registry,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "authority_shape",
           "category": "postcondition not satisfied"
         }
@@ -571,14 +571,14 @@
       "defect": "Lets the last of several labels start with a digit.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "find": "    !several || lettered",
           "replace": "    several || lettered"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/uri/uri_step.rs",
+          "file": "rust/crates/storage-encoding/src/uri/uri_step.rs",
           "function": "labels_end",
           "category": "postcondition not satisfied"
         }

@@ -4,7 +4,7 @@ mod lineage_step;
 
 use rtdb_crypto::{keyed_message, row_iid::RowIidKey, symmetric::{HmacSha256, hkdf_sha256}};
 use rtdb_storage_encoding::id::{Iid, LineageKeying, Place, PlacementClass, StatsSeed, TableIids};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::id::{EntityId, TableRef}};
 use std::{any::Any, collections::{BTreeMap, BTreeSet}, fmt};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
@@ -151,7 +151,7 @@ impl LineageKeys {
     /// Whether an iid is that of the row of `table` with the storage key `key`. A row's iid holds the same twelve bytes of its
     /// key's digest at every place, so no placement has to be known.
     pub fn row_at_any_place(&self, table: &TableRef, key: &[u8]) -> impl Fn(&Iid) -> bool + use<> {
-        let home = self.table(table).of(&rtdb_value::id::EntityId::Binary(key.to_vec()));
+        let home = self.table(table).of(&rtdb_storage_encoding::id::EntityId::Binary(key.to_vec()));
         move |iid| lineage_step::matches_row(
             *iid == home, lineage_step::placed_digest(&iid.0) == lineage_step::home_digest(&home.0),
         )
@@ -286,7 +286,7 @@ pub trait LineageSecrets: Send + Sync {
 mod iid_tests {
     use super::*;
     use rtdb_storage_encoding::id::RowIids;
-    use rtdb_value::id::Keyword;
+    use rtdb_storage_encoding::id::Keyword;
     use sha2::{Digest, Sha256};
 
     const TEST_SECRET: [u8; 32] = [0x5a; 32];

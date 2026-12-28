@@ -9,7 +9,7 @@ mod row_step;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::projection::VersionId;
-use rtdb_value::byte_reader::Reader;
+use rtdb_storage_encoding::byte_reader::Reader;
 
 use super::{
     Contributor, Occurrence,

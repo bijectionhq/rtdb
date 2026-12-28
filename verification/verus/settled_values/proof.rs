@@ -6,6 +6,8 @@ extern crate self as rtdb_catalog;
 extern crate self as rtdb_domain;
 extern crate self as rtdb_value;
 
+extern crate self as rtdb_storage_encoding;
+
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 #[path = "../../../rust/crates/catalog/src/fork_cap.rs"]
@@ -61,7 +63,7 @@ mod versions;
 mod counted_batches;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/seek/distinct.rs"]
 mod distinct;
-#[path = "../../../rust/crates/value/src/walks.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/walks.rs"]
 mod walks;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/seek/restored.rs"]
 mod restored;

@@ -10,7 +10,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place};
+use rtdb_scalar::limbs::{base, low, low_is_below_its_place, low_reads_its_limbs, place};
 #[cfg(verus_keep_ghost)]
 use vstd::{arithmetic::power2::{lemma2_to64, lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_strictly_increases, pow2}, bits::lemma_u64_shl_is_mul, prelude::*};
 

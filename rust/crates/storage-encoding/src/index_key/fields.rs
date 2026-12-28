@@ -7,10 +7,10 @@
 #[cfg(verus_keep_ghost)]
 use super::field::{Key, code, tag, wide_bytes, wide_spec};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::signed_word::signed_spec;
+use crate::signed_word::signed_spec;
 #[cfg(verus_keep_ghost)]
 use super::component::{component_is_its_form, component_of, component_read_back};
-use rtdb_value::signed_word::split_instant;
+use crate::signed_word::split_instant;
 use super::{component::{skip_ordered_component, split_ordered_component}, value::OrderedField};
 use rtdb_value::big_endian;
 #[cfg(verus_keep_ghost)]

@@ -15,7 +15,7 @@ use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, gather_ce
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_schema_vocab::SystemColumn;
 use rtdb_storage_encoding::time::EventPosition;
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::logical::LogicalType};
 
 fn size_error() -> Anomaly { invalid(rtdb_columnar::errors::COLUMN_SIZE, "Column page exceeds addressable memory") }
 
@@ -74,7 +74,7 @@ fn project(
             let iids = rows.iter().map(|row| sources_in.get(row.source.0 as usize).ok_or_else(no_batch)?.header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
             let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid(rtdb_columnar::errors::COLUMN_GATHER, error.to_string()))?;
             (Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
-                logical: Some(LogicalType::Scalar(rtdb_value::logical::ScalarType::FixedSizeBinary(16))) }, None)
+                logical: Some(LogicalType::Scalar(rtdb_storage_encoding::logical::ScalarType::FixedSizeBinary(16))) }, None)
         }
         name => stored(sources, cells, name, memory)?,
     })
@@ -225,7 +225,7 @@ mod tests {
     use super::*;
     use arrow_array::{ListArray, NullArray};
     use rtdb_columnar::{conform_column, relayout_output};
-    use rtdb_value::value::Value;
+    use rtdb_storage_encoding::value::Value;
 
     #[test]
     fn a_funded_gather_keeps_the_original_charge_through_replay() {
@@ -260,7 +260,7 @@ mod tests {
         use arrow_array::Int64Array;
         use rtdb_format::event::{StoredEvent, StoredOperation};
         use rtdb_storage_encoding::id::Iid;
-        use rtdb_value::{time::Interval, logical::ScalarType, ordered::StructFields};
+        use {rtdb_value::time::Interval, rtdb_storage_encoding::{logical::ScalarType, ordered::StructFields}};
 
         let memory = MemoryBudget::new(1 << 22);
         let logical = LogicalType::list(LogicalType::Scalar(ScalarType::I64));
@@ -321,7 +321,7 @@ mod tests {
     fn stored_nested_union_projection_keeps_arrow_for_sparse_rows() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
         use rtdb_storage_encoding::id::Iid;
-        use rtdb_value::{time::Interval, ordered::StructFields};
+        use {rtdb_value::time::Interval, rtdb_storage_encoding::ordered::StructFields};
 
         let memory = MemoryBudget::new(1 << 22);
         let record = Value::Struct(StructFields::from([("a".into(), Value::I64(1))]));
@@ -365,7 +365,7 @@ mod tests {
     fn a_mixed_struct_selection_preserves_source_values_and_aligns_arrow_output() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
         use rtdb_storage_encoding::id::Iid;
-        use rtdb_value::{time::Interval, ordered::StructFields};
+        use {rtdb_value::time::Interval, rtdb_storage_encoding::ordered::StructFields};
 
         let memory = MemoryBudget::new(1 << 22);
         let a = Value::Struct(StructFields::from([("a".into(), Value::I64(7))]));

@@ -112,7 +112,7 @@ impl ReadFootprint {
             && let Some(touch) = tables.get_mut(table)
         {
             touch.forget_rows();
-            rtdb_value::walks::visit(touch, rows.into_iter(), |touch: &mut TableTouch, (iid, key)| touch.row(iid, RowKey::Ordered(key)));
+            rtdb_storage_encoding::walks::visit(touch, rows.into_iter(), |touch: &mut TableTouch, (iid, key)| touch.row(iid, RowKey::Ordered(key)));
         }
     }
 

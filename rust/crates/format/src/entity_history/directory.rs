@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use rtdb_storage_encoding::id::Iid;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(verus_keep_ghost)]
 use vstd::{bytes::*, prelude::*};
 
@@ -19,9 +19,9 @@ use super::tiling::{Span, Tiling};
 #[cfg(verus_keep_ghost)]
 use super::tiling::{end_of, tiles, tiles_at};
 use crate::iid_native;
-use rtdb_value::field;
+use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
-use rtdb_value::field::{bytes32, number32, numbers_have_one_form, taken};
+use rtdb_storage_encoding::field::{bytes32, number32, numbers_have_one_form, taken};
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const HEADER_BYTES: usize = 44;

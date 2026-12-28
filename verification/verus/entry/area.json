@@ -37,13 +37,13 @@
     "proof::varint::width": "rust/crates/scalar/src/varint.rs",
     "proof::varint::prepend": "rust/crates/scalar/src/varint.rs",
     "proof::varint::canonical": "rust/crates/scalar/src/varint.rs",
-    "proof::submessage::append": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::split": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::appended": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::canonical": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::interrupted": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::with_rows": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::unpack": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::append": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::split": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::appended": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::canonical": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::interrupted": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::with_rows": "rust/crates/storage-encoding/src/submessage.rs",
+    "proof::submessage::unpack": "rust/crates/storage-encoding/src/submessage.rs",
     "proof::wire::restore": "rust/crates/history/src/entry/wire.rs",
     "proof::wire::decode": "rust/crates/history/src/entry/wire.rs",
     "proof::reopen": "verification/verus/entry/proof.rs",
@@ -85,7 +85,7 @@
     "proof::head_pages::append": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
     "proof::checkpoint::installed_bytes": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::renamed": "verification/verus/entry/checkpoint.rs",
-    "proof::submessage::sized": "rust/crates/value/src/submessage.rs"
+    "proof::submessage::sized": "rust/crates/storage-encoding/src/submessage.rs"
   },
   "controls": {
     "a_renamed_page_is_refused": {

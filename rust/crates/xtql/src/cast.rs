@@ -5,7 +5,7 @@ mod cast_step;
 use crate::{Edn, EdnKind, error, xtql_step};
 use cast_step::{Fraction, Whole};
 use rtdb_plan::{CastTarget, CastTimezone, IntervalField, IntervalQualifier, SourceSpan};
-use rtdb_value::{logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType as S, TimeUnit}, error::{Anomaly, Result}};
+use {rtdb_storage_encoding::logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType as S, TimeUnit}, rtdb_value::error::{Anomaly, Result}};
 
 fn invalid_type(message: impl rtdb_value::error::Wording) -> Anomaly {
     error(crate::errors::RTDB_VALUE_INVALID_TYPE, message)
@@ -485,20 +485,20 @@ fn numeral_text(form: &Edn, readable: bool) -> Result<String> {
         EdnKind::Integer(value) => Ok(value.to_string()),
         EdnKind::Float(value) => Ok(float_text(*value, readable)),
         EdnKind::BigInteger(value) => Ok(format!("{value}{}", suffix(readable, "N"))),
-        EdnKind::Decimal(value) => Ok(rtdb_value::decimal_text::canonical_decimal_text(value)? + suffix(readable, "M")),
+        EdnKind::Decimal(value) => Ok(rtdb_storage_encoding::decimal_text::canonical_decimal_text(value)? + suffix(readable, "M")),
         _ => Err(invalid_type("Object-valued struct field names require their reader-specific string representation")),
     }
 }
 
 fn float_text(value: f64, readable: bool) -> String {
-    if !readable || value.is_finite() { return rtdb_value::float_text::java_f64_text(value); }
+    if !readable || value.is_finite() { return rtdb_scalar::float_text::java_f64_text(value); }
     if value.is_nan() { return "##NaN".into(); }
     if value > 0.0 { "##Inf".into() } else { "##-Inf".into() }
 }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::ordered::StructFields;
+    use rtdb_storage_encoding::ordered::StructFields;
     use super::*;
 
 

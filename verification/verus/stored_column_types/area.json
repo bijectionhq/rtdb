@@ -15,7 +15,7 @@
     "proof::column_types::column_type_said": "rust/crates/tx/src/family/column_types.rs",
     "proof::column_types::field_types_said": "rust/crates/tx/src/family/column_types.rs",
     "proof::column_types::field_type_said": "rust/crates/tx/src/family/column_types.rs",
-    "proof::decimal_type::decimal_digits": "rust/crates/typed-model/src/model/decimal_type.rs",
+    "proof::decimal_type::decimal_digits": "rust/crates/value/src/model/decimal_type.rs",
     "proof::laws::a_stored_type_means_one": "verification/verus/stored_column_types/laws.rs",
     "proof::laws::a_column_type_comes_back": "verification/verus/stored_column_types/laws.rs"
   },
@@ -165,14 +165,14 @@
       "defect": "A decimal of 39 digits is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/decimal_type.rs",
+          "file": "rust/crates/value/src/model/decimal_type.rs",
           "find": "precision > MAX_DECIMAL_PRECISION as u32 ||",
           "replace": "precision > MAX_DECIMAL_PRECISION as u32 + 1 ||"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/decimal_type.rs",
+          "file": "rust/crates/value/src/model/decimal_type.rs",
           "function": "decimal_digits",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "A decimal with more places than digits is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/model/decimal_type.rs",
+          "file": "rust/crates/value/src/model/decimal_type.rs",
           "find": "|| scale > precision {",
           "replace": "|| scale > MAX_DECIMAL_PRECISION as u32 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/model/decimal_type.rs",
+          "file": "rust/crates/value/src/model/decimal_type.rs",
           "function": "decimal_digits",
           "category": "postcondition not satisfied"
         }

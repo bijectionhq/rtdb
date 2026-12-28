@@ -4,7 +4,7 @@ use rtdb_plan::{Schema, SortExpr};
 use rtdb_columnar::ColumnBatch;
 
 use crate::keys::KeyWork;
-use rtdb_value::{logical::LogicalType, error::Result};
+use {rtdb_storage_encoding::logical::LogicalType, rtdb_value::error::Result};
 
 #[derive(Clone, Copy)]
 pub struct SortOptions {

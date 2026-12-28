@@ -9,7 +9,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::limbs::{low, low_is_below_its_place, low_reads_its_limbs, place};
+use rtdb_scalar::limbs::{low, low_is_below_its_place, low_reads_its_limbs, place};
 #[cfg(verus_keep_ghost)]
 use super::state::{empty_limbs, same, same_sum, same_through, wraps};
 #[cfg(verus_keep_ghost)]

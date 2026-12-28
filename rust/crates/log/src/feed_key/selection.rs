@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::key_bounds::KeyBounds;
+use rtdb_scalar::key_bounds::KeyBounds;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

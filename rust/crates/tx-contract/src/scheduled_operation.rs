@@ -34,7 +34,7 @@ impl ScheduledWrite for TxOp {
 #[cfg(test)]
 #[test]
 fn coalescing_appends_matching_sql_arguments_in_order() {
-    use {crate::values::SqlArguments, rtdb_budget::memory::MemoryBudget, rtdb_value::value::Value};
+    use {crate::values::SqlArguments, rtdb_budget::memory::MemoryBudget, rtdb_storage_encoding::value::Value};
 
     let memory = MemoryBudget::new(1 << 20);
     let args = |value| SqlArguments::from_rows(vec![vec![Value::I64(value)]], &memory).unwrap();

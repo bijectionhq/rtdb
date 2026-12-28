@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/geometry/src/construction.rs",
     "rust/crates/geometry/src/offset.rs",
-    "rust/crates/value/src/diagnostics.rs",
+    "rust/crates/storage-encoding/src/diagnostics.rs",
     "rust/crates/storage-encoding/src/exact_sum.rs",
     "rust/crates/typed-memory/src/durable/local.rs"
   ],
@@ -48,12 +48,12 @@
     "proof::offset_w29_step::is_used_up": "rust/crates/geometry/src/offset_w29_step.rs",
     "proof::offset_w29_step::lies_before": "rust/crates/geometry/src/offset_w29_step.rs",
     "proof::offset_w29_step::ring_bytes": "rust/crates/geometry/src/offset_w29_step.rs",
-    "proof::diagnostics_w29_step::tagged_as": "rust/crates/value/src/diagnostics_w29_step.rs",
-    "proof::diagnostics_w29_step::wrapper_of": "rust/crates/value/src/diagnostics_w29_step.rs",
-    "proof::diagnostics_w29_step::wrapped_as": "rust/crates/value/src/diagnostics_w29_step.rs",
-    "proof::diagnostics_w29_step::key_text": "rust/crates/value/src/diagnostics_w29_step.rs",
-    "proof::diagnostics_w29_step::shown": "rust/crates/value/src/diagnostics_w29_step.rs",
-    "proof::diagnostics_w29_step::type_token": "rust/crates/value/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::tagged_as": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::wrapper_of": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::wrapped_as": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::key_text": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::shown": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
+    "proof::diagnostics_w29_step::type_token": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
     "proof::exact_sum_w29_step::digit_width": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
     "proof::exact_sum_w29_step::addend_sign": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
     "proof::exact_sum_w29_step::widened": "rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs",
@@ -432,14 +432,14 @@
       "defect": "Reads a type as a set.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "find": "else if vector_type { Some(Wrapper::VectorType) }",
           "replace": "else if vector_type { Some(Wrapper::Set) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "function": "tagged_as",
           "category": "postcondition not satisfied"
         }
@@ -449,14 +449,14 @@
       "defect": "Reads a symbol as a keyword.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "find": "    } else if symbol {\n        Some(Wrapper::Symbol)\n",
           "replace": "    } else if symbol {\n        Some(Wrapper::Keyword)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "function": "wrapper_of",
           "category": "postcondition not satisfied"
         }
@@ -466,14 +466,14 @@
       "defect": "Drops a map with its entries.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "find": "(Wrapper::Map, _, Some(list)) => Some(Wrapped::Map(list)),",
           "replace": "(Wrapper::Map, _, Some(_)) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "function": "wrapped_as",
           "category": "postcondition not satisfied"
         }
@@ -483,14 +483,14 @@
       "defect": "Refuses a symbol as a key.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "find": "        Some(Wrapped::Symbol(name)) => Some(name),\n",
           "replace": "        Some(Wrapped::Symbol(_)) => text,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "function": "key_text",
           "category": "postcondition not satisfied"
         }
@@ -500,14 +500,14 @@
       "defect": "Shows a type as the set inside it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "find": "Some(Wrapped::VectorType(form)) => Shown::Type(form),",
           "replace": "Some(Wrapped::VectorType(form)) => Shown::Inner(form),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "function": "shown",
           "category": "postcondition not satisfied"
         }
@@ -517,14 +517,14 @@
       "defect": "Leaves a truth value out of a type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "find": "(None, None, Some(boolean), _) => Some(TypeToken::Boolean(boolean)),",
           "replace": "(None, None, Some(_), _) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/diagnostics_w29_step.rs",
+          "file": "rust/crates/storage-encoding/src/diagnostics_w29_step.rs",
           "function": "type_token",
           "category": "postcondition not satisfied"
         }

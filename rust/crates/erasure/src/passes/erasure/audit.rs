@@ -17,7 +17,13 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, history::DbHead, persisted::UnreadRow};
 use sha2::{Digest, Sha256};
-use {rtdb_budget::memory::MemoryBudget, rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{Anomaly, Result}, id::TableRef}, rtdb_reclaim::unit_evidence::{of_rows, settles}};
+use {
+    rtdb_budget::memory::MemoryBudget,
+    rtdb_storage_encoding::coord::Cut as Basis,
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_reclaim::unit_evidence::{of_rows, settles},
+};
 use uuid::Uuid;
 
 use super::{
@@ -153,7 +159,7 @@ impl<'a> ContentAudit<'a> {
     /// is kept like any clean read, and a later pass resumes past it. An object that is absent refuses the audit rather
     /// than pass for punctured.
     async fn opens(&mut self, store: &UnitStore, object: &ObjectKey) -> Result<Read> {
-        let name = format!("punctured:{}", rtdb_value::ordered_hex::hex_bytes(&rtdb_store::sha256(object.as_str().as_bytes())));
+        let name = format!("punctured:{}", rtdb_storage_encoding::ordered_hex::hex_bytes(&rtdb_store::sha256(object.as_str().as_bytes())));
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.budget.admit() { return Ok(Read::Unread) }
         match store.read_object(object, ObjectRead::Range(0..1)).await {
@@ -385,7 +391,7 @@ fn roots_digest(shown: &[Shown]) -> String {
         roots.update(root.to.to_be_bytes());
         roots.update(root.until.to_be_bytes());
     }
-    rtdb_value::ordered_hex::hex_bytes(&roots.finalize())
+    rtdb_storage_encoding::ordered_hex::hex_bytes(&roots.finalize())
 }
 
 /// One name for the exact index sections beside `files`.
@@ -395,7 +401,7 @@ fn sections_digest<'f>(files: impl Iterator<Item = &'f publication::File>) -> Re
         let Some((key, _, _)) = super::sealed_object(Some(object))? else { continue };
         sections.update(rtdb_store::sha256(key.as_str().as_bytes()));
     }
-    Ok(rtdb_value::ordered_hex::hex_bytes(&sections.finalize()))
+    Ok(rtdb_storage_encoding::ordered_hex::hex_bytes(&sections.finalize()))
 }
 
 /// Whether `file`'s catalog record carries bytes a value derives outside the sealed units an erase punctures: valid-time

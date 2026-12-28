@@ -156,7 +156,7 @@
     "proof::reply::unique": "rust/crates/writer/src/pipeline/writer/stages/reply.rs",
     "proof::serial_choice": "verification/verus/retained_watch_ack/proof.rs",
     "proof::cut::Cut::database_id": "rust/crates/storage-encoding/src/coord/cut.rs",
-    "proof::cut::DatabaseId::same": "rust/crates/storage-encoding/src/coord/cut.rs",
+    "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
     "proof::cut::Cut::position": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::version_line::position": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "proof::sparse::check": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
@@ -178,8 +178,8 @@
     "proof::slot::same_slot": "rust/crates/domain/src/retry_identity/slot.rs",
     "proof::retained_probe": "verification/verus/retained_watch_ack/proof.rs",
     "proof::position::TransactionKey::version": "rust/crates/storage-encoding/src/position/key.rs",
-    "proof::line::Version::tx_id": "rust/crates/storage-encoding/src/position/key.rs",
-    "proof::line::Version::transaction_key": "rust/crates/storage-encoding/src/position/key.rs",
+    "proof::position::TxId::from_version": "rust/crates/storage-encoding/src/position/key.rs",
+    "proof::position::TransactionKey::from_version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::cut::Cut::version": "rust/crates/storage-encoding/src/coord/cut.rs",
     "proof::identity::matches_cut": "rust/crates/tx-contract/src/identity.rs",
     "proof::identity::TxKey::matches_staged": "rust/crates/tx-contract/src/identity.rs",
@@ -3400,8 +3400,8 @@
       "defect": "Substitute the initial timestamp when deriving the grouped live-index key.",
       "mutate": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
-        "find": "let live = receipt.basis.version().transaction_key(receipt.system_time);",
-        "replace": "let live = receipt.basis.version().transaction_key(timestamp::Timestamp(0));"
+        "find": "let live = position::TransactionKey::from_version(receipt.basis.version(), receipt.system_time);",
+        "replace": "let live = position::TransactionKey::from_version(receipt.basis.version(), timestamp::Timestamp(0));"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",

@@ -13,7 +13,7 @@ pub mod submit {
     use std::collections::BTreeSet;
 
     use super::erase::binding::BindingRef;
-    use crate::line::Version;
+    use crate::database::Version;
 
     pub struct Key { pub bytes: Vec<u8> }
     pub struct UniqueRead { pub prefix: Vec<u8> }

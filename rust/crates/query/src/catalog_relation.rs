@@ -31,12 +31,16 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_observe::{CatalogMetric, CatalogRows};
 use rtdb_lang::pg_catalog::{name_oid, table_oid};
-use rtdb_value::pg_type::PgType;
+use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_plan::{
     Scan, TableBinding, SystemCatalog,
     SystemRelationId, system_instant_type,
 };
-use {rtdb_schema_vocab::built_in_schema::BuiltInSchema, rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::{LogicalType, ScalarType}, ordered::StructFields}};
+use {
+    rtdb_schema_vocab::built_in_schema::BuiltInSchema,
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::{id::TableRef, logical::{LogicalType, ScalarType}, ordered::StructFields},
+};
 
 use crate::{context::{DatabaseSnapshot, QueryContext}, invalid, owned_charge};
 
@@ -335,10 +339,10 @@ fn catalog_arrow(error: arrow_schema::ArrowError) -> Anomaly {
     invalid(crate::errors::CATALOG_LAYOUT, error.to_string())
 }
 pub fn checked(left: usize, right: usize) -> Result<usize> {
-    rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(size_error)
+    rtdb_storage_encoding::byte_sum::ByteSum::of(left).plus(right).bytes_or(size_error)
 }
 pub fn scale(bytes: usize, factor: usize) -> Result<usize> {
-    rtdb_value::byte_sum::ByteSum::of(bytes).times(factor).bytes_or(size_error)
+    rtdb_storage_encoding::byte_sum::ByteSum::of(bytes).times(factor).bytes_or(size_error)
 }
 pub fn size_error() -> Anomaly {
     Anomaly::from_code(crate::errors::CATALOG_SIZE, "Catalog allocation size exceeds usize")
@@ -1549,7 +1553,7 @@ mod tests {
         struct SpecCodec;
         impl IndexSpec for SpecCodec {
             fn kind(&self) -> KindId { KindId::literal("search") }
-            fn validate(&self, _: &TableRef, _: &str, _: &[String], _: &[String], _: &BTreeMap<String, rtdb_value::value::Value>) -> Result<Vec<u8>> { Ok(Vec::new()) }
+            fn validate(&self, _: &TableRef, _: &str, _: &[String], _: &[String], _: &BTreeMap<String, rtdb_storage_encoding::value::Value>) -> Result<Vec<u8>> { Ok(Vec::new()) }
             fn render(&self, spec: &[u8]) -> Result<BTreeMap<String, String>> {
                 Ok(BTreeMap::from([("analyzer".into(), String::from_utf8_lossy(spec).into_owned())]))
             }

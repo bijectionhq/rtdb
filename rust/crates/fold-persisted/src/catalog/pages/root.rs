@@ -8,9 +8,12 @@ use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format_keys::table_keys::TableSlug;
 use {
     rtdb_storage_encoding::coord::Version,
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_storage_encoding::object::{ObjectName, ObjectRef, ObjectSpace}, rtdb_storage_encoding::coord::SpaceId, rtdb_storage_encoding::hash::Digest,
+    rtdb_storage_encoding::object::{ObjectName, ObjectRef, ObjectSpace},
+    rtdb_storage_encoding::coord::SpaceId,
+    rtdb_storage_encoding::hash::Digest,
 };
 use serde::Serialize;
 

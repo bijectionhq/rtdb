@@ -167,7 +167,7 @@ fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row:
 #[cfg(test)]
 #[test]
 fn union_and_run_end_nulls_do_not_add_hll_registers() {
-    use rtdb_value::{logical::{LogicalType, RunEndWidth}, value::Value};
+    use rtdb_storage_encoding::{logical::{LogicalType, RunEndWidth}, value::Value};
 
     let values = [Value::Null, Value::Utf8("hello".into()), Value::Utf8("hello".into()), Value::I64(7), Value::Null];
     let ty = LogicalType::join_all(values.iter().map(Value::logical_type).collect::<Vec<_>>().iter());
@@ -190,7 +190,7 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
     use std::sync::Arc;
     use arrow_array::{ArrayRef, Int64Array, NullArray};
     use arrow_schema::{Schema, UnionFields};
-    use {rtdb_budget::memory::MemoryBudget, rtdb_value::value::Value};
+    use {rtdb_budget::memory::MemoryBudget, rtdb_storage_encoding::value::Value};
 
     let batch = |fields: Vec<Field>, columns: Vec<ArrayRef>| {
         let document = rtdb_columnar::build_struct_array(fields.into(), &columns, 2, None).unwrap();
@@ -235,7 +235,7 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
 
 #[test]
 fn two_lineages_sketch_the_same_values_into_different_registers() {
-    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
+    use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
 
     let ty = LogicalType::Scalar(ScalarType::Utf8);
     let values: Vec<_> = (0..256).map(|index| Value::Utf8(format!("name-{index}"))).collect();

@@ -174,7 +174,7 @@ impl Node {
     /// scan, at its cut, with `current_time`, under the admitted principal's row authority.
     pub async fn wire_query_at_read(
         &self, database: &str, principal: &Principal, read: HeldRead,
-        current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
+        current_time: rtdb_storage_encoding::instant_text::Instant, cancellation: &CancellationToken,
     ) -> Result<crate::StatementAdmission> {
         let (held, authority) = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
         if read.cut().basis.database_id() != held.database_id() { return Err(catalog_not_admitted()); }
@@ -563,7 +563,7 @@ impl SessionPlacement {
         self.node.query_admission_in_placement(database, basis, QueryCaller::Session(&self.identity), Some(&self.placement()), selector, Some(application_name), cancellation).await
     }
 
-    async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, cancellation: &CancellationToken)
+    async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_storage_encoding::instant_text::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<QueryCapture<Database>>)>
     {
         self.node.ensure_open()?;
@@ -576,7 +576,7 @@ impl SessionPlacement {
     }
 
     async fn fresh_prepare_basis_once(
-        &self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, await_floor: Option<Basis>, cancellation: &CancellationToken,
+        &self, default_sql_clock: Option<rtdb_storage_encoding::instant_text::Instant>, await_floor: Option<Basis>, cancellation: &CancellationToken,
     ) -> Result<(TimeBasis, Option<QueryCapture<Database>>)> {
         self.node.ensure_open()?;
         let database = self.database()?;
@@ -647,7 +647,7 @@ impl SessionPlacement {
         let mut basis = TxBasis::default();
         for (name, database) in attached.iter() {
             if let Some(cut) = floor.basis_for(&database.database_id()) {
-                let id = cut.version().tx_id().ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A read floor names a position past the log"))?;
+                let id = rtdb_storage_encoding::position::TxId::from_version(cut.version()).ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A read floor names a position past the log"))?;
                 basis.databases.insert(name.clone(), vec![id]);
             }
         }
@@ -692,25 +692,25 @@ impl SessionPlacement {
         self.node.admit_retained_statement(read, &self.identity, cancellation).await
     }
 
-    pub(crate) fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.node.query_instant() }
+    pub(crate) fn query_instant(&self) -> rtdb_storage_encoding::instant_text::Instant { self.node.query_instant() }
     /// An uncapped basis: a fresh read of a writer-decided database captures its writer's head.
     pub(crate) fn snapshot_basis(&self) -> Result<TimeBasis> {
         self.node.ensure_open()?;
         self.database()?;
         Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![None])]) })
     }
-    pub(crate) async fn fresh_query_instant(&self) -> Result<rtdb_value::instant_text::Instant> {
+    pub(crate) async fn fresh_query_instant(&self) -> Result<rtdb_storage_encoding::instant_text::Instant> {
         Ok(self.node.query_instant())
     }
 
-    pub(crate) async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, cancellation: &CancellationToken)
+    pub(crate) async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_storage_encoding::instant_text::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<QueryCapture<Database>>)>
     {
         self.while_placed(&self.database, || self.fresh_snapshot_basis_once(default_sql_clock, cancellation)).await
     }
 
     pub(crate) async fn fresh_prepare_basis(
-        &self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, await_floor: Option<Basis>, cancellation: &CancellationToken,
+        &self, default_sql_clock: Option<rtdb_storage_encoding::instant_text::Instant>, await_floor: Option<Basis>, cancellation: &CancellationToken,
     ) -> Result<(TimeBasis, Option<QueryCapture<Database>>)> {
         self.while_placed(&self.database, || self.fresh_prepare_basis_once(default_sql_clock, await_floor, cancellation)).await
     }

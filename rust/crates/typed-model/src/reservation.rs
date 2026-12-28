@@ -14,7 +14,7 @@ use rtdb_index::section::{IndexDelta, SectionKey, Sign, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::DerivedFootprint};
 use serde::{Deserialize, Serialize};
 use rtdb_storage_encoding::{hash::Digest, index_key::{KeyRange, KeySpan, prefix_range}};
-use rtdb_value::{codec::{CanonicalCodec, image}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{codec::{CanonicalCodec, image}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 

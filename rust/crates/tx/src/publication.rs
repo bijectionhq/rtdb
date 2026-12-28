@@ -9,7 +9,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_typed_model::{
     submit::DatabaseIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
 };
-use {rtdb_storage_encoding::{coord::LogId, hash::Digest, id::{KEY_PREFIX_COLUMN, PlacementClass}, key_id::KeyId}, rtdb_value::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
+use {rtdb_storage_encoding::{coord::LogId, hash::Digest, id::{KEY_PREFIX_COLUMN, PlacementClass}, key_id::KeyId}, rtdb_storage_encoding::id::TableRef, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_domain::cell::Cell;
 use rtdb_value::timestamp::Timestamp;

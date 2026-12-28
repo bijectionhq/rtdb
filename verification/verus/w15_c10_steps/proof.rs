@@ -4,7 +4,7 @@
 mod tokens_step;
 #[path = "../../../rust/crates/domain/src/scope/tag_step.rs"]
 mod tag_step;
-#[path = "../../../rust/crates/value/src/id/id_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/id/entity_step.rs"]
 mod id_step;
 #[path = "../../../rust/crates/storage-encoding/src/id/id_step.rs"]
 mod storage_id_step;

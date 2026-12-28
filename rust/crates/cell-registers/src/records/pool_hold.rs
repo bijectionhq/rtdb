@@ -61,7 +61,7 @@ impl ControlRecords {
         let mut held = Vec::new();
         for tag in tags {
             let key = tag.key();
-            let named = key.strip_prefix(prefix.as_str()).and_then(rtdb_value::ordered_hex::parse_simple_uuid).map(Db);
+            let named = key.strip_prefix(prefix.as_str()).and_then(rtdb_storage_encoding::ordered_hex::parse_simple_uuid).map(Db);
             let Some(database) = named else {
                 tracing::error!(target: "rtdb::incident", %pool, key, "A hold names no database and remains in force");
                 continue;

@@ -2,10 +2,12 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/value/src/calendar/civil_date.rs"]
+extern crate self as rtdb_storage_encoding;
+
+#[path = "../../../rust/crates/storage-encoding/src/calendar/civil_date.rs"]
 pub mod civil_date;
 
-#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/time_unit.rs"]
 pub mod time_unit;
 
 pub mod calendar {
@@ -19,7 +21,7 @@ pub mod logical {
     pub use crate::time_unit::units;
 }
 
-#[path = "../../../rust/crates/value/src/coercion.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/coercion.rs"]
 pub mod coercion;
 
 #[path = "../../../rust/crates/lang/src/bits.rs"]

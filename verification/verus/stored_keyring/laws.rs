@@ -4,7 +4,7 @@ use crate::stored::{
     Entry, Parts, SUCCESSORS, all_parts, ascending, entry_bytes, not_before_itself, parts,
     precedes, precedes_on, read,
 };
-use rtdb_value::lex::order;
+use crate::lex::order;
 use vstd::prelude::*;
 
 verus! {

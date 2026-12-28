@@ -17,11 +17,10 @@ use rtdb_columnar::{Column, ColumnBatch, FundedArrowCell};
 use crate::parameters_step::{
     self, ArrowInputAction, ListReservationAction, OverlayArrowAction, OverlayKnownAction,
 };
-use rtdb_value::{
-    error::{Anomaly, Result},
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     logical::LogicalType,
     value::Value,
-};
+}};
 
 /// Passive parameter & correlated outer-column lookup passed into [`crate::ProgramRun`].
 pub trait ParameterValues {
@@ -748,7 +747,7 @@ fn size_error() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
 
     #[test]
     fn correlated_arrow_parameter_keeps_its_vector_until_a_row_api_requests_it() {
@@ -785,7 +784,7 @@ mod tests {
         assert_eq!(
             bound.get(0).unwrap(),
             Some(&Value::FixedSizeList(
-                rtdb_value::list_value::ListValue::from_f32(Float32Array::from(vec![1.0, 2.0]))
+                rtdb_storage_encoding::list_value::ListValue::from_f32(Float32Array::from(vec![1.0, 2.0]))
             ))
         );
     }

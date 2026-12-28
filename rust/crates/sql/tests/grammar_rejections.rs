@@ -1,9 +1,13 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::collections::BTreeSet;
 
 use rtdb_plan::*;
 use rtdb_sql::{PrepareOptions, prepare_in};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType}}, rtdb_budget::memory::MemoryBudget};
+use {
+    rtdb_value::error::{Anomaly, AnomalyCategory, Result},
+    rtdb_storage_encoding::logical::{LogicalType, ScalarType},
+    rtdb_budget::memory::MemoryBudget,
+};
 
 struct Fixture;
 

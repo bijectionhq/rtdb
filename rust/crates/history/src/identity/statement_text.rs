@@ -13,7 +13,7 @@ impl BirthStatement {
 /// 64 lowercase hexadecimal digits, the form configuration and records hold.
 impl From<BirthStatement> for String {
     fn from(statement: BirthStatement) -> Self {
-        rtdb_value::ordered_hex::hex_bytes(&statement.bytes())
+        rtdb_storage_encoding::ordered_hex::hex_bytes(&statement.bytes())
     }
 }
 

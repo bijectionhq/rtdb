@@ -10,7 +10,11 @@ use rtdb_session::{node_runtime::NodeServices};
 use rtdb_tx::transact::{CatalogEffect, Declaration, Effects, Guard, GuardedWrite, RowEffect, Version, Window};
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_tx_contract::valid_time::{ValidTime, ValidTimeBound};
-use {rtdb_value::{error::Result, id::{EntityId, TableRef}, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::ScopeTagColumn};
+use {
+    rtdb_value::{error::Result, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value},
+    rtdb_domain::scope::ScopeTagColumn,
+};
 use tokio_util::sync::CancellationToken;
 
 #[path = "support/placed.rs"]

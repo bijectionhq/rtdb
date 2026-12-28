@@ -3,7 +3,7 @@
 use super::confirm_step::{confirm, confirm_reader, leased, Confirm, Round};
 use super::joining::{join, Join};
 use super::turns::Turns;
-use crate::{cut::DatabaseId, owned::HeadOwnedNow};
+use crate::{database::DatabaseId, owned::HeadOwnedNow};
 use vstd::prelude::*;
 
 verus! {

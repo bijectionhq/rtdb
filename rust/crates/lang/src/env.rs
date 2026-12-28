@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use bijection_effects::Entropy;
-use rtdb_value::{error::Result, zone::ZoneId};
+use {rtdb_value::error::Result, rtdb_storage_encoding::zone::ZoneId};
 
 use crate::{Cancellation, CatalogNamePort, EvalContext, StatementInstant};
 

@@ -7,13 +7,14 @@ use rtdb_format::{
 };
 use rtdb_ipc::write_file;
 use rtdb_storage_encoding::id::Iid;
-use rtdb_value::{
+use {rtdb_storage_encoding::{
     logical::{LogicalType, ScalarType},
     ordered::StructFields,
+    value::Value,
+}, rtdb_value::{
     time::Interval,
     timestamp::Timestamp,
-    value::Value,
-};
+}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::io::{open_event_input, read_event_page};

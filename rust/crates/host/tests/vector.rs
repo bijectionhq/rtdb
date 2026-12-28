@@ -10,7 +10,7 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx_contract::values::TxOp;
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
-use rtdb_value::{error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_storage_encoding::{ordered::StructFields, id::TableRef, value::Value}};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -229,7 +229,7 @@ async fn a_nearest_row_whose_lifetime_ended_takes_no_place_in_the_top_k() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let nearest = "SELECT _id FROM vecs ORDER BY COSINE_DISTANCE(embedding, ARRAY[1.0, 0.25]), _id LIMIT 2";
-    let expires = Value::instant(30_000_000, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
+    let expires = Value::instant(30_000_000, rtdb_storage_encoding::logical::TimeUnit::Microsecond, "UTC");
     commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2, method = 'ivf', recall = 0.95)").await;
     placed.clock.set(10_000_000);
     let document = StructFields::from([

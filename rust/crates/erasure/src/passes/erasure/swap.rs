@@ -8,7 +8,7 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, ops::ControlFl
 use rtdb_catalog::proto::publication;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogFile, TableTries};
 use rtdb_storage_encoding::{id::StatsSeed, object::ObjectName};
-use rtdb_value::value::Value;
+use rtdb_storage_encoding::value::Value;
 use super::plan::{SourceCut, Visited};
 use super::retractions::{Beside, ViewVersions};
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
@@ -17,7 +17,13 @@ use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::{publication::{LandedSwaps, UploadTag, claims::ClaimName, ending::{self, WriterKind}}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::lapse::WitnessedUpper, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use {
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_domain::lapse::WitnessedUpper,
+    rtdb_keys::names::KeyringId,
+    rtdb_keys::names::UnitSeal,
+};
 use rtdb_effects::plan::{drive, lent};
 use bijection_effects::Tick;
 use rtdb_log::{KeeperTime, Witnessed, WitnessedDeadline};

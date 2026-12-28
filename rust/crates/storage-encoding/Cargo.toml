@@ -11,23 +11,35 @@ verify = true
 
 [features]
 default = []
-arrow = ["rtdb-value/arrow", "dep:arrow-buffer"]
-verus = ["logkeeper-primitives/verus", "rtdb-value/verus"]
+owned = ["dep:half"]
+arrow = ["owned", "dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:base64"]
+verus = ["logkeeper-primitives/verus", "rtdb-scalar/verus", "rtdb-value/verus"]
 
 [dependencies]
+arrow-array = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }
+arrow-schema = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+bigdecimal.workspace = true
 ciborium.workspace = true
+half = { workspace = true, optional = true }
 imbl.workspace = true
+indexmap.workspace = true
 libm = "=0.2.16"
 logkeeper-primitives.workspace = true
 num-bigint.workspace = true
+num-rational.workspace = true
+num-traits.workspace = true
+rtdb-scalar.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
+unicode-normalization.workspace = true
 uuid.workspace = true
 
-[dev-dependencies]
-serde_json.workspace = true
+[build-dependencies]
+sha2.workspace = true
 
 [lints]
 workspace = true

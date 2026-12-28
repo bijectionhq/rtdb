@@ -1,7 +1,7 @@
 //! The hash input of an order word, including the signed parts of intervals.
 
 use super::equality_step;
-use rtdb_value::order::{TimePlace, Word};
+use rtdb_storage_encoding::order::{TimePlace, Word};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

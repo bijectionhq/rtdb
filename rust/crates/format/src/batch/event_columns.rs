@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::column_type::{ColumnKind, TimeUnit};
+use rtdb_storage_encoding::column_type::{ColumnKind, TimeUnit};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

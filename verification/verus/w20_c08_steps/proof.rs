@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/cell-registers/src/records/control_members/control_members_step.rs"]
 mod control_members_step;
-#[path = "../../../rust/crates/value/src/scalar_list/scalar_list_step.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/scalar_list/scalar_list_step.rs"]
 mod scalar_list_step;
 #[path = "../../../rust/crates/fold-persisted/src/index/paged/paged_step.rs"]
 mod paged_step;

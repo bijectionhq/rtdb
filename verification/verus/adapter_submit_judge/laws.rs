@@ -38,8 +38,8 @@ fn opening_a_group_keeps_its_number<K: Ord + Copy, P, F: FnOnce(usize) -> P>(key
     let mut charges = crate::charges::Charges::<K, P, usize>::new();
     let opened = charges.open(key, plan);
     proof {
-        rtdb_value::comparison::comparison::<K>();
-        assert(rtdb_value::comparison::same(key, key));
+        crate::comparison::comparison::<K>();
+        assert(crate::comparison::same(key, key));
         assert(charges.charges(key, opened as int));
     }
     let found = charges.find(&key);
@@ -949,12 +949,12 @@ pub(crate) fn row_groups<K: Ord>(keys: Vec<K>)
             let history = histories.open();
             active.enter(key, history);
             proof {
-                rtdb_value::comparison::comparison::<K>();
-                assert(rtdb_value::comparison::same(k, k));
+                crate::comparison::comparison::<K>();
+                assert(crate::comparison::same(k, k));
                 assert forall|j: int| 0 <= j < shares@.len() implies active.opens(all[all.len() - 1 - j], #[trigger] shares@[j] as int) by {
                     let (other, g) = (all[all.len() - 1 - j], shares@[j] as int);
                     assert(before.opens(other, g));
-                    if rtdb_value::comparison::same(k, other) { assert(rtdb_value::comparison::same(other, k)); before.respects(other, k, g); }
+                    if crate::comparison::same(k, other) { assert(crate::comparison::same(other, k)); before.respects(other, k, g); }
                 }
             }
             history
@@ -962,7 +962,7 @@ pub(crate) fn row_groups<K: Ord>(keys: Vec<K>)
         shares.push(group);
     }
     assert forall|i: int, j: int| 0 <= i < shares@.len() && 0 <= j < shares@.len() implies
-        (#[trigger] shares@[i] == #[trigger] shares@[j]) == rtdb_value::comparison::same(all[all.len() - 1 - i], all[all.len() - 1 - j]) by {
+        (#[trigger] shares@[i] == #[trigger] shares@[j]) == crate::comparison::same(all[all.len() - 1 - i], all[all.len() - 1 - j]) by {
         active.one_group(histories.count() as int, all[all.len() - 1 - i], all[all.len() - 1 - j], shares@[i] as int, shares@[j] as int);
     }
 }

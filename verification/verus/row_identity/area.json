@@ -1,7 +1,7 @@
 {
   "summary": "A row's identity: the bytes of a typed id and the ranges over them, the sixteen bytes of an iid, which table names belong to the engine or survive a restore, and which placement classes a table may declare. A range holds an id exactly when the id's handle lies between its bounds, so a range over one tag holds the ids of one type. The receipts table survives a restore.",
   "caller_sources": [
-    "rust/crates/value/src/id.rs"
+    "rust/crates/storage-encoding/src/id.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -10,23 +10,23 @@
     "proof::placement_rule::reserved_column": "rust/crates/storage-encoding/src/id/placement_rule.rs",
     "proof::placement_rule::ClassFault::text": "rust/crates/storage-encoding/src/id/placement_rule.rs",
     "proof::iid::IidFault::text": "rust/crates/storage-encoding/src/id/iid.rs",
-    "proof::entity::RangeFault::text": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::RangeFault::text": "rust/crates/storage-encoding/src/id/entity.rs",
     "proof::receipts::survives_restore": "rust/crates/storage-encoding/src/id/receipts.rs",
-    "proof::table::is_led_by": "rust/crates/value/src/id/table.rs",
-    "proof::table::TableRef::engine_schema": "rust/crates/value/src/id/table.rs",
-    "proof::table::TableRef::retired_owned_schema": "rust/crates/value/src/id/table.rs",
-    "proof::entity::Keyword::as_str": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::Keyword::into_text": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::Keyword::named": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::EntityId::handle": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::EntityId::handle_bytes": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::EntityId::is_of_type": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::TypedRange::stated": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::TypedRange::among": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::TypedRange::start": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::TypedRange::end": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::TypedRange::contains": "rust/crates/value/src/id/entity.rs",
-    "proof::entity::reaches": "rust/crates/value/src/id/entity.rs",
+    "proof::table::is_led_by": "rust/crates/storage-encoding/src/id/table.rs",
+    "proof::table::TableRef::engine_schema": "rust/crates/storage-encoding/src/id/table.rs",
+    "proof::table::TableRef::retired_owned_schema": "rust/crates/storage-encoding/src/id/table.rs",
+    "proof::entity::Keyword::as_str": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::Keyword::into_text": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::Keyword::named": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::EntityId::handle": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::EntityId::handle_bytes": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::EntityId::is_of_type": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::TypedRange::stated": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::TypedRange::among": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::TypedRange::start": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::TypedRange::end": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::TypedRange::contains": "rust/crates/storage-encoding/src/id/entity.rs",
+    "proof::entity::reaches": "rust/crates/storage-encoding/src/id/entity.rs",
     "proof::iid::Iid::as_bytes": "rust/crates/storage-encoding/src/id/iid.rs",
     "proof::iid::Iid::placed": "rust/crates/storage-encoding/src/id/iid.rs",
     "proof::iid::Iid::exactly": "rust/crates/storage-encoding/src/id/iid.rs",
@@ -81,14 +81,14 @@
       "defect": "An empty typed range is reported as a mismatch between id types.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "Self::Empty => \"A typed range's end must lie above its start\",",
           "replace": "Self::Empty => \"A typed range's ends must be ids of one type\","
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "text",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "A text shorter than its head starts with it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/table.rs",
+          "file": "rust/crates/storage-encoding/src/id/table.rs",
           "find": "if text.len() < head.len() { return false; }",
           "replace": "if text.len() < head.len() { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/table.rs",
+          "file": "rust/crates/storage-encoding/src/id/table.rs",
           "function": "is_led_by",
           "category": "postcondition not satisfied"
         }
@@ -132,14 +132,14 @@
       "defect": "The schema pg_catalog is open to clients.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/table.rs",
+          "file": "rust/crates/storage-encoding/src/id/table.rs",
           "find": " || schema == \"pg_catalog\"\n",
           "replace": "\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/table.rs",
+          "file": "rust/crates/storage-encoding/src/id/table.rs",
           "function": "engine_schema",
           "category": "postcondition not satisfied"
         }
@@ -149,14 +149,14 @@
       "defect": "A schema that the prefix starts with is retired.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/table.rs",
+          "file": "rust/crates/storage-encoding/src/id/table.rs",
           "find": "is_led_by(schema.as_bytes(), RETIRED_OWNED_SCHEMA_PREFIX.as_bytes())",
           "replace": "is_led_by(RETIRED_OWNED_SCHEMA_PREFIX.as_bytes(), schema.as_bytes())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/table.rs",
+          "file": "rust/crates/storage-encoding/src/id/table.rs",
           "function": "retired_owned_schema",
           "category": "postcondition not satisfied"
         }
@@ -166,14 +166,14 @@
       "defect": "A keyword shows an empty name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "{ self.0.as_str() }",
           "replace": "{ \"\" }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "as_str",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "A keyword gives an empty name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "{ self.0 }",
           "replace": "{ String::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "into_text",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "A keyword is built without its name.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "{ Self(name) }",
           "replace": "{ Self(String::new()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -217,14 +217,14 @@
       "defect": "A keyword has the handle of a string.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "Handle::Keyword(value.as_str().as_bytes())",
           "replace": "Handle::String(value.as_str().as_bytes())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "handle",
           "category": "postcondition not satisfied"
         }
@@ -234,14 +234,14 @@
       "defect": "A handle has no bytes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "        bytes\n    }",
           "replace": "        Vec::new()\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "handle_bytes",
           "category": "postcondition not satisfied"
         }
@@ -251,14 +251,14 @@
       "defect": "Any two ids have one type.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "        left.parts(&left_word).0 == right.parts(&right_word).0\n",
           "replace": "        true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "is_of_type",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +268,14 @@
       "defect": "A range may end at its start.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "if !matches!(lex_native::compare(start.as_slice(), end.as_slice()), Ordering::Less)",
           "replace": "if matches!(lex_native::compare(start.as_slice(), end.as_slice()), Ordering::Greater)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "stated",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "A range may run between ids of two types.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "                if !start.is_of_type(end) { return Err(RangeFault::TwoTypes); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "among",
           "category": "postcondition not satisfied"
         }
@@ -302,14 +302,14 @@
       "defect": "A range shows an empty start.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "{ self.start.as_slice() }",
           "replace": "{ &[] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "start",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "A bounded range shows no end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "Some(end) => Some(end.as_slice()),",
           "replace": "Some(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "end",
           "category": "postcondition not satisfied"
         }
@@ -336,14 +336,14 @@
       "defect": "A range holds the ids above its end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "Some(end) => !reaches(tag, payload, end.as_slice()),",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
@@ -353,14 +353,14 @@
       "defect": "An id of a lower type is at or above the bound.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "return tag > bound[0];",
           "replace": "return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -557,7 +557,7 @@
       "defect": "The rule lets a range leave out an id between its bounds.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/id/entity.rs",
+          "file": "rust/crates/storage-encoding/src/id/entity.rs",
           "find": "ensures out == self.covers(handle_of(*id))",
           "replace": "ensures out ==> self.covers(handle_of(*id))"
         }

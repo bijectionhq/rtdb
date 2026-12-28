@@ -33,7 +33,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::{metadata::iid_path::path_too_long, page_walk::{self, IndexOps, Kind as NodeKind}};
-use rtdb_value::byte_sum::ByteSum;
+use rtdb_storage_encoding::byte_sum::ByteSum;
 use crate::live::IndexBatch;
 
 /// Default number of persisted pages prefetched concurrently ahead of the active page.
@@ -1777,7 +1777,7 @@ pub struct ErasedPages {
 #[doc(hidden)]
 pub async fn erased_pages_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    _slug: &TableSlug, trie: &CatalogTrie, subjects: &rtdb_fold_core::erasure::ErasedSubjects, table: &rtdb_value::id::TableRef,
+    _slug: &TableSlug, trie: &CatalogTrie, subjects: &rtdb_fold_core::erasure::ErasedSubjects, table: &rtdb_storage_encoding::id::TableRef,
     routed: bool,
 ) -> Result<ErasedPages> {
     let Some(iids) = subjects.reach(table) else { return Ok(ErasedPages::default()) };
@@ -1848,7 +1848,7 @@ async fn open_erased_source(
 async fn scan_erased_page(
     file: &mut PageReader, cold: &mut Option<(rtdb_format::EventFile, Arc<MemoryReservation>)>,
     page: usize, memory: &Arc<MemoryBudget>, subjects: &rtdb_fold_core::erasure::ErasedSubjects,
-    table: &rtdb_value::id::TableRef, found: &mut ErasedPages,
+    table: &rtdb_storage_encoding::id::TableRef, found: &mut ErasedPages,
 ) -> Result<()> {
     let Some((batch, _charge)) = decode_erased_page_batch(file, cold, page, &[], memory).await? else {
         found.sealed_off += 1;
@@ -1881,7 +1881,7 @@ async fn decode_erased_page_batch(
 }
 
 fn page_holds_erased_row(
-    events: &EventBatch, subjects: &rtdb_fold_core::erasure::ErasedSubjects, table: &rtdb_value::id::TableRef,
+    events: &EventBatch, subjects: &rtdb_fold_core::erasure::ErasedSubjects, table: &rtdb_storage_encoding::id::TableRef,
 ) -> Result<bool> {
     use rtdb_fold_core::erasure::Slot;
     let page_iids = events.iids()?;
@@ -1947,7 +1947,7 @@ impl HeldVersions {
 #[doc(hidden)]
 pub async fn held_versions_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
-    table: &rtdb_value::id::TableRef, units: &[[u8; 32]], cap: Option<rtdb_catalog::ForkCap>,
+    table: &rtdb_storage_encoding::id::TableRef, units: &[[u8; 32]], cap: Option<rtdb_catalog::ForkCap>,
 ) -> Result<HeldVersions> {
     if units.is_empty() { return HeldVersions::none(memory); }
     let wanted: BTreeSet<_> = units.iter().collect();
@@ -1969,7 +1969,7 @@ fn skip_units_page(posting: bool, file: &PageReader, page: usize, units: &[[u8; 
 
 #[allow(clippy::too_many_arguments)]
 fn held_version_matches(
-    trie: &CatalogTrie, table: &rtdb_value::id::TableRef, memory: &Arc<MemoryBudget>,
+    trie: &CatalogTrie, table: &rtdb_storage_encoding::id::TableRef, memory: &Arc<MemoryBudget>,
     wanted: &BTreeSet<&[u8; 32]>, puts_alone: &BTreeSet<usize>, posting: bool,
     cap: Option<rtdb_catalog::ForkCap>, page: usize, events: &EventBatch, row: usize,
 ) -> Result<bool> {
@@ -2114,7 +2114,7 @@ impl NewerOfRow {
 
 #[doc(hidden)]
 pub async fn first_refused_row(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie, table: &rtdb_value::id::TableRef,
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie, table: &rtdb_storage_encoding::id::TableRef,
     erased: &rtdb_fold_core::erasure::LineageErasures, indexed: bool, dropped_below: Option<rtdb_storage_encoding::coord::Version>,
 ) -> Result<Option<(usize, Iid, Option<String>)>> {
     let routed = route_pages(storage, memory, || Ok(()), slug, trie, |_, _| true).await?;
@@ -2133,7 +2133,7 @@ pub async fn first_refused_row(
 #[allow(clippy::too_many_arguments)]
 fn first_refused_in_page(
     page: usize, events: &EventBatch, memory: &Arc<MemoryBudget>, trie: &CatalogTrie,
-    table: &rtdb_value::id::TableRef, erased: &rtdb_fold_core::erasure::LineageErasures,
+    table: &rtdb_storage_encoding::id::TableRef, erased: &rtdb_fold_core::erasure::LineageErasures,
     indexed: bool, dropped_below: Option<rtdb_storage_encoding::coord::Version>,
 ) -> Result<Option<(usize, Iid, Option<String>)>> {
     use rtdb_format::event::EncodedEvent as _;
@@ -2153,7 +2153,7 @@ fn first_refused_in_page(
 
 #[allow(clippy::too_many_arguments)]
 fn skip_refused_event(
-    trie: &CatalogTrie, table: &rtdb_value::id::TableRef, erased: &rtdb_fold_core::erasure::LineageErasures,
+    trie: &CatalogTrie, table: &rtdb_storage_encoding::id::TableRef, erased: &rtdb_fold_core::erasure::LineageErasures,
     indexed: bool, dropped_below: Option<rtdb_storage_encoding::coord::Version>, newer: &mut NewerOfRow,
     event: &rtdb_format::event::PageEvent, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
@@ -2868,7 +2868,7 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_storage_encoding::zone_label::{label_bit, label_mask};
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName, key_id::KeyId};
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         let store_backend = rtdb_unit_store::memory::writer();
         let storage = Arc::new(BufferPool::new(store_backend, 8 << 20, rtdb_effects::system::monotonic()));
@@ -3303,7 +3303,7 @@ pub(in crate::persisted) mod zone_map_tests {
     async fn a_page_with_a_value_under_a_null_refuses_a_query_and_no_erase() {
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
         use rtdb_ipc::write_file;
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         const NEXT: i64 = 0x1122_3344_5566_7788;
         let memory = MemoryBudget::new(16 << 20);
@@ -3349,7 +3349,7 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
         use rtdb_ipc::write_file;
         use rtdb_unit_store::memory::MemoryUnits;
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         let units = MemoryUnits::new();
         let memory = MemoryBudget::new(16 << 20);
@@ -3505,7 +3505,7 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
         use rtdb_storage_encoding::{id::StatsSeed, object::PhysicalObjectName};
-        use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::time::Interval};
 
         const NUM_PAGES: usize = 16;
         const PAGE_DELAY: Duration = Duration::from_millis(10);
@@ -3729,7 +3729,7 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_ipc::write_file;
         use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
         use rtdb_storage_encoding::{coord::Version, id::{Iid, StatsSeed}, object::PhysicalObjectName};
-        use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
         const NUM_PAGES: usize = 16;
         const ROWS_PER_PAGE: usize = 32;
@@ -3903,13 +3903,12 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_format_keys::table_keys::TrieKey;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_storage_encoding::{coord::Version, id::StatsSeed, object::PhysicalObjectName};
-        use rtdb_value::{
+        use {rtdb_storage_encoding::{
             calendar::CivilDate,
             logical::{LogicalType, ScalarType},
             ordered::StructFields,
-            time::Interval,
             value::Value,
-        };
+}, rtdb_value::time::Interval};
 
         let fields = StructFields::from([
             ("_id".into(), LogicalType::Scalar(ScalarType::I64)),

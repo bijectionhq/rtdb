@@ -49,7 +49,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Catalog, EmbeddedLanguage, PreparedStatement};
-use rtdb_value::{error::Result, logical::LogicalType};
+use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrepareOptions {

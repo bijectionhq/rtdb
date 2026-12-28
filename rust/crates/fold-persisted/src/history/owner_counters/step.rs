@@ -4,7 +4,7 @@
 #![allow(unexpected_cfgs)]
 
 use std::cmp::Ordering;
-use rtdb_value::{record_field, signed_bytes};
+use {rtdb_value::record_field, rtdb_scalar::signed_bytes};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 

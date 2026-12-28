@@ -3,6 +3,7 @@
 //! Text reads score matching postings using the corpus at the selected places, then test the row filter.
 //! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
+use crate::model::ColumnRules;
 use rtdb_storage_encoding::MAX_ANSWER_ROWS;
 use rtdb_storage_encoding::exact_sum::{ExactSum, LinearSum, Total};
 use crate::{ordered_merge::position::Ties, shown_sum::{self, Exact, Shown}, summary_witness::SummaryWitness, workspace};

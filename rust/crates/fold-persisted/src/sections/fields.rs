@@ -4,20 +4,20 @@
 //!
 //! A section with such a message says which values its fields hold. That the message reads back, that two sections never share
 //! their bytes and that no other bytes are read is proved here once, for every kind of field ([`Field`]) and every count of
-//! fields. A reader accepts exactly what a writer wrote, as [`rtdb_value::proto_field`] says. The Verus area is `section_fields`.
+//! fields. A reader accepts exactly what a writer wrote, as [`rtdb_storage_encoding::proto_field`] says. The Verus area is `section_fields`.
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{
+use rtdb_storage_encoding::{
     proto_field::{FieldError, end, put_bytes, put_number, put_signed, take_bytes, take_fixed, take_number, take_signed},
     submessage::{append, unpack},
 };
 #[cfg(verus_keep_ghost)]
 use {
-    rtdb_value::proto_field::{
+    rtdb_storage_encoding::proto_field::{
         bytes_spec, lemma_bytes_read, lemma_fixed_read, lemma_number_read, lemma_signed_read, number_spec, signed_spec,
     },
-    rtdb_value::submessage::{borrowed, next_row, prefix_bound, rows as rows_spec, scan, utf8, with_rows},
+    rtdb_storage_encoding::submessage::{borrowed, next_row, prefix_bound, rows as rows_spec, scan, utf8, with_rows},
     vstd::{prelude::*, utf8::{decode_utf8_encode_utf8, encode_utf8, encode_utf8_valid_utf8}},
 };
 

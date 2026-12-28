@@ -9,7 +9,7 @@ use arrow_array::{Array, ArrayRef, ListArray};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{Column, ColumnBatch, can_interleave_layout, distinct_charges, gather_column_cells, scalar_layout, size_error, stable_read_layout};
-use rtdb_value::{logical::LogicalType, error::Result};
+use {rtdb_storage_encoding::logical::LogicalType, rtdb_value::error::Result};
 
 use crate::invalid;
 

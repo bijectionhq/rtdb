@@ -8,7 +8,11 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use rtdb_history::merkle::TreeRoot;
 use sha2::{Digest, Sha256};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use {rtdb_value::{error::{Anomaly, Result}, field}, rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN as DIGEST_LEN, frame_digest}};
+use {
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::field,
+    rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN as DIGEST_LEN, frame_digest},
+};
 
 use crate::{
     batch::EventBatch,
@@ -572,7 +576,7 @@ mod tests {
     #[test]
     fn page_directory_v3_zone_maps_and_audit_round_trip_and_prune() {
         use rtdb_storage_encoding::{id::Iid, key_id::KeyId, zone_label::label_bit};
-        use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
+        use {rtdb_storage_encoding::{ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
         use crate::{
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},

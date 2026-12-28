@@ -11,7 +11,7 @@ use super::field::{Scalar, append_scalar};
 #[cfg(verus_keep_ghost)]
 use super::field::{Key, code, key, key_before, keys_split, split_extends, split_orders, tag};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex;
+use rtdb_scalar::lex;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -1,6 +1,6 @@
 //! What a writer can conclude from the production installation result.
 
-use super::{adoption, applied, line::Version, order, receipt::Receipt, TxKey};
+use super::{adoption, applied, database::Version, order, receipt::Receipt, TxKey};
 use vstd::prelude::*;
 
 verus! {

@@ -1,5 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+#[path = "../../../rust/crates/value/src/database/identity.rs"]
+pub mod database;
+
 #[path = "../../../rust/crates/tx/src/system_time.rs"]
 mod production;
 
@@ -40,7 +45,7 @@ mod line;
 mod cut;
 
 mod coord {
-    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Lsn, Version, WriterEpoch}};
+    pub use crate::{cut::{Cut, TimedCut}, database::DatabaseId, line::{Lsn, WriterEpoch}, database::Version};
 }
 
 #[path = "../../../rust/crates/storage-encoding/src/position/key.rs"]

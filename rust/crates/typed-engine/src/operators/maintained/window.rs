@@ -8,7 +8,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::comparison::{comparison, same};
+use rtdb_scalar::comparison::{comparison, same};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::btree::btree_map_inv};
 

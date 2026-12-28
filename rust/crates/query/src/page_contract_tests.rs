@@ -5,7 +5,7 @@ use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{ColumnId,Field};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
+use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
@@ -36,7 +36,7 @@ fn input(pages: Vec<Vec<i64>>,execution: &Execution) -> (BoxBatchCursor,Arc<Atom
     (Box::new(Input { pages: pages.into(),polls: Arc::clone(&polls),failure: None,memory: Arc::clone(&execution.context.memory) }),polls)
 }
 fn values(batch: ColumnBatch) -> Vec<i64> {
-    (0..batch.len).map(|row| rtdb_value::numeric::integer(&batch.columns[0].value(row).unwrap()).unwrap() as i64).collect()
+    (0..batch.len).map(|row| rtdb_storage_encoding::numeric::integer(&batch.columns[0].value(row).unwrap()).unwrap() as i64).collect()
 }
 fn schema() -> Schema { Schema::new(vec![Field { id: ColumnId(0),name: "n".into(),qualifier: None,qualified_only: false,unnamed: false,data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap() }
 fn table(rows: &[i64]) -> Arc<Relation> {
@@ -191,7 +191,7 @@ async fn zero_fetch_checks_scan_scope_visibility_partitions_and_deadline() {
     use rtdb_fold_persisted::{PartitionState, meta::BranchTable, read::{over_bare_snapshot, read}};
     use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter};
     use rtdb_storage_encoding::coord::{Cut, TimedCut};
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
 
     let docs = TableRef::new("public", "docs");
     let scan = |table| Arc::new(Relation::scan(Scan {

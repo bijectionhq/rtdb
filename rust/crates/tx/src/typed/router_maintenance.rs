@@ -14,7 +14,7 @@ use rtdb_format_keys::vector_index_spec::{VECTOR_KIND, routing_components};
 use rtdb_storage_encoding::index_key::split_ordered_component;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_storage_encoding::{coord::{Cut, TimedCut, Version}, id::Iid};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, value::Value as StoredValue};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{id::TableRef, value::Value as StoredValue}};
 use sha2::{Digest, Sha256};
 
 use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining}};
@@ -716,7 +716,7 @@ mod tests {
     #[test]
     fn sql_router_training_reads_the_signed_locality_and_skips_non_numeric_rows() {
         use rtdb_index::{projection::{VersionId, vector_generation_prefix}, section::ValidSlice};
-        use rtdb_value::id::EntityId;
+        use rtdb_storage_encoding::id::EntityId;
 
         let east = EntityId::String("east".into()).handle_bytes();
         let west = EntityId::String("west".into()).handle_bytes();
@@ -740,7 +740,7 @@ mod tests {
             system_from: rtdb_value::timestamp::Timestamp(10),
             commit_position: 0,
             valid_time: rtdb_value::time::Interval::ALL,
-            operation: StoredOperation::Put(rtdb_value::ordered::StructFields::from([
+            operation: StoredOperation::Put(rtdb_storage_encoding::ordered::StructFields::from([
                 ("embedding".into(), StoredValue::List(vec![
                     StoredValue::F64(f64::MAX), StoredValue::F64(-f64::MAX / 2.0),
                 ].into())),

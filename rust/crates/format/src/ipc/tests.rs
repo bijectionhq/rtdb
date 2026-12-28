@@ -159,7 +159,7 @@ fn seekable_event_projection_funds_only_selected_decode_and_wire_with_unknown_nu
     use crate::event::{StoredEvent, StoredOperation};
     use crate::batch::{EventBatch, build_event_batch};
     use rtdb_storage_encoding::id::Iid;
-    use rtdb_value::{time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
+    use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_storage_encoding::{ordered::StructFields, value::Value}};
 
     let event = StoredEvent {
         position: None, origin: None, entity_key: None, iid: Iid([4; 16]),

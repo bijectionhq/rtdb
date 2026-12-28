@@ -7,7 +7,7 @@ use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, StructArray, cast::As
 use arrow_schema::{DataType, Fields, Schema};
 use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{error::{Anomaly, Result}, id::EntityId, logical::{ListKind, LogicalType}, ordered::StructFields, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::EntityId, logical::{ListKind, LogicalType}, ordered::StructFields, value::Value}};
 
 use crate::memory::sole_charge;
 use crate::{ArrowCell, ColumnReader, FundedBatch, FundedColumn, column_presence::{Presence, presence}, from_field};
@@ -709,7 +709,7 @@ fn convert_diagnostic_scalar(
     let mut value = crate::read_value(cell.field, cell.array, cell.row)?;
     value.admit_object_dates()?;
     lease.extend(value.text_allocation_bound()?)?;
-    Ok(Some(rtdb_value::canonical_size::value_to_diagnostic_json(&value)?))
+    Ok(Some(rtdb_storage_encoding::canonical_size::value_to_diagnostic_json(&value)?))
 }
 
 fn convert_diagnostic_container(
@@ -838,7 +838,7 @@ pub(crate) fn document_id(document: &StructFields<Value>, memory: &Arc<MemoryBud
         bytes.checked_add(key_bytes).and_then(|bytes| bytes.checked_add(value_bytes)).ok_or_else(too_large)
     })?;
     let _scratch = memory.reserve(bound)?;
-    let doc = rtdb_value::canonical_size::document_to_diagnostic_json(document)?;
+    let doc = rtdb_storage_encoding::canonical_size::document_to_diagnostic_json(document)?;
     Err(Anomaly::from_code(crate::errors::MISSING_ID, "missing '_id'").with_context("doc", doc))
 }
 

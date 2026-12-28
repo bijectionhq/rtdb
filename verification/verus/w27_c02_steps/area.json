@@ -5,7 +5,7 @@
     "rust/crates/cell-custody/src/logkeeper_logs/settling.rs",
     "rust/crates/maintenance/src/compact/step.rs",
     "rust/crates/typed-engine/src/submit/global_changes.rs",
-    "rust/crates/value/src/zone/yearly.rs",
+    "rust/crates/storage-encoding/src/zone/yearly.rs",
     "rust/crates/frame-evidence/src/frame_header/idle.rs"
   ],
   "flags": [
@@ -23,16 +23,16 @@
     "proof::row_step::cohort_marker": "rust/crates/maintenance/src/compact/step/row_step.rs",
     "proof::row_step::covered": "rust/crates/maintenance/src/compact/step/row_step.rs",
     "proof::row_step::uncovered": "rust/crates/maintenance/src/compact/step/row_step.rs",
-    "proof::yearly_step::counts_from_end": "rust/crates/value/src/zone/yearly/yearly_step.rs",
-    "proof::yearly_step::days_from_end": "rust/crates/value/src/zone/yearly/yearly_step.rs",
-    "proof::yearly_step::day_before_end": "rust/crates/value/src/zone/yearly/yearly_step.rs",
-    "proof::yearly_step::month_day": "rust/crates/value/src/zone/yearly/yearly_step.rs",
-    "proof::yearly_step::is_dated": "rust/crates/value/src/zone/yearly/yearly_step.rs",
-    "proof::yearly_step::days_since": "rust/crates/value/src/zone/yearly/yearly_step.rs",
-    "proof::yearly_step::back_to_weekday": "rust/crates/value/src/zone/yearly/yearly_step.rs",
-    "proof::yearly_step::instant_of": "rust/crates/value/src/zone/yearly/yearly_step.rs",
-    "proof::yearly_step::goes_on": "rust/crates/value/src/zone/yearly/yearly_step.rs",
-    "proof::yearly_step::offset_or_initial": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::counts_from_end": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::days_from_end": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::day_before_end": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::month_day": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::is_dated": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::days_since": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::back_to_weekday": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::instant_of": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::goes_on": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
+    "proof::yearly_step::offset_or_initial": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
     "proof::jwt_step::unreadable_refused": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
     "proof::jwt_step::key_named": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
     "proof::jwt_step::extended": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
@@ -200,14 +200,14 @@
       "defect": "Counts the day 0 from the end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "    day < 0\n}",
           "replace": "    day <= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "counts_from_end",
           "category": "postcondition not satisfied"
         }
@@ -217,14 +217,14 @@
       "defect": "Counts every day as the last one.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "    (-(day as i32)) as u32",
           "replace": "    if day < 0 { 1 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "days_from_end",
           "category": "postcondition not satisfied"
         }
@@ -234,14 +234,14 @@
       "defect": "Takes the first day for one before it.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "    if back < end { end - back } else { 0 }",
           "replace": "    if back < end { end - back } else { 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "day_before_end",
           "category": "postcondition not satisfied"
         }
@@ -251,14 +251,14 @@
       "defect": "Takes the last day of the month for every day counted from its end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "day_before_end(length, days_from_end(day))",
           "replace": "day_before_end(length, 1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "month_day",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +268,14 @@
       "defect": "Reads a rule with a weekday as a date.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "    weekday == 0\n",
           "replace": "    weekday != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "is_dated",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "Goes back one day too far.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "(on + 259 - weekday as u32) % 7",
           "replace": "(on + 260 - weekday as u32) % 7"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "days_since",
           "category": "postcondition not satisfied"
         }
@@ -302,14 +302,14 @@
       "defect": "Goes forward to the weekday.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "    -(days_since(on, weekday) as i64)",
           "replace": "    days_since(on, weekday) as i64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "back_to_weekday",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "Reads the clock as one of UTC.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "second as i64 - clock as i64",
           "replace": "second as i64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "instant_of",
           "category": "postcondition not satisfied"
         }
@@ -336,14 +336,14 @@
       "defect": "Goes on after a zone without yearly changes.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "    listed != 0 && yearly != 0",
           "replace": "    listed != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "goes_on",
           "category": "postcondition not satisfied"
         }
@@ -353,14 +353,14 @@
       "defect": "Forgets the listed change.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "find": "Some(offset) => offset, None => initial }\n}",
           "replace": "Some(_) => initial, None => initial }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/zone/yearly/yearly_step.rs",
+          "file": "rust/crates/storage-encoding/src/zone/yearly/yearly_step.rs",
           "function": "offset_or_initial",
           "category": "postcondition not satisfied"
         }

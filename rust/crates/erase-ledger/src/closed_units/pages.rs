@@ -7,7 +7,7 @@
 //! Verus area `closed_units`.
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::packed_bits::PackedBits;
+use rtdb_scalar::packed_bits::PackedBits;
 use rtdb_format_keys::trie::{admits_entry, bits_for, mark_entry};
 use rtdb_unit_store::digest_step::digest_is;
 #[cfg(verus_keep_ghost)]

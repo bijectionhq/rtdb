@@ -6,7 +6,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, Ids, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
-use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
+use {rtdb_storage_encoding::{logical::{ListKind, LogicalType, ScalarType}, value::Value}, rtdb_value::error::{Anomaly, Result}};
 use crate::decorrelate_step::{self, ComputedGuardPolarity, EmptyCollection, LeftUnnestMode, WidenAction};
 use crate::{apply_shapes::{self, CountFilter, JoinPlan, MarkComparison, MarkCondition, MarkPlan, Operator, Way}, can_fail::{Tests, aggregates_infallibly, decides, infallible, tested_in_order, then}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
     rule_shapes};

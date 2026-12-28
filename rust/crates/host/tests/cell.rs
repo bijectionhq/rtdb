@@ -50,7 +50,7 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
     use rtdb_frame_evidence::certificate::{Selection, SingleLogTimeWitness};
     use rtdb_storage_encoding::coord::{DatabaseId, Version};
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
     use rtdb_domain::{cell::CellRange};
 
     let cell = Cell::new();

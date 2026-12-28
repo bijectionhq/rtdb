@@ -7,7 +7,7 @@ mod statistics_w46_step;
 use statistics_w46_step::{ScalarSummary, names_children};
 use statistics_step::Count;
 
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 use arrow_array::{
@@ -22,7 +22,7 @@ use arrow_buffer::{
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::{Cells, Raw};
 use rtdb_storage_encoding::id::StatsSeed;
-use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::{
     batch::event_columns::{EventColumn, checks_time, column_named, marks_redaction, optional_summary},
@@ -417,7 +417,7 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
         Arc::new(BooleanArray::from_iter(columns.iter().map(|column| Some(column.root)))),
         Arc::new(Int64Array::from_iter_values(columns.iter().map(|column| column.count))),
     ];
-    let flavours: rtdb_value::ordered::OrderedSet<&String> = columns.iter().flat_map(|column| column.flavours.keys()).collect();
+    let flavours: rtdb_storage_encoding::ordered::OrderedSet<&String> = columns.iter().flat_map(|column| column.flavours.keys()).collect();
     for name in flavours {
         let cells = || columns.iter().map(|column| column.flavours.get(name));
         let Some(example) = cells().flatten().next() else { continue };
@@ -638,7 +638,7 @@ fn fold_number(field: &Field, array: &dyn Array, mask: &Mask, statistics: &mut S
     };
     let bounds = statistics.numeric.entry(group).or_default();
     let cells = single_cells(array)?;
-    let scale = rtdb_value::decimal_arrow::decimal_field_parameters(field)?.map_or(0, |parameters| parameters.scale);
+    let scale = rtdb_storage_encoding::decimal_arrow::decimal_field_parameters(field)?.map_or(0, |parameters| parameters.scale);
     let span = mask.span(array.len());
     let cell = |row: usize| -> Result<Option<u64>> {
         if !mask.keeps(row) || array.is_null(row) { return Ok(None); }
@@ -872,7 +872,7 @@ mod tests {
     #[test]
     fn decimal_statistics_handle_full_scale_without_exponent_sized_allocation() {
         for (scale, expected) in [(i32::MIN, f64::NEG_INFINITY), (i32::MAX, -0.0)] {
-            let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new((-123i128).to_be_bytes().to_vec(), 3, scale, 128).unwrap());
+            let value = Value::Decimal(rtdb_storage_encoding::decimal_text::DecimalValue::new((-123i128).to_be_bytes().to_vec(), 3, scale, 128).unwrap());
             let field = rtdb_columnar::to_field("d", &value.logical_type()).unwrap();
             let array = rtdb_columnar::copy_array(&value.logical_type(), &[value]).unwrap();
             let mut columns = Vec::new();
@@ -901,14 +901,14 @@ mod tests {
 mod float_list_tests {
     use super::*;
     use arrow_array::{Float32Array, builder::{FixedSizeListBuilder, Float32Builder}};
-    use rtdb_value::truth::Relation;
+    use rtdb_scalar::truth::Relation;
     use std::sync::Arc;
 
     #[test]
     fn ambiguous_set_union_preserves_presence_and_bloom_metadata_bytes() {
         use arrow_buffer::ScalarBuffer;
         use arrow_schema::UnionFields;
-        use rtdb_value::logical::{ListKind, ScalarType};
+        use rtdb_storage_encoding::logical::{ListKind, ScalarType};
         use crate::metadata::{LeafColumns, MetadataFile, MetadataNode};
 
         let float = LogicalType::Scalar(ScalarType::F32);

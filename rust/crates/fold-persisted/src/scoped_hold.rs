@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use rtdb_storage_encoding::{id::Iid, coord::Cut as Basis};
-use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp};
+use {rtdb_storage_encoding::id::{EntityId, TableRef}, rtdb_value::timestamp::Timestamp};
 
 /// The time at which a hold ends. The valid time at which it reads is another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

@@ -168,7 +168,7 @@ impl Batch {
             None => None,
         };
         let (grant, at) = issue(self.first, previous, self.floor, TimeWindow::OPEN);
-        let key = self.first.transaction_key(at?)?;
+        let key = rtdb_storage_encoding::position::TransactionKey::from_version(self.first, at?)?;
         *self = Self {
             first: Version(self.first.0 + 1),
             bound: key.system_time.0 + 1,
@@ -263,7 +263,7 @@ impl Sequencer {
             self.check(first)?;
             let more = (count - 1) as u64;
             let Some(end) = first.0.checked_add(more) else { return Err(Fault::Exhausted); };
-            if next.checked_add(more).is_none() || Version(end).tx_id().is_none() {
+            if next.checked_add(more).is_none() || rtdb_storage_encoding::position::TxId::from_version(Version(end)).is_none() {
                 return Err(Fault::Exhausted);
             }
             let at = floor.0.max(bound);

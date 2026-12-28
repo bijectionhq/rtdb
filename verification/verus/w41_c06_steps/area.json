@@ -4,7 +4,7 @@
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/cell/src/head_access/floors.rs",
     "rust/crates/log/src/segment_log.rs",
-    "rust/crates/value/src/column_type.rs",
+    "rust/crates/storage-encoding/src/column_type.rs",
     "rust/crates/cell/src/lifecycle/acts/reads.rs",
     "rust/crates/deploy/src/providers/key_home.rs",
     "rust/crates/typed-model/src/summary_witness.rs"
@@ -19,7 +19,7 @@
   "required_functions": {
     "proof::floors_w41_step::wrote_nothing": "rust/crates/cell/src/head_access/floors/floors_w41_step.rs",
     "proof::segment_log_w41_step::is_foreign": "rust/crates/log/src/segment_log/segment_log_w41_step.rs",
-    "proof::column_type_w41_step::zone_or": "rust/crates/value/src/column_type/column_type_w41_step.rs",
+    "proof::column_type_w41_step::zone_or": "rust/crates/storage-encoding/src/column_type/column_type_w41_step.rs",
     "proof::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
     "proof::key_home_w41_step::lies_below": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
     "proof::summary_witness_w41_step::outcome": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs",
@@ -66,14 +66,14 @@
       "defect": "Drops the time zone of a column.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/column_type/column_type_w41_step.rs",
+          "file": "rust/crates/storage-encoding/src/column_type/column_type_w41_step.rs",
           "find": "        Some(zone) => zone,\n",
           "replace": "        Some(_) => unzoned,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/column_type/column_type_w41_step.rs",
+          "file": "rust/crates/storage-encoding/src/column_type/column_type_w41_step.rs",
           "function": "zone_or",
           "category": "postcondition not satisfied"
         }

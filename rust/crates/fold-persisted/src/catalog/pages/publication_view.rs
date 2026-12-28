@@ -1,7 +1,7 @@
 use rtdb_catalog::{Decision, PublicationRequest, PublishRecord, account::Grants};
 use rtdb_fold_core::{erasure::LedgerMark, temporal::time_map::is_receipts_table};
 use rtdb_storage_encoding::coord::Version;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::id::TableRef};
 use crate::{catalog::BoundedCatalog, history::DbHead};
 use super::publication_step::{Bounds, bounds, permits_drop, permits_reclaim};
 

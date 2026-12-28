@@ -13,7 +13,7 @@
 
 use rtdb_lang::{CastPlan, ComputeDispatch, EvalContext, FunctionCatalog, Selected, Volatility};
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp, parameters::BoundParameters};
-use rtdb_value::{error::Result, logical::LogicalType, value::Value};
+use {rtdb_value::error::Result, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::program::{Program, binary_op_to_scalar};
 use crate::run::ProgramRun;

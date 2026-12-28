@@ -10,7 +10,7 @@ use crate::scoped_hold::PublicationRow;
 use {rtdb_storage_encoding::coord::Cut as Basis, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
-use rtdb_value::id::{EntityId, TableRef};
+use rtdb_storage_encoding::id::{EntityId, TableRef};
 
 use crate::history::DbHead;
 
@@ -111,7 +111,7 @@ fn unavailable() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::{time::Interval, ordered::StructFields, value::Value};
+    use {rtdb_value::time::Interval, rtdb_storage_encoding::{ordered::StructFields, value::Value}};
 
     use super::*;
     use rtdb_storage_encoding::coord::TimedCut as Cut;

@@ -422,7 +422,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/id/table.rs"
+        "rust/crates/storage-encoding/src/id/table.rs"
       ],
       "require": {
         "xt is a schema of the engine": "schema == \"rtdb\" \\|\\| schema == \"store\" \\|\\| schema == \"xt\" \\|\\| schema == \"information_schema\" \\|\\| schema == \"pg_catalog\"\\s*\\}"

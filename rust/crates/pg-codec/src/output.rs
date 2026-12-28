@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::temporal_text::{
+use rtdb_storage_encoding::temporal_text::{
     TextDialect, date as date_text, format_iso_duration as duration_text, interval as interval_text,
     nanos,
 };
-use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, period_relation::Period, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::TimeUnit, period_relation::Period, value::Value}};
 use crate::{
     EncodedValue, PgType,
     codec_step::{self, WireFormat},
@@ -91,26 +91,26 @@ fn number_payload(ty: PgType, format: Format, value: &Value) -> Result<Vec<u8>> 
         PgType::Float8 => float8_payload(format, value),
         PgType::Numeric => numeric_payload(format, value),
         PgType::Oid | PgType::RegClass | PgType::RegProc => object_payload(ty, value),
-        _ => integer_bytes(ty, format, rtdb_value::numeric::integer(value).ok_or_else(|| incompatible(ty, value))?),
+        _ => integer_bytes(ty, format, rtdb_storage_encoding::numeric::integer(value).ok_or_else(|| incompatible(ty, value))?),
     }
 }
 
 fn float4_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
     let number = match value {
         Value::F32(number) => *number,
-        value => rtdb_value::numeric::real(value).ok_or_else(|| incompatible(PgType::Float4, value))?,
+        value => rtdb_storage_encoding::numeric::real(value).ok_or_else(|| incompatible(PgType::Float4, value))?,
     };
     Ok(match format {
         Format::Binary => number.to_be_bytes().to_vec(),
-        Format::Text => rtdb_value::float_text::java_f32_text(number).into_bytes(),
+        Format::Text => rtdb_scalar::float_text::java_f32_text(number).into_bytes(),
     })
 }
 
 fn float8_payload(format: Format, value: &Value) -> Result<Vec<u8>> {
-    let number = rtdb_value::numeric::number(value).ok_or_else(|| incompatible(PgType::Float8, value))?;
+    let number = rtdb_storage_encoding::numeric::number(value).ok_or_else(|| incompatible(PgType::Float8, value))?;
     Ok(match format {
         Format::Binary => number.to_be_bytes().to_vec(),
-        Format::Text => rtdb_value::float_text::java_f64_text(number).into_bytes(),
+        Format::Text => rtdb_scalar::float_text::java_f64_text(number).into_bytes(),
     })
 }
 
@@ -413,7 +413,7 @@ fn write_integer_cell(element: PgType, binary: bool, value: i128, output: &mut i
 
 fn write_float_cell(value: f64, single: Option<f32>, scratch: &mut String, output: &mut impl Write) -> Result<()> {
     scratch.clear();
-    rtdb_value::float_text::write_java_float(scratch, value, single);
+    rtdb_scalar::float_text::write_java_float(scratch, value, single);
     write_bytes(output, scratch.as_bytes())
 }
 
@@ -438,11 +438,11 @@ fn write_quoted_array_text(output: &mut impl Write, text: &str) -> Result<()> {
 }
 
 fn interval_parts(value: &Value) -> Result<(i32, i32, i64)> {
-    rtdb_value::temporal_text::interval_parts(value).ok_or_else(|| incompatible(PgType::Interval, value))
+    rtdb_storage_encoding::temporal_text::interval_parts(value).ok_or_else(|| incompatible(PgType::Interval, value))
 }
-fn decimal_text(value: &rtdb_value::decimal_text::DecimalValue) -> String { rtdb_value::decimal_text::decimal_text(value) }
+fn decimal_text(value: &rtdb_storage_encoding::decimal_text::DecimalValue) -> String { rtdb_storage_encoding::decimal_text::decimal_text(value) }
 fn float_text(value: f64, single: Option<f32>) -> String {
-    single.map_or_else(|| rtdb_value::float_text::java_f64_text(value), rtdb_value::float_text::java_f32_text)
+    single.map_or_else(|| rtdb_scalar::float_text::java_f64_text(value), rtdb_scalar::float_text::java_f32_text)
 }
 fn unsupported(ty: PgType, operation: &str) -> Anomaly { Anomaly::from_code(UNSUPPORTED_VALUE_OPERATION, format!("{} has no {operation}", ty.descriptor().name)) }
 fn incompatible(ty: PgType, value: &Value) -> Anomaly { Anomaly::from_code(INCOMPATIBLE_VALUE, format!("Cannot serialize {:?} as {}", value.logical_type(), ty.descriptor().name)) }
@@ -523,7 +523,7 @@ fn tagged_json(tag: &str, text: &str, output: &mut String) -> Result<()> { outpu
 fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
     Ok(match value {
         Value::Keyword(value) => ("xt:keyword", value.as_str().into()), Value::Uuid(value) => ("xt:uuid", uuid::Uuid::from_bytes(*value).to_string()),
-        Value::DateDay(days) => ("xt:date", date_text(i64::from(*days))?), Value::DateMilli(value) => ("xt:date", date_text(value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
+        Value::DateDay(days) => ("xt:date", date_text(i64::from(*days))?), Value::DateMilli(value) => ("xt:date", date_text(value.div_euclid(rtdb_storage_encoding::calendar::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => ("xt:time", time_text(nanos(*value, *unit), false)?),
         Value::Timestamp { value, unit, timezone, .. } => (timestamp_tag(timezone.is_some()), timestamp_text(*value, *unit, timezone.as_deref(), TextDialect::Iso8601)?),
         Value::Duration { value, unit } => ("xt:duration", duration_text(nanos(*value, *unit))),
@@ -532,16 +532,16 @@ fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
     })
 }
 fn timestamp_tag(zoned: bool) -> &'static str { if zoned { "xt:timestamptz" } else { "xt:timestamp" } }
-fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value.clone()), Value::Keyword(value) => Ok(value.as_str().into()), Value::Null => Ok("null".into()), Value::Bool(value) => Ok(value.to_string()), value => rtdb_value::numeric::integer(value).map(|value| value.to_string()).map(Ok).unwrap_or_else(|| scalar_text(value).map(|(_, text)| text)) } }
+fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value.clone()), Value::Keyword(value) => Ok(value.as_str().into()), Value::Null => Ok("null".into()), Value::Bool(value) => Ok(value.to_string()), value => rtdb_storage_encoding::numeric::integer(value).map(|value| value.to_string()).map(Ok).unwrap_or_else(|| scalar_text(value).map(|(_, text)| text)) } }
 
 fn is_absent(value: &Value) -> bool { matches!(value, Value::Null | Value::Undefined) }
 
 fn time_text(value: i128, force_seconds: bool) -> Result<String> {
-    rtdb_value::temporal_text::time_text(value, force_seconds)
+    rtdb_storage_encoding::temporal_text::time_text(value, force_seconds)
 }
 
 fn timestamp_text(value: i64, unit: TimeUnit, timezone: Option<&str>, dialect: TextDialect) -> Result<String> {
-    rtdb_value::temporal_text::timestamp_with_dialect(value, unit, timezone, dialect)
+    rtdb_storage_encoding::temporal_text::timestamp_with_dialect(value, unit, timezone, dialect)
 }
 
 /// An anomaly's plain JSON projection, whatever the JSON fallback format: an error carries no JSON-LD tags.
@@ -550,6 +550,6 @@ pub fn encode_error(error: &Anomaly, format: PgType) -> Result<Vec<u8>> {
         return Err(unsupported(format, "error writer"));
     }
     let mut output = Vec::new();
-    write_json(&mut output, &rtdb_value::diagnostics::JsonAnomaly::from(error))?;
+    write_json(&mut output, &rtdb_storage_encoding::diagnostics::JsonAnomaly::from(error))?;
     Ok(output)
 }

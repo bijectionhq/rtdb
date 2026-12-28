@@ -1,10 +1,15 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_schema_vocab::relation_types::{absent_type, add_declarations, declare_column_types, merge_column_types};
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_schema_vocab::index_declaration::IndexDeclaration;
-use {rtdb_schema_vocab::built_in_schema::BuiltInSchema, rtdb_storage_encoding::{id::{PlacementClass, survives_restore}, key_id::UNITS}, rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef}};
+use {
+    rtdb_schema_vocab::built_in_schema::BuiltInSchema,
+    rtdb_storage_encoding::{id::{PlacementClass, survives_restore}, key_id::UNITS},
+    rtdb_value::error::{Anomaly, Result},
+    rtdb_storage_encoding::{logical::LogicalType, id::TableRef},
+};
 use rtdb_domain::typed_tables::{is_parent_table, is_units, untyped_may_write};
 use serde::{Deserialize, Serialize};
 use id_rule::Adoption;
@@ -733,7 +738,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_storage_encoding::{id::Iid, coord::Version};
-    use rtdb_value::{id::TableRef, timestamp::Timestamp};
+    use {rtdb_storage_encoding::id::TableRef, rtdb_value::timestamp::Timestamp};
 
     use super::*;
     use rtdb_fold_core::erasure::{LineageErasures, ErasedSubjects};
@@ -1003,8 +1008,8 @@ mod tests {
 
 /// The table registry lookup used to address folded rows.
 pub trait TableOids {
-    fn oid(&self, table: &rtdb_value::id::TableRef) -> Option<u32>;
-    fn table_of(&self, oid: u32) -> Option<&rtdb_value::id::TableRef>;
+    fn oid(&self, table: &rtdb_storage_encoding::id::TableRef) -> Option<u32>;
+    fn table_of(&self, oid: u32) -> Option<&rtdb_storage_encoding::id::TableRef>;
 }
 
 impl TableOids for TableCatalog {

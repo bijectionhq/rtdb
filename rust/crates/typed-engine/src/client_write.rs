@@ -15,7 +15,7 @@ use client_write_step::{self as step, Reach};
 
 use rtdb_domain::typed_tables::untyped_may_write;
 use rtdb_storage_encoding::{hash::Digest, key_id::names_receipt_dependency};
-use rtdb_value::id::TableRef;
+use rtdb_storage_encoding::id::TableRef;
 
 fn unit_name(unit: &[u8]) -> UnitName {
     if names_receipt_dependency(unit) { return UnitName::Receipt; }

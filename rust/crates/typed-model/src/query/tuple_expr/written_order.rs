@@ -14,7 +14,7 @@
 
 use std::cmp::Ordering;
 
-use rtdb_value::{extremum, truth::Order};
+use {rtdb_scalar::extremum, rtdb_scalar::truth::Order};
 
 #[cfg(all(verus_keep_ghost, typed_area))]
 use super::{unkeyed_order::well_kept, value_order::order};

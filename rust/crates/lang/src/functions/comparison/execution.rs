@@ -4,15 +4,21 @@ use arrow_array::{Array, BooleanArray};
 use arrow_schema::DataType;
 use rtdb_columnar::{ChargedColumn, FundedBooleanBuilder, FundedColumnBuilder};
 
-use rtdb_value::{
-    error::{Anomaly, Result},
-    errors::OVERFLOW_ERROR,
-    logical::LogicalType,
-    numeric::{integer, number},
-    byte_difference, key_order,
-    order::{OrderKey, compare_predicate_values, compare_sql_values, compare_values},
-    truth::{self, Definite, Relation},
-    value::Value,
+use {
+    rtdb_value::{
+        error::{Anomaly, Result},
+        errors::OVERFLOW_ERROR,
+    },
+    rtdb_scalar::truth::{self, Definite, Relation},
+    rtdb_storage_encoding::{
+        logical::LogicalType,
+        numeric::{integer, number},
+        order::{OrderKey, compare_predicate_values, compare_sql_values, compare_values},
+        value::Value,
+    },
+    rtdb_scalar::{
+        byte_difference, key_order,
+    },
 };
 
 use crate::arrow_kernel::{ArrowInput, check_row, filled_column};
@@ -221,7 +227,7 @@ fn scalar_comparison(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<i32>
         (Value::Keyword(a), Value::Keyword(b)) => compare_buffers(a.as_str().as_bytes(), b.as_str().as_bytes()),
         (Value::Uuid(a), Value::Uuid(b)) => compare_buffers(a, b),
         (Value::Binary(a) | Value::FixedSizeBinary(a), Value::Binary(b) | Value::FixedSizeBinary(b)) => compare_buffers(a, b),
-        _ => compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone).map(signum),
+        _ => compare_values(a, b, rtdb_storage_encoding::order::Direction::ASC_NULLS_LAST, ctx.timezone).map(signum),
     }
 }
 
@@ -394,7 +400,7 @@ pub(super) fn eval_set_pred(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     Ok(Value::Bool(matches!(args.first(), Some(Value::Set(_)))))
 }
 
-fn eval_id_eq_any_scan(needle: &Value, items: &rtdb_value::list_value::ListValue, ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_id_eq_any_scan(needle: &Value, items: &rtdb_storage_encoding::list_value::ListValue, ctx: &EvalContext<'_>) -> Result<Value> {
     let key = OrderKey::from_value(needle, ctx.timezone)?;
     let mut found = IdEqAnyStep::NoMatch;
     for item in items.iter() {

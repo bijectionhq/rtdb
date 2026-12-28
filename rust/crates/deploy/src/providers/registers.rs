@@ -54,7 +54,7 @@ fn destroyed_word(
     operator: Option<[u8; 32]>, cell: &CellName, keeper: u128, store: u128, seed: &crate::secret::Secret,
 ) -> Result<StoreDestroyed> {
     let operator = operator.ok_or_else(|| crate::deployment::invalid("The deployment names no keepers.operatorKey, so its nodes count no such word"))?;
-    let seed = zeroize::Zeroizing::new(rtdb_value::ordered_hex::parse_hex_bytes::<32>(seed.expose())
+    let seed = zeroize::Zeroizing::new(rtdb_storage_encoding::ordered_hex::parse_hex_bytes::<32>(seed.expose())
         .ok_or_else(|| crate::deployment::invalid("The operator's key file must hold an Ed25519 seed in 64 lowercase hex digits"))?);
     let word = StoreDestroyed::sign(
         rtdb_log::log_address::cluster(cell), KeeperId(keeper), StoreIncarnation(store), &Signer::from_seed(&seed),
@@ -201,7 +201,7 @@ mod tests {
 
     #[test]
     fn a_word_counts_only_from_the_operator_and_for_the_store_that_it_names() {
-        use rtdb_value::ordered_hex::hex_bytes;
+        use rtdb_storage_encoding::ordered_hex::hex_bytes;
 
         let cell = CellName::try_from("c1".to_owned()).unwrap();
         let operator = Signer::from_seed(&[7; 32]).public_key();

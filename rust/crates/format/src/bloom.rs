@@ -8,7 +8,7 @@ use arrow_schema::Field;
 use roaring::RoaringBitmap;
 use rtdb_columnar::{ArrowCell, Cells, Raw};
 use rtdb_storage_encoding::id::StatsSeed;
-use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod container;
@@ -223,7 +223,7 @@ fn physical_bytes<'a>(logical: &LogicalType, array: &'a dyn Array, row: usize) -
         | ScalarType::Binary | ScalarType::Uuid | ScalarType::FixedSizeBinary(_)) = logical else { return Ok(None) };
     let raw = Cells::open(array)?.map(|cells| cells.get(row)).transpose()?.flatten();
     if let (LogicalType::Scalar(ScalarType::Uri), Some(Raw::Text(uri))) = (logical, raw) {
-        rtdb_value::uri::UriParts::parse(uri)?;
+        rtdb_storage_encoding::uri::UriParts::parse(uri)?;
     }
     Ok(raw.and_then(Raw::as_bytes))
 }
@@ -247,7 +247,7 @@ fn cell_hashes(field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) ->
 
 fn hash_bytes(bytes: &[u8], seed: StatsSeed) -> (i32, i32) {
     let (first, second) = seed.bloom;
-    (rtdb_columnar::xxhash32(bytes, first) as i32, rtdb_value::murmur3::murmur3_32(bytes, second) as i32)
+    (rtdb_columnar::xxhash32(bytes, first) as i32, rtdb_scalar::murmur3::murmur3_32(bytes, second) as i32)
 }
 
 /// The JVM vector hashes of `value` under the bloom seed.
@@ -314,7 +314,7 @@ mod bulk_tests {
     use arrow_schema::Field;
     use roaring::RoaringBitmap;
     use rtdb_storage_encoding::id::StatsSeed;
-    use rtdb_value::{logical::LogicalType, value::Value};
+    use rtdb_storage_encoding::{logical::LogicalType, value::Value};
     use super::{BloomFilter, Cells, byte_hashes, probe_serialized};
 
     #[test]
@@ -419,7 +419,7 @@ mod bulk_tests {
 
     #[test]
     fn metadata_bloom_cells_hash_active_byte_legs_and_nulls() {
-        use rtdb_value::{id::Keyword, logical::ScalarType};
+        use rtdb_storage_encoding::{id::Keyword, logical::ScalarType};
 
         let logical = LogicalType::from_legs([LogicalType::Null, LogicalType::Scalar(ScalarType::Keyword),
             LogicalType::Scalar(ScalarType::Binary), LogicalType::Scalar(ScalarType::Uuid)]);

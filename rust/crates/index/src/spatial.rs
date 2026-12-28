@@ -9,7 +9,7 @@ use rtdb_geometry::{
     wkb::decode_with_work,
 };
 use rtdb_storage_encoding::index_key::KeyRange;
-use rtdb_value::{error::Result, signed_word::ordered_instant};
+use {rtdb_value::error::Result, rtdb_storage_encoding::signed_word::ordered_instant};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -297,7 +297,7 @@ fn contains(outer: &[f64; 4], inner: &[f64; 4]) -> bool {
 mod tests {
     use super::*;
     use rtdb_geometry::{Geometry, GeometrySpace, Kind};
-    use rtdb_value::spatial_geometry::SpatialValue;
+    use rtdb_storage_encoding::spatial_geometry::SpatialValue;
 
     #[test]
     fn tagged_wkb_geometry_and_positions_decode_and_produce_posting_keys() {

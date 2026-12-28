@@ -5,7 +5,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::instant_text::Instant;
+use rtdb_storage_encoding::instant_text::Instant;
 
 /// The connection's query clock: live, or fixed at an instant that restricts the session to read-only work (Pass A §2).
 #[derive(Clone, Copy)]

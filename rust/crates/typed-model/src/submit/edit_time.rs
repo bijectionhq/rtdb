@@ -9,7 +9,7 @@ use super::instant::Instant;
 use super::instant::resolved;
 use crate::model::ValidTime;
 #[cfg(verus_keep_ghost)]
-use crate::{filter::instants::meets, model::valid_time::{holds, made}};
+use rtdb_value::valid_time::{holds, made, meets};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

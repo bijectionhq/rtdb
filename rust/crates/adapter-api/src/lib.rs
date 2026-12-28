@@ -24,8 +24,8 @@ macro_rules! listed {
             }
 
             /// Refuses a message that does not count its lists, and one that holds another number of entries than it counts.
-            pub fn whole(&self) -> Result<(), rtdb_value::needed::Refused> {
-                rtdb_value::needed::agrees($field, rtdb_value::needed::present($field, self.listed)?, self.entries())
+            pub fn whole(&self) -> Result<(), rtdb_storage_encoding::needed::Refused> {
+                rtdb_storage_encoding::needed::agrees($field, rtdb_storage_encoding::needed::present($field, self.listed)?, self.entries())
             }
         }
     )*};

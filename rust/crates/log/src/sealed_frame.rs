@@ -14,7 +14,7 @@ use rtdb_frame_evidence::frame_facts::{FrameFacts, VerifiedOpening};
 use rtdb_frame_evidence::frame_header::FrameCoordinates;
 use rtdb_frame_evidence::writer_evidence::VerifiedSeal;
 use rtdb_domain::placement::DbRef;
-use rtdb_value::byte_reader::Reader;
+use rtdb_storage_encoding::byte_reader::Reader;
 use rtdb_storage_encoding::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
 use {rtdb_value::error::Result, rtdb_frame_evidence::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{log_address, seal_pack::malformed, search_window::{Round, Window}, writer_seal::WriterSeal}};

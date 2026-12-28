@@ -1,4 +1,4 @@
-use rtdb_value::ordered::StructFields;
+use rtdb_storage_encoding::ordered::StructFields;
 use rtdb_value::error::{BusyKind, Kind};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{Excluded, Included, Unbounded};
@@ -19,10 +19,11 @@ use rtdb_index::moved_entry::Stamp;
 use rtdb_index::projection::VersionId;
 use {
     rtdb_storage_encoding::{coord::{DatabaseId, Version}, position::{TransactionKey, TxId}, id::{Iid, IidReader, TableIids}, time::{EventHeader, EventOp, EventPosition, RowVersion}},
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, logical::LogicalType, timestamp::Timestamp, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, time::Interval, timestamp::Timestamp},
+    rtdb_storage_encoding::{id::{EntityId, TableRef}, logical::LogicalType, value::Value},
 };
 
-use rtdb_value::byte_sum::ByteSum;
+use rtdb_storage_encoding::byte_sum::ByteSum;
 use crate::live::coverage::{Leaving, TableLeaving};
 use crate::live::{IndexBatch, LiveRelation, RowSource};
 use rtdb_catalog::TableMeta;

@@ -457,7 +457,7 @@ fn pending_runs_preserve_nested_intervals_with_arrow_alignment() {
 
 #[test]
 fn repeated_appends_merge_column_types_as_a_fresh_merge_does_in_field_order() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
     let int = LogicalType::Scalar(ScalarType::I64);
     let nested = |names: [&str; 2]| LogicalType::Struct(names.into_iter().map(|name| (name.to_owned(), int.clone())).collect());
     let ab = StructFields::from([("a".to_owned(), int.clone()), ("b".to_owned(), nested(["x", "y"]))]);
@@ -477,7 +477,7 @@ fn repeated_appends_merge_column_types_as_a_fresh_merge_does_in_field_order() {
 
 #[test]
 fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_unchanged_ones() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
     let int = LogicalType::Scalar(ScalarType::I64);
     let text = LogicalType::Scalar(ScalarType::Utf8);
     let a = StructFields::from([("a".to_owned(), int.clone())]);
@@ -510,7 +510,7 @@ fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_
 
 #[test]
 fn table_write_declarations_join_the_written_types_as_declare_column_types_does() {
-    use rtdb_value::logical::ScalarType;
+    use rtdb_storage_encoding::logical::ScalarType;
     let int = LogicalType::Scalar(ScalarType::I64);
     let text = LogicalType::Scalar(ScalarType::Utf8);
     let written = StructFields::from([("b".to_owned(), LogicalType::from_legs([text.clone(), int.clone()])), ("a".to_owned(), int.clone())]);
@@ -524,7 +524,7 @@ fn table_write_declarations_join_the_written_types_as_declare_column_types_does(
 
 mod row_column_type_tests {
     use super::*;
-    use rtdb_value::logical::{ListKind, ScalarType};
+    use rtdb_storage_encoding::logical::{ListKind, ScalarType};
 
     #[test]
     fn event_schema_preserves_field_order_and_joins_rows_with_missing_or_retyped_cells() {
@@ -582,7 +582,7 @@ mod row_column_type_tests {
 
 mod chunk_tests {
     use super::*;
-    use rtdb_value::id::EntityId;
+    use rtdb_storage_encoding::id::EntityId;
 
 
 

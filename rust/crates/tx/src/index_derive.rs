@@ -17,7 +17,12 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}};
 use rtdb_log::segment_log::RecordRoom;
 use rtdb_text_epochs::epochs::{PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
-use {rtdb_storage_encoding::{coord::Version, id::{Iid, PlacementClass}, index_key::split_ordered_component}, rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
+use {
+    rtdb_storage_encoding::{coord::Version, id::{Iid, PlacementClass}, index_key::split_ordered_component},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_storage_encoding::id::TableRef,
+    rtdb_domain::scope::ScopeTagColumn,
+};
 
 use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
 use crate::record_effect::Effect;
@@ -808,7 +813,7 @@ mod tests {
     use rtdb_fold_persisted::index::derive::version_of;
     use rtdb_schema_vocab::index_declaration::IndexDeclaration;
     use rtdb_storage_encoding::{position::TxId, time::EventPosition};
-    use rtdb_value::{id::EntityId, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value};
+    use {rtdb_storage_encoding::{id::EntityId, ordered::StructFields, value::Value}, rtdb_value::{time::Interval, timestamp::Timestamp}};
 
     #[test]
     fn sql_text_write_evidence_replays_the_numeric_seed_and_signed_boundary_transition() -> Result<()> {

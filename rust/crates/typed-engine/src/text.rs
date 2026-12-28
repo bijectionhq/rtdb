@@ -711,7 +711,7 @@ mod tests {
     use rtdb_index::{
         derive::{IndexTarget, signed}, projection::{Kind, Projection}, section::{EraseMask, Section},
     };
-    use rtdb_value::id::TableRef;
+    use rtdb_storage_encoding::id::TableRef;
 
     use super::*;
 
