@@ -9,7 +9,7 @@
   "subtle": ["auth", "crypto", "keys", "seal"]
  },
  "X-6": {
-  "zeroize": ["auth", "cell", "crypto", "dr-export", "dr-recovery", "embedded", "flight-sql", "grpc", "identity", "keys", "keys-fs", "local-log", "read-token", "record-payload", "seal", "token-issuer", "unit-store"]
+  "zeroize": ["auth", "cell", "crypto", "dr-export", "dr-recovery", "embedded", "flight-sql", "fold-persisted", "grpc", "identity", "keys", "keys-fs", "local-log", "read-token", "record-payload", "seal", "token-issuer", "tx", "unit-store"]
  },
  "L-shape": {
   "async-stream": ["adapter-services", "flight-sql", "native-api", "query"],
@@ -37,7 +37,7 @@
   "time": ["identity"],
   "url": ["auth", "identity-aws"],
   "uuid": "*",
-  "zstd": ["arrow-ipc", "format"]
+  "zstd": ["arrow-ipc", "format", "tx"]
  },
  "L-token": {
   "jsonwebtoken": ["auth"],
@@ -82,7 +82,7 @@
   "futures": ["adapter-api", "adapter-server", "adapter-services", "blob", "cell", "cell-custody", "cell-ingress", "cell-membership", "cell-registers", "client", "client-api", "dr-export", "dr-recovery", "embedded", "erase-ledger", "erasure", "flight-sql", "flush-cut", "fold-persisted", "grpc", "keys", "log", "maintenance", "native-api", "plan", "pool-feed", "query", "query-scan", "reclaim-ledger", "served", "session", "sql-indexes", "tx", "unit-store", "writer"],
   "futures-util": [],
   "parking_lot": ["adapter-feeds", "blob", "budget", "catalog", "cell", "cell-custody", "cell-ingress", "cell-membership", "cell-registers", "client", "cow-tree", "database", "domain", "dr-recovery", "embedded", "eval", "fold-persisted", "identity", "keys", "query", "query-scan", "read-tiers", "record-payload", "served", "session", "unit-store"],
-  "tokio": ["adapter-feeds", "adapter-services", "auth", "blob", "cell", "cell-custody", "cell-ingress", "cell-membership", "cell-registers", "client", "database", "dr-recovery", "embedded", "erasure", "flight-sql", "flush-cut", "grpc", "grpc-flight", "identity", "keys", "local-log", "maintenance", "pgwire", "read-tiers", "served", "session", "unit-store", "writer"],
+  "tokio": ["adapter-feeds", "adapter-services", "auth", "blob", "cell", "cell-custody", "cell-ingress", "cell-membership", "cell-registers", "client", "database", "dr-recovery", "embedded", "erasure", "flight-sql", "flush-cut", "grpc", "grpc-flight", "identity", "keys", "local-log", "maintenance", "pgwire", "read-tiers", "reclaim-ledger", "served", "session", "unit-store", "writer"],
   "tokio-stream": ["adapter-services", "grpc"],
   "tokio-util": ["adapter-feeds", "adapter-services", "auth", "blob", "catalog", "cell", "cell-custody", "cell-ingress", "cell-membership", "cell-registers", "database", "erasure", "flight-sql", "flush-cut", "fold-persisted", "grpc", "identity", "maintenance", "native-api", "pgwire", "pool-feed", "query", "query-operators", "query-scan", "resolve", "session", "unit-store", "writer"]
  },
