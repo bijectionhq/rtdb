@@ -2826,7 +2826,6 @@ rust/crates/adapter-services/src/verbs.rs	erase_status	shell	thin verb dispatch 
 rust/crates/adapter-services/src/verbs.rs	feed_position	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	keep	shell	Retains pending invalidations only for ids that the supplied live-interest lookup still finds.
-rust/crates/adapter-services/src/verbs.rs	no_archive	shell	names the refusals of an archive that leave the refusal of the live read standing
 rust/crates/adapter-services/src/verbs.rs	pool_envelope	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	pool_watch	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	pool_watch_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
@@ -2845,7 +2844,7 @@ rust/crates/adapter-services/src/verbs.rs	route_snapshot	shell	thin verb dispatc
 rust/crates/adapter-services/src/verbs.rs	sealed_feed_next	shell	projects the end of a page into sealed_feed_continues
 rust/crates/adapter-services/src/verbs.rs	sealed_feed_step	shell	checks each answer of an archive against its request and names the next page by sealed_feed_next
 rust/crates/adapter-services/src/verbs.rs	sealed_page	shell	reads one page through the bound heads and passes it to sealed_feed_step
-rust/crates/adapter-services/src/verbs.rs	sealed_read	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-services/src/verbs.rs	sealed_read	shell	Checks the sealed page against its request, delivers it under its release or uses no_archive to decide whether the live refusal stands.
 rust/crates/adapter-services/src/verbs.rs	set_authority	shell	Checks names_authority, reserves entry_charge and uses authority_renewal_admitted to report renewal under the same authority.
 rust/crates/adapter-services/src/verbs.rs	start_read_stream	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-services/src/verbs.rs	submit	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step

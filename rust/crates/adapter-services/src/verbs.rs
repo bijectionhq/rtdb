@@ -51,7 +51,7 @@ use crate::protocol::{
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, Target, admission_step::{self, FeedForm, InterestKind, names_authority, registers, subscribes}, interest_kind},
     proto,
     status::{
-        lost_effect,
+        lost_effect, no_archive,
         RefusalVerbExt as _, WriteRefused, ends_submit_session, internal_status, limit_exceeded_status, settled_refusal, status_after_handoff,
         status_from_refusal,
     },
@@ -1074,12 +1074,6 @@ pub(crate) fn sealed_feed_step(
         }
     };
     Ok(SealedFeedStep { frame: FeedFrame::Released(closure.over(vec![reply(outcome)])), next })
-}
-
-/// Whether an archive refused because it is not one that `reason`'s caller may read: the refusal of the live read stands.
-fn no_archive(reason: &proto::Reason) -> bool {
-    use proto::Reason;
-    matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::NoDecision(_) | Reason::Unavailable(_) | Reason::Gone(_))
 }
 
 /// The answer of a terminally sealed database to an exact read, or none if the caller has no such archive.

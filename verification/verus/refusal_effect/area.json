@@ -1,6 +1,7 @@
 {
   "summary": "A refusal states how far its write may have come, and WriteState::effect of rtdb-value (area outcome) says what that is told as: MAY_HAVE_APPLIED exactly for an ended Submit basis, a keyed write refused before hand-off, a lifecycle order that is not settled and an unknown backend outcome after hand-off on a mutating verb, so a definite NOT_APPLIED, on which the pin register frees a request's pins, is never answered for an attempt that may have applied (RTDB Core.PinSettlement). One table says of every verb whether it reads, changes state or writes under a retry key or orders a lifecycle act, and it names each verb. The Changes stream is a read. Transact and TxStatus both speak of prior attempts under the retry key. A submit session goes on only when no earlier request of it can still apply on a retry. Every reason belongs to one class, which gives its status code, whether its outcome is open, whether it ends the binding and whether a retry can still apply. An open outcome is never told with a code that blames the request, and a final reason is never told as Unavailable. An error that cannot exclude an earlier use of its key is told as MAY_HAVE_APPLIED for every verb, and the detail of an open order says that prior use of its key is unknown. The reason of a refusal without its error leaves a write open after the hand-off.",
   "caller_sources": [
+    "rust/crates/adapter-services/src/verbs.rs",
     "rust/crates/adapter-services/src/data/service.rs",
     "rust/crates/adapter-services/src/protocol/change_feed.rs",
     "rust/crates/adapter-services/src/protocol/status.rs",
@@ -24,6 +25,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::reason::no_archive": "rust/crates/adapter-services/src/protocol/status/reason.rs",
     "proof::laws::status_preserves_key_uncertainty": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_change_stream_is_a_read": "verification/verus/refusal_effect/laws.rs",
     "proof::reason::invalid_request_only": "rust/crates/adapter-services/src/protocol/status/reason.rs",
@@ -74,6 +76,23 @@
     "proof::laws::an_open_order_says_so_in_its_detail": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
+    "archive_masks_incomplete_history": {
+      "defect": "An incomplete history is hidden by the earlier live refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/status/reason.rs",
+          "find": "Reason::NoDecision(_) | Reason::Unavailable(_) | Reason::Gone(_)",
+          "replace": "Reason::NoDecision(_) | Reason::Unavailable(_) | Reason::Gone(_) | Reason::IncompleteHistory(_)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/status/reason.rs",
+          "function": "no_archive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "scan_lane_skips_queries": {
       "defect": "Acquire scan capacity for the changes stream instead of the query stream.",
       "mutate": [

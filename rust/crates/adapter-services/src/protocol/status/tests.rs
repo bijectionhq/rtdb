@@ -26,7 +26,7 @@ fn only_an_unrecorded_open_refusal_inherits_the_exchange_append_fact() {
         for effect in [RefusalEffect::MayHaveApplied, RefusalEffect::NotApplied] {
             for prior in [true, false] {
                 let result = SubmitResult::Refused {
-                    recorded_at: recorded.then(Cut::default), reason: Reason::Unavailable(Empty {}), site: None,
+                    recorded_at: recorded.then(Cut::default), reason: Reason::Unavailable(Empty {}),
                     effect, evidence: None, appended_nothing: prior,
                 }.of_exchange(!prior);
                 let SubmitResult::Refused { recorded_at, appended_nothing, .. } = result else { panic!("refusal") };
@@ -257,6 +257,19 @@ fn all_reasons() -> Vec<Reason> {
         Reason::FounderAuthorityIntegrity(Empty {}),
         Reason::NotAFounder(Empty {}),
     ]
+}
+
+#[test]
+fn an_unreadable_archive_preserves_the_live_refusal_but_a_damaged_one_answers_for_itself() {
+    for reason in [
+        Reason::Unauthorized(Default::default()), Reason::Forbidden(Empty {}), Reason::NoDecision(Empty {}),
+        Reason::Unavailable(Empty {}), Reason::Gone(Default::default()),
+    ] {
+        assert!(no_archive(&reason));
+    }
+    for reason in [Reason::IncompleteHistory(Empty {}), Reason::Internal(Empty {}), Reason::ReplicationDiffers(Empty {})] {
+        assert!(!no_archive(&reason));
+    }
 }
 
 fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {

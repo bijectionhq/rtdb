@@ -127,3 +127,12 @@ pub(super) fn invalid_request_only(named: Option<Reason>, redacted: Reason) -> R
         _ => redacted,
     }
 }
+
+/// Keep the live refusal only when the caller has no readable archive.
+#[cfg_attr(all(verus_keep_ghost, refusal_effect_model), verus_spec(out => ensures
+    out <==> (*reason) is Unauthorized || (*reason) is Forbidden || (*reason) is NoDecision
+        || (*reason) is Unavailable || (*reason) is Gone,
+))]
+pub(crate) fn no_archive(reason: &Reason) -> bool {
+    matches!(reason, Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::NoDecision(_) | Reason::Unavailable(_) | Reason::Gone(_))
+}

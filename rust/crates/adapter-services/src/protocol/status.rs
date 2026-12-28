@@ -31,6 +31,7 @@ mod effect;
 mod order;
 mod reason;
 use reason::class;
+pub(crate) use reason::no_archive;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod status_step;
 mod write;
