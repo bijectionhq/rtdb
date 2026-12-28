@@ -1,5 +1,5 @@
 {
-  "summary": "The orders of the key types of rtdb-value: a table by its schema and then its name, a database, an erasure unit and a UUID by their bytes. Each comparison is the shipped one, its order is proved lawful from the two trusted sentences on the order of texts and of byte strings, and a map keyed by one of the types answers under its key alone.",
+  "summary": "The orders of the key types of rtdb-value and rtdb-storage-encoding: a table by its schema and then its name, a database, an erasure unit and a UUID by their bytes. Each comparison is the shipped one, its order is proved lawful from the two trusted sentences on the order of texts and of byte strings, and a map keyed by one of the types answers under its key alone.",
   "flags": [
     "--no-external-by-default"
   ],

@@ -1294,7 +1294,7 @@ The table says what is registered. A run record says what passed.
 | [`late_claim`](../verus/late_claim/area.json) | 7 | 11 | `rust/crates/reclaim-ledger/src/collection/late_claim.rs` |
 | [`late_key`](../verus/late_key/area.json) | 9 | 15 | `rust/crates/reclaim-ledger/src/collection/late_key.rs` |
 | [`late_retirement`](../verus/late_retirement/area.json) | 13 | 10 | `rust/crates/erasure/src/pending_retirements/late.rs` |
-| [`lawful_keys`](../verus/lawful_keys/area.json) | 22 | 17 | `rust/crates/value/src/lawful_keys.rs` |
+| [`lawful_keys`](../verus/lawful_keys/area.json) | 22 | 17 | `rust/crates/storage-encoding/src/lawful_keys.rs`, `rust/crates/value/src/lawful_keys.rs` |
 | [`leaf_cover`](../verus/leaf_cover/area.json) | 19 | 13 | `rust/crates/index/src/spatial/leaf_range.rs` |
 | [`leaf_rights`](../verus/leaf_rights/area.json) | 24 | 24 | `rust/crates/trust/src/access/bits.rs`, `rust/crates/trust/src/rights/set.rs` |
 | [`leaf_walk`](../verus/leaf_walk/area.json) | 11 | 9 | `rust/crates/typed-engine/src/query/leaf_walk.rs` |
@@ -1809,7 +1809,7 @@ The table says what is registered. A run record says what passed.
 | [`tail_sketches`](../verus/tail_sketches/area.json) | 4 | 3 | `rust/crates/fold-persisted/src/head/tail_sketches.rs` |
 | [`take_once`](../verus/take_once/area.json) | 5 | 6 | `rust/crates/query-operators/src/take_once.rs` |
 | [`temporal`](../verus/temporal/area.json) | 58 | 47 | `rust/crates/fold-core/src/temporal/basis_step.rs`, `rust/crates/fold-core/src/temporal/ceiling_step.rs`, `rust/crates/fold-core/src/temporal/event_step.rs`, `rust/crates/fold-core/src/temporal/order_step.rs`, `rust/crates/fold-core/src/temporal/repr/steps.rs`, `rust/crates/value/src/valid_coverage.rs` |
-| [`temporal_fields`](../verus/temporal_fields/area.json) | 64 | 79 | `rust/crates/value/src/calendar/checked.rs`, `rust/crates/value/src/epoch_timestamp.rs`, `rust/crates/value/src/sql_time/fields.rs`, `rust/crates/value/src/time/admission.rs`, `rust/crates/value/src/zone/fixed.rs`, `rust/crates/value/src/zone/offsets.rs`, `rust/crates/value/src/zone/yearly.rs` |
+| [`temporal_fields`](../verus/temporal_fields/area.json) | 64 | 79 | `rust/crates/storage-encoding/src/time/admission.rs`, `rust/crates/value/src/calendar/checked.rs`, `rust/crates/value/src/epoch_timestamp.rs`, `rust/crates/value/src/sql_time/fields.rs`, `rust/crates/value/src/time/admission.rs`, `rust/crates/value/src/zone/fixed.rs`, `rust/crates/value/src/zone/offsets.rs`, `rust/crates/value/src/zone/yearly.rs` |
 | [`tenant_share`](../verus/tenant_share/area.json) | 5 | 5 | `rust/crates/budget/src/fair/share_step.rs` |
 | [`term_walk`](../verus/term_walk/area.json) | 4 | 4 | `rust/crates/sql-indexes/src/search/term_walk.rs` |
 | [`terminal_step`](../verus/terminal_step/area.json) | 7 | 5 | `rust/crates/cell/src/decide/terminal_step.rs` |

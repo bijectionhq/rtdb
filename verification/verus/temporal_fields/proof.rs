@@ -91,5 +91,7 @@ pub mod interval;
 pub mod log_cutoff;
 #[path = "../../../rust/crates/value/src/time/admission.rs"]
 pub mod admission;
+#[path = "../../../rust/crates/storage-encoding/src/time/admission.rs"]
+pub mod cutoff_admission;
 
 fn main() {}

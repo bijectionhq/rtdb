@@ -58,9 +58,9 @@
     "proof::interval::Interval::between": "rust/crates/value/src/time/admission.rs",
     "proof::interval::Interval::from_micros": "rust/crates/value/src/time/admission.rs",
     "proof::interval::Interval::new": "rust/crates/value/src/time/admission.rs",
-    "proof::log_cutoff::TimedLogCutoff::new": "rust/crates/value/src/time/admission.rs",
+    "proof::log_cutoff::TimedLogCutoff::new": "rust/crates/storage-encoding/src/time/admission.rs",
     "proof::admission::reversed_range": "rust/crates/value/src/time/admission.rs",
-    "proof::admission::uncertified_cutoff": "rust/crates/value/src/time/admission.rs",
+    "proof::cutoff_admission::uncertified_cutoff": "rust/crates/storage-encoding/src/time/admission.rs",
     "proof::timestamp::Timestamp::from_epoch_parts": "rust/crates/value/src/epoch_timestamp.rs",
     "proof::timestamp::Timestamp::next": "rust/crates/value/src/epoch_timestamp.rs",
     "proof::yearly::between_yearly_changes": "rust/crates/value/src/zone/yearly.rs",
@@ -812,14 +812,14 @@
       "defect": "A cutoff drops its certificate.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/admission.rs",
+          "file": "rust/crates/storage-encoding/src/time/admission.rs",
           "find": "Self::certified(before, certificate_sha256, uncertified_cutoff)",
           "replace": "Self::certified(before, [0u8; 32], uncertified_cutoff)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/admission.rs",
+          "file": "rust/crates/storage-encoding/src/time/admission.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -829,14 +829,14 @@
       "defect": "A cutoff reports a range error.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/time/admission.rs",
-          "find": "Anomaly::from_code(crate::errors::TIMED_LOG_CUTOFF,",
-          "replace": "Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE,"
+          "file": "rust/crates/storage-encoding/src/time/admission.rs",
+          "find": "Anomaly::from_code(rtdb_value::errors::TIMED_LOG_CUTOFF,",
+          "replace": "Anomaly::from_code(rtdb_value::errors::INVALID_TEMPORAL_RANGE,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/time/admission.rs",
+          "file": "rust/crates/storage-encoding/src/time/admission.rs",
           "function": "uncertified_cutoff",
           "category": "postcondition not satisfied"
         }
