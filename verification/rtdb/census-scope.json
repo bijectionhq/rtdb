@@ -825,6 +825,9 @@
     "rust/crates/keys/src/pool_keys.rs::home": {
       "test": "rust/crates/keys/src/pool_keys.rs::concurrent_openers_share_one_key_home"
     },
+    "rust/crates/lang/src/functions/spatial.rs::eval_ordinate": {
+      "test": "rust/crates/lang/src/functions/spatial.rs::text_bridges_and_point_accessors_share_binary_admission"
+    },
     "rust/crates/local-log/src/client.rs::spawn": {
       "test": "rust/crates/local-log/src/client.rs::directory_tasks_run_on_the_worker_even_outside_the_callers_runtime"
     },
