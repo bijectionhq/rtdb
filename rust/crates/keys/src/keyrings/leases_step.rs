@@ -6,6 +6,14 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What a slot of a key medium held.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+pub(crate) enum Held<R> {
+    Absent,
+    Destroyed,
+    Live(R),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn reusable(short_term: bool, attempted: bool) -> bool {

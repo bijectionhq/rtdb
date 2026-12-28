@@ -3,6 +3,7 @@
 #[path = "leases_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod leases_step;
+pub(crate) use leases_step::Held;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -147,13 +148,6 @@ impl<K, V> Drop for Leases<K, V> {
             worker.abort();
         }
     }
-}
-
-/// What a slot of a key medium held.
-pub(crate) enum Held<R> {
-    Absent,
-    Destroyed,
-    Live(R),
 }
 
 impl<R> Held<R> {
