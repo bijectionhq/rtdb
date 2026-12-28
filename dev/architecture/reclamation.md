@@ -217,7 +217,7 @@ A disposed database is under [Whole-log disposal](#whole-log-disposal).
 
 | Object | Who may still need it | What keeps it | Decision, contract and Lean statement |
 | --- | --- | --- | --- |
-| Log records and the key of a segment | A recovery, and a writer that takes over with a held batch | A covered root at or beyond the segment's end. Every later register keeps one. A held batch that a quorum took lies at or before the sealed end. | `CollectionRecords::trim_basis` (`TrimCut`, area `segment_collection`), `System.PublishedPoint.published_point` |
+| Log records and the key of a segment | A recovery, and a writer that takes over with a held batch | A covered root at or beyond the segment's end. Every later register keeps one. A held batch that a quorum took lies at or before the sealed end. | `CollectionRecords::trim_basis` (`Selected::into_root`, area `segment_collection`), `System.PublishedPoint.published_point` |
 | The same records | A receipt, a retry, a certificate or an export that reads the frame itself | A pack in the seal archive. The retirement takes an `AccountedHistory` through its cut, and each puncture a `KeptRecords`. | `KeptRecords::of` and `covers` (area `segment_collection`), `System.DroppedRecord.nothing_lost` |
 | A pack of the archive | A read at or above the restorable floor, a retry within 24 hours of its decision | The floor, then the keepers' lower bound on now | `Archive::evidence_bound`, `Serve.RestorableFloor.{a_retired_pack_is_strictly_below_its_own_committed_floor,a_pack_let_go_answers_no_live_retry}` |
 | A root object | A recovery and its fallback | The newest published root and the one before it | `rank_roots` (`root_may_retire`, area `reclaim_kernel_step`), `Reclaim.RootRetention.{newest_kept,previous_kept}` |

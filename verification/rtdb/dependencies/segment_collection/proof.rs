@@ -743,22 +743,20 @@ fn installed_checkpoint(
 
 /// Decide a drop, then let another writer edit the same register before
 /// the drop lands. Whatever the edit is, a covered root still lies at or
-/// beyond every record that the basis lets go. A log call destroys only
-/// what `TrimCut::covers` admits.
+/// beyond every record that the basis lets go. The trim rests on the root that
+/// `Selected::into_root` gives away.
 fn trim_then_edit(
-    register: register::RootRegister, evidence: basis::TrimEvidence, opened: Lsn,
+    register: register::RootRegister, evidence: basis::TrimEvidence,
     epoch: u64, change: edit::RootEdit<'_>,
-) -> (out: Option<(trim_cut::TrimCut, edit::Edited)>)
+) -> (out: Option<(rtdb_log::DurableRoot, edit::Edited)>)
     requires register.consistent(), change.offered(),
     ensures
         out matches Some((given, edited)) ==> {
-            &&& given.named() == evidence.named()
-            &&& given.end() == opened.0
-            &&& forall|at: u64| at <= given.end() ==>
+            &&& given == evidence.named()
+            &&& forall|at: u64| at <= given.cursor().through().0 ==>
                 #[trigger] boundary::answers(edited.held().covered@, Some(at))
         },
-        out.is_none() ==> !evidence.selected_by(register) || opened.0 != evidence.named().through.0
-            || register.epoch > epoch
+        out.is_none() ==> !evidence.selected_by(register) || register.epoch > epoch
             || change.regresses(register, epoch) || change.released(register),
 {
     let ghost before = register.covered@;
@@ -768,15 +766,16 @@ fn trim_then_edit(
     let for_readback = selected.checkpoint();
     let ghost to_open = *for_readback;
     assert(to_open == requested);
-    let given = selected.basis(opened)?;
-    assert(given.named() == to_open);
+    let given = selected.into_root();
+    assert(given == to_open);
     match register.edited(epoch, change) {
         Ok(edited) => {
             proof {
                 let after = edited.held().covered@;
-                basis::carried_on(before, after, given.end());
-                assert forall|at: u64| at <= given.end() implies #[trigger] boundary::answers(after, Some(at)) by {
-                    basis::lower(after, given.end(), at);
+                let end = given.cursor().through().0;
+                basis::carried_on(before, after, end);
+                assert forall|at: u64| at <= end implies #[trigger] boundary::answers(after, Some(at)) by {
+                    basis::lower(after, end, at);
                 }
             }
             Some((given, edited))
