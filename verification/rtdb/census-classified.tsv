@@ -4055,10 +4055,11 @@ rust/crates/catalog/src/unit_set.rs	of	shell	sorts and deduplicates the fingerpr
 rust/crates/catalog/src/unit_set.rs	of_units	shell	takes the fingerprint of each unit
 rust/crates/catalog/src/unit_set.rs	put_unit_set	shell	writes and names the encoded set only when needs_sidecar requires an object
 rust/crates/catalog/src/unit_set.rs	read_unit_set	shell	charges and reads the object, and answers none for one that is missing or damaged
-rust/crates/cell-bridge/src/family_founder.rs	member_founder_authority	shell	Reads the birth lineage and looks up the named founder in the control records
+rust/crates/cell-bridge/src/family_founder.rs	member_founder	shell	reads the member's lineage through birth_records::lineage_of and wraps the returned founder ID in Db, preserving lookup errors
+rust/crates/cell-bridge/src/family_founder.rs	member_founder_authority	shell	passes the founder resolved by member_founder to ControlRecords::founder_authority in the supplied cell
 rust/crates/cell-bridge/src/standing_admission.rs	require_reader_scope	shell	checks quarantine and resumption before passing the epochs to WriterAdmission::require_scope
 rust/crates/cell-bridge/src/standing_admission.rs	writer_admission	shell	projects the closing scope, fence and retired epoch from Standing into WriterAdmission
-rust/crates/cell-bridge/src/writer_ports.rs	read	shell	reads the requested census fence or projects effective reservation limits through charging
+rust/crates/cell-bridge/src/writer_ports.rs	read	shell	reads the restore time fence or projects the attempt lease from the named record's dedicated ordering
 rust/crates/cell-bridge/src/writer_ports.rs	read_principal_revocations	shell	returns terminal principal revocations for the supplied cell
 rust/crates/cell-custody/src/due_signing.rs	open	shell	passes the version to the custody of the keys
 rust/crates/cell-custody/src/due_signing.rs	stage	shell	passes the version to the custody of the keys

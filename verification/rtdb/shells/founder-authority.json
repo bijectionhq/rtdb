@@ -25,7 +25,7 @@
         "rust/crates/cell-bridge/src/family_founder.rs"
       ],
       "require": {
-        "A family member inherits the live signed declaration of its immutable founder": "(?s)let founder = birth_records::lineage_of\\(domain, member\\.0\\)\\.await\\?;\\s*records\\.founder_authority\\(cell, Db\\(founder\\)\\)\\.await"
+        "A family member inherits the live signed declaration of its immutable founder": "(?s)fn member_founder\\([^{]*\\{\\s*birth_records::lineage_of\\(domain, member\\.0\\)\\.await\\.map\\(Db\\)\\s*\\}.*?fn member_founder_authority\\([^{]*\\{\\s*records\\.founder_authority\\(cell, member_founder\\(domain, member\\)\\.await\\?\\)\\.await\\s*\\}"
       }
     },
     {
