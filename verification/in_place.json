@@ -90223,6 +90223,7 @@
         "rtdb_schema_vocab::index_declaration::names::kind_byte": "rust/crates/schema-vocab/src/index_declaration/names.rs",
         "rtdb_schema_vocab::index_declaration::names::names_index": "rust/crates/schema-vocab/src/index_declaration/names.rs",
         "rtdb_schema_vocab::index_declaration::names::names_kind": "rust/crates/schema-vocab/src/index_declaration/names.rs",
+        "rtdb_schema_vocab::primary_key::valid": "rust/crates/schema-vocab/src/primary_key.rs",
         "rtdb_schema_vocab::relation_types::relation_types_step::given": "rust/crates/schema-vocab/src/relation_types_step.rs",
         "rtdb_schema_vocab::relation_types::relation_types_step::is_empty": "rust/crates/schema-vocab/src/relation_types_step.rs",
         "rtdb_schema_vocab::relation_types::relation_types_step::is_filled": "rust/crates/schema-vocab/src/relation_types_step.rs",
@@ -90266,6 +90267,24 @@
           "file": "rust/crates/schema-vocab/src/index_declaration/names.rs",
           "find": " || name.len() > LONGEST_INDEX",
           "replace": ""
+        },
+        "empty_primary_key": {
+          "function": "rtdb_schema_vocab::primary_key::valid",
+          "file": "rust/crates/schema-vocab/src/primary_key.rs",
+          "find": "if columns.is_empty() { return false; }",
+          "replace": "if columns.is_empty() { return true; }"
+        },
+        "undeclared_primary_key_column": {
+          "function": "rtdb_schema_vocab::primary_key::valid",
+          "file": "rust/crates/schema-vocab/src/primary_key.rs",
+          "find": "if !eligible { return false; }",
+          "replace": "if !eligible { return true; }"
+        },
+        "repeated_primary_key_column": {
+          "function": "rtdb_schema_vocab::primary_key::valid",
+          "file": "rust/crates/schema-vocab/src/primary_key.rs",
+          "find": "if !fresh { return false; }",
+          "replace": "if !fresh { return true; }"
         },
         "two_built_in_schemas_share_an_id": {
           "function": "rtdb_schema_vocab::built_in_schema::BuiltInSchema::oid",

@@ -1,5 +1,5 @@
 {
-  "summary": "The order of texts and a lookup by it. rtdb_scalar::text_order trusts one sentence of the standard library, that String and str compare as their bytes do, and proves that this order is lawful, that only equal texts compare equal, and that a String asked by str compares as itself. rtdb_scalar::text_lookup::under then answers what a map holds under a name. The law builds the map that it asks, so no premise is left open.",
+  "summary": "The order of texts and a lookup by it. rtdb_scalar::text_order trusts one sentence of the standard library, that String and str compare as their bytes do, and proves that this order is lawful, that only equal texts compare equal, and that a String asked by str compares as itself. rtdb_scalar::text_lookup::under then answers what a map holds under a name. The law builds the map that it asks, so no premise is left open. Primary key validation uses the same order to detect repeated column names.",
   "caller_sources": [
     "rust/crates/value/src/error/facts.rs"
   ],
@@ -9,9 +9,61 @@
   "required_functions": {
     "proof::text_order::texts_are_ordered": "rust/crates/scalar/src/text_order.rs",
     "proof::text_lookup::under": "rust/crates/scalar/src/text_lookup.rs",
+    "proof::primary_key::valid": "rust/crates/schema-vocab/src/primary_key.rs",
     "proof::laws::one_name_is_found_and_no_other": "verification/verus/text_lookup/laws.rs"
   },
   "controls": {
+    "empty_primary_key": {
+      "defect": "An empty key passes without naming a column.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/primary_key.rs",
+          "find": "if columns.is_empty() { return false; }",
+          "replace": "if columns.is_empty() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/primary_key.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undeclared_primary_key_column": {
+      "defect": "A key may include a column the schema rejects.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/primary_key.rs",
+          "find": "if !eligible { return false; }",
+          "replace": "if !eligible { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/primary_key.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeated_primary_key_column": {
+      "defect": "A key may name a column twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema-vocab/src/primary_key.rs",
+          "find": "if !fresh { return false; }",
+          "replace": "if !fresh { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema-vocab/src/primary_key.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_held_name_is_not_found": {
       "defect": "A lookup answers nothing for a name that the map holds.",
       "mutate": [

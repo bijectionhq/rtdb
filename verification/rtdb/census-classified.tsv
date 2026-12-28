@@ -30017,7 +30017,6 @@ rust/crates/schema-vocab/src/index_declaration.rs	literal	shell	names::names_kin
 rust/crates/schema-vocab/src/index_declaration.rs	same_definition	shell	gathers the equalities of the fields; index_declaration_step::same_address, same_columns and same_definition decide
 rust/crates/schema-vocab/src/index_declaration.rs	serialize	shell	writes the text or number of the value through serde
 rust/crates/schema-vocab/src/index_declaration.rs	validate_name	shell	names::names_index decides; words the refusal
-rust/crates/schema-vocab/src/primary_key.rs	valid	shell	Checks that the key names at least one column and each name is declared and distinct.
 rust/crates/schema-vocab/src/relation_types.rs	absent_type	shell	asks whether any column has rows and leaves the type to LogicalType
 rust/crates/schema-vocab/src/relation_types.rs	add_declarations	shell	joins each declaration into the held ones
 rust/crates/schema-vocab/src/relation_types.rs	declare_column_types	shell	joins each declared type into a copy of the row types

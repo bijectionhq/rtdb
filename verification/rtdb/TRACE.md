@@ -1822,7 +1822,7 @@ The table says what is registered. A run record says what passed.
 | [`tests_beneath`](../verus/tests_beneath/area.json) | 13 | 16 | `rust/crates/plan/src/tests_beneath.rs` |
 | [`text_chunk`](../verus/text_chunk/area.json) | 3 | 3 | `rust/crates/typed-engine/src/text/chunk_step.rs` |
 | [`text_counts`](../verus/text_counts/area.json) | 23 | 30 | `rust/crates/text/src/score/counts.rs` |
-| [`text_lookup`](../verus/text_lookup/area.json) | 3 | 3 | `rust/crates/scalar/src/text_lookup.rs`, `rust/crates/scalar/src/text_order.rs` |
+| [`text_lookup`](../verus/text_lookup/area.json) | 4 | 6 | `rust/crates/scalar/src/text_lookup.rs`, `rust/crates/scalar/src/text_order.rs`, `rust/crates/schema-vocab/src/primary_key.rs` |
 | [`text_name_step`](../verus/text_name_step/area.json) | 5 | 3 | `rust/crates/tx/src/text_name_step.rs` |
 | [`text_place_step`](../verus/text_place_step/area.json) | 8 | 6 | `rust/crates/tx/src/text_place_step.rs` |
 | [`text_reach`](../verus/text_reach/area.json) | 5 | 5 | `rust/crates/index-witness/src/reach.rs`, `rust/crates/text/src/query/expr.rs` |

@@ -16,6 +16,8 @@ pub mod built_in_schema;
 pub mod errors;
 pub mod index_declaration;
 pub mod relation_types;
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the column index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod primary_key;
 pub mod system_column;
 
