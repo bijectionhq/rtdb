@@ -400,6 +400,14 @@ pub fn bucket_floor(held: Option<u64>, floor: u64) -> PageStep {
     }
 }
 
+/// Admit exactly one complete statement with an ordered tenure interval.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if finished && base <= through { Some(statement) } else { None }),
+))]
+pub(super) fn statement_step<T>(finished: bool, base: u64, through: u64, statement: T) -> Option<T> {
+    if finished && base <= through { Some(statement) } else { None }
+}
+
 /// An authenticated tenure may cover cuts only in the database and storage domain it names.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (same_domain && proven == requested),

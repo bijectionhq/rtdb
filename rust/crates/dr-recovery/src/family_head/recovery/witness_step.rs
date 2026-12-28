@@ -71,6 +71,14 @@ pub enum ImmutableCreateOutcome {
     Missing,
 }
 
+/// The signed certificate must name both the requested bucket and a covered cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_bucket && covered),
+))]
+pub(super) fn certificate_scope_step(same_bucket: bool, covered: bool) -> bool {
+    same_bucket && covered
+}
+
 /// Whether a serialized witness record fits within the conditional-register item bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

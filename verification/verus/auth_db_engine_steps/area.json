@@ -1,6 +1,7 @@
 {
   "summary": "Pure Verus-verified state machines carved from auth/src/lib.rs, principal/src/lib.rs, dr-recovery/src/family_head/recovery/{witness,family_state}.rs, keys/src/keyrings.rs, and adapter-feeds/src/feeds/adapter_read.rs: CIDR prefix parsing, configured account policy and password routing, principal allocation accounting, witness park/barrier/loss/exposure/family-state transitions, key-home error/refusal/swap/lease routing, and typed-read cache/retention/zone-map/HLL/columnar-window decisions.",
   "caller_sources": [
+    "rust/crates/dr-recovery/src/family_head/recovery.rs",
     "rust/crates/auth/src/lib.rs",
     "rust/crates/trust/src/principal/mod.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/witness.rs",
@@ -30,6 +31,7 @@
     "proof::principal_step::label_entry_memory_bytes": "rust/crates/trust/src/principal/principal_step.rs",
     "proof::auth_step::address_block_family_match": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::remote_place_kind": "rust/crates/auth/src/auth_step.rs",
+    "proof::witness_step::certificate_scope_step": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::record_size_admitted": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::park_binding_matches": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
     "proof::witness_step::parked_record_step": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
@@ -86,6 +88,23 @@
     "proof::laws::selectivity_bps_floors_at_one": "verification/verus/auth_db_engine_steps/laws.rs"
   },
   "controls": {
+    "foreign_certificate_bucket": {
+      "defect": "Accept a covered cut from a different recovery bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    same_bucket && covered\n}",
+          "replace": "    covered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "function": "certificate_scope_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "witness_replays_another_digest": {
       "defect": "A different publication returns the held predecessor.",
       "mutate": [

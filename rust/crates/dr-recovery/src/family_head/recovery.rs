@@ -187,7 +187,7 @@ fn open_certificate(
         .ok()
         .and_then(|signed| tenure.signers.iter().find_map(|key| signed.verify(key).ok()))
         .ok_or_else(|| fault("Recovery certificate signature does not check"))?;
-    if body.bucket != *expected || !tenure.covers(&body) {
+    if !witness_step::certificate_scope_step(body.bucket == *expected, tenure.covers(&body)) {
         return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
     }
     body.check(live.window(), locator)?;

@@ -842,7 +842,7 @@ The table says what is registered. A run record says what passed.
 | [`audience_step`](../verus/audience_step/area.json) | 1 | 4 | `rust/crates/domain/src/audience_step.rs` |
 | [`audit_bound`](../verus/audit_bound/area.json) | 13 | 9 | `rust/crates/frame-evidence/src/audit/bound_step.rs` |
 | [`audit_verdict`](../verus/audit_verdict/area.json) | 11 | 9 | `rust/crates/erasure/src/passes/erasure/audit/verdict.rs` |
-| [`auth_db_engine_steps`](../verus/auth_db_engine_steps/area.json) | 68 | 62 | `rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs`, `rust/crates/auth/src/auth_step.rs`, `rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs`, `rust/crates/keys/src/keyrings/keyrings_step.rs`, `rust/crates/trust/src/principal/principal_step.rs` |
+| [`auth_db_engine_steps`](../verus/auth_db_engine_steps/area.json) | 69 | 63 | `rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs`, `rust/crates/auth/src/auth_step.rs`, `rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs`, `rust/crates/keys/src/keyrings/keyrings_step.rs`, `rust/crates/trust/src/principal/principal_step.rs` |
 | [`authority_cut`](../verus/authority_cut/area.json) | 5 | 4 | `rust/crates/cell-registers/src/records/cut_step.rs` |
 | [`backfill_span`](../verus/backfill_span/area.json) | 9 | 8 | `rust/crates/plan/src/backfill_span.rs` |
 | [`balance_rest`](../verus/balance_rest/area.json) | 6 | 6 | `rust/crates/cell/src/control/balancer/balance_rest.rs` |
@@ -2438,7 +2438,7 @@ The table says what is registered. A run record says what passed.
 | [`witness_floor`](../verus/witness_floor/area.json) | 20 | 24 | `rust/crates/log/src/signed_time/witness_step.rs` |
 | [`witness_line`](../verus/witness_line/area.json) | 11 | 10 | `rust/crates/tx/src/transact/adapter_resolve/witness_line.rs` |
 | [`witness_recheck`](../verus/witness_recheck/area.json) | 16 | 12 | `rust/crates/adapter-services/src/protocol/interests/recheck_step.rs` |
-| [`witness_record`](../verus/witness_record/area.json) | 39 | 40 | `rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs`, `rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs` |
+| [`witness_record`](../verus/witness_record/area.json) | 40 | 41 | `rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs`, `rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs` |
 | [`witness_selection`](../verus/witness_selection/area.json) | 7 | 2 | `rust/crates/adapter-services/src/protocol/interests/witnesses/premise.rs` |
 | [`woken_reader`](../verus/woken_reader/area.json) | 3 | 3 | `rust/crates/typed-engine/src/judge/woken.rs` |
 | [`word_run`](../verus/word_run/area.json) | 3 | 5 | `rust/crates/restore-plan/src/word_run.rs` |

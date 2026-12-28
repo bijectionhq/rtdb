@@ -28261,6 +28261,7 @@
         "rtdb_dr_recovery::family_head::recovery::witness::exposure_slot::gives_up": "rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::exposure_slot::naming": "rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::key::spell": "rust/crates/dr-recovery/src/family_head/recovery/witness/key.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness::record_step::statement_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::after_advance": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::bucket_closure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::bucket_floor": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
@@ -28281,6 +28282,7 @@
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::revision_follows": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::same_exposure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_named": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness_step::certificate_scope_step": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness_step::barrier_census_valid": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness_step::barrier_record_matches": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness_step::closure_chain_continues": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
@@ -28306,6 +28308,20 @@
         "rtdb_dr_recovery::family_head::retired_floor::retirement_evidence": "rust/crates/dr-recovery/src/family_head/retired_floor.rs"
       },
       "controls": {
+        "trailing_tenure_statement": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::statement_step",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    if finished && base <= through { Some(statement) }",
+          "replace": "    if base <= through { Some(statement) }",
+          "defect": "Accept trailing bytes after a writer tenure statement."
+        },
+        "foreign_certificate_bucket": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness_step::certificate_scope_step",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness_step.rs",
+          "find": "    same_bucket && covered\n}",
+          "replace": "    covered\n}",
+          "defect": "Accept a covered cut from a different recovery bucket."
+        },
         "exposure_changes_cut": {
           "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::same_exposure",
           "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",

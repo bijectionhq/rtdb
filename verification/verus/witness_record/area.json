@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::record_step::statement_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::same_exposure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::check_tenure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::the_keeper_end_is_exclusive_in_recovery": "verification/verus/witness_record/laws.rs",
@@ -50,6 +51,23 @@
     "proof::laws::an_acknowledgement_cannot_close_a_pending_preparation": "verification/verus/witness_record/laws.rs"
   },
   "controls": {
+    "trailing_tenure_statement": {
+      "defect": "Accept trailing bytes after a writer tenure statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    if finished && base <= through { Some(statement) }",
+          "replace": "    if base <= through { Some(statement) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "function": "statement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "exposure_changes_region": {
       "defect": "A new region reuses the recorded exposure.",
       "mutate": [

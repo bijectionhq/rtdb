@@ -123,7 +123,7 @@ impl Signable for TenureStatement {
             through: input.u64()?,
             commitment: input.bytes()?.try_into().ok()?,
         };
-        (input.finished() && statement.base <= statement.through).then_some(statement)
+        record_step::statement_step(input.finished(), statement.base, statement.through, statement)
     }
 }
 
