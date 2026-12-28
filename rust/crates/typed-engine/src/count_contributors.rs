@@ -40,7 +40,7 @@ const WALK_KEYS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(PAGE_OCCURRENCE
 type Selected = (Row, Option<Occurrence>);
 
 fn primary((row, _): &Selected) -> (usize, &[u8], &[u8], i64) {
-    step::primary_key(&row.place, &row.id, row.valid.from)
+    step::primary_key(&row.key.prefix, &row.key.suffix, row.valid.from)
 }
 
 /// The occurrence of an admitted committed row, which the held observation's erasure custody must name.
@@ -269,7 +269,7 @@ fn finish_page(
     for (row, occurrence) in selected.into_iter().take(taken) {
         let label = visibility.and_then(|column| row.scope_label(column)).map(<[u8]>::to_vec);
         let columns = row.columns.into_iter().filter(|(name, _)| request.columns.contains(name)).collect();
-        contributors.push(Contributor { id: row.id, place: row.place, label, units: row.units, valid: row.valid, columns, occurrence });
+        contributors.push(Contributor { id: row.key.suffix, place: row.key.prefix, label, units: row.units, valid: row.valid, columns, occurrence });
     }
     let prior = request.after.as_ref().map(|at| (at.key.as_slice(), at.valid_from));
     let next = match cursor::finish(count, delivered, prior, &contributors, more, |item| {
@@ -287,8 +287,8 @@ fn measure(
     (row, occurrence): &Selected, visibility: Option<&str>, columns: &BTreeSet<String>,
 ) -> Result<u64> {
     Projected {
-        id: &row.id,
-        place: &row.place,
+        id: &row.key.suffix,
+        place: &row.key.prefix,
         label: visibility.and_then(|column| row.scope_label(column)),
         units: &row.units,
         valid: row.valid,
@@ -319,7 +319,7 @@ mod tests {
 
     fn row(place: &[u8], id: &[u8], from: i64) -> Row {
         Row {
-            id: id.to_vec(), place: place.to_vec(), units: BTreeSet::new(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(),
             valid: ValidTime::new(from, None).unwrap(), expires: None, columns: BTreeMap::new(),
         }
     }

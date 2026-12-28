@@ -39,8 +39,7 @@ fn schema() -> TableDef {
 
 fn row() -> Row {
     Row {
-        id: b"id".to_vec(),
-        place: b"place".to_vec(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"place".to_vec(), suffix: b"id".to_vec() },
         units: BTreeSet::from([b"unit".to_vec()]),
         valid: ValidTime {
             from: -10,
@@ -989,8 +988,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
     };
 
     let r1 = Row {
-        id: b"row-1".to_vec(),
-        place: b"tenant-a".to_vec(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"row-1".to_vec() },
         units: BTreeSet::from([b"unit-0001".to_vec(), b"unit-0002".to_vec()]),
         valid: ValidTime { from: 100, to: Some(500) },
         expires: Some(900),
@@ -1013,8 +1011,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
         ]),
     };
     let r2 = Row {
-        id: b"row-2".to_vec(),
-        place: b"tenant-b".to_vec(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant-b".to_vec(), suffix: b"row-2".to_vec() },
         units: BTreeSet::new(),
         valid: ValidTime::ALWAYS,
         expires: None,
@@ -1054,8 +1051,7 @@ fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
         primary_key: vec!["_id".into()], partition_by: None,
     };
     let row = Row {
-        id: b"row-1".to_vec(),
-        place: b"tenant-a".to_vec(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"row-1".to_vec() },
         units: BTreeSet::new(),
         valid: ValidTime::ALWAYS,
         expires: None,
@@ -1138,7 +1134,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
     let table_b = TableName::new("app", "other").unwrap();
     let footprint_b = ReadFootprint { table: table_b.clone(), ..footprint_a.clone() };
     let mut row_b = row();
-    row_b.id = b"id-b".to_vec();
+    row_b.key.suffix = b"id-b".to_vec();
     row_b.columns.insert("private_region".into(), Value::Null);
     // Same column name "name" with a DIFFERENT type across tables exercises dynamic wire_value column encoding!
     row_b.columns.insert("name".into(), Value::Int64(777));

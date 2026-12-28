@@ -107,7 +107,7 @@ mod tests {
                 EventOperation::Delete(BTreeSet::new())
             } else {
                 EventOperation::Put(Row {
-                    id: key.clone(), place: vec![], units: BTreeSet::new(), valid,
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: vec![], suffix: key.clone() }, units: BTreeSet::new(), valid,
                     expires: None, columns: BTreeMap::new(),
                 })
             };

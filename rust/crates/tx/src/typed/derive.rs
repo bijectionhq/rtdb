@@ -1608,7 +1608,7 @@ mod tests {
 
     fn row(id: &[u8], part: &[u8]) -> Row {
         Row {
-            id: id.to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: id.to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: [("part".to_owned(), Value::Binary(part.to_vec()))].into(),
         }
     }
@@ -1687,12 +1687,12 @@ mod tests {
         let defined = parts();
         let key = occupancy::key(defined.def.table.table_ref());
         let mut ancestor = row(b"prior", b"p");
-        ancestor.place = b"inherited".to_vec();
+        ancestor.key.prefix = b"inherited".to_vec();
         let batch = test_page(&[put(1, 1, &ancestor), event(1, 2, StoredOperation::DELETE)]);
         let events = (0..batch.len()).map(|row| batch.view().borrow_event(row));
         let inherited = derive_fork_events(&defined, 0, Timestamp(20), events).unwrap().remove(&key).unwrap();
         let mut child = row(b"next", b"p");
-        child.place = b"own".to_vec();
+        child.key.prefix = b"own".to_vec();
         let sections = [Section::new(inherited), occupancy_section(&[put(2, 4, &child)]).unwrap()];
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 4, &mask);
@@ -2253,7 +2253,7 @@ mod tests {
             }
             let Answer::Nearest { page, .. } = rank.finish().unwrap() else { unreachable!() };
             let best = if winner == Some(last) { &new } else { &peer };
-            assert_eq!(page.rows[0].0.0.id, best.id);
+            assert_eq!(page.rows[0].0.0.key.suffix, best.key.suffix);
             assert_eq!(page.resume.is_some(), winner.is_some());
 
             let region = query(Shape::Spatial {
@@ -2290,7 +2290,7 @@ mod tests {
         defined.def.indexes[0] = covered;
         let doc = |iid, id: &[u8], place: &[u8], text: &str| {
             let mut document = row(id, b"");
-            document.place = place.to_vec();
+            document.key.prefix = place.to_vec();
             document.columns.insert("part".to_owned(), Value::Utf8(text.to_owned()));
             put(iid, 1, &document)
         };
@@ -2371,7 +2371,7 @@ mod tests {
         let router = CommittedRouter { generation: RouterGeneration::staged(scope, Version(8)), model, calibration: None, calibrated_in: None, lifecycle_time: Timestamp(8), key: key.clone() };
         let vector = |id, place: &[u8], side| {
             let mut row = row(id, b"");
-            row.place = place.to_vec();
+            row.key.prefix = place.to_vec();
             row.columns.insert("v".into(), Value::Vector(vec![F32(1.0), F32(side)]));
             row
         };
@@ -2484,7 +2484,7 @@ mod tests {
         defined.def.indexes[0].kind = IndexKind::Text { column: "part".into(), analyzer, filter_fields: Vec::new() };
         let document = |id: &[u8], place: &[u8], text: &str| {
             let mut row = row(id, b"");
-            row.place = place.to_vec();
+            row.key.prefix = place.to_vec();
             row.columns.insert("part".into(), Value::Utf8(text.into()));
             row
         };

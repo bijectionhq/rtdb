@@ -175,7 +175,7 @@ pub(super) async fn answer<S: SectionSource>(
     let membership = predicate.has_membership();
     let additions = additions.iter().copied().filter(|row| answer_step::addition_step(
         access.rows().admits(visibility.and_then(|column| row.scope_label(column))),
-        predicate.valid.admits(&row.valid), predicate.admits_place(&row.place), membership, places.contains(&row.place),
+        predicate.valid.admits(&row.valid), predicate.admits_place(&row.key.prefix), membership, places.contains(&row.key.prefix),
     ));
     let erasure = evidence(query, &groups, additions.clone(), budget)?;
     if let Some(work) = work {
@@ -222,7 +222,7 @@ mod tests {
         let hidden = VersionId { version: 2, ..version };
         let other = VersionId { version: 3, ..version };
         let slice = |from| Row {
-            id: vec![1], place: vec![2], valid: ValidTime { from, to: Some(from + 1) },
+            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime { from, to: Some(from + 1) },
             expires: None, units: Default::default(), columns: Default::default(),
         };
         let mut budget = Workspace::default();

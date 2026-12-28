@@ -41,7 +41,7 @@ pub fn transition_columns<'a>(
 
 /// Selected nulls remain distinct from omitted columns.
 pub fn transition_image(row: &Row) -> [u8; 32] {
-    let Row { id, place, units: _, valid: _, expires: _, columns } = row;
+    let Row { key: crate::model::PrimaryKey { prefix: place, suffix: id }, units: _, valid: _, expires: _, columns } = row;
     transition_columns(place, id, columns.iter().map(|(key, value)| (key.as_str(), value)))
 }
 
@@ -76,7 +76,7 @@ fn stable_cell(value: &Value) -> bool {
 impl<Image: Borrow<Row>> RowChange<Image> {
     fn clear_image(&self, row: &Row) -> bool {
         changes_step::image_is_clear(
-            step::same_address(row.place == self.place, row.id == self.id),
+            step::same_address(row.key.prefix == self.place, row.key.suffix == self.id),
             row.units.len(), row.expires.is_some(), row.valid == ValidTime::ALWAYS,
         )
     }

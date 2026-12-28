@@ -130,7 +130,7 @@ async fn rows(client: &mut RtdbClient<Channel>, request: rtdb_adapter_api::v1::Q
             assert!(answer.witness.is_none());
             let decoded = rtdb_adapter_api::typed::answer(&definition(), answer).unwrap();
             let Answer::Rows { rows, resume: None } = decoded.answer else { panic!("expected every row") };
-            read.extend(rows.into_iter().map(|(row, _)| (row.place, row.id)));
+            read.extend(rows.into_iter().map(|(row, _)| (row.key.prefix, row.key.suffix)));
         }
     }
     read

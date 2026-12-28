@@ -187,7 +187,7 @@ pub fn cover_cell_in(cover: &[cells::CellId], full: &[LeafRange]) -> Option<u64>
 pub fn of_row(refusal: Anomaly, row: &Row) -> Anomaly {
     if !refusal.code.is(&crate::errors::STORED_GEOMETRY) { return refusal; }
     let hex = |bytes: &[u8]| format!("{:x}", bytes::Bytes::copy_from_slice(bytes));
-    refusal.with_context("row-id", hex(&row.id).into()).with_context("row-place", hex(&row.place).into())
+    refusal.with_context("row-id", hex(&row.key.suffix).into()).with_context("row-place", hex(&row.key.prefix).into())
 }
 
 pub(super) fn stored_geometry(wkb: &[u8]) -> ReadResult<Geometry> {
@@ -766,7 +766,7 @@ mod tests {
             assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
         }
         let row = Row {
-            id: vec![0x0a, 0xff], place: vec![7], units: Default::default(), valid: crate::model::ValidTime::ALWAYS, expires: None,
+            key: crate::model::PrimaryKey { prefix: vec![7], suffix: vec![0x0a, 0xff] }, units: Default::default(), valid: crate::model::ValidTime::ALWAYS, expires: None,
             columns: [("shape".into(), held)].into(),
         };
         let scorer = SpatialRowScorer::new(&region(&[SHELL], None), "shape").unwrap();

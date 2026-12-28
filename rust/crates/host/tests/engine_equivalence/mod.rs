@@ -636,7 +636,7 @@ fn row_number(id: &[u8]) -> i64 { u32::from_be_bytes(id.try_into().unwrap()).int
 
 fn shown(row: &Row) -> (i64, i64) {
     match (row.columns.get("seq"), row.columns.get("value")) {
-        (Some(Value::Int64(seq)), None) => (row_number(&row.id), *seq),
+        (Some(Value::Int64(seq)), None) => (row_number(&row.key.suffix), *seq),
         (None, Some(Value::Binary(value))) => (row.valid.from, value[0].into()),
         _ => panic!("a row or a sample: {row:?}"),
     }
@@ -687,7 +687,7 @@ fn ranking(answer: Answer<AdapterRow>) -> Ranking {
         answer => panic!("a ranked page: {answer:?}"),
     };
     Ranking {
-        hits: page.rows.into_iter().map(|((row, _), score)| (u32::from_be_bytes(row.id.try_into().unwrap()), score)).collect(),
+        hits: page.rows.into_iter().map(|((row, _), score)| (u32::from_be_bytes(row.key.suffix.try_into().unwrap()), score)).collect(),
         more: page.resume.is_some(), scores_may_be_sampled: page.footprint.text_scores_may_be_sampled, served,
     }
 }
@@ -887,7 +887,7 @@ pub fn primary_pages_and_invalid_cursors<R: Reference>() {
             for n in 0..4 {
                 let query = scan(2, after.take(), reverse);
                 let Answer::Rows { rows, resume } = pair.page(query, Some(cut), n % 2 == 0).await.unwrap() else { panic!() };
-                ids.extend(rows.into_iter().map(|(row, _)| u32::from_be_bytes(row.id.try_into().unwrap())));
+                ids.extend(rows.into_iter().map(|(row, _)| u32::from_be_bytes(row.key.suffix.try_into().unwrap())));
                 assert_eq!(resume.is_some(), n < 3);
                 after = resume;
             }
@@ -921,7 +921,7 @@ pub fn flushed_multi_page_points_with_and_without_recording<R: Reference>() {
             for record in [false, true] {
                 let Answer::Rows { rows, .. } = pair.page(point(id), Some(cut), record).await.unwrap() else { panic!() };
                 assert_eq!(rows.len(), usize::from(id < 2560));
-                if let Some((row, _)) = rows.first() { assert_eq!(row.id, id.to_be_bytes()); }
+                if let Some((row, _)) = rows.first() { assert_eq!(row.key.suffix, id.to_be_bytes()); }
             }
         }
     });
@@ -1016,7 +1016,7 @@ pub fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row<R: Refer
             count.shape = Shape::Count;
             let ids = |rows: &[AdapterRow]| rows.iter().map(|(row, _)| {
                 let Value::Int64(seq) = row.columns["seq"] else { panic!("a sequence") };
-                (u32::from_be_bytes(row.id.clone().try_into().unwrap()), seq)
+                (u32::from_be_bytes(row.key.suffix.clone().try_into().unwrap()), seq)
             }).collect::<Vec<_>>();
             let whole = |id: u32| id.to_be_bytes().to_vec();
 
@@ -1550,7 +1550,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
             query.predicate.filter = live_at.map(Filter::live_at);
             let ranked = |answer: Answer<rtdb_typed_model::read::AdapterRow>| {
                 let Answer::Ranked(page) = answer else { panic!("ranked page") };
-                page.rows.into_iter().map(|((row, _), score)| (row.id, score)).collect::<Vec<_>>()
+                page.rows.into_iter().map(|((row, _), score)| (row.key.suffix, score)).collect::<Vec<_>>()
             };
             let embedded = ranked(pair.embedded.read(&query, None, &ScopeFilter::Database, false, None).await.unwrap().answer);
             let CommittedReadOutcome::Read(mut read) = pair.hosted.adapter_read_columnar_bounded(
@@ -1795,7 +1795,7 @@ pub fn ordered_pages_over_rewritten_rows<R: Reference>(valid_time: bool) {
             let (answer, held) = pair.held(&scope, &page(descending, 110, Projection::All, false)).await;
             assert!(pair.stands(&scope, &held).await, "the judge reads the page that was served");
             let Answer::Rows { rows, .. } = answer else { panic!("a page of rows") };
-            let id = u32::from_be_bytes(rows[50].0.id.as_slice().try_into().unwrap());
+            let id = u32::from_be_bytes(rows[50].0.key.suffix.as_slice().try_into().unwrap());
             pair.apply(vec![noted(id, 7, 7, valid_time.then_some((0, 90)))]).await;
             assert!(!pair.stands(&scope, &held).await, "a row of the page moved");
         }
@@ -1879,7 +1879,7 @@ pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
             let hosted_answer = Answer::Rows { rows: decoded, resume: col.resume };
             assert_eq!(hosted_answer, memory.answer);
             let Answer::Rows { rows, resume } = hosted_answer else { unreachable!() };
-            seen_ids.extend(rows.into_iter().map(|(row, _)| u32::from_be_bytes(row.id.try_into().unwrap())));
+            seen_ids.extend(rows.into_iter().map(|(row, _)| u32::from_be_bytes(row.key.suffix.try_into().unwrap())));
             pages += 1;
             after = resume;
             if after.is_none() { break; }

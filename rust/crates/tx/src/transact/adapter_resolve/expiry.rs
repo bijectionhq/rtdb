@@ -93,7 +93,7 @@ pub(super) fn expiring_rows(
         let history = unmasked(view, &table, events);
         let at_basis = history.iter().map(Cow::as_ref).filter(|event| basis.is_none_or(|basis| !event_after(event, basis)));
         rows.extend(cells::visible_versions(defined, &id, at_basis, |_| true)?.into_iter()
-            .filter(|(_, row)| predicate.admits_place(&row.place) && rtdb_domain::liveness::ends_by_time(row.expires, live_at.0))
+            .filter(|(_, row)| predicate.admits_place(&row.key.prefix) && rtdb_domain::liveness::ends_by_time(row.expires, live_at.0))
             .map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));
     }
     Ok(rows)

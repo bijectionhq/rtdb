@@ -350,8 +350,7 @@ impl ImageColumns<'_> {
         let columns = sparse_row(batch, row, data)?;
         let (place, id) = rtdb_storage_encoding::row_key::split_key(self.ids.value(row)).ok_or_else(|| invalid("invalid typed primary key"))?;
         Ok(Row {
-            id: id.to_vec(),
-            place,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place, suffix: id.to_vec() },
             units: rtdb_typed_model::submit::columnar::row_units(self.units, row).map_err(invalid)?,
             valid,
             expires: micros_at(self.expires, row),

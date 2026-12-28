@@ -1196,7 +1196,7 @@ mod tests {
     }
 
     fn row_bytes(_: &RankedRowKey, _: &F64, row: &Row) -> u64 {
-        (row.id.len() + row.place.len() + row.columns.len() * 32) as u64
+        (row.key.suffix.len() + row.key.prefix.len() + row.columns.len() * 32) as u64
     }
 
     fn mk_doc(id: &str, place: &str, body: &str, vec: Option<&[f32]>) -> Row {
@@ -1205,8 +1205,7 @@ mod tests {
             columns.insert("emb".to_owned(), Value::Vector(v.iter().copied().map(F32).collect()));
         }
         Row {
-            id: id.as_bytes().to_vec(),
-            place: place.as_bytes().to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.as_bytes().to_vec(), suffix: id.as_bytes().to_vec() },
             units: BTreeSet::new(),
             valid: ValidTime::ALWAYS,
             expires: None,
@@ -1235,9 +1234,9 @@ mod tests {
         let no_vec = mk_doc("novec", "p1", "fox fox fox", None); // ranked by text, excluded by vector within ceiling!
 
         let vec_items = vec![
-            ((a.id.clone(), a.place.clone()), F64(0.0), a.clone()),
+            ((a.key.suffix.clone(), a.key.prefix.clone()), F64(0.0), a.clone()),
             (
-                (b.id.clone(), b.place.clone()),
+                (b.key.suffix.clone(), b.key.prefix.clone()),
                 exact_cosine_distance(&[F32(1.0), F32(0.5)], &query_vec).unwrap(),
                 b.clone(),
             ),
@@ -1268,7 +1267,7 @@ mod tests {
             if !analysis.term_frequencies.is_empty() {
                 stats.frequencies[0] += 1;
             }
-            text_items.push(((r.id.clone(), r.place.clone()), analysis.into_candidate(&terms), r.clone()));
+            text_items.push(((r.key.suffix.clone(), r.key.prefix.clone()), analysis.into_candidate(&terms), r.clone()));
         }
         let text_leg = MaintainedExactTextTopK::seed(
             version(1, 2),
@@ -1316,10 +1315,10 @@ mod tests {
         let mut residents = Vec::new();
         fused.visit_resident_rows(|table, row| {
             assert_eq!(table, &docs_table());
-            residents.push(row.id.clone());
+            residents.push(row.key.suffix.clone());
         });
         residents.sort();
-        assert_eq!(residents, [a.id.clone(), a.id.clone(), b.id.clone(), b.id.clone(), no_vec.id.clone()]);
+        assert_eq!(residents, [a.key.suffix.clone(), a.key.suffix.clone(), b.key.suffix.clone(), b.key.suffix.clone(), no_vec.key.suffix.clone()]);
 
         // "novec" has no vector so vector ceiling excludes it even though it was text rank 1!
         let snap = fused.snapshot();
@@ -1340,15 +1339,15 @@ mod tests {
         let step = fused.apply_batch(
             vec![
                 FusedLegChange::Vector(vec![RankedRowChange::Upsert {
-                    id: c.id.clone(),
-                    place: c.place.clone(),
+                    id: c.key.suffix.clone(),
+                    place: c.key.prefix.clone(),
                     before: PriorRowState::Absent,
                     after: VectorRowState::Candidate(F64(0.0)),
                     row: c.clone(),
                 }]),
                 FusedLegChange::Text(vec![RankedRowChange::Upsert {
-                    id: c.id.clone(),
-                    place: c.place.clone(),
+                    id: c.key.suffix.clone(),
+                    place: c.key.prefix.clone(),
                     before: PriorRowState::Absent,
                     after: c_text,
                     row: c.clone(),
@@ -1396,8 +1395,8 @@ mod tests {
                 4,
                 1 << 20,
                 vec![
-                    ((a.id.clone(), a.place.clone()), F64(0.0), a.clone()),
-                    ((b.id.clone(), b.place.clone()), F64(1.0), b.clone()),
+                    ((a.key.suffix.clone(), a.key.prefix.clone()), F64(0.0), a.clone()),
+                    ((b.key.suffix.clone(), b.key.prefix.clone()), F64(1.0), b.clone()),
                 ],
                 true,
                 None,
@@ -1414,7 +1413,7 @@ mod tests {
                 MAX_FUSE_WINDOW as usize,
                 4,
                 1 << 20,
-                vec![((b.id.clone(), b.place.clone()), b_text.into_candidate(&terms), b.clone())],
+                vec![((b.key.suffix.clone(), b.key.prefix.clone()), b_text.into_candidate(&terms), b.clone())],
                 true,
                 None,
                 row_bytes,
@@ -1451,8 +1450,8 @@ mod tests {
         let step = fused.apply_batch(
             vec![
                 FusedLegChange::Vector(vec![RankedRowChange::Upsert {
-                    id: a.id.clone(),
-                    place: a.place.clone(),
+                    id: a.key.suffix.clone(),
+                    place: a.key.prefix.clone(),
                     before: PriorRowState::Known(VectorRowState::Candidate(F64(0.0))),
                     after: VectorRowState::Candidate(F64(0.0)),
                     row: edited.clone(),
@@ -1510,7 +1509,7 @@ mod tests {
             MAX_FUSE_WINDOW as usize,
             4,
             1 << 20,
-            vec![((shared_arc.id.clone(), shared_arc.place.clone()), F64(0.0), Arc::clone(&shared_arc))],
+            vec![((shared_arc.key.suffix.clone(), shared_arc.key.prefix.clone()), F64(0.0), Arc::clone(&shared_arc))],
             true,
             None,
             arc_row_bytes,
@@ -1527,7 +1526,7 @@ mod tests {
             4,
             1 << 20,
             vec![(
-                (shared_arc.id.clone(), shared_arc.place.clone()),
+                (shared_arc.key.suffix.clone(), shared_arc.key.prefix.clone()),
                 analysis.into_candidate(&TextTermSpec::from_query(&query_text).unwrap()),
                 Arc::clone(&shared_arc),
             )],
@@ -1585,7 +1584,7 @@ mod tests {
                 let row = mk_doc("same", &format!("p{n:04}"), &key, None);
                 let keyset = place_of(&order, &row);
                 JoinedPartnerRowChange::Upsert {
-                    key: (row.id.clone(), row.place.clone()),
+                    key: (row.key.suffix.clone(), row.key.prefix.clone()),
                     before: PriorRowState::Absent,
                     after: Some((text_key(&key), keyset, PartnerStored::Row(Arc::new(row)))),
                 }
@@ -1602,7 +1601,7 @@ mod tests {
             }]), PartnerRepairStep::Repaired);
             assert!(state.recompute_output(&visible).unwrap());
             let next = state.current_output().unwrap().pairs[0].1.as_ref().unwrap();
-            assert_eq!(next.place, format!("p{keys:04}").as_bytes());
+            assert_eq!(next.key.prefix, format!("p{keys:04}").as_bytes());
             assert_eq!(state.step_partner_changes([insert(0)]), PartnerRepairStep::Repaired);
             assert_eq!(state.step_partner_changes([insert(limit)]),
                 PartnerRepairStep::Rebaseline(RefillReason::PartnerMutation));
@@ -1621,8 +1620,7 @@ mod tests {
         ];
         let mk_partner = |id: &str, place: &str, k: &str, rank: i64| {
             Row {
-                id: id.as_bytes().to_vec(),
-                place: place.as_bytes().to_vec(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: place.as_bytes().to_vec(), suffix: id.as_bytes().to_vec() },
                 units: BTreeSet::new(),
                 valid: ValidTime::ALWAYS,
                 expires: None,
@@ -1667,8 +1665,8 @@ mod tests {
         let out = inner.current_output().unwrap();
         assert_eq!(out.pairs.len(), 2);
         // Ascending rank order: r2 (rank=10, p2) precedes r1 (rank=20, p1); ordinal 1 (k2) has 0 matches -> omitted=1, has_more=false.
-        assert_eq!(out.pairs[0].1.as_ref().unwrap().place, b"p2");
-        assert_eq!(out.pairs[1].1.as_ref().unwrap().place, b"p1");
+        assert_eq!(out.pairs[0].1.as_ref().unwrap().key.prefix, b"p2");
+        assert_eq!(out.pairs[1].1.as_ref().unwrap().key.prefix, b"p1");
         assert_eq!(out.omitted, 1);
         assert!(!out.has_more);
 
@@ -1696,8 +1694,8 @@ mod tests {
             PartnerRepairStep::Repaired,
         );
         assert!(inner.recompute_output(&left_visible).unwrap());
-        assert_eq!(inner.current_output().unwrap().pairs[0].1.as_ref().unwrap().place, b"p1");
-        assert_eq!(inner.current_output().unwrap().pairs[1].1.as_ref().unwrap().place, b"p2");
+        assert_eq!(inner.current_output().unwrap().pairs[0].1.as_ref().unwrap().key.prefix, b"p1");
+        assert_eq!(inner.current_output().unwrap().pairs[1].1.as_ref().unwrap().key.prefix, b"p2");
 
         // In-commit replacement at exact fanout cap (delete p2 + insert p3 on k1) succeeds cleanly!
         let r3 = mk_partner("r3", "p1", "k1", 15);
@@ -1717,7 +1715,7 @@ mod tests {
             PartnerRepairStep::Repaired,
         );
         assert!(inner.recompute_output(&left_visible).unwrap());
-        assert_eq!(inner.current_output().unwrap().pairs[1].1.as_ref().unwrap().id, b"r3");
+        assert_eq!(inner.current_output().unwrap().pairs[1].1.as_ref().unwrap().key.suffix, b"r3");
 
         // Adding a 3rd row on k1 exceeds fanout cap=2 -> fails closed with PartnerMutation & zeroes state!
         let r4 = mk_partner("r4", "p1", "k1", 30);

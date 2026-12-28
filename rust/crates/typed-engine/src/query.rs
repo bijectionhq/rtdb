@@ -128,7 +128,7 @@ mod tests {
         let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
         let read = query(Shape::Rows { project: Projection::All, order: order.clone(), limit: 2, after: None });
         let Answer::Rows { rows: page, resume } = crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra)), &mut Workspace::default()).unwrap() else { panic!("rows") };
-        assert_eq!(page.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), vec![b"b".to_vec(), b"d".to_vec()]);
+        assert_eq!(page.iter().map(|(row, _)| row.key.suffix.clone()).collect::<Vec<_>>(), vec![b"b".to_vec(), b"d".to_vec()]);
         assert_eq!(resume, Some(Keyset(vec![Value::Int64(2), Value::Id(b"d".to_vec())])));
     }
 
@@ -309,7 +309,7 @@ mod tests {
             groups: vec![RankedCommitGroup {
                 erasure_clear: true,
                 events: vec![RankedChangeEvent::Delete {
-                    table: def.table.clone(), id: row.id.clone(), place: row.place.clone(), before: vec![row.clone()],
+                    table: def.table.clone(), id: row.key.suffix.clone(), place: row.key.prefix.clone(), before: vec![row.clone()],
                 }],
             }],
         };

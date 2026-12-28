@@ -74,7 +74,7 @@ impl<'a> SpatialTests<'a> {
             RowRoute::Refused => return false,
             RowRoute::Score => {}
         }
-        if !predicate.admits_place(&row.place) || !predicate.valid.admits(&row.valid) { return false; }
+        if !predicate.admits_place(&row.key.prefix) || !predicate.valid.admits(&row.valid) { return false; }
         let matched = self.terms.iter().all(|term| meaning::decided(term, &|column| self.scored(row, column), true));
         leaf_w45_step::selected(matched, self.refusal.get().is_some())
     }
@@ -141,7 +141,7 @@ mod tests {
             ])),
         };
         let row = Row {
-            id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("bad".into(), Value::Geometry(vec![0])), ("ok".into(), Value::Int64(1))].into(),
         };
         let tests = SpatialTests::new(&predicate).unwrap();
@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(tests.scorers.len(), 2);
         for name in ["a", "b"] { assert_eq!(tests.scorers[&(name, &area)].column(), name); }
         let mut row = Row {
-            id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("a".into(), Value::Point { lon: F64(0.0), lat: F64(0.0) })].into(),
         };
         assert!(!tests.check(&row).unwrap());

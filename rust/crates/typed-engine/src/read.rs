@@ -218,7 +218,7 @@ pub fn aligned_binary_page<'a>(
         let Some(TypedValue::Binary(value)) = row.columns.get(column) else {
             return Err(FrameError::Projection);
         };
-        Ok(FrameRow { key: &row.id, value, label: &row.place, epoch: *position })
+        Ok(FrameRow { key: &row.key.suffix, value, label: &row.key.prefix, epoch: *position })
     }))?;
     Ok(AlignedBinaryPage { query, column, answer, frame })
 }
@@ -757,7 +757,7 @@ fn registry_columns<'a>(def: &'a TableDef, generation: u64, membership: &Members
 }
 
 fn registry_row(row: &Row, membership: &MembershipRange, access: RowAccess, visibility: Option<&str>) -> bool {
-    row.place == membership.place
+    row.key.prefix == membership.place
         && membership.valid.is_none_or(|window| rtdb_typed_model::filter::instants::overlaps(
             row.valid.from, row.valid.to, window.from, Some(window.to),
         ))
@@ -1165,8 +1165,8 @@ fn left_identities(page: &RankedPage<AdapterRow>, budget: &mut impl Admission) -
             AdapterOrigin::Staged => None,
             AdapterOrigin::Committed { database, position } => Some((database, position)),
         };
-        let mut identity = Vec::with_capacity(64 + row.place.len() + row.id.len());
-        bincode::serialize_into(&mut identity, &(&row.place, &row.id, &row.valid, source, score))
+        let mut identity = Vec::with_capacity(64 + row.key.prefix.len() + row.key.suffix.len());
+        bincode::serialize_into(&mut identity, &(&row.key.prefix, &row.key.suffix, &row.valid, source, score))
             .map_err(|_| invalid_predicate("A left fact has no canonical identity"))?;
         budget.charge((std::mem::size_of::<Vec<u8>>() + identity.len()) as u64)?;
         identities.push(identity);
@@ -2129,7 +2129,7 @@ async fn answer_at<S: SectionSource>(
             let additions = &staged_additions[number];
             let table_rows = rows.get(&query.predicate.table).map(Vec::as_slice).unwrap_or(&[]);
             let committed = table_rows.iter()
-                .filter(|(row, _)| membership.as_ref().is_none_or(|(places, _)| places.contains(&row.place)));
+                .filter(|(row, _)| membership.as_ref().is_none_or(|(places, _)| places.contains(&row.key.prefix)));
             let committed = committed.map(|(row, origin)| (row, origin));
             let answer = if let Some((clock, telemetry)) = clock.zip(work.get_mut(number)) {
                 let started = clock();
@@ -2139,7 +2139,7 @@ async fn answer_at<S: SectionSource>(
                 };
                 let inputs = rows_with_staged(query, committed, additions.iter().copied(), &AdapterOrigin::Staged);
                 let answer = row_answer_bounded(query, def, query.predicate.spans_places(), inputs.inspect(|(row, origin)| {
-                    if !query.predicate.admits_place(&row.place) || !query.predicate.valid.admits(&row.valid) { return; }
+                    if !query.predicate.admits_place(&row.key.prefix) || !query.predicate.valid.admits(&row.valid) { return; }
                     let indexed = page_policy::indexed_input(**origin == AdapterOrigin::Staged, seek.is_some());
                     if !indexed || seek.is_some_and(|seek| seek.key.admits_row(def, row)) {
                         telemetry.examined(1, indexed);
@@ -2179,7 +2179,7 @@ async fn answer_at<S: SectionSource>(
         let mut answer = TypedAnswer { series_digest: series_digests.remove(&number), def: schema, visibility_column, uncovered_fields, answer, section_footprint, row_erasure, count_contributors: None, row_system_from: row_system_froms[number].take() };
         if let Some((places, dependencies)) = membership {
             let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
-                .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
+                .filter(|(row, _)| places.contains(&row.key.prefix) && query.predicate.valid.admits(&row.valid))
                 .filter_map(|(row, _)| row.expires.map(Timestamp).filter(|expiry| *expiry > query.predicate.expiry_instant(expiry_at)))
                 .min());
             answer.attach_memberships(&query.predicate, places, dependencies, expiry)?;
@@ -3532,7 +3532,7 @@ fn add_vectors(
 ) -> Result<()> {
     for row in additions {
         if let Some(work) = &mut work && read_w29_step::counts_addition(
-            query.predicate.admits_place(&row.place), query.predicate.valid.admits(&row.valid),
+            query.predicate.admits_place(&row.key.prefix), query.predicate.valid.admits(&row.valid),
         ) {
             work.examined(1, false);
         }
@@ -4160,7 +4160,7 @@ fn push_text_hits(
         match hit.document {
             Document::Stored { partition, version, slice } => {
                 for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time().then_some(slice))).into_iter().flatten() {
-                    if page_policy::wrong_posting(row.id == hit.id, row.place == hit.place) {
+                    if page_policy::wrong_posting(row.key.suffix == hit.id, row.key.prefix == hit.place) {
                         return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A text posting resolved to another point"));
                     }
                     window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
@@ -4896,7 +4896,7 @@ mod point_keys_tests {
     fn point_misses_keep_their_slot_across_owner_and_temporal_groups() {
         let version = VersionId { iid: [1; 16], system_from: 2, version: 3, ordinal: 4 };
         let piece = |from| (version, (Row {
-            id: b"a".to_vec(), place: b"p".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"a".to_vec() },
             valid: rtdb_typed_model::model::ValidTime { from, to: Some(from + 2) },
             expires: None, units: BTreeSet::new(), columns: BTreeMap::new(),
         }, AdapterOrigin::Committed { database: None, position: 3 }));
@@ -4974,7 +4974,7 @@ mod ranked_access_tests {
             valid_mode: ValidMode::Period, expires: false, indexes: vec![], primary_key: vec!["_id".into()], partition_by: None,
         };
         let row = |label| Row {
-            id: vec![1], place: vec![2], valid: ValidTime { from: 4, to: Some(9) },
+            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime { from: 4, to: Some(9) },
             expires: None, units: BTreeSet::new(),
             columns: [("label".into(), TypedValue::Binary(vec![label]))].into(),
         };
@@ -4982,7 +4982,7 @@ mod ranked_access_tests {
         let origin = AdapterOrigin::Committed { database: None, position: 7 };
         let mut query = Query {
             predicate: Predicate {
-                table: def.table.clone(), partition_in: [old.place.clone()].into(), partition_prefixes: BTreeSet::new(),
+                table: def.table.clone(), partition_in: [old.key.prefix.clone()].into(), partition_prefixes: BTreeSet::new(),
                 valid: ValidSelect::At(5), filter: Some(Filter::IsNull(Column::Field("body".into()))),
             },
             shape: Shape::Rows {
@@ -5009,8 +5009,7 @@ mod ranked_access_tests {
         let rows: Vec<(Row, AdapterOrigin)> = (0u8..8)
             .map(|idx| {
                 let row = Row {
-                    id: format!("row-{idx:02}").into_bytes(),
-                    place: b"public".to_vec(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: format!("row-{idx:02}").into_bytes() },
                     units: BTreeSet::new(),
                     valid: rtdb_typed_model::model::ValidTime { from: 0, to: None },
                     expires: None,
@@ -5088,7 +5087,7 @@ mod ranked_access_tests {
                 .expect("checked row page bytes");
             assert!(total_bytes <= cap, "page bytes {total_bytes} exceeded cap {cap}");
             for (row, _) in emitted {
-                recovered.push(row.id);
+                recovered.push(row.key.suffix);
             }
             match resume {
                 Some(cursor) => after = Some(cursor),

@@ -836,7 +836,7 @@ fn next_put_image<'a>(
     puts: &mut impl Iterator<Item = (&'a TableName, &'a typed::Row)>, table: &TableName, place: &[u8], id: &[u8],
 ) -> Option<&'a typed::Row> {
     puts.find(|(target, row)| {
-        change_step::put_target(*target == table, row.place == place, row.id == id)
+        change_step::put_target(*target == table, row.key.prefix == place, row.key.suffix == id)
     }).map(|(_, row)| row)
 }
 
@@ -1013,7 +1013,7 @@ mod tests {
             expires: None, columns: Default::default(),
         } }];
         let image = |unit| adapter::Write::Put { table: table.clone(), row: typed::Row {
-            place: vec![1], id: vec![2], units: [unit].into(), valid: typed::ValidTime::ALWAYS, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, units: [unit].into(), valid: typed::ValidTime::ALWAYS, expires: None,
             columns: Default::default(),
         } };
         assert!(check_put_images(&ops, &[image(vec![0, 1])], Timestamp(10)).is_ok());
@@ -1033,7 +1033,7 @@ mod tests {
         } };
         let ops = [put, add];
         let image = |value, expires| adapter::Write::Put { table: table.clone(), row: typed::Row {
-            place: vec![1], id: vec![2], units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![1], suffix: vec![2] }, units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires,
             columns: [("count".into(), typed::Value::Int64(value))].into(),
         } };
         let at = Timestamp(10);

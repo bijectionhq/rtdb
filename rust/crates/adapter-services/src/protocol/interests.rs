@@ -775,10 +775,10 @@ mod tests {
         }
         let candidates = |index: &InterestIndex, id| {
             let row = Arc::new(Row {
-                id: vec![id], place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS,
                 expires: None, columns: BTreeMap::new(),
             });
-            index.reading(&table("items"), b"home", Some((&row.id, &[], &row))).map(|(id, ..)| id).collect::<Vec<_>>()
+            index.reading(&table("items"), b"home", Some((&row.key.suffix, &[], &row))).map(|(id, ..)| id).collect::<Vec<_>>()
         };
         assert_eq!(candidates(&index, 1), [1, 3]);
         assert_eq!(candidates(&index, 2), [1, 2, 3]);
@@ -794,7 +794,7 @@ mod tests {
         assert_eq!(candidates(&index, 4), [3]);
         assert_eq!(candidates(&index, 1), [3, 4]);
         let work = Arc::new(Row {
-            id: vec![2], place: b"work".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"work".to_vec(), suffix: vec![2] }, units: Default::default(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::new(),
         });
         assert_eq!(index.reading(&table("items"), b"work", Some((&work.id, &[], &work)))
@@ -807,7 +807,7 @@ mod tests {
         index.register(5, oversized, 0, None).unwrap();
         assert_eq!(candidates(&index, 4), [3, 5]);
         let outside = Row {
-            id: vec![4], place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![4] }, units: Default::default(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::new(),
         };
         for id in [3, 4, 5] {
@@ -826,7 +826,7 @@ mod tests {
         };
 
         let row = |id, score, name: &str| Arc::new(Row {
-            id: vec![id], place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("score".into(), Value::Int64(score)), ("name".into(), Value::Utf8(name.into()))]),
         });
         let equal = |score| Filter::Compare { column: Column::Field("score".into()), op: Compare::Eq, value: Value::Int64(score) };
@@ -884,7 +884,7 @@ mod tests {
             model::{Row, ValidTime, Value},
         };
         let row = |score| Arc::new(Row {
-            id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("score".into(), Value::Int64(score)), ("name".into(), Value::Utf8("included".into()))]),
         });
         let order = vec![OrderKey { column: Column::Field("score".into()), descending: false }];
@@ -1000,10 +1000,10 @@ mod tests {
         }
         for held in [decimal(500, 2), decimal(5, 0), Value::Int64(5), decimal(5005, 3), decimal(501, 2), decimal(1000, 2)] {
             let row = Arc::new(Row {
-                id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"home".to_vec(), suffix: b"a".to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS,
                 expires: None, columns: BTreeMap::from([("n".to_owned(), held.clone())]),
             });
-            let reached: Vec<_> = index.reading(&table("items"), b"home", Some((&row.id, &[], &row))).map(|(id, ..)| id).collect();
+            let reached: Vec<_> = index.reading(&table("items"), b"home", Some((&row.key.suffix, &[], &row))).map(|(id, ..)| id).collect();
             let matched: Vec<_> = (1..).zip(&filters).filter(|(_, filter)| filter.matches(&row)).map(|(id, _)| id).collect();
             assert_eq!(reached, matched, "{held:?}");
         }

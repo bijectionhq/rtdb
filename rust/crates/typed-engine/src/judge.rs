@@ -518,8 +518,7 @@ fn resolve_put(put: &PutRow, time: Timestamp, position: Version, valid: ValidTim
         (name.clone(), value)
     }).collect();
     Row {
-        id: put.key.suffix.clone(),
-        place: put.key.prefix.clone(),
+        key: put.key.clone(),
         units: put.units.clone(),
         valid,
         expires: put.expires.map(|instant| instant.at_commit(time)),
@@ -1422,7 +1421,7 @@ impl UniqueChecks {
 
 fn held_tuple_keys(rows: &[Row], time: i64, columns: &[String]) -> BTreeSet<Vec<u8>> {
     rows.iter().filter(|row| row.valid.contains(time) && row.live_at(time)).filter_map(|row| {
-        rtdb_typed_model::seek::ordered_tuple_key(&row.place, columns.iter().map(|column| match row.columns.get(column) {
+        rtdb_typed_model::seek::ordered_tuple_key(&row.key.prefix, columns.iter().map(|column| match row.columns.get(column) {
             Some(value) => value,
             None => &Value::Null,
         }))
@@ -1559,7 +1558,7 @@ fn fold_event(
     for projection in targets {
         let group = rtdb_typed_model::index_projection::expiry_group(defined, *projection, time, &image)
             .map_err(|_| Refusal::ErasedAggregateField)?;
-        folds.entry((table.clone(), row.place.clone(), *projection)).or_default().insert(ExpiredEvent { group, ..event.clone() });
+        folds.entry((table.clone(), row.key.prefix.clone(), *projection)).or_default().insert(ExpiredEvent { group, ..event.clone() });
     }
     Ok(())
 }

@@ -80,7 +80,7 @@ fn regions_resume_between_pieces_and_then_at_the_newer_version_of_the_same_key()
             let (page, held, guard) = page(&db, &query);
             assert_eq!(page.rows.len(), 1);
             let ((row, _), score) = &page.rows[0];
-            assert_eq!((row.id[0], row.valid.from, row.valid.to, *score), (id, from, Some(to), F64(0.0)));
+            assert_eq!((row.key.suffix[0], row.valid.from, row.valid.to, *score), (id, from, Some(to), F64(0.0)));
             assert_eq!(page.resume.is_some(), i < 4);
             if let Some(cursor) = &page.resume {
                 assert_eq!(cursor.position.valid_from, from);
@@ -111,7 +111,7 @@ fn a_region_work_cursor_skips_every_piece_of_the_last_identity() {
     let hit = first.resume.as_ref().unwrap();
     let at = &hit.position;
     let probe = SpatialProbe::new(&db.state.tables[&table()].def.def, &query).unwrap();
-    let cut = probe.region_cut((at.cell, &at.id, &at.place));
+    let cut = probe.region_cut((at.cell, &at.key.suffix, &at.key.prefix));
     assert_eq!((cut.version, cut.ordinal, cut.valid_from), (Version(u64::MAX), u64::MAX, i64::MAX));
     let window = query.spatial_window::<AdapterOrigin>(held.witness().cut(), hit.generation).unwrap();
     let resume = window.finish_cut(Some(cut)).unwrap().resume.unwrap();
@@ -120,12 +120,12 @@ fn a_region_work_cursor_skips_every_piece_of_the_last_identity() {
     let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
     *after = Some(resume);
     let (next, _, _) = page(&db, &query);
-    assert_eq!(next.rows[0].0.0.id, [2]);
+    assert_eq!(next.rows[0].0.0.key.suffix, [2]);
 }
 
 fn replacement(id: u8, from: i64, to: i64, lon: f64) -> Row {
     Row {
-        id: vec![id], place: b"one".to_vec(), units: Default::default(), expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), expires: None,
         valid: ValidTime { from, to: Some(to) },
         columns: [("point".into(), Value::Point { lon: F64(lon), lat: F64(0.0) })].into(),
     }
@@ -147,7 +147,7 @@ fn distance_pages_replay_the_staged_timeline_and_only_the_selected_slices() {
             let (page, held, _) = page(&db, &query);
             assert_eq!(page.rows.len(), 1);
             let ((row, origin), score) = &page.rows[0];
-            assert_eq!((row.id[0], row.valid.from), (id, from));
+            assert_eq!((row.key.suffix[0], row.valid.from), (id, from));
             assert_eq!(*origin == AdapterOrigin::Staged, id == 2);
             assert_eq!(score.0 == 0.0, id == 1);
             assert_eq!(page.resume.is_some(), id != 4);
@@ -159,7 +159,7 @@ fn distance_pages_replay_the_staged_timeline_and_only_the_selected_slices() {
         let Shape::Spatial { limit, .. } = &mut query.shape else { unreachable!() };
         *limit = 10;
         let (at, held, guard) = page(&db, &query);
-        assert_eq!(at.rows.iter().map(|((row, _), _)| (row.id[0], row.valid.from)).collect::<Vec<_>>(), [(1, 20), (4, 10)]);
+        assert_eq!(at.rows.iter().map(|((row, _), _)| (row.key.suffix[0], row.valid.from)).collect::<Vec<_>>(), [(1, 20), (4, 10)]);
         apply(&mut db, 5, vec![point(2, 20, 30, 0.0), point(3, 20, 30, 0.0)]);
         assert!(observations.iter().all(|held| agrees(&db, held)));
         assert!(matches!(judge(&mut db, 6, guard.clone()), Ok(Evidence::Validated { .. })));
@@ -183,7 +183,7 @@ fn region_work_counts_admitted_identities_before_residuals_and_skips_staged_keys
     let table = &db.state.tables[&table()];
     let visible: Vec<_> = table.rows.values().flat_map(|events| table.visible(events, |_| false)).collect();
     let misses: Vec<_> = (0..MAX_SPATIAL_CANDIDATES).map(|id| Row {
-        id: (id as u32).to_be_bytes().to_vec(), ..replacement(0, 10, 40, 0.0)
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: (id as u32).to_be_bytes().to_vec() }, ..replacement(0, 10, 40, 0.0)
     }).collect();
     let outside = replacement(4, 40, 50, 0.0);
     let replay = |count| {

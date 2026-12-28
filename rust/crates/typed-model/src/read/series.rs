@@ -752,7 +752,7 @@ impl Selection {
             return Err(cursor_error());
         }
         let resume = series_step::resume_row(self.rows.last(), self.more).map(|(row, _)| Keyset(vec![
-            Value::Binary(context), Value::Binary(row.place.clone()), Value::Binary(row.id.clone()), Value::Timestamp(row.valid.from),
+            Value::Binary(context), Value::Binary(row.key.prefix.clone()), Value::Binary(row.key.suffix.clone()), Value::Timestamp(row.valid.from),
         ]));
         Ok((Answer::Rows { rows: self.rows, resume }, self.erasure))
     }
@@ -1483,7 +1483,7 @@ mod tests {
         let Shape::InstantSeries { after, .. } = &mut q.shape else { panic!() };
         *after = Some(anchor);
         let third = read(&q)?;
-        assert_eq!(third.rows[0].0.id, vec![3, 2]);
+        assert_eq!(third.rows[0].0.key.suffix, vec![3, 2]);
         assert_eq!(third.digest, digest);
         for n in 0..5u8 {
             assert!(third.erasure.intersects(|u| *u == KeyId::of(&[n]), |_, _| false));
@@ -1525,7 +1525,7 @@ mod tests {
                 Some((key.clone(), &live))
             }, Timestamp(0), RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Page)?;
             assert_eq!(probes, keys[i.saturating_sub(1)..=i + 1]);
-            assert_eq!(page.rows[0].0.id, keys[i].1);
+            assert_eq!(page.rows[0].0.key.suffix, keys[i].1);
             let (Answer::Rows { resume: Some(anchor), .. }, _) = page.page(&query, &cut)? else { panic!() };
             let Shape::InstantSeries { after, .. } = &mut query.shape else { panic!() };
             *after = Some(anchor);

@@ -102,7 +102,7 @@ struct ProjectedRow<'a> {
 impl<'a> ProjectedRow<'a> {
     #[inline]
     fn new(row: &'a Row) -> Self {
-        let Row { id, place, units, valid, expires, columns } = row;
+        let Row { key: rtdb_typed_model::model::PrimaryKey { prefix: place, suffix: id }, units, valid, expires, columns } = row;
         Self { id, place, units, valid: *valid, expires: *expires, columns: ProjectedColumns(columns) }
     }
 }
@@ -535,7 +535,7 @@ impl QueryReplay {
         let tests = rtdb_typed_model::filter::SpatialTests::new(predicate);
         admitted_staged_rows(staged, self.witness.cut().system_time, access, visibility)
             .filter(move |row| match self.query.shape {
-                Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid),
+                Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.key.prefix) && predicate.valid.admits(&row.valid),
                 // Only a definite miss can remove a dependency from custody and expiry checks.
                 _ => !tests.as_ref().is_ok_and(|tests| matches!(tests.check(row), Ok(false))),
             })
@@ -623,7 +623,7 @@ impl QueryReplay {
             if !query_witness_step::spatial_replay_row_admitted(
                 true, self.query.predicate.valid.admits(&row.valid), self.query.staged.edits(&row.key()),
             ) { continue; }
-            pending.entry((row.place.as_slice(), row.id.as_slice(), position)).or_insert_with(Vec::new).push(row);
+            pending.entry((row.key.prefix.as_slice(), row.key.suffix.as_slice(), position)).or_insert_with(Vec::new).push(row);
         }
         pending
     }
@@ -654,7 +654,7 @@ impl QueryReplay {
         window: crate::query::RankedWindow<'_, ()>, state: &mut Workspace,
     ) -> Result<bool> {
         let heads = rows.filter_map(|(row, position)| {
-            let order = (probe.sought_cell(row)?, row.id.clone(), row.place.clone());
+            let order = (probe.sought_cell(row)?, row.key.suffix.clone(), row.key.prefix.clone());
             query_witness_step::spatial_replay_row_admitted(
                 probe.resumes(&order), self.query.predicate.valid.admits(&row.valid), self.query.staged.edits(&row.key()),
             ).then_some(LeafHead { order, entry: (row, position) })
@@ -737,7 +737,7 @@ impl QueryReplay {
     ) -> Result<()> {
         let mut entries = Vec::new();
         for row in rows.filter(|row| basis.counts(row) && access.is_allowed()) {
-            let range = rtdb_typed_model::index_projection::total_group_range(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
+            let range = rtdb_typed_model::index_projection::total_group_range(&row.key.prefix, group).ok_or_else(AnswerReadToken::invalid)?;
             let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
             let image = Image { row: row.clone(), version: VersionId { iid: [0; 16], system_from: 0, version: 0, ordinal: 0 } };
             signed(&target, (0, 0), &image, Sign::Plus, &[slice], true, &mut entries);
@@ -1038,7 +1038,7 @@ mod tests {
             }),
         };
         let staged = Staged::new(vec![Row {
-            id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: Some(40), units: [vec![3]].into(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: Some(40), units: [vec![3]].into(),
             columns: [("shape".into(), Value::Geometry(vec![0]))].into(),
         }], vec![]).unwrap();
         let answer = QueryReplay {
@@ -1065,7 +1065,7 @@ mod tests {
             filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"target".to_vec()) }),
         };
         let staged = Staged::new(vec![Row {
-            id: b"only-in-corpus".to_vec(), place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: Some(40),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"only-in-corpus".to_vec() }, valid: ValidTime::ALWAYS, expires: Some(40),
             units: BTreeSet::new(), columns: [("body".into(), Value::Utf8("fox".into()))].into(),
         }], Vec::new()).unwrap();
         let component = FuseComponent {
@@ -1097,8 +1097,7 @@ mod tests {
         use rtdb_typed_model::model::{ValidTime, Value};
 
         let row = Row {
-            id: b"row-1".to_vec(),
-            place: b"tenant-a".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"tenant-a".to_vec(), suffix: b"row-1".to_vec() },
             units: [b"u1".to_vec(), b"u2".to_vec()].into(),
             valid: ValidTime { from: 10, to: Some(20) },
             expires: Some(99),

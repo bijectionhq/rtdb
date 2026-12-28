@@ -58,7 +58,7 @@ impl RowChange {
     }
 
     fn image_agrees(&self, row: &Row) -> bool {
-        page_evidence_step::image_agrees(row.place == self.place, row.id == self.id, row.units.len())
+        page_evidence_step::image_agrees(row.key.prefix == self.place, row.key.suffix == self.id, row.units.len())
     }
 }
 

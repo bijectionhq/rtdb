@@ -91,10 +91,10 @@ pub fn put_row<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, row: &Row, edit: Edit, note: Note,
 ) -> Option<RowBatch<Edit, Note, Other>> {
     let key = row.key();
-    let places = Entry::Put { index: Index::Places.of(table), key: places_key(&row.place), row: key.clone(), place: row.place.clone() };
+    let places = Entry::Put { index: Index::Places.of(table), key: places_key(&row.key.prefix), row: key.clone(), place: row.key.prefix.clone() };
     let expires = row.expires.map(|at| (Index::Expires.of(table), at));
     let digests = posted_digests(row).map(|digest| (Index::Units.of(table), digest)).collect();
-    let entries = row_postings::put_postings(digests, expires, &row.place, &row.id, &key);
+    let entries = row_postings::put_postings(digests, expires, &row.key.prefix, &row.key.suffix, &key);
     batch.change(table.clone(), Index::Changes.of(table), key, edit, note, Some(places), entries)
 }
 
@@ -229,14 +229,14 @@ mod tests {
     fn puts_deletes_and_erasures_post_the_same_identity_at_the_batch_position() {
         let table = TableName::new("app", "t").unwrap();
         let row = Row {
-            id: vec![0, 255], place: b"a\0b".to_vec(), valid: Default::default(), expires: Some(50),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"a\0b".to_vec(), suffix: vec![0, 255] }, valid: Default::default(), expires: Some(50),
             units: BTreeSet::from([vec![7]]), columns: Default::default(),
         };
         let position = 0x0102_0304_fafb_fcfd_u64;
         let expected = Entry::Put {
             index: Index::Changes.of(&table),
-            key: [b"a\0\xffb\0\x01".as_slice(), &position.to_be_bytes(), &row.id].concat(),
-            row: row.key(), place: row.place.clone(),
+            key: [b"a\0\xffb\0\x01".as_slice(), &position.to_be_bytes(), &row.key.suffix].concat(),
+            row: row.key(), place: row.key.prefix.clone(),
         };
         let begin = || RowBatch::<&str, (), ()>::new(position);
         let entries = |batch: RowBatch<&'static str, (), ()>, edited: &str| {

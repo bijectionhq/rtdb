@@ -116,7 +116,7 @@ fn nested_value(ty: &ColumnType, cell: &Stored) -> Result<Value> {
 /// The cells a typed row is stored with, `_id` excluded: the writer adds it from the entity id.
 pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
     let mut cells = StructFields::with_capacity(cells_step::cell_room(row.columns.len()));
-    cells.insert(KEY_PREFIX.to_owned(), Stored::Binary(row.place.clone()));
+    cells.insert(KEY_PREFIX.to_owned(), Stored::Binary(row.key.prefix.clone()));
     cells.insert(UNITS.to_owned(), Stored::List(ListValue::try_from_cells(row.units.iter().map(|unit| Ok(Stored::Binary(unit.clone()))))?));
     if let Some(expires) = row.expires {
         cells.insert(EXPIRES.to_owned(), timestamp(expires));
@@ -254,7 +254,7 @@ fn read_row(
         None => ValidTime::ALWAYS,
     };
     let columns = read_columns(defined, written, selected, admit_default, value)?;
-    Ok(Row { id: id.to_vec(), place: keyed.to_vec(), units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
+    Ok(Row { key: rtdb_typed_model::model::PrimaryKey { prefix: keyed.to_vec(), suffix: id.to_vec() }, units, valid, expires: cells_step::shown_expiry(def.expires, expires), columns })
 }
 
 /// The declared columns that `selected` names, all where it is none. A default costs its demand before it is copied.
@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn an_erased_row_is_read_without_its_place_cell_and_says_what_it_cannot_tell() {
         let row_of = Row {
-            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::new(), valid: ValidTime { from: 10, to: Some(20) },
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(), valid: ValidTime { from: 10, to: Some(20) },
             expires: None, columns: BTreeMap::new(),
         };
         let defined = Defined { added: BTreeMap::from([("owner".to_owned(), 7)]), ..Defined::fresh(def()) };
@@ -379,7 +379,7 @@ mod tests {
         assert!(row(&defined, &row_of.key(), valid, &cells).is_err());
         let untold = untold_columns(&defined, BTreeSet::from([KEY_PREFIX.to_owned()]));
         assert_eq!(untold, BTreeSet::from([KEY_PREFIX.to_owned()]));
-        assert_eq!(erased_row(&defined, &row_of.key(), valid, &cells, &untold).unwrap().place, b"p");
+        assert_eq!(erased_row(&defined, &row_of.key(), valid, &cells, &untold).unwrap().key.prefix, b"p");
         let untold = untold_columns(&defined, BTreeSet::from([SystemColumn::WrittenBasis.name().to_owned()]));
         assert!(untold.contains("owner") && untold.contains(rtdb_typed_model::model::WRITTEN_BASIS) && !untold.contains("at"));
     }
@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn a_stored_row_reads_back_under_its_definition() {
         let row = Row {
-            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::from([b"u".to_vec()]),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
             valid: ValidTime { from: 10, to: Some(20) }, expires: Some(99),
             columns: BTreeMap::from([
                 ("owner".into(), Value::Id(b"o".to_vec())),
@@ -400,7 +400,7 @@ mod tests {
         };
         let stored = cells(&row).unwrap();
         let valid = interval(&def(), row.valid).unwrap();
-        let key = rtdb_storage_encoding::row_key::row_key(&row.place, &row.id);
+        let key = rtdb_storage_encoding::row_key::row_key(&row.key.prefix, &row.key.suffix);
         assert_eq!(self::row(&Defined::fresh(def()), &key, valid, &stored).unwrap(), row);
     }
 
@@ -447,11 +447,11 @@ mod tests {
             ("extra".into(), Value::Struct(BTreeMap::from([("n".into(), Value::Int64(3))]))),
         ]);
         let prior = Row {
-            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::from([b"u".to_vec()]),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
             valid: ValidTime { from: -10, to: Some(20) }, expires: Some(99), columns,
         };
         let later = Row {
-            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::new(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(),
             valid: ValidTime { from: 20, to: None }, expires: None,
             columns: BTreeMap::from([("extra".into(), Value::Struct(BTreeMap::new()))]),
         };
@@ -486,9 +486,9 @@ mod tests {
             assert_eq!(direct, expected);
             let direct = event_row(&defined, &authored_event, &row.key()).unwrap();
             assert_eq!(direct, expected);
-            assert_eq!((&direct.place, &direct.units, direct.expires, direct.valid), (&row.place, &row.units, row.expires, row.valid));
+            assert_eq!((&direct.key.prefix, &direct.units, direct.expires, direct.valid), (&row.key.prefix, &row.units, row.expires, row.valid));
             assert_eq!(direct.columns.get("count"), (index == 0).then_some(&Value::Int64(7)));
-            assert_eq!(event_row(&defined, &event, &rtdb_storage_encoding::row_key::row_key(b"other", &row.id)).unwrap_err().code,
+            assert_eq!(event_row(&defined, &event, &rtdb_storage_encoding::row_key::row_key(b"other", &row.key.suffix)).unwrap_err().code,
                 crate::errors::STORED_ROW);
         }
     }
@@ -518,7 +518,7 @@ mod tests {
             ])),
         ]);
         let row = Row {
-            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::from([b"u".to_vec()]),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::from([b"u".to_vec()]),
             valid: ValidTime { from: 10, to: None }, expires: Some(99), columns,
         };
         let mut cells = cells(&row).unwrap();
@@ -550,7 +550,7 @@ mod tests {
 
     fn written_at(position: u64, columns: BTreeMap<String, Value>) -> StructFields<Stored> {
         let row = Row {
-            id: b"k".to_vec(), place: b"p".to_vec(), units: BTreeSet::new(), valid: ValidTime { from: 10, to: None }, expires: None, columns,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: b"k".to_vec() }, units: BTreeSet::new(), valid: ValidTime { from: 10, to: None }, expires: None, columns,
         };
         let mut stored = cells(&row).unwrap();
         stored.insert(SystemColumn::WrittenBasis.name().to_owned(), Stored::Binary(Basis::new([0; 16], position).to_bytes().to_vec()));

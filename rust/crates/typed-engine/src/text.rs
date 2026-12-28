@@ -586,7 +586,7 @@ impl<'a> TextRead<'a> {
                 true
             });
             Some(Hit {
-                document: Document::Staged(row), id: row.id.clone(), place: row.place.clone(), score: F64(score),
+                document: Document::Staged(row), id: row.key.suffix.clone(), place: row.key.prefix.clone(), score: F64(score),
                 candidate: TextCandidate { length, frequencies: terms },
             })
         }));
@@ -719,7 +719,7 @@ mod tests {
     fn negation_matches_empty_text_but_never_null_or_absent_text() {
         let read = TextRead::new(TextAnalyzer::default(), "NOT spam", &ValidSelect::All, 0).unwrap();
         let mut row = Row {
-            id: vec![1], place: vec![1], units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+            key: rtdb_typed_model::model::PrimaryKey { prefix: vec![1], suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS,
             expires: None, columns: BTreeMap::new(),
         };
         assert!(!read.matches_row(&row, "body"));
@@ -754,7 +754,7 @@ mod tests {
         let document = |id, body: &str| Image {
             version: VersionId { iid: [id; 16], system_from: 1, version: 1, ordinal: u64::from(id) },
             row: Row {
-                id: vec![id], place: b"one".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS,
                 expires: None, columns: [("body".into(), Value::Utf8(body.into()))].into(),
             },
         };
@@ -798,7 +798,7 @@ mod tests {
         assert_ne!(narrowed.ranking_digest(false), after.ranking_digest(false));
         assert_eq!(before.hits[0].score.0.to_be_bytes(), after.hits[0].score.0.to_be_bytes());
         assert_eq!(all.statistics, TextStatistics { documents: 3, length: 8, frequencies: vec![2] });
-        let hit_in_all = all.hits.iter().find(|candidate| candidate.id == hit.row.id).unwrap();
+        let hit_in_all = all.hits.iter().find(|candidate| candidate.id == hit.row.key.suffix).unwrap();
         assert_ne!(hit_in_all.score.0.to_be_bytes(), after.hits[0].score.0.to_be_bytes());
 
         let mut successor = document(1, "classified report");
@@ -816,7 +816,7 @@ mod tests {
             &staged, std::iter::empty(), "body",
         ).unwrap();
         assert_eq!(past.hits.len(), 1);
-        assert_eq!(past.hits[0].id, hit.row.id);
+        assert_eq!(past.hits[0].id, hit.row.key.suffix);
         let reversed = [history[1].clone(), history[0].clone()];
         let empty = rank(&history, Some(&allowed));
         let reordered = rank(&reversed, Some(&allowed));
@@ -841,7 +841,7 @@ mod tests {
         assert!(matches!(replaced.hits[0].document, Document::Staged(_)));
         assert_ne!(replaced.ranking_digest(false), after.ranking_digest(false));
 
-        let masked = Staged::new(vec![], vec![(hit.row.place.clone(), hit.row.id.clone())]).unwrap();
+        let masked = Staged::new(vec![], vec![(hit.row.key.prefix.clone(), hit.row.key.suffix.clone())]).unwrap();
         let masked_past = text.rank(
             &[(&ranges, IndexRead::new(&history, 1, &mask).with_admitted_versions(Some(&allowed)))],
             &masked, masked.additions(2), "body",
@@ -906,7 +906,7 @@ mod tests {
                 let image = Image {
                     version: VersionId { iid: [id; 16], system_from: 1, version: 1, ordinal: u64::from(id) },
                     row: Row {
-                        id: vec![id], place: PLACES[draw(PLACES.len())].to_vec(), units: Default::default(),
+                        key: rtdb_typed_model::model::PrimaryKey { prefix: PLACES[draw(PLACES.len())].to_vec(), suffix: vec![id] }, units: Default::default(),
                         valid: ValidTime::ALWAYS, expires: None, columns: [("body".into(), Value::Utf8(body))].into(),
                     },
                 };
@@ -967,7 +967,7 @@ mod tests {
             Image {
                 version: VersionId { iid, system_from: 1, version: 1, ordinal: u64::from(id) },
                 row: Row {
-                    id: id.to_be_bytes().to_vec(), place: place.to_vec(), units: Default::default(),
+                    key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: id.to_be_bytes().to_vec() }, units: Default::default(),
                     valid: ValidTime::ALWAYS, expires: None, columns: [("body".into(), Value::Utf8(body.into()))].into(),
                 },
             }
@@ -1042,7 +1042,7 @@ mod tests {
                 idf(term) * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * length / average))
             }).sum::<f64>();
             (words.contains(&"report") || words.contains(&"audit"))
-                .then(|| (document.row.id.clone(), document.row.place.clone(), score))
+                .then(|| (document.row.key.suffix.clone(), document.row.key.prefix.clone(), score))
         }).collect();
         expected.sort_by(|left, right| right.2.total_cmp(&left.2).then_with(|| (&left.0, &left.1).cmp(&(&right.0, &right.1))));
         assert_eq!(expected.len(), reference.len());

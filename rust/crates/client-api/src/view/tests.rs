@@ -71,7 +71,7 @@ fn request() -> ViewRequest {
 
 fn row(id: u8) -> AdapterRow {
     let row = Row {
-        id: vec![id], place: b"one".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
         columns: [("at".into(), Value::Int64(id.into()))].into(),
     };
     (row, AdapterOrigin::Committed { database: None, position: 4 })

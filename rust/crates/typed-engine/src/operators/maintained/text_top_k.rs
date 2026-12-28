@@ -578,8 +578,7 @@ mod tests {
 
     fn doc_row(id: &str, place: &str, body: &str, tag: &str) -> Row {
         Row {
-            id: id.as_bytes().to_vec(),
-            place: place.as_bytes().to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: place.as_bytes().to_vec(), suffix: id.as_bytes().to_vec() },
             units: BTreeSet::new(),
             valid: ValidTime::ALWAYS,
             expires: None,
@@ -623,8 +622,8 @@ mod tests {
                 }
                 let cand = a.into_candidate(terms);
                 let score = score_candidate(&scorer, terms, stats.documents > 0, &cand);
-                let id = String::from_utf8(row.id.clone()).unwrap();
-                Some(((row.id.clone(), row.place.clone()), score, id))
+                let id = String::from_utf8(row.key.suffix.clone()).unwrap();
+                Some(((row.key.suffix.clone(), row.key.prefix.clone()), score, id))
             })
             .collect();
         scored.sort_by(|l, r| r.1.cmp(&l.1).then_with(|| l.0.cmp(&r.0)));
@@ -675,9 +674,9 @@ mod tests {
             .filter_map(|row| {
                 let a = analyze_text_row(&query, &terms, "body", row, filter);
                 a.matched.then(|| (
-                    (row.id.clone(), row.place.clone()),
+                    (row.key.suffix.clone(), row.key.prefix.clone()),
                     a.into_candidate(&terms),
-                    String::from_utf8(row.id.clone()).unwrap(),
+                    String::from_utf8(row.key.suffix.clone()).unwrap(),
                 ))
             })
             .collect();
@@ -711,8 +710,8 @@ mod tests {
 
         let step = watch.apply_batch(
             [RankedRowChange::Upsert {
-                id: unrelated.id.clone(),
-                place: unrelated.place.clone(),
+                id: unrelated.key.suffix.clone(),
+                place: unrelated.key.prefix.clone(),
                 before: PriorRowState::Absent,
                 after: after_noise,
                 row: "noise".to_owned(),
@@ -748,9 +747,9 @@ mod tests {
             .map(|row| {
                 let a = analyze_text_row(&query, &terms, "body", row, filter);
                 (
-                    (row.id.clone(), row.place.clone()),
+                    (row.key.suffix.clone(), row.key.prefix.clone()),
                     a.into_candidate(&terms),
-                    String::from_utf8(row.id.clone()).unwrap(),
+                    String::from_utf8(row.key.suffix.clone()).unwrap(),
                 )
             })
             .collect();
@@ -799,9 +798,9 @@ mod tests {
             .map(|row| {
                 let a = analyze_text_row(&query, &terms, "body", row, filter);
                 (
-                    (row.id.clone(), row.place.clone()),
+                    (row.key.suffix.clone(), row.key.prefix.clone()),
                     a.into_candidate(&terms),
-                    String::from_utf8(row.id.clone()).unwrap(),
+                    String::from_utf8(row.key.suffix.clone()).unwrap(),
                 )
             })
             .collect();

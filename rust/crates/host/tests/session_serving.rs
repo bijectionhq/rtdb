@@ -1731,7 +1731,7 @@ async fn a_typed_read_is_served_from_a_placed_database_without_a_sql_session() {
     ).await.unwrap();
     let (rows, _) = answered_rows(&page);
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].0.id.as_slice(), b"key");
+    assert_eq!(rows[0].0.key.suffix.as_slice(), b"key");
     assert_eq!(note_text(&rows[0].0), Some("value"));
 }
 
@@ -1761,7 +1761,7 @@ async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
             vec![query], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &scope, &cancel, true,
         ).await.unwrap();
         let (rows, resume) = answered_rows(&page);
-        let ids = rows.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>();
+        let ids = rows.iter().map(|(row, _)| row.key.suffix.clone()).collect::<Vec<_>>();
         assert_eq!(ids, (first..first + 4).map(|id| id.to_be_bytes().to_vec()).collect::<Vec<_>>());
         assert_eq!(resume.as_ref().unwrap().0, vec![Value::Binary(row_key(b"public", &(first + 3).to_be_bytes()))]);
         let [work] = page.work.as_slice() else { panic!("expected one query work report") };
@@ -1774,7 +1774,7 @@ async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
     ).await.unwrap();
     let (rows, resume) = answered_rows(&page);
     let ids = (0..4u16).map(|id| id.to_be_bytes().to_vec()).collect::<Vec<_>>();
-    assert_eq!(rows.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), ids);
+    assert_eq!(rows.iter().map(|(row, _)| row.key.suffix.clone()).collect::<Vec<_>>(), ids);
     let last = Value::Binary(row_key(b"public", &3u16.to_be_bytes()));
     assert_eq!(resume, Some(Keyset(vec![last])));
     assert!(page.query_dependencies[0].is_some());
@@ -1798,7 +1798,7 @@ async fn typed_read_work_excludes_superseded_and_deleted_versions_across_files()
     let (whole, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, &cancel, true).await.unwrap();
     let (rows, resume) = answered_rows(&whole);
     assert_eq!(resume, None);
-    let live = rows.iter().map(|(row, _)| (row.id.clone(), note_text(row).map(str::to_owned))).collect::<Vec<_>>();
+    let live = rows.iter().map(|(row, _)| (row.key.suffix.clone(), note_text(row).map(str::to_owned))).collect::<Vec<_>>();
     let expected: Vec<(Vec<u8>, Option<String>)> = [
         (&b"a"[..], "even"), (b"b", "even"), (b"bb", "even"), (b"c", "again"), (b"ca", "even"), (b"d", "odd"), (b"e", "live"),
     ].into_iter().map(|(id, text)| (id.to_vec(), Some(text.to_owned()))).collect();
@@ -1864,7 +1864,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
         assert!(page.resume.is_none());
         let hits = &page.rows;
         assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].0.0.id.as_slice(), b"kept");
+        assert_eq!(hits[0].0.0.key.suffix.as_slice(), b"kept");
         assert!((hits[0].1.0 - expected).abs() < 1e-12, "cut {at:?}: score {}, expected {expected}", hits[0].1.0);
     }
 }
@@ -1910,7 +1910,7 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
     });
     let mut pattern = probe(r#"fox* OR ("red boat" OR boat~1) AND NOT paid"#);
     pattern.staged = Staged::new(vec![Row {
-        id: b"staged".to_vec(), place: b"public".to_vec(), units: BTreeSet::new(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: b"staged".to_vec() }, units: BTreeSet::new(),
         valid: ValidTime::ALWAYS, expires: None,
         columns: [("text".into(), Value::Utf8("foxtrot".into()))].into(),
     }], vec![]).unwrap();
@@ -1925,7 +1925,7 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
         &["blank", "fuzzy", "phrase", "reversed"][..],
     ]) {
         let Answer::Ranked(page) = &answer.answer else { panic!("expected text hits") };
-        let mut ids: Vec<_> = page.rows.iter().map(|((row, _), _)| row.id.as_slice()).collect();
+        let mut ids: Vec<_> = page.rows.iter().map(|((row, _), _)| row.key.suffix.as_slice()).collect();
         ids.sort_unstable();
         assert_eq!(ids, expected.iter().map(|id| id.as_bytes()).collect::<Vec<_>>());
     }
@@ -1978,7 +1978,7 @@ async fn typed_text_scores_follow_the_published_epoch_across_flush() {
         ).await.unwrap();
         let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked notes") };
         assert_eq!(page.rows.len(), 1);
-        assert_eq!(page.rows[0].0.0.id.as_slice(), b"a");
+        assert_eq!(page.rows[0].0.0.key.suffix.as_slice(), b"a");
         assert!(page.footprint.text_scores_may_be_sampled, "the same answer at each cut, whatever the corpus holds");
         scores.push(page.rows[0].1);
     }
@@ -2030,13 +2030,13 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     let (page, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(page) = &page.answers[0].answer else { panic!("expected text hits") };
     let resume = page.resume.as_ref().expect("expected a ranked continuation");
-    assert_eq!(page.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), (0..128).collect::<Vec<u8>>());
+    assert_eq!(page.rows.iter().map(|((row, _), _)| row.key.suffix[0]).collect::<Vec<_>>(), (0..128).collect::<Vec<u8>>());
     assert_eq!(resume.cut.position(), before.basis.position());
     assert_eq!(resume.position.key.suffix, vec![127]);
 
     let mut changed = query.clone();
     let replacement = |body: &str| rtdb_typed_model::model::Row {
-        id: vec![129], place: b"public".to_vec(), units: BTreeSet::new(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"public".to_vec(), suffix: vec![129] }, units: BTreeSet::new(),
         valid: rtdb_typed_model::model::ValidTime::ALWAYS, expires: None,
         columns: [("text".into(), rtdb_typed_model::model::Value::Utf8(body.into()))].into(),
     };
@@ -2046,9 +2046,9 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
             vec![changed.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel, false,
         ).await.unwrap();
         let Answer::Ranked(shifted) = &shifted.answers[0].answer else { panic!("expected text hits") };
-        assert_eq!(shifted.rows[0].0.0.id, vec![winner]);
+        assert_eq!(shifted.rows[0].0.0.key.suffix, vec![winner]);
         assert_ne!(shifted.rows[0].1, page.rows[0].1);
-        assert_eq!(shifted.rows.iter().filter(|((row, _), _)| row.id == [129]).count(), usize::from(winner == 129));
+        assert_eq!(shifted.rows.iter().filter(|((row, _), _)| row.key.suffix == [129]).count(), usize::from(winner == 129));
     }
 
     let Shape::Text { after, .. } = &mut query.shape else { unreachable!() };
@@ -2056,7 +2056,7 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     let (continued, _) = driver.adapter_read(vec![query.clone()], Some(resume.cut.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(continued) = &continued.answers[0].answer else { panic!("expected text hits") };
     assert!(continued.resume.is_none());
-    assert_eq!(continued.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), [128, 129]);
+    assert_eq!(continued.rows.iter().map(|((row, _), _)| row.key.suffix[0]).collect::<Vec<_>>(), [128, 129]);
     assert!(driver.adapter_read(vec![query], None, NoEvidence, &scope, &cancel, false).await.is_err());
 }
 
@@ -2153,7 +2153,7 @@ async fn the_pages_of_a_routed_vector_read_continue_in_the_default_mode_and_repe
         if page_number == 0 { assert!(!served.exact, "the first page leaves the far cells closed"); }
         approximate |= !served.exact;
         for ((row, _), distance) in &page.rows {
-            assert!(seen.insert(row.id.clone()), "a row is on one page only");
+            assert!(seen.insert(row.key.suffix.clone()), "a row is on one page only");
             assert!(farthest <= distance.0, "the pages go on by distance");
             farthest = distance.0;
         }
@@ -2220,7 +2220,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
         let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
         let Answer::Nearest { page, served } = &page.answers[0].answer else { panic!("expected vector hits") };
         assert!(page.footprint.derived.is_some());
-        assert_eq!(page.rows[0].0.0.id.as_slice(), winner);
+        assert_eq!(page.rows[0].0.0.key.suffix.as_slice(), winner);
         assert_eq!(page.rows[0].1, F64(0.0));
         assert_eq!(served.mode, Nearness::Approximate { recall: F64(0.9) });
         assert!(served.exact);
@@ -2233,7 +2233,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
             ).await.unwrap();
             let Answer::Nearest { page, served } = &tail.answers[0].answer else { panic!("expected vector tail") };
             assert!(served.exact);
-            assert_eq!(page.rows[0].0.0.id, b"d".to_vec());
+            assert_eq!(page.rows[0].0.0.key.suffix, b"d".to_vec());
             assert!(page.resume.is_none());
         }
     }
@@ -2297,7 +2297,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     assert!(page.footprint.derived.is_some());
     assert!(served[1].unwrap().exact);
     assert_eq!(page.rows.len(), 1);
-    assert_eq!(page.rows[0].0.row.0.id.as_slice(), b"b");
+    assert_eq!(page.rows[0].0.row.0.key.suffix.as_slice(), b"b");
     assert_eq!(page.rows[0].0.ranks, vec![Some(2), Some(1)]);
     let Answer::Fused { truncated, .. } = &read.answers[0].answer else { unreachable!() };
     assert_eq!(truncated, &[false, false], "both rows fit within every component's depth");
@@ -2313,7 +2313,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     let (read, _) = driver.adapter_read(vec![query], Some(both.basis.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Fused { page, .. } = &read.answers[0].answer else { panic!("expected fused hits") };
     assert_eq!(page.rows.len(), 1);
-    assert_eq!(page.rows[0].0.row.0.id.as_slice(), b"a");
+    assert_eq!(page.rows[0].0.row.0.key.suffix.as_slice(), b"a");
     assert_eq!(page.rows[0].0.ranks, vec![Some(1), Some(2)]);
     assert_eq!(page.rows[0].1, score);
     assert!(page.resume.is_none());
@@ -2381,7 +2381,7 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
     assert_eq!(page.cut.basis.position(), cut);
     let Answer::Fused { page, .. } = &page.answers[0].answer else { panic!("expected fusion") };
     let hits = |page: &rtdb_typed_model::query::RankedPage<rtdb_typed_model::query::FusedHit<rtdb_typed_model::read::AdapterRow>>| {
-        page.rows.iter().map(|(hit, score)| (hit.table.clone(), hit.row.0.id.clone(), hit.ranks.clone(), score.0.to_be_bytes()))
+        page.rows.iter().map(|(hit, score)| (hit.table.clone(), hit.row.0.key.suffix.clone(), hit.ranks.clone(), score.0.to_be_bytes()))
             .collect::<Vec<_>>()
     };
     let before = hits(page);
@@ -2552,7 +2552,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
             let (read, _) = driver.adapter_read(vec![notes_rows(2, descending, after.clone())], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::None, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&read);
             assert!(rows.len() <= 2);
-            seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
+            seen.extend(rows.iter().map(|(row, _)| row.key.suffix.clone()));
             match resume {
                 Some(resume) => {
                     assert_eq!(resume.0.last(), seen.last().map(|id| rtdb_typed_model::model::Value::Binary(rtdb_storage_encoding::row_key::row_key(b"public", id))).as_ref(),
@@ -2595,7 +2595,7 @@ async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
             let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&page);
             assert_eq!(rows.len(), 1);
-            seen.push(rows[0].0.id.clone());
+            seen.push(rows[0].0.key.suffix.clone());
             let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
             *after = resume;
         }
@@ -2648,8 +2648,8 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
             let (read, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
             let (rows, resume) = answered_rows(&read);
             assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].0.id.as_slice(), &[expected_id]);
-            assert_eq!(rows[0].0.place.as_slice(), expected_place);
+            assert_eq!(rows[0].0.key.suffix.as_slice(), &[expected_id]);
+            assert_eq!(rows[0].0.key.prefix.as_slice(), expected_place);
             let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
             *after = resume;
         }
@@ -2708,7 +2708,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
             let (rows, resume) = answered_rows(&page);
             assert_eq!(rows.len(), 1);
             let row = &rows[0].0;
-            assert_eq!((note_text(row), row.place.as_slice(), row.valid.from), (Some(text), place, from));
+            assert_eq!((note_text(row), row.key.prefix.as_slice(), row.valid.from), (Some(text), place, from));
             let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
             *after = resume;
         }
@@ -2719,8 +2719,8 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
         let (page, _) = driver.adapter_read(vec![query], None, NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
         let (rows, resume) = answered_rows(&page);
         assert_eq!(rows.len(), 2);
-        assert!(rows.iter().any(|(row, _)| row.place.as_slice() == b"left\0member" && note_text(row) == Some("z")));
-        assert!(rows.iter().any(|(row, _)| row.place.as_slice() == b"right" && note_text(row) == Some("a")));
+        assert!(rows.iter().any(|(row, _)| row.key.prefix.as_slice() == b"left\0member" && note_text(row) == Some("z")));
+        assert!(rows.iter().any(|(row, _)| row.key.prefix.as_slice() == b"right" && note_text(row) == Some("a")));
         assert!(resume.is_none());
     }
 }
@@ -2785,7 +2785,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
         false,
     ).await.unwrap();
     let Answer::Rows { rows: last, resume: None } = &next.answers[0].answer else { panic!("expected final listing page") };
-    assert_eq!(last[0].0.id.as_slice(), b"4096");
+    assert_eq!(last[0].0.key.suffix.as_slice(), b"4096");
     let Answer::SectionAggregate { fragment: AggregateFragment::Groups(last), resume: None } = &next.answers[1].answer
         else { panic!("expected last group fragment") };
     assert_eq!(last.len(), 1);
@@ -3141,7 +3141,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     });
     let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ScopeFilter::Database, &cancel, true).await.unwrap();
     let Answer::Ranked(first) = &page.answers[0].answer else { panic!("expected a spatial page") };
-    assert_eq!(first.rows[0].0.0.id, b"first");
+    assert_eq!(first.rows[0].0.0.key.suffix, b"first");
     assert!(first.footprint.derived.is_some());
     assert_ne!(first.resume.as_ref().unwrap().generation, [0; 32]);
     assert_eq!(page.work[0].access, rtdb_typed_model::read::AccessPath::Spatial);
@@ -3151,7 +3151,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     *after = first.resume.clone();
     let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
     let Answer::Ranked(last) = &page.answers[0].answer else { panic!("expected a spatial page") };
-    assert_eq!(last.rows[0].0.0.id, b"second");
+    assert_eq!(last.rows[0].0.0.key.suffix, b"second");
     assert!(last.resume.is_none());
     let unfiltered = notes_query(Shape::Spatial {
         index: "geo".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500_000.0) },
@@ -3159,7 +3159,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     });
     let (all, _) = driver.adapter_read(vec![unfiltered], Some(pinned), NoEvidence, &ScopeFilter::Database, &cancel, false).await.unwrap();
     let Answer::Ranked(all) = &all.answers[0].answer else { panic!("expected a spatial page") };
-    let ids: Vec<_> = all.rows.iter().map(|((row, _), _)| row.id.as_slice()).collect();
+    let ids: Vec<_> = all.rows.iter().map(|((row, _), _)| row.key.suffix.as_slice()).collect();
     assert_eq!(ids, vec![b"other".as_slice(), b"first".as_slice(), b"second".as_slice()]);
 }
 
@@ -3246,7 +3246,7 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
         ).await.unwrap();
         let (hits, resume) = answered_rows(&seek);
         assert_eq!(hits, expected);
-        assert_eq!(hits.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"flushed".as_slice(), b"live".as_slice()]);
+        assert_eq!(hits.iter().map(|(row, _)| row.key.suffix.as_slice()).collect::<Vec<_>>(), [b"flushed".as_slice(), b"live".as_slice()]);
         assert_eq!(resume, None);
         assert_eq!(seek.work[0].index.as_deref(), Some("by_text"));
         assert_eq!(seek.work[0].rows_examined, 2);
@@ -3344,7 +3344,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     assert_eq!(after.cut.basis.position(), at);
     assert_eq!((after.work[0].rows_examined, after.work[0].rows_returned), (1, 1));
     let (rows, _) = answered_rows(&after);
-    assert_eq!(rows[0].0.id, b"surviving");
+    assert_eq!(rows[0].0.key.suffix, b"surviving");
 }
 
 /// The body of a held answer names the units of the rows that the answer read by a plain digest, and the places of its query as
@@ -3596,7 +3596,7 @@ async fn a_typed_read_hides_a_row_expired_at_the_head_even_at_an_earlier_cut() {
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
 
-    let ids = |read: &rtdb_adapter_feeds::feeds::AdapterRows| answered_rows(read).0.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>();
+    let ids = |read: &rtdb_adapter_feeds::feeds::AdapterRows| answered_rows(read).0.iter().map(|(row, _)| row.key.suffix.clone()).collect::<Vec<_>>();
     let (head, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert!(head.cut.system_time.0 >= 150, "the head's cut is past the expiry");
     assert_eq!(ids(&head), vec![b"plain".to_vec()], "the head's cut hides the expired row");
@@ -3969,7 +3969,7 @@ async fn an_answer_guard_replays_the_indexed_key_in_at_the_writer() {
     };
     let (mut page, _) = driver.adapter_read(vec![ranked.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(initial) = &page.answers[0].answer else { panic!("expected a ranked page"); };
-    assert_eq!(initial.rows[0].0.0.place, a);
+    assert_eq!(initial.rows[0].0.0.key.prefix, a);
     let recorded = page.query_dependencies[0].clone().unwrap();
     let ranked_seal = page.hold_answer(&driver.read_tokens(), &recorded).await.unwrap();
     let (equal, _) = submit(check(6, ranked_seal.clone().guard())).await.unwrap();
@@ -4174,13 +4174,13 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     if uses_valid_time { query.predicate.valid = ValidSelect::At(15); }
     let (page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(first) = &page.answers[0].answer else { panic!("expected a ranked text page") };
-    assert_eq!((first.rows[0].0).0.id.as_slice(), b"a");
+    assert_eq!((first.rows[0].0).0.key.suffix.as_slice(), b"a");
     let Shape::Text { after, .. } = &mut query.shape else { unreachable!() };
     *after = first.resume.clone();
     assert!(after.is_some());
     let (mut page, _) = driver.adapter_read(vec![query.clone()], Some(page.cut.basis.position()), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(second) = &page.answers[0].answer else { panic!("expected a ranked text continuation") };
-    assert_eq!((second.rows[0].0).0.id.as_slice(), b"b");
+    assert_eq!((second.rows[0].0).0.key.suffix.as_slice(), b"b");
     let observed = page.query_dependencies[0].clone().unwrap();
     let sealed = page.hold_answer(&driver.read_tokens(), &observed).await.unwrap();
     let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
@@ -4642,7 +4642,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
 
     let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
     assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
-    let origins = answered_rows(&read).0.iter().map(|(row, origin)| (row.id.clone(), *origin)).collect::<Vec<_>>();
+    let origins = answered_rows(&read).0.iter().map(|(row, origin)| (row.key.suffix.clone(), *origin)).collect::<Vec<_>>();
     assert_eq!(origins, vec![(b"k".to_vec(), rtdb_typed_model::read::AdapterOrigin::Committed { database: None, position: second.basis.position() })],
         "the visible version's own write position");
 

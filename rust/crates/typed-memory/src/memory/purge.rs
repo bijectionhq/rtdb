@@ -671,7 +671,7 @@ impl State {
         for (_, projection, added, section) in projections {
             if counts_ended(projection, image.row.expires, time.0) {
                 let group = kept_group(&table.def, projection, &image.project(added))?;
-                carries.admit(section.clone(), &image.row.place, image.version, group.as_ref(), time)?;
+                carries.admit(section.clone(), &image.row.key.prefix, image.version, group.as_ref(), time)?;
             }
         }
         Ok(())

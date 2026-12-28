@@ -28,7 +28,7 @@ fn database() -> MemoryDatabase {
 
 fn doc(id: u8, body: &str, lon: f64, vector: [f32; 2]) -> Row {
     Row {
-        id: vec![id], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![id] }, valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
         columns: BTreeMap::from([
             ("body".into(), Value::Utf8(body.into())),
             ("point".into(), Value::Point { lon: F64(lon), lat: F64(0.0) }),
@@ -80,7 +80,7 @@ fn text_and_near_page_the_staged_union_and_bind_the_radius_even_when_ranks_do_no
         assert_eq!(page.rows.len(), 1);
         let (hit, score) = &page.rows[0];
         assert_eq!(hit.row.0.columns.len(), 1);
-        hits.push((hit.row.0.id[0], hit.ranks.clone(), *score));
+        hits.push((hit.row.0.key.suffix[0], hit.ranks.clone(), *score));
         if number < 2 { assert_eq!(hit.row.1, AdapterOrigin::Staged); }
         assert_eq!(page.resume.is_some(), number < 2);
         let Shape::Fuse { after, .. } = &mut query.shape else { unreachable!() };
@@ -114,9 +114,9 @@ fn vector_ceiling_filters_the_spatial_winner_after_distance_ranks_are_assigned()
     assert!(served[0].is_some_and(|report| report.exact && report.beyond == 1));
     assert_eq!(served[1], None);
     assert_eq!(page.rows.len(), 2);
-    assert_eq!(page.rows[0].0.row.0.id, [2]);
+    assert_eq!(page.rows[0].0.row.0.key.suffix, [2]);
     assert_eq!(page.rows[0].0.ranks, [Some(2), Some(2)]);
-    assert_eq!(page.rows[1].0.row.0.id, [3]);
+    assert_eq!(page.rows[1].0.row.0.key.suffix, [3]);
     assert_eq!(page.rows[1].0.ranks, [Some(1), None]);
 }
 

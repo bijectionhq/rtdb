@@ -1754,7 +1754,7 @@ fn a_unit_page_resumes_exclusively_at_a_new_cut() {
     let read = |db: &MemoryDatabase, query: &Query| {
         let mut read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Database, 1 << 20, db.cut().system_time, None)).unwrap();
         let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
-        (read.cut.basis.position(), rows.into_iter().map(|(row, _)| row.id).collect::<Vec<_>>(), resume)
+        (read.cut.basis.position(), rows.into_iter().map(|(row, _)| row.key.suffix).collect::<Vec<_>>(), resume)
     };
     let (first_cut, ids, resume) = read(&db, &query);
     assert_eq!(ids, vec![vec![1]]);
@@ -1786,7 +1786,7 @@ fn a_unit_page_passes_the_windows_that_hold_none_of_its_rows() {
     ]));
     let mut read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, db.cut().system_time, None)).unwrap();
     let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
-    assert_eq!(rows.into_iter().map(|(row, _)| row.id).collect::<Vec<_>>(), vec![vec![5]]);
+    assert_eq!(rows.into_iter().map(|(row, _)| row.key.suffix).collect::<Vec<_>>(), vec![vec![5]]);
     assert_eq!(resume, None);
 }
 
@@ -1817,7 +1817,7 @@ fn a_unit_page_reads_nothing_of_a_place_that_it_does_not_select() {
             let mut read = complete(db.read(std::slice::from_ref(&query), None, &ScopeFilter::Database, budget, db.cut().system_time, None)).ok()?;
             let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("unit rows") };
             let [(row, _)] = rows.as_slice() else { panic!("a page of one row") };
-            found.push(((row.place.clone(), row.id.clone()), resume.clone()));
+            found.push(((row.key.prefix.clone(), row.key.suffix.clone()), resume.clone()));
             let Some(next) = resume else { return Some(found) };
             let Shape::UnitRows { after, .. } = &mut query.shape else { unreachable!() };
             *after = Some(next);
@@ -1914,7 +1914,7 @@ fn primary_rows_seek_past_deleted_prefixes_to_the_first_live_row() {
     let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None, include_system_from: false }, ..text() };
     let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(3), None)).unwrap();
     let Answer::Rows { rows, resume } = &read.result.answers[0].answer else { panic!("expected a primary page"); };
-    assert_eq!(rows.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"\x04".as_slice()]);
+    assert_eq!(rows.iter().map(|(row, _)| row.key.suffix.as_slice()).collect::<Vec<_>>(), [b"\x04".as_slice()]);
     assert!(resume.is_none());
     assert!(read.query_dependencies[0].is_some());
 }
@@ -1949,12 +1949,12 @@ fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor(
     let descending = read(rows(true, None)).unwrap();
     let Answer::Rows { rows: page, resume } = &descending.result.answers[0].answer
     else { panic!("expected a row page"); };
-    assert_eq!(page[0].0.id, [3]);
+    assert_eq!(page[0].0.key.suffix, [3]);
     assert_eq!(*resume, Some(Keyset(vec![Value::Binary(row_key(b"one", &[3]))])));
     let next = read(rows(true, resume.clone())).unwrap();
     let Answer::Rows { rows: page, .. } = &next.result.answers[0].answer
     else { panic!("expected a row page"); };
-    assert_eq!(page[0].0.id, [2]);
+    assert_eq!(page[0].0.key.suffix, [2]);
 
     let retired = Keyset(vec![Value::Id(vec![3]), Value::Id(vec![3])]);
     let refused = read(rows(true, Some(retired))).err().unwrap();
@@ -1996,7 +1996,7 @@ fn primary_row_continuation_does_not_require_a_second_match_in_the_window() {
     let Answer::Rows { rows, resume: None } = &second.result.answers[0].answer else {
         panic!("the last key drained the range")
     };
-    assert_eq!(rows.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"\x03".as_slice()]);
+    assert_eq!(rows.iter().map(|(row, _)| row.key.suffix.as_slice()).collect::<Vec<_>>(), [b"\x03".as_slice()]);
     assert!(second.query_dependencies[0].is_some());
 }
 
@@ -2055,7 +2055,7 @@ fn a_page_behind_deleted_rows_is_empty_with_a_cursor_that_goes_on() {
             let page = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(1_000), None)).unwrap();
             let Answer::Rows { rows, resume } = &page.result.answers[0].answer else { panic!("expected rows") };
             empty += usize::from(rows.is_empty());
-            found.extend(rows.iter().map(|(row, _)| row.id.clone()));
+            found.extend(rows.iter().map(|(row, _)| row.key.suffix.clone()));
             after.clone_from(resume);
             if after.is_none() { break; }
             assert!(empty < 8, "each page goes further than the one before it");
@@ -2144,7 +2144,7 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
             assert!(read.query_dependencies[0].is_none(), "empty partial window carries no answer witness");
             assert_eq!(answer.row_system_from.as_deref(), Some(&[][..]));
         } else {
-            hits.extend(rows.iter().map(|(row, _)| row.id.clone()));
+            hits.extend(rows.iter().map(|(row, _)| row.key.suffix.clone()));
             times.extend(answer.row_system_from.clone().expect("row_system_from present"));
         }
         after = resume.clone();
@@ -2198,7 +2198,7 @@ fn primary_rows_resume_empty_window_and_system_from_on_plain_and_timeline_tables
         tpages += 1;
         let answer = &read.result.answers[0];
         let Answer::Rows { rows, resume } = &answer.answer else { panic!("expected rows") };
-        thits.extend(rows.iter().map(|(row, _)| (row.id.clone(), row.valid.from)));
+        thits.extend(rows.iter().map(|(row, _)| (row.key.suffix.clone(), row.valid.from)));
         ttimes.extend(answer.row_system_from.clone().expect("row_system_from present"));
         after = resume.clone();
         if after.is_none() { break; }
@@ -2402,7 +2402,7 @@ fn text() -> Query {
 fn hits(db: &MemoryDatabase, at: Option<u64>) -> Vec<(Vec<u8>, rtdb_typed_model::model::F64)> {
     let read = complete(db.read(&[text()], at, &ScopeFilter::Database, 1 << 20, Timestamp(20), None)).unwrap();
     let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
-    page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    page.rows.iter().map(|((row, _), score)| (row.key.suffix.clone(), *score)).collect()
 }
 
 #[test]
@@ -2490,7 +2490,7 @@ fn a_commit_position_and_ordinal_index_orders_the_requests_of_two_commits() {
     query.shape = Shape::Rows { project: Projection::All, order: vec![by("committed"), by("ordinal")], limit: 20, after: None };
     let read = complete(db.read(&[query], None, &ScopeFilter::Database, 1 << 20, Timestamp(20), None)).unwrap();
     let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
-    let ids: Vec<u8> = rows.iter().map(|(row, _)| row.id[0]).collect();
+    let ids: Vec<u8> = rows.iter().map(|(row, _)| row.key.suffix[0]).collect();
     assert_eq!(ids, vec![2, 1, 4, 3], "the first commit's requests by ordinal, then the second's: (version, ordinal) is the submission order");
 }
 
@@ -2624,7 +2624,7 @@ fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
         ]));
         let read = complete(db.read(&[query], None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
         let Answer::Rows { rows, resume: None } = &read.result.answers[0].answer else { panic!("exhausted page") };
-        assert_eq!(rows.iter().map(|(row, _)| row.id[0]).collect::<Vec<_>>(), expected);
+        assert_eq!(rows.iter().map(|(row, _)| row.key.suffix[0]).collect::<Vec<_>>(), expected);
         let observation = read.query_dependencies.into_iter().next().flatten().unwrap();
         let held = db.open_query_replay(&observation, &BTreeSet::new()).unwrap();
         let mut ranges = Vec::new();
@@ -2737,13 +2737,13 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
     let read = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &scope, 1 << 20, Timestamp(2), None)).unwrap();
     let first = read(&db, query.clone());
     let Answer::Ranked(page) = &first.result.answers[0].answer else { panic!("expected a ranked page") };
-    assert_eq!((page.rows[0].0).0.id, vec![1]);
+    assert_eq!((page.rows[0].0).0.key.suffix, vec![1]);
     let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
     *after = page.resume.clone();
     assert!(after.is_some());
     let second = read(&db, query);
     let Answer::Ranked(page) = &second.result.answers[0].answer else { panic!("expected a ranked continuation page") };
-    assert_eq!((page.rows[0].0).0.id, vec![2]);
+    assert_eq!((page.rows[0].0).0.key.suffix, vec![2]);
     let seal = second.query_dependencies.into_iter().next().flatten().unwrap();
     let judge = |db: &mut MemoryDatabase, time| {
         let request = Submit {
@@ -2964,7 +2964,7 @@ fn x13_4_erased_ranked_document_stays_absent_across_erase_restore_and_fork() {
     let ranked_ids = |target: &MemoryDatabase, query: &Query| -> Vec<Vec<u8>> {
         let read = complete(target.read(std::slice::from_ref(query), None, &scope, 1 << 20, Timestamp(20), None)).unwrap();
         match &read.result.answers[0].answer {
-            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.iter().map(|((row, _), _)| row.id.clone()).collect(),
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows.iter().map(|((row, _), _)| row.key.suffix.clone()).collect(),
             other => panic!("expected ranked answer, got {other:?}"),
         }
     };
@@ -3036,7 +3036,7 @@ fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_dele
         loop {
             let read = complete(db.read(&[query.clone()], Some(at), &scope, 1 << 20, Timestamp(3), None)).unwrap();
             let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
-            ids.extend(page.rows.iter().map(|row| (row.0).0.id[0]));
+            ids.extend(page.rows.iter().map(|row| (row.0).0.key.suffix[0]));
             let Some(resume) = &page.resume else { return ids };
             let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
             *after = Some(resume.clone());
@@ -3124,7 +3124,7 @@ fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranki
     let read = complete(db.read(&[query.clone()], Some(at), &scope, 1 << 20, Timestamp(2), None)).unwrap();
     let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
     assert!(page.resume.is_none());
-    let served: Vec<_> = page.rows.iter().map(|((row, _), _)| (row.id.clone(), row.place.clone())).collect();
+    let served: Vec<_> = page.rows.iter().map(|((row, _), _)| (row.key.suffix.clone(), row.key.prefix.clone())).collect();
     assert_eq!(served, expected.into_iter().map(|(_, id, place)| (id, place)).collect::<Vec<_>>());
 
     // Equal distances in a single leaf, including a zero byte in the ID.
@@ -3143,7 +3143,7 @@ fn a_region_page_merges_its_places_in_one_leaf_order_and_holds_more_than_a_ranki
         for _ in 0..12 {
             let read = complete(db.read(&[query.clone()], Some(at), &scope, 1 << 20, Timestamp(3), None)).unwrap();
             let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
-            ids.extend(page.rows.iter().map(|row| (row.0).0.id[0]));
+            ids.extend(page.rows.iter().map(|row| (row.0).0.key.suffix[0]));
             let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
             *after = page.resume.clone();
             assert_eq!(after.is_none(), ids.len() == 200);
@@ -3191,7 +3191,7 @@ fn a_region_defers_a_wide_tied_point_until_its_page_needs_it() {
     });
     let only_tail = complete(wide.read(&[filtered], None, &scope, 1 << 22, Timestamp(3), None)).unwrap();
     let Answer::Ranked(page) = &only_tail.result.answers[0].answer else { panic!("ranked page") };
-    assert_eq!(page.rows[0].0.0.id, [3]);
+    assert_eq!(page.rows[0].0.0.key.suffix, [3]);
     assert!(page.resume.is_none());
     // A recorded answer holds every row of its places, so the read is asked for the page alone.
     let page_of = |db: &MemoryDatabase, query: &Query, budget| complete(db.read_with_options(
@@ -3200,13 +3200,13 @@ fn a_region_defers_a_wide_tied_point_until_its_page_needs_it() {
     let budget = least_budget_of(|budget| page_of(&small, &query, budget).is_ok());
     let read = page_of(&wide, &query, budget).unwrap();
     let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
-    assert_eq!(page.rows[0].0.0.id, [1]);
+    assert_eq!(page.rows[0].0.0.key.suffix, [1]);
     let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
     *after = Some(page.resume.clone().unwrap());
     assert!(page_of(&wide, &query, budget).is_err());
     let read = complete(wide.read(&[query], None, &scope, 1 << 22, Timestamp(3), None)).unwrap();
     let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
-    assert_eq!(page.rows[0].0.0.id, [2]);
+    assert_eq!(page.rows[0].0.0.key.suffix, [2]);
     assert!(page.resume.is_some());
 }
 
@@ -3250,7 +3250,7 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
         let at = db.cut().basis.position();
         let read = complete(db.read(&[query], Some(at), &scope, 1 << 20, Timestamp(9), None)).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("expected a ranked page") };
-        (page.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), page.resume.clone())
+        (page.rows.iter().map(|((row, _), _)| row.key.suffix[0]).collect::<Vec<_>>(), page.resume.clone())
     };
     // Edges are geodesics, so a wide region takes a vertex every 90 degrees of longitude, short of the antimeridian.
     let world = Geometry::new(Kind::Polygon, Coords::Lines(vec![vec![
@@ -3387,7 +3387,7 @@ fn spatial_relations_test_stored_points_and_shapes_against_the_region_including_
         assert!(page.resume.is_none());
         let mut ids = page.rows.iter().map(|((row, _), score)| {
             assert_eq!(*score, F64(0.0));
-            row.id[0]
+            row.key.suffix[0]
         }).collect::<Vec<_>>();
         ids.sort_unstable();
         ids
@@ -3416,9 +3416,9 @@ fn spatial_relations_test_stored_points_and_shapes_against_the_region_including_
         let result = read(join(relation, None)).unwrap();
         let Answer::Joined { left, right, resume: None, .. } = &result.result.answers[0].answer else { panic!("joined page") };
         assert_eq!(left.rows.len(), 1);
-        assert_eq!(left.rows[0].0.0.id, [1]);
+        assert_eq!(left.rows[0].0.0.key.suffix, [1]);
         assert_eq!(right.len(), 1);
-        let mut paired = right[0].rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>();
+        let mut paired = right[0].rows.iter().map(|((row, _), _)| row.key.suffix[0]).collect::<Vec<_>>();
         paired.sort_unstable();
         assert_eq!(paired, expected, "{relation:?}");
         if relation != Intersects { assert!(read(join(relation, Some(F64(0.0)))).is_err()); }
@@ -3511,7 +3511,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
             assert_eq!(right.last().and_then(|page| page.resume.as_ref()), resume.as_ref().and_then(|next| next.right.as_ref()));
             for (((row, _), _), page) in left.rows.iter().zip(right) {
                 assert!(!row.columns.contains_key("shape"));
-                pairs.extend(page.rows.iter().map(|((matched, _), _)| (row.id[0], matched.id[0])));
+                pairs.extend(page.rows.iter().map(|((matched, _), _)| (row.key.suffix[0], matched.key.suffix[0])));
             }
             pages += 1;
             assert!(pages <= 32);
@@ -3610,7 +3610,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
     let masked = historical(&db, join(None, 100)).unwrap();
     let Answer::Joined { right, .. } = &masked.result.answers[0].answer else { panic!("join") };
     assert_eq!(right.iter().map(|page| page.rows.len()).sum::<usize>(), 5);
-    assert!(right.iter().flat_map(|page| &page.rows).all(|((row, _), _)| row.id != [16]));
+    assert!(right.iter().flat_map(|page| &page.rows).all(|((row, _), _)| row.key.suffix != [16]));
 }
 
 #[test]
@@ -3675,9 +3675,9 @@ fn a_nearest_join_lists_each_ranked_facts_nearest_right_facts_at_one_cut_and_res
             assert!(resume.as_ref().is_none_or(|resume| resume.skip == 0 && resume.right.is_none()));
             for (((row, _), _), page) in left.rows.iter().zip(right) {
                 assert!(!row.columns.contains_key("shape"), "the left projection applies to the returned facts");
-                let metres: Vec<_> = page.rows.iter().map(|((near, _), score)| (near.id[0], score.0)).collect();
+                let metres: Vec<_> = page.rows.iter().map(|((near, _), score)| (near.key.suffix[0], score.0)).collect();
                 assert!(metres.windows(2).all(|pair| pair[0].1 <= pair[1].1), "nearest first");
-                listed.push((row.id[0], metres, page.resume.is_some()));
+                listed.push((row.key.suffix[0], metres, page.resume.is_some()));
             }
             pages += 1;
             assert!(pages <= 8);
@@ -3866,10 +3866,10 @@ fn a_spatial_index_evaluates_any_subset_of_filter_fields_from_postings() {
         let answer = db.open_query_replay(&record, &BTreeSet::new()).unwrap();
         assert!(answer.agrees(&sites.def.def, rows.iter(), now, RowAccess::All, None).unwrap());
         if let Some(((first, _), _)) = page.rows.first() {
-            let missing = rows.iter().filter(|row| row.id != first.id);
+            let missing = rows.iter().filter(|row| row.key.suffix != first.key.suffix);
             assert!(!answer.agrees(&sites.def.def, missing, now, RowAccess::All, None).unwrap());
         }
-        page.rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>()
+        page.rows.iter().map(|((row, _), _)| row.key.suffix[0]).collect::<Vec<_>>()
     };
     let near = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(50_000.0) };
     let open = Filter::Compare { column: Column::Field("state".into()), op: Compare::Eq, value: Value::Utf8("open".into()) };
@@ -4002,14 +4002,14 @@ fn vector_answer_guard(mode: rtdb_typed_model::query::Nearness, scope: ScopeFilt
         assert!(complete(db.read(&[query.clone()], Some(at), &ScopeFilter::Database, 1 << 20, Timestamp(2), None))
             .unwrap().query_dependencies[0].is_some());
     }
-    assert_eq!((page.rows[0].0).0.id, vec![1]);
+    assert_eq!((page.rows[0].0).0.key.suffix, vec![1]);
     let first_guard = first.query_dependencies[0].clone().unwrap().guard();
     let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
     *after = page.resume.clone();
     assert!(after.is_some());
     let next = read(&db, query);
     let Answer::Nearest { page, .. } = &next.result.answers[0].answer else { panic!("expected a continuation") };
-    assert_eq!((page.rows[0].0).0.id, vec![2]);
+    assert_eq!((page.rows[0].0).0.key.suffix, vec![2]);
     let seal = next.query_dependencies.into_iter().next().flatten().unwrap();
     let visibility = scope.for_decision();
     let judge = |db: &mut MemoryDatabase, time| {
@@ -4052,7 +4052,7 @@ fn scoped_vector(place: &[u8], id: u8, (x, y): (f32, f32), kind: &str, label: &[
     use rtdb_typed_model::model::{F32, Row, ValidTime};
 
     Row {
-        id: vec![id], place: place.to_vec(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: place.to_vec(), suffix: vec![id] }, valid: ValidTime::ALWAYS, expires: None,
         units: BTreeSet::from([b"unit/subject".to_vec()]),
         columns: BTreeMap::from([
             ("body".into(), Value::Utf8(format!("row {id}"))),
@@ -4065,7 +4065,7 @@ fn scoped_vector(place: &[u8], id: u8, (x, y): (f32, f32), kind: &str, label: &[
 
 fn put_scoped_vector(row: rtdb_typed_model::model::Row) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
-        key: rtdb_typed_model::model::PrimaryKey { prefix: row.place, suffix: row.id }, units: row.units,
+        key: row.key, units: row.units,
         valid_from: None, valid_to: None, expires: None,
         columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
     } }
@@ -4096,7 +4096,7 @@ fn scoped_vector_pages(
     loop {
         let read = complete(db.read(&[query.clone()], Some(at), scope, 1 << 20, Timestamp(9), None)).unwrap();
         let Answer::Nearest { page, served } = &read.result.answers[0].answer else { panic!("expected a nearest page") };
-        pages.push((page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect(), *served));
+        pages.push((page.rows.iter().map(|((row, _), score)| (row.key.suffix.clone(), *score)).collect(), *served));
         let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
         match &page.resume {
             Some(resume) => *after = Some(resume.clone()),
@@ -4239,7 +4239,7 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
 
     let mut staged = both("absent", "common");
     staged.staged = rtdb_typed_model::query::Staged::new(vec![Row {
-        id: vec![43], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![43] }, valid: ValidTime::ALWAYS, expires: None,
         units: BTreeSet::from([b"unit/draft".to_vec()]),
         columns: BTreeMap::from([("a".into(), Value::Utf8("absent".into())), ("b".into(), Value::Utf8("common".into()))]),
     }], Vec::new()).unwrap();
@@ -4325,7 +4325,7 @@ fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
     let second = read(&db, query);
     let Answer::Rows { rows, resume: None } = &second.result.answers[0].answer else { panic!("expected a complete continuation") };
     let key = u32::try_from(stop).unwrap().to_be_bytes().to_vec();
-    assert_eq!(rows[0].0.id, key);
+    assert_eq!(rows[0].0.key.suffix, key);
     let second_seal = second.query_dependencies.into_iter().next().flatten().unwrap();
     let judge = |db: &mut MemoryDatabase, time, sealed: QueryWitness| {
         let request = Submit {
@@ -4776,7 +4776,7 @@ fn an_off_page_document_displaces_the_shared_fusion_winner() {
         let Answer::Fused { page, .. } = &read.result.answers[0].answer else { unreachable!() };
         assert_eq!(page.rows.len(), 1);
         assert_eq!(page.rows[0].0.ranks, [Some(1), Some(1)]);
-        (page.rows[0].0.row.0.id.clone(), read.query_dependencies[0].clone().unwrap())
+        (page.rows[0].0.row.0.key.suffix.clone(), read.query_dependencies[0].clone().unwrap())
     };
     let (first, held) = winner(&db);
     assert_eq!(first, vec![2]);
@@ -4831,7 +4831,7 @@ fn a_staged_corpus_input_outside_the_result_filter_still_carries_custody() {
         column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]),
     });
     query.staged = rtdb_typed_model::query::Staged::new(vec![Row {
-        id: vec![2], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![2] }, valid: ValidTime::ALWAYS, expires: None,
         units: BTreeSet::from([b"unit/draft".to_vec()]),
         columns: BTreeMap::from([("body".into(), Value::Utf8("fox fox".into()))]),
     }], Vec::new()).unwrap();
@@ -4851,7 +4851,7 @@ fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
     apply(&mut db, 1, vec![Mutation::Define(def)]);
     apply(&mut db, 2, vec![put(1, "base", b"unit/base"), put(2, "hidden", b"unit/base")]);
     let staged = Staged::new(vec![Row {
-        id: vec![1], place: b"one".to_vec(), units: BTreeSet::from([b"unit/draft".to_vec()]),
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: BTreeSet::from([b"unit/draft".to_vec()]),
         valid: ValidTime::ALWAYS, expires: Some(6),
         columns: BTreeMap::from([("body".into(), Value::Utf8("draft".into()))]),
     }], vec![(b"one".to_vec(), vec![2])]).unwrap();
@@ -5221,7 +5221,7 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
     let ids = |basis| {
         let read = complete(db.read(std::slice::from_ref(&query), basis, &scope, 1 << 20, Timestamp(4), None)).unwrap();
         let Answer::Rows { rows, resume: None } = &read.result.answers[0].answer else { panic!("a complete row page") };
-        rows.iter().map(|(row, _)| row.id[0]).collect::<Vec<_>>()
+        rows.iter().map(|(row, _)| row.key.suffix[0]).collect::<Vec<_>>()
     };
     assert_eq!(ids(Some(before_delete)), [1, 2]);
     assert_eq!(ids(None), [2]);
@@ -6591,7 +6591,7 @@ fn a_key_in_deduplicates_before_count_and_witnesses_each_selector() {
     };
     let observed = complete(db.read(&[unsigned, query.clone()], None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
     let Answer::Rows { rows, .. } = &observed.result.answers[0].answer else { panic!("expected decoded rows"); };
-    assert_eq!(rows.iter().map(|(row, _)| row.place.clone()).collect::<BTreeSet<_>>(),
+    assert_eq!(rows.iter().map(|(row, _)| row.key.prefix.clone()).collect::<BTreeSet<_>>(),
         BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
     let unsigned_seal = observed.witnesses[0].as_ref().unwrap();
     let unsigned_watch = db.register_witness(unsigned_seal, &scope).unwrap();
@@ -7392,7 +7392,7 @@ fn a_text_guard_sees_the_expiry_of_a_document_put_again_since_the_read() {
     live.predicate = live.predicate.and(rtdb_typed_model::filter::Filter::live_at(60));
     let later = complete(db.read(&[live], None, &scope, 1 << 20, Timestamp(60), None)).unwrap();
     let Answer::Ranked(page) = &later.result.answers[0].answer else { panic!("ranked page") };
-    let after: Vec<_> = page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect();
+    let after: Vec<_> = page.rows.iter().map(|((row, _), score)| (row.key.suffix.clone(), *score)).collect();
     assert_ne!(after, before, "the answer of a reader who does not count the expired document");
 }
 
@@ -7408,7 +7408,7 @@ fn a_text_score_counts_no_document_expired_at_the_readers_instant() {
     let read = |db: &MemoryDatabase, query: &Query| {
         let read = complete(db.read(std::slice::from_ref(query), None, &scope, 1 << 20, Timestamp(10), None)).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
-        let hits: Vec<_> = page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect();
+        let hits: Vec<_> = page.rows.iter().map(|((row, _), score)| (row.key.suffix.clone(), *score)).collect();
         (hits, read.witnesses[0].clone().unwrap())
     };
     let mut without = MemoryDatabase::create([1; 16], [9; 32]);
@@ -7464,7 +7464,7 @@ fn an_expired_row_takes_no_place_in_an_exact_nearest_page() {
     let read = |query: &Query| {
         let read = complete(db.read(std::slice::from_ref(query), None, &ScopeFilter::Database, 1 << 20, Timestamp(10), None)).unwrap();
         let Answer::Nearest { page, served } = &read.result.answers[0].answer else { panic!("nearest page") };
-        (page.rows.iter().map(|((row, _), _)| row.id.clone()).collect::<Vec<_>>(), served.examined)
+        (page.rows.iter().map(|((row, _), _)| row.key.suffix.clone()).collect::<Vec<_>>(), served.examined)
     };
     assert_eq!(read(&query), (vec![vec![1], vec![2]], 3));
     query.predicate = query.predicate.and(Filter::live_at(10));
@@ -7500,7 +7500,7 @@ fn ordered_rows_seek_the_minimum_and_half_open_binary_ranges() {
         assert_eq!((work.access, work.index.as_deref()), (read::AccessPath::OrderedIndexSeek, Some("by_hash")));
         let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("expected rows") };
         assert_eq!(rows.len(), usize::from(expected.is_some()));
-        assert_eq!(rows.first().map(|(row, _)| row.id.clone()), expected.map(|id| vec![id]));
+        assert_eq!(rows.first().map(|(row, _)| row.key.suffix.clone()), expected.map(|id| vec![id]));
     }
 }
 
@@ -7536,14 +7536,14 @@ fn expiry_ordered_rows_page_ties_and_distinguish_stored_from_live() {
     };
     let interval = Filter::And(vec![bound(Compare::Gt, 9), bound(Compare::Le, 10)]);
     let (first, resume) = page(query(Projection::Expiry, None, interval.clone()));
-    assert_eq!(first[0].0.id, [2]);
+    assert_eq!(first[0].0.key.suffix, [2]);
     assert!(first[0].0.columns.is_empty());
     assert!(resume.is_some());
     let (second, end) = page(query(Projection::Expiry, resume, interval.clone()));
-    assert_eq!(second[0].0.id, [3]);
+    assert_eq!(second[0].0.key.suffix, [3]);
     assert!(end.is_none());
     assert!(page(query(Projection::All, None, interval.clone())).0.is_empty());
-    assert_eq!(page(query(Projection::All, None, bound(Compare::Gt, 9))).0[0].0.id, [1]);
+    assert_eq!(page(query(Projection::All, None, bound(Compare::Gt, 9))).0[0].0.key.suffix, [1]);
     assert!(page(query(Projection::Expiry, None, bound(Compare::Gt, i64::MAX))).0.is_empty());
     let private = Filter::And(vec![interval, Filter::IsNull(Column::Field("body".into()))]);
     assert!(query(Projection::Expiry, None, private).check(&def).is_err());
@@ -7832,7 +7832,7 @@ mod table_versions {
     fn a_put_that_shows_at_no_time_advances_its_table() {
         let mask = |expires| {
             let row = Row {
-                id: vec![1], place: b"one".to_vec(), units: BTreeSet::new(), valid: ValidTime { from: 10, to: None }, expires,
+                key: rtdb_typed_model::model::PrimaryKey { prefix: b"one".to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime { from: 10, to: None }, expires,
                 columns: BTreeMap::from([("body".into(), Value::Utf8("alice".into()))]),
             };
             version_change(&[Write::Put { table: TableName::new("app", "grants").unwrap(), row }], false)
@@ -8377,7 +8377,7 @@ fn primary_rows_resolves_over_1500_sequential_overwrites_within_window_allowance
     for entry in &read.result.answers {
         let Answer::Rows { rows, resume } = &entry.answer else { panic!("expected rows answer") };
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].0.id, b"frontier");
+        assert_eq!(rows[0].0.key.suffix, b"frontier");
         assert_eq!(rows[0].0.columns.get("seq"), Some(&Value::Int64(1_500)));
         assert!(resume.is_none());
     }
@@ -9599,8 +9599,8 @@ fn aligned_page_borrows_the_selected_answer() {
         assert!(erasure.intersects(|_| false, |t, v| *t == table().table_ref() && v.version == 2));
         assert_eq!(page.frame().len(), rows.len());
         for (view, (row, origin)) in page.frame().rows().zip(rows) {
-            assert_eq!(view.key, row.id.as_slice());
-            assert_eq!(view.label, row.place.as_slice());
+            assert_eq!(view.key, row.key.suffix.as_slice());
+            assert_eq!(view.label, row.key.prefix.as_slice());
             assert_eq!(Value::Binary(view.value.to_vec()), row.columns["payload"]);
             assert_eq!(*origin, AdapterOrigin::Committed { database: None, position: u64::from_le_bytes(*view.epoch) });
         }
@@ -9976,9 +9976,9 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
     let erase_a = mutate_fork(&mut fork_a);
 
     // Fork A observed all its mutations, erasures, and compaction.
-    assert!(read_table(&fork_a, &table(), None, ValidSelect::All).iter().all(|r| r.id != [2] && r.id != [3]));
-    assert!(read_table(&fork_a, &ledger, None, ValidSelect::All).iter().all(|r| r.id != [10]));
-    assert!(read_table(&fork_a, &ledger, Some(3), ValidSelect::All).iter().all(|r| r.id != [10]));
+    assert!(read_table(&fork_a, &table(), None, ValidSelect::All).iter().all(|r| r.key.suffix != [2] && r.key.suffix != [3]));
+    assert!(read_table(&fork_a, &ledger, None, ValidSelect::All).iter().all(|r| r.key.suffix != [10]));
+    assert!(read_table(&fork_a, &ledger, Some(3), ValidSelect::All).iter().all(|r| r.key.suffix != [10]));
 
     // Parent AND Fork B MUST STILL observe the EXACT pre-fork state across ALL unpinned cuts (1..=4),
     // including the rows and units erased on Fork A!
@@ -10000,16 +10000,16 @@ fn fork_snapshot_isolates_writes_erasures_unpinned_history_and_branches() {
     // Erasing on parent AFTER forking masks parent and its live logical child,
     // but NEVER affects fork_b or branch_snap!
     apply(&mut mem, 8, vec![erase_unit(b"unit/gamma")]);
-    assert!(read_table(&mem, &table(), None, ValidSelect::All).iter().all(|r| r.id != [3]));
-    assert!(read_table(&pre_branch, &table(), None, ValidSelect::All).iter().all(|r| r.id != [3]));
-    assert!(read_table(&fork_b, &table(), None, ValidSelect::All).iter().any(|r| r.id == [3]));
+    assert!(read_table(&mem, &table(), None, ValidSelect::All).iter().all(|r| r.key.suffix != [3]));
+    assert!(read_table(&pre_branch, &table(), None, ValidSelect::All).iter().all(|r| r.key.suffix != [3]));
+    assert!(read_table(&fork_b, &table(), None, ValidSelect::All).iter().any(|r| r.key.suffix == [3]));
     assert_eq!(read_table(&branch_snap, &table(), None, ValidSelect::All), expected_branch_notes);
 
     // Detached snapshot of a logical branch can erase independently without affecting parent or live branch.
     apply(&mut branch_snap, 9, vec![erase_unit(b"unit/keep01")]);
-    assert!(read_table(&branch_snap, &ledger, None, ValidSelect::All).iter().all(|r| r.id != [11]));
-    assert!(read_table(&pre_branch, &ledger, None, ValidSelect::All).iter().any(|r| r.id == [11]));
-    assert!(read_table(&mem, &ledger, None, ValidSelect::All).iter().any(|r| r.id == [11]));
+    assert!(read_table(&branch_snap, &ledger, None, ValidSelect::All).iter().all(|r| r.key.suffix != [11]));
+    assert!(read_table(&pre_branch, &ledger, None, ValidSelect::All).iter().any(|r| r.key.suffix == [11]));
+    assert!(read_table(&mem, &ledger, None, ValidSelect::All).iter().any(|r| r.key.suffix == [11]));
 
     // Apply the exact same mutation/erasure/branch/reclaim sequence to fork_b:
     // fork_a and fork_b must produce bit-for-bit identical reads across current + historical cuts!

@@ -944,12 +944,12 @@ impl<'a> WitnessCase<'a> {
         let taken = if footprint.is_place_selection() { self.predicate.valid } else { self.valid };
         let images: Vec<_> = entry.changes.get(&selection.table).into_iter().flat_map(|change| &change.images).map(|(_, row)| {
             let asked = Asked {
-                selected: self.predicate.admits_place(&row.place) && taken.admits(&row.valid),
+                selected: self.predicate.admits_place(&row.key.prefix) && taken.admits(&row.valid),
                 timed: self.predicate.valid.admits(&row.valid), grows: self.predicate.grows(),
             };
             // A row that the reader may not see ends no answer: the end would tell of that row.
             let read = access.is_allowed();
-            woken::Image { at, asked: touches(&footprint.parts_at(&row.place), asked), read }
+            woken::Image { at, asked: touches(&footprint.parts_at(&row.key.prefix), asked), read }
         }).collect();
         first_woken(&images, self.since).is_some()
     }
@@ -2532,7 +2532,7 @@ impl MemoryDatabase {
             .find_map(|(expiry, key)| {
                 table.visible(table.rows.get(key)?, |event| event.erased(erased))
                     .filter(|(row, _)| engine_step::can_end_answer(
-                        row.expires == Some(*expiry), members || predicate.admits_place(&row.place), valid.admits(&row.valid), table.admits(access, row),
+                        row.expires == Some(*expiry), members || predicate.admits_place(&row.key.prefix), valid.admits(&row.valid), table.admits(access, row),
                     ))
                     .find_map(|(row, _)| rtdb_typed_engine::witness_expiry::ends_answer(
                         witness.footprint(), matcher, &table.def, table.generation, row.into_owned(), self.head,
@@ -3116,7 +3116,7 @@ impl Table {
         }
         if let Some(row) = event.row() {
             let table = &self.def.def.table;
-            let posting = rtdb_index::occupancy::posting(&row.place, event.version, event.at, event.valid.from,
+            let posting = rtdb_index::occupancy::posting(&row.key.prefix, event.version, event.at, event.valid.from,
                 row.units.iter().map(|unit| KeyId::of(unit)));
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }

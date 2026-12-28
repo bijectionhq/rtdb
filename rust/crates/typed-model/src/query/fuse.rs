@@ -335,7 +335,7 @@ mod tests {
             staged: Staged::default(), section_after: None,
         };
         let row = |id: &[u8], stored: Option<[f32; 2]>| Row {
-            id: id.to_vec(), place: b"one".to_vec(), units: Default::default(),
+            key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.to_vec() }, units: Default::default(),
             valid: crate::model::ValidTime { from: 0, to: None }, expires: None,
             columns: stored.map(|stored| ("v".to_owned(), Value::Vector(stored.map(F32).to_vec()))).into_iter().collect(),
         };
@@ -359,7 +359,7 @@ mod tests {
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
         let Answer::Fused { page, .. } = query.fuse_rank(cut, None, column, [text_window, vector_window]).unwrap()
             else { unreachable!() };
-        let ids: Vec<_> = page.rows.iter().map(|(hit, _)| hit.row.0.id.clone()).collect();
+        let ids: Vec<_> = page.rows.iter().map(|(hit, _)| hit.row.0.key.suffix.clone()).collect();
         assert_eq!(ids, [b"near".to_vec(), b"edge".to_vec()]);
         let error = query.fuse_rank(cut, None, unranked, [
             Answer::Ranked(RankedPage { rows: Vec::<((Row, ()), F64)>::new(), resume: None, footprint: (&predicate).into(), meta: None }),
@@ -391,7 +391,7 @@ mod tests {
             section_after: None,
         };
         let image = |value| Row {
-            id: b"id".to_vec(), place: b"one".to_vec(), units: Default::default(),
+            key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: b"id".to_vec() }, units: Default::default(),
             valid: crate::model::ValidTime { from: 0, to: None }, expires: None,
             columns: [("value".into(), crate::model::Value::Int64(value))].into(),
         };
@@ -441,7 +441,7 @@ mod tests {
 
     fn row(id: &str) -> Row {
         Row {
-            id: id.as_bytes().to_vec(), place: b"one".to_vec(), units: Default::default(),
+            key: crate::model::PrimaryKey { prefix: b"one".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(),
             valid: crate::model::ValidTime { from: 0, to: None }, expires: None, columns: Default::default(),
         }
     }
@@ -493,7 +493,7 @@ mod tests {
         let forward = fused((0..3).map(|_| component(&docs, 0.3)).collect(), 4);
         let hits = page(forward.fuse_rank(cut, None, unranked, windows.iter().map(|ids| window(&docs, ids))).unwrap());
         let reversed = page(forward.fuse_rank(cut, None, unranked, windows.iter().rev().map(|ids| window(&docs, ids))).unwrap());
-        assert_eq!(hits.rows[0].0.row.0.id, b"x");
+        assert_eq!(hits.rows[0].0.row.0.key.suffix, b"x");
         assert_eq!(hits.rows[0].0.ranks, [Some(1), Some(2), Some(3)]);
         assert_eq!(hits.rows[0].1.0.to_bits(), canonical.to_bits());
         assert_eq!(reversed.rows[0].0.ranks, [Some(3), Some(2), Some(1)]);

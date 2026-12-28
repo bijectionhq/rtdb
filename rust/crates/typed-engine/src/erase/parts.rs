@@ -118,7 +118,7 @@ mod tests {
 
     fn put(id: &[u8]) -> Write {
         Write::Put { table: docs(), row: Row {
-            id: id.to_vec(), place: b"p".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None, columns: Default::default(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"p".to_vec(), suffix: id.to_vec() }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None, columns: Default::default(),
         } }
     }
 

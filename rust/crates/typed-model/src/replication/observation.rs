@@ -168,8 +168,8 @@ fn page_of(predicate: &Predicate, after: &Option<Keyset>) -> Query {
 fn hold(
     rows: &mut Rows, relation: &Relation, table: &TableName, ids: Option<&BTreeSet<Vec<u8>>>, row: &TypedRow, remaining: &mut usize,
 ) -> Result<(), Refusal> {
-    if !step::is_asked(row.place == relation.place, ids.map(|ids| ids.contains(&row.id))) { return Err(Refusal::InvalidHistory); }
-    let address = codec().serialize(&(table, &row.place, &row.id, row.valid.from)).map_err(|_| Refusal::TooLarge)?;
+    if !step::is_asked(row.key.prefix == relation.place, ids.map(|ids| ids.contains(&row.key.suffix))) { return Err(Refusal::InvalidHistory); }
+    let address = codec().serialize(&(table, &row.key.prefix, &row.key.suffix, row.valid.from)).map_err(|_| Refusal::TooLarge)?;
     let key = Sha256::digest(address).into();
     let bytes = codec().serialize(&(table, row)).map_err(|_| Refusal::TooLarge)?;
     charge(remaining, 64)?;

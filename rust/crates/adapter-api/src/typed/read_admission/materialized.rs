@@ -209,7 +209,7 @@ fn region_order(
             _ => return false,
         };
         let Some(cell) = cell else { return false };
-        let current = (cell, row.id.as_slice(), row.place.as_slice());
+        let current = (cell, row.key.suffix.as_slice(), row.key.prefix.as_slice());
         if previous.is_some_and(|p| p > current) || end.is_some_and(|p| p < current) { return false; }
         previous = Some(current);
     }
@@ -230,8 +230,8 @@ fn committed(cut: Cut, database: Option<[u8; 16]>, position: u64) -> bool {
 }
 
 fn origin(cut: Cut, predicate: &Predicate, staged: &Staged, (row, source): &AdapterRow) -> bool {
-    if !predicate.admits_place(&row.place) { return false; }
-    let series = instant::Edit::deciding(&staged.instant_series, &predicate.table, &row.place, &row.id, row.valid.from());
+    if !predicate.admits_place(&row.key.prefix) { return false; }
+    let series = instant::Edit::deciding(&staged.instant_series, &predicate.table, &row.key.prefix, &row.key.suffix, row.valid.from());
     match source {
         AdapterOrigin::Committed { database, position } => materialized_w40_step::is_untouched(
             committed(cut, *database, *position), series.is_some(), !staged.is_empty() && staged.edits(&row.key())),
@@ -242,7 +242,7 @@ fn origin(cut: Cut, predicate: &Predicate, staged: &Staged, (row, source): &Adap
 
 /// Whether a staged row shows what was sent.
 fn as_sent(original: &Row, row: &Row) -> bool {
-    original.place == row.place && original.id == row.id && original.valid == row.valid && original.expires == row.expires
+    original.key == row.key && original.valid == row.valid && original.expires == row.expires
         && original.units == row.units
         && row.columns.iter().all(|(name, value)|
             materialized_w40_step::is_as_sent(original.columns.get(name).map(|sent| sent == value), value.is_null()))
@@ -260,7 +260,7 @@ fn payload(rows: &[AdapterRow], project: &Projection, limit: u32) -> bool {
 }
 
 fn storage(rows: &[AdapterRow], page: Option<StoragePage<'_>>) -> bool {
-    page.is_some_and(|mut page| rows.iter().all(|(row, _)| page.push(&row.place, &row.id, row.valid.from())) && page.finish())
+    page.is_some_and(|mut page| rows.iter().all(|(row, _)| page.push(&row.key.prefix, &row.key.suffix, row.valid.from())) && page.finish())
 }
 
 fn row_page(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Option<&Keyset>, cut: Cut) -> bool {
@@ -286,7 +286,7 @@ fn ordered_rows<'a>(
     if rows.len() > effective_limit(*limit) || query.check_row_page(def, resume).is_err() { return false; }
     match materialized_w40_step::row_order(primary_order(predicate, order), hides_key(project, order)) {
         RowOrder::Storage => StoragePage::primary(predicate, order.first().is_some_and(|k| k.descending), after.as_ref(), resume)
-            .is_some_and(|mut page| rows.all(|r| projected(project, r) && page.push(&r.0.place, &r.0.id, r.0.valid.from())) && page.finish()),
+            .is_some_and(|mut page| rows.all(|r| projected(project, r) && page.push(&r.0.key.prefix, &r.0.key.suffix, r.0.valid.from())) && page.finish()),
         RowOrder::Unseen => {
             let mut last = None;
             for row in rows {
@@ -296,8 +296,8 @@ fn ordered_rows<'a>(
             // A hidden sort field still leaves the row identity and all retained ties visible.
             OrderedPage::new(predicate, order, after.as_ref()).is_some_and(|page| page.finish(resume))
                 && resume.is_none_or(|key| last.is_some_and(|row| {
-                    matches!(key.0.get(order.len()), Some(Value::Id(id)) if id == &row.id)
-                        && key.place(order).is_none_or(|place| place == row.place.as_slice())
+                    matches!(key.0.get(order.len()), Some(Value::Id(id)) if id == &row.key.suffix)
+                        && key.place(order).is_none_or(|place| place == row.key.prefix.as_slice())
                         && key.valid_start(order).is_none_or(|start| start == row.valid.from())
                 }))
         }
@@ -315,7 +315,7 @@ fn keyed_rows<'a>(
     mut rows: impl Iterator<Item = &'a AdapterRow>, resume: Option<&Keyset>,
 ) -> bool {
     page.is_some_and(|mut page| rows.all(|r| projected(project, r)
-        && page.push(Keyset::of(order, &r.0), &r.0.place, r.0.valid.from())) && page.finish(resume))
+        && page.push(Keyset::of(order, &r.0), &r.0.key.prefix, r.0.valid.from())) && page.finish(resume))
 }
 
 fn primary_rows(query: &Query, def: &TableDef, rows: &[AdapterRow], resume: Option<&Keyset>) -> bool {
@@ -332,12 +332,12 @@ fn series_rows(query: &Query, rows: &[AdapterRow], resume: Option<&Keyset>) -> b
         predicate: &query.predicate, ids, prefix: prefix.as_deref(), limit: *limit, after: after.as_ref(), edits: &query.staged.instant_series,
     };
     series.admits(rows.iter().map(|(r, _)| Sample {
-        place: &r.place, id: &r.id, from: r.valid.from(), to: r.valid.to(), expires: r.expires,
+        place: &r.key.prefix, id: &r.key.suffix, from: r.valid.from(), to: r.valid.to(), expires: r.expires,
     }), resume)
 }
 
 fn key<'a>((row, _): &'a AdapterRow, score: F64, table: Option<&'a TableName>) -> RankedHitKey<'a> {
-    RankedHitKey { score, table, id: &row.id, place: &row.place, valid_from: row.valid.from() }
+    RankedHitKey { score, table, id: &row.key.suffix, place: &row.key.prefix, valid_from: row.valid.from() }
 }
 
 fn ranked_page(query: &Query, page: &RankedPage<AdapterRow, Bytes>, cut: Cut) -> bool {
@@ -376,7 +376,7 @@ mod tests {
         };
         let hit = |id, place, from, position, score| {
             let row = Row {
-                id: vec![id], place: vec![place], valid: ValidTime::new(from, Some(from + 10)).unwrap(),
+                key: rtdb_typed_model::model::PrimaryKey { prefix: vec![place], suffix: vec![id] }, valid: ValidTime::new(from, Some(from + 10)).unwrap(),
                 units: Default::default(), columns: Default::default(), expires: None,
             };
             ((row, AdapterOrigin::Committed { database: None, position }), F64(score))

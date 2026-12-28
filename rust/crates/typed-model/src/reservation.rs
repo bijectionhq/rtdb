@@ -165,7 +165,7 @@ impl Footprint {
             let selected = tests.check(row).ok()?;
             let hit = match self {
                 Self::Predicate(_) => selected,
-                Self::Signed { dependency, .. } => touches(&dependency.parts_at(&row.place), Asked {
+                Self::Signed { dependency, .. } => touches(&dependency.parts_at(&row.key.prefix), Asked {
                     selected, timed: predicate.valid.admits(&row.valid), grows: predicate.grows(),
                 }),
             };
@@ -244,7 +244,7 @@ mod tests {
             column: "shape".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(1.0) },
         });
         let row = Row {
-            id: vec![1], place: b"a".to_vec(), valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+            key: crate::model::PrimaryKey { prefix: b"a".to_vec(), suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
             columns: [("shape".into(), Value::Geometry(vec![0]))].into(),
         };
         let change = TableChanges { images: vec![(rtdb_storage_encoding::coord::Version(1), row)], ..Default::default() };

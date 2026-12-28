@@ -175,7 +175,7 @@ fn encode_typed_value(encoder: &mut CanonicalRowEncoder, value: &Value) {
 pub fn canonical_row_bytes(row: &Row, origin: u64) -> Vec<u8> {
     let mut encoder = CanonicalRowEncoder::new();
     let units: Vec<&[u8]> = row.units.iter().map(Vec::as_slice).collect();
-    encoder.write_header(&row.id, &row.place, &units, row.valid.from, row.valid.to, row.expires, origin);
+    encoder.write_header(&row.key.suffix, &row.key.prefix, &units, row.valid.from, row.valid.to, row.expires, origin);
     let non_null: Vec<_> = row
         .columns
         .iter()
@@ -430,8 +430,7 @@ mod tests {
 
     fn test_row() -> Row {
         Row {
-            id: b"row-1".to_vec(),
-            place: b"place-1".to_vec(),
+            key: rtdb_typed_model::model::PrimaryKey { prefix: b"place-1".to_vec(), suffix: b"row-1".to_vec() },
             units: BTreeSet::from([b"unit-a".to_vec(), b"unit-b".to_vec()]),
             valid: ValidTime { from: 100, to: Some(200) },
             expires: Some(999),

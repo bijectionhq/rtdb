@@ -103,8 +103,10 @@ pub mod model {
     }
 
     /// The fields that the index reads.
+    pub struct PrimaryKey { pub suffix: Vec<u8> }
+
     pub struct Row {
-        pub id: Vec<u8>,
+        pub key: PrimaryKey,
         pub valid: ValidTime,
         pub expires: Option<i64>,
         pub columns: std::collections::BTreeMap<String, Value>,

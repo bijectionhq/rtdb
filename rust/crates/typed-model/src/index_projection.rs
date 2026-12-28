@@ -376,8 +376,8 @@ struct IndexImage<'a> {
 }
 
 impl RowImage for IndexImage<'_> {
-    fn place(&self) -> &[u8] { &self.image.row.place }
-    fn id(&self) -> &[u8] { &self.image.row.id }
+    fn place(&self) -> &[u8] { &self.image.row.key.prefix }
+    fn id(&self) -> &[u8] { &self.image.row.key.suffix }
     fn version(&self) -> VersionId { self.image.version }
     fn field(&self, column: &str) -> FieldValue<'_> {
         self.image.row.columns.get(column)
@@ -439,7 +439,7 @@ mod tests {
             for (slot, &reading) in bits.iter().enumerate() {
                 let at = 20 + slot as i64;
                 let row = Row {
-                    id: vec![at as u8], place: b"plant".to_vec(), units: BTreeSet::new(),
+                    key: crate::model::PrimaryKey { prefix: b"plant".to_vec(), suffix: vec![at as u8] }, units: BTreeSet::new(),
                     valid: ValidTime::ALWAYS, expires: None,
                     columns: BTreeMap::from([
                         ("kind".into(), Value::Int64(0)), ("at".into(), Value::Timestamp(at)),
@@ -526,7 +526,7 @@ mod tests {
         for score in &floats {
             for note in &texts {
                 let row = Row {
-                    id: vec![1], place: b"home".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
+                    key: crate::model::PrimaryKey { prefix: b"home".to_vec(), suffix: vec![1] }, units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
                     columns: BTreeMap::from([("score".into(), score.clone()), ("note".into(), note.clone())]),
                 };
                 let mut shown = row.clone();

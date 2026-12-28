@@ -361,7 +361,7 @@ fn contributors(page: rtdb_typed_model::count_contributors::Page) -> rtdb_confor
         more: page.next.is_some(),
         rows: page.contributors.into_iter().map(|item| {
             let row = rtdb_client_api::model::Row {
-                id: item.id, place: item.place, units: item.units, valid: item.valid, columns: item.columns, expires: None,
+                key: rtdb_typed_model::model::PrimaryKey { prefix: item.place, suffix: item.id }, units: item.units, valid: item.valid, columns: item.columns, expires: None,
             };
             (row, item.occurrence.map(|occurrence| occurrence.position))
         }).collect(),

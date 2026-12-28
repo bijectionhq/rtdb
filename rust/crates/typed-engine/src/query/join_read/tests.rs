@@ -50,7 +50,7 @@ fn table(name: &str, columns: &[(&str, ColumnType)], rows: &[(&str, &[Value])]) 
         indexes: Vec::new(), valid_mode: false.into(), expires: false, primary_key: vec!["_id".into()], partition_by: None,
     };
     let rows = rows.iter().map(|(id, values)| Row {
-        id: id.as_bytes().to_vec(), place: b"shop".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
+        key: rtdb_typed_model::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: id.as_bytes().to_vec() }, units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
         columns: columns.iter().map(|(name, _)| (*name).to_owned()).zip(values.iter().cloned()).collect(),
     }).collect();
     (Arc::new(def), rows)
@@ -218,7 +218,11 @@ fn pages_add_up_to_the_whole_answer() {
 #[test]
 fn a_large_answer_keeps_only_the_rows_that_it_can_show() {
     let mut pages = shop(1000);
-    let many: Vec<_> = (0..20_000).map(|n| Row { id: format!("{n:05}").into_bytes(), ..pages.tables[0].1[0].clone() }).collect();
+    let many: Vec<_> = (0..20_000).map(|n| {
+        let mut row = pages.tables[0].1[0].clone();
+        row.key.suffix = format!("{n:05}").into_bytes();
+        row
+    }).collect();
     pages.tables[0].1 = many;
     pages.ceiling = 4 << 20;
     let answer = ask(&mut pages, &JoinQuery { limit: 3, ..sales(Mode::Inner) }).unwrap();

@@ -264,7 +264,7 @@ pub fn ended_generation(key: &[u8]) -> Option<[u8; GENERATION_PREFIX]> {
 /// a capacity refusal ([`crate::submit::Capacity`]).
 pub fn scope_values(bound: &TotalBound, row: &Row) -> Vec<Value> {
     bound.scope.iter().map(|name| match name.as_str() {
-        KEY_PREFIX => Value::Binary(row.place.clone()),
+        KEY_PREFIX => Value::Binary(row.key.prefix.clone()),
         name => row.columns.get(name).cloned().unwrap_or(Value::Null),
     }).collect()
 }
@@ -376,8 +376,7 @@ pub struct LedgerPut { table: OwnTable, row: Row }
 impl LedgerPut {
     pub fn new(table: OwnTable, place: &[u8], id: Vec<u8>, columns: Vec<(&str, Value)>) -> Self {
         Self { table, row: Row {
-            id,
-            place: place.to_vec(),
+            key: crate::model::PrimaryKey { prefix: place.to_vec(), suffix: id },
             units: BTreeSet::new(),
             valid: ValidTime::ALWAYS,
             expires: None,

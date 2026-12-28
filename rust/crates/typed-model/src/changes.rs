@@ -582,7 +582,7 @@ fn project_one_image<'a, Image: Borrow<Row>, Output: From<Row> + Clone>(
         ChangeProjection::Columns(names) => project_selected_columns(row, names, selection, def)?,
     };
     let projected = Output::from(Row {
-        id: row.id.clone(), place: row.place.clone(), valid: row.valid, expires: row.expires,
+        key: row.key.clone(), valid: row.valid, expires: row.expires,
         units: BTreeSet::new(), columns,
     });
     if let Some(images) = images { images.insert(key, projected.clone()); }
@@ -947,10 +947,10 @@ mod tests {
             }),
         };
         let row = Row {
-            id: vec![1], place: vec![2], valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
+            key: crate::model::PrimaryKey { prefix: vec![2], suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None, units: BTreeSet::new(),
             columns: [("loc".into(), Value::Geometry(vec![1]))].into(),
         };
-        let change = RowChange { table, place: row.place.clone(), id: row.id.clone(), before: vec![row], action: ChangeAction::Delete };
+        let change = RowChange { table, place: row.key.prefix.clone(), id: row.key.suffix.clone(), before: vec![row], action: ChangeAction::Delete };
         let refused = change.matching(&selection, ValidSelect::All, true, 0, PutOrigin::Unstated, |row| row).err().unwrap();
         assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
         assert_eq!(refused.context["row-id"], "01");
@@ -985,7 +985,7 @@ mod tests {
     fn a_put_that_leaves_the_selection_ends_an_expired_or_masked_predecessor() {
         let table = TableName::new("app", "offers").unwrap();
         let row = |title: &str, expires| Row {
-            id: b"m".to_vec(), place: b"shop".to_vec(), valid: ValidTime::ALWAYS, expires,
+            key: crate::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: b"m".to_vec() }, valid: ValidTime::ALWAYS, expires,
             units: BTreeSet::new(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
         };
         let put = |before: Vec<Row>| RowChange {
@@ -1019,7 +1019,7 @@ mod tests {
     fn a_put_says_what_became_of_the_images_it_replaces() {
         let table = TableName::new("app", "offers").unwrap();
         let row = |title: &str, expires| Row {
-            id: b"m".to_vec(), place: b"shop".to_vec(), valid: ValidTime::ALWAYS, expires,
+            key: crate::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: b"m".to_vec() }, valid: ValidTime::ALWAYS, expires,
             units: BTreeSet::new(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
         };
         let mut selection = Selection {
@@ -1064,11 +1064,11 @@ mod tests {
             projection: ChangeProjection::Columns(["title".into()].into()),
         };
         let before = Row {
-            id: vec![1], place: b"shop".to_vec(), valid: ValidTime { from: 4, to: Some(8) }, expires: Some(9),
+            key: crate::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: vec![1] }, valid: ValidTime { from: 4, to: Some(8) }, expires: Some(9),
             units: [b"private".to_vec()].into(), columns: Default::default(),
         };
         let change = RowChange {
-            table, place: before.place.clone(), id: before.id.clone(), before: vec![before.clone()], action: ChangeAction::Delete,
+            table, place: before.key.prefix.clone(), id: before.key.suffix.clone(), before: vec![before.clone()], action: ChangeAction::Delete,
         };
         let select = |def: &TableDef| change.clone().select_valid(
             &selection, ValidSelect::At(5), true, 6, Some(def), PutOrigin::Unstated, std::convert::identity,
@@ -1108,7 +1108,7 @@ mod tests {
             ..selection.clone()
         };
         let row = |title: &str| Arc::new(Row {
-            id: vec![1], place: b"shop".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+            key: crate::model::PrimaryKey { prefix: b"shop".to_vec(), suffix: vec![1] }, valid: ValidTime::ALWAYS, expires: None,
             units: [b"private".to_vec()].into(), columns: [("title".into(), Value::Utf8(title.into()))].into(),
         });
         let change = RowChange {

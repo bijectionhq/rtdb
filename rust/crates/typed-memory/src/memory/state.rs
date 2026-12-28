@@ -350,7 +350,7 @@ impl State {
             carries.push((section, group));
         }
         for (section, group) in carries {
-            Arc::make_mut(book).admit(section, &image.row.place, image.version, group.as_ref(), Timestamp(time))
+            Arc::make_mut(book).admit(section, &image.row.key.prefix, image.version, group.as_ref(), Timestamp(time))
                 .map_err(|_| Refusal::EvidenceUnavailable)?;
         }
         Ok(())
