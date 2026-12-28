@@ -138,11 +138,7 @@ impl RouterCalibration {
 
     /// The smallest list count meeting the target on every measured trial.
     pub fn cells(&self, limit: usize, recall: f64, leaves: usize) -> usize {
-        if !self.uses_trials(limit, recall.to_bits()) { return leaves; }
-        self.trials.iter().map(|trial| {
-            let (nearest, _) = trial.split_at(limit.min(trial.len()));
-            usize::from(router_rules::cells_with(nearest, recall_hits(nearest.len(), recall)))
-        }).fold(0, usize::max)
+        self.cell_budget(limit, recall.to_bits(), leaves)
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -527,6 +523,18 @@ mod tests {
         let cleared = calibration.without_trials();
         assert_eq!(cleared.activated_at(), Version(23));
         assert_eq!(cleared.cells(2, 0.5, 7), 7);
+    }
+
+    #[test]
+    fn the_tightest_trial_sets_the_budget_for_the_requested_prefix() {
+        let calibration = RouterCalibration {
+            activated_at: Version(23),
+            trials: vec![vec![2, 1, 8], vec![7, 4], vec![3]],
+        };
+        assert_eq!(calibration.cells(1, 0.5, 9), 7);
+        assert_eq!(calibration.cells(2, 0.5, 9), 4);
+        assert_eq!(calibration.cells(2, 0.5_f64.next_up(), 9), 7);
+        assert_eq!(calibration.cells(4, 1.0, 9), 8);
     }
 
     #[test]

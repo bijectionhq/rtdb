@@ -26,7 +26,9 @@
     "proof::calibration::RouterCalibration::activated_at": "rust/crates/index/src/router/calibration.rs",
     "proof::calibration::RouterCalibration::without_trials": "rust/crates/index/src/router/calibration.rs",
     "proof::calibration::RouterCalibration::uses_trials": "rust/crates/index/src/router/calibration.rs",
-    "proof::router_rules::target_hits": "rust/crates/index/src/router_rules.rs"
+    "proof::router_rules::target_hits": "rust/crates/index/src/router_rules.rs",
+    "proof::router_rules::trial_cells": "rust/crates/index/src/router_rules.rs",
+    "proof::calibration::RouterCalibration::cell_budget": "rust/crates/index/src/router/calibration.rs"
   },
   "controls": {
     "a_stage_lives_at_its_deadline": {
@@ -332,6 +334,74 @@
           "file": "rust/crates/index/src/router_rules.rs",
           "function": "target_hits",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trial_omits_its_last_cell": {
+      "defect": "Open one fewer cell than the nearest neighbours require.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "    out as usize\n}",
+          "replace": "    if out == 0 { 0 } else { (out - 1) as usize }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router_rules.rs",
+          "function": "trial_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unmeasured_probe_opens_no_cells": {
+      "defect": "Open no cells when the request cannot use calibration.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "find": "if !self.uses_trials(limit, bits) { return leaves; }",
+          "replace": "if !self.uses_trials(limit, bits) { return 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "function": "cell_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "calibration_discards_the_maximum": {
+      "defect": "Discard the budget computed across all trials.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "find": "        budget\n    }",
+          "replace": "        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "function": "cell_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_last_trial_counts": {
+      "defect": "Allow a later trial to drop cells required by an earlier trial.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "find": "budget = next;",
+          "replace": "budget = needed;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/router/calibration.rs",
+          "function": "cell_budget",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

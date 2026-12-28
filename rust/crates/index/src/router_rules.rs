@@ -66,6 +66,16 @@ pub open spec fn found(trial: Seq<u16>, cells: int) -> int
     if trial.len() == 0 { 0 } else { found(trial.drop_last(), cells) + if trial.last() <= cells { 1int } else { 0 } }
 }
 
+/// Whether opening this many cells attains the requested fraction of the nearest neighbours.
+pub open spec fn meets_recall(nearest: Seq<u16>, bits: u64, cells: int) -> bool {
+    let held = found(nearest, cells);
+    if nearest.len() == 0 || bits == 0x3ff0_0000_0000_0000 {
+        held >= nearest.len()
+    } else {
+        held * pow2(behind(bits) as nat) >= significand(bits) * nearest.len()
+    }
+}
+
 proof fn more_cells_find_more(trial: Seq<u16>, few: int, many: int)
     requires few <= many,
     ensures 0 <= found(trial, few) <= found(trial, many) <= trial.len(),
@@ -278,4 +288,38 @@ pub fn cells_with(trial: &[u16], wanted: usize) -> u16 {
         }
     }
     low
+}
+
+/// The threshold for one trial, including full recall and a trial with no neighbours.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 < bits <= 0x3ff0_0000_0000_0000,
+    ensures forall|cells: int| 0 <= cells ==>
+        (#[trigger] meets_recall(nearest@, bits, cells) <==> out <= cells),
+))]
+pub(crate) fn trial_cells(nearest: &[u16], bits: u64) -> usize {
+    let wanted = target_hits(nearest.len(), bits);
+    let out = cells_with(nearest, wanted);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|cells: int| 0 <= cells implies
+            (#[trigger] meets_recall(nearest@, bits, cells) <==> out <= cells) by {
+            let held = found(nearest@, cells);
+            if out <= cells {
+                more_cells_find_more(nearest@, out as int, cells);
+            }
+            assert((held >= wanted) == (out <= cells));
+            if nearest@.len() > 0 && bits < 0x3ff0_0000_0000_0000 {
+                lemma_pow2_pos(behind(bits) as nat);
+                let unit = pow2(behind(bits) as nat) as int;
+                if held >= wanted {
+                    assert(held * unit >= wanted * unit) by (nonlinear_arith)
+                        requires held >= wanted, unit > 0;
+                } else {
+                    assert(held * unit <= (wanted - 1) * unit) by (nonlinear_arith)
+                        requires held <= wanted - 1, unit > 0;
+                }
+            }
+        }
+    }
+    out as usize
 }
