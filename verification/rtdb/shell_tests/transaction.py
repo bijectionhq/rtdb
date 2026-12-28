@@ -1302,6 +1302,11 @@ class TransactionShellTests(ShellCase):
             ),
         )
         epoch = "the same guard and live matcher include authenticated epoch advances"
+        for original, mutant in (
+            ("let first_change = router.into_iter().chain(epoch).min();", "let first_change = router;"),
+            ("let expiry = earlier(expiry, corpus_expiry);", ""),
+        ):
+            self.check_rejected_replacements("text-statistics-epoch", epoch, original, (mutant,))
         for mode, commits in (("Unchanged", "commits"), ("Live", "merged")):
             recheck = f"first_recheck(witness, Use::{mode}, {commits})"
             self.check_rejected_replacements(
@@ -2460,7 +2465,11 @@ class TransactionShellTests(ShellCase):
              "let check = witnessed_changes(view, definitions, answer.witness(), scope, Some(answer))?;",
              ("let check = WitnessCheck::Checked { first: None, expiry: None };",)),
             ("the predecessor judges the opened answer before the unchanged shortcut",
-             "key.table == data && key.generation != generation", ("false",)),
+             "witness_w33_step::redefined(key.table == data, key.generation, generation)", ("false",)),
+            ("the predecessor judges the opened answer before the unchanged shortcut",
+             "first.is_some(), expiry.map(|end| end.0), answer.clock_at_ordering(time).0",
+             ("false, expiry.map(|end| end.0), answer.clock_at_ordering(time).0",
+              "first.is_some(), None, answer.clock_at_ordering(time).0")),
             ("the folded predecessor enumerates carry places independently of row hits",
              "places.into_iter().try_fold(0, |count, place| {", ("places.into_iter().take(1).try_fold(0, |count, place| {",)),
             ("the folded predecessor enumerates carry places independently of row hits",
