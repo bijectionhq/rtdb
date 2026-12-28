@@ -13364,3 +13364,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
   The 445 laws whose files are gone, those of `rust/crates/log/src/` among them, are as they were. So are 286 planted errors of laws that this change did not touch, which name no live law, quote text that is gone or do not break their law.
   Nothing was compiled, tested or proved. A throwaway script that runs neither the gate nor its tests compared each law and each planted error with the source. Owes `python3 -B verification/preflight.py --all`, `python3 verification/rtdb/shell_gate.py` with `--selftest`, `python3 verification/rtdb/shell_audit.py --check`, `python3 -B verification/rtdb/check_inventory.py`, and `python3 verification/rtdb/proof_index.py --write`, because the index of the live shells was rendered by that script.
+
+- [ ] refactor(tx): keep the replay order beside the replay that asks it (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-tx replay_order` once `rtdb-tx` compiles: `replay.rs` still imports `rtdb_log::segment_log` and `rtdb_log::scoped_head`, which the scoped log cutover deleted.
+  - [ ] Run the Verus areas `fold`, `segment_boundary`, `receipt_evidence`, `restore_spans`, `seat_serving` and `system_time`, the Link area `fold`, and `python3 -B verification/preflight.py --all`.
+    `own_cut` still mounts the deleted `scoped_head/cut.rs`, and `segment_collection` that file and ten more of `rust/crates/log/src/`, so both areas stay broken.
+    The Link area `fold` still states theorems over page decisions that no code defines.

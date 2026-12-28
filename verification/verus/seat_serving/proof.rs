@@ -23,6 +23,8 @@ pub mod coord {
 pub mod algebra_join;
 pub mod algebra { pub use crate::algebra_join as join; }
 
+#[path = "../../../rust/crates/tx/src/replay/replay_order.rs"]
+mod replay_order;
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
 mod visit;
 pub mod replay {

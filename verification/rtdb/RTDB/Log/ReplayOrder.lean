@@ -8,7 +8,7 @@ universe u v
 /-!
 # The replay reader
 
-The reader of `rtdb-log` `segment_log::replay_order` against Logkeeper's fold law (`Logkeeper.Fold`).
+The reader of `rtdb-tx` `replay::replay_order` against Logkeeper's fold law (`Logkeeper.Fold`).
 It holds the summary of positions `1..applied`.
 It admits an entry at `position` only when that is the next position and the entry's epoch is not below the reader's
 (`admits_entry`).

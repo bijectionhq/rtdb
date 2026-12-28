@@ -20,6 +20,8 @@ pub mod coord {
 }
 #[path = "../../../rust/crates/fold-persisted/src/sections/catalog/cut.rs"]
 pub mod sections;
+#[path = "../../../rust/crates/tx/src/replay/replay_order.rs"]
+mod replay_order;
 #[path = "../../../rust/crates/tx/src/replay/cut.rs"]
 mod cut;
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]

@@ -10,7 +10,7 @@
 //!   `Logkeeper.Fold.machineM (installFrame decode)`, and a refused prefix refuses every extension
 //!   (`Logkeeper.Fold.machineM_checkpoint`).
 //! - Opening a trimmed log from its newest root serves exactly the reads `Logkeeper.Fold.Fold.clean_reads` serves.
-//!   Delivery order is `segment_log::replay_order`, whose decisions are `Logkeeper.Fold.Fold.{admits, afterPage,
+//!   Delivery order is [`replay_order`], whose decisions are `Logkeeper.Fold.Fold.{admits, afterPage,
 //!   afterTrim}`.
 //! - Every way to a [`Committed`] steps one [`standing::Standing`], so its head was reached by applying each position
 //!   after the opening once, and each decision above the image moved the cut of the head to itself.
@@ -65,7 +65,7 @@ impl std::ops::Deref for ReplayCatalogs {
 use rtdb_log::segment_log::{ConsumedTo, Entry, ExtensionKind, ImageEnd, PacketSettlement, Retained, RetainedEnd};
 use {rtdb_history::{SectionFamily, admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}}, rtdb_frame_evidence::frame_header::{FrameCoordinates, FrameStream}};
 use crate::log_entry::{DecodedEntry, RecordLog};
-use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, replay_order};
+use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod anchor;
@@ -99,6 +99,8 @@ mod frame_index;
 mod newest_fact;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quiet;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replay_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

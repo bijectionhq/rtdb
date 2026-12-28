@@ -73,7 +73,7 @@ mod boundary;
 pub mod live {
     pub use crate::boundary::Boundary;
 }
-#[path = "../../../../rust/crates/log/src/segment_log/replay_order.rs"]
+#[path = "../../../../rust/crates/tx/src/replay/replay_order.rs"]
 mod replay_order;
 #[path = "../../../../rust/crates/tx/src/replay/cut.rs"]
 mod cut;

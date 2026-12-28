@@ -5890,8 +5890,6 @@ rust/crates/log/src/scoped_head/revision.rs	segment_collection	verus	keep	r-w3-r
 rust/crates/log/src/segment_log.rs	covered_drop	verus	retire	r-w1-core	Retired with the covered_drop area	inferred	retired
 rust/crates/log/src/segment_log.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	inferred	active
 rust/crates/log/src/segment_log/drop_step.rs	covered_drop	verus	retire	r-w1-core	area covered_drop deleted: Logkeeper 1da2852fb retires segments and keepers itself, and one log-retirement row holds what RTDB owes	design	retired
-rust/crates/log/src/segment_log/replay_order.rs	own_cut	verus	keep	r-w2-fold	Exact physical successor of the sealed end	design	active
-rust/crates/log/src/segment_log/replay_order.rs	segment_collection	verus	keep	r-w3-reclaim	The successor position and the entry check that the replay visit takes	design	active
 rust/crates/log/src/time.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/log/src/time/deadline.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	design	active
 rust/crates/log/src/trim_basis.rs	segment_collection	verus	keep	r-w3-reclaim	Pass the checked segment identity and position to ReleasedRecord::of with the selected cut	design	active
@@ -8695,6 +8693,14 @@ rust/crates/tx/src/replay/newest_fact.rs	replayed_witness	verus	keep	r-w1-log-li
 rust/crates/tx/src/replay/packet.rs	packet_turn	verus	keep	r-w1-core	Packet turn (no Lean rule): a fold stands only on a packet whose records are applied and that continues its chain [spec/transaction.allium; rtdb-tx]	design	active
 rust/crates/tx/src/replay/quiet.rs	decided_once	verus	keep	r-w1-core	RTDB.Core.DecidedOnce Step: production lookup, compaction, replacement, reopen and birth are its steps [spec/transaction.allium RefuseExpiredKeyBeforeReadingItsReceipt]	design	active
 rust/crates/tx/src/replay/quiet.rs	fold	verus	keep	r-w2-fold	RTDB.System.Multi.SuccessionTokens Replay and Bijection AcknowledgedSurvives Installed.rows: a replay shows its head only when each decision it took is in the image or was installed once	design	active
+rust/crates/tx/src/replay/replay_order.rs	fold	verus	keep	eg-multi-holder	P25 retained source binding; Lean reference RTDB.Log.ReplayOrder replay reader via link area fold (link_following, link_admits_checkpoint, link_admits_entry, link_admits_page_position, link_after_page, link_after_trim), RTDB.Log.Page (link_page_start, link_observed_head), RTDB.Recovery.Tail (link_page_limit, link_refusal, link_deliver, link_resume), RTDB.Log.Retained (link_retained_span, link_retained_next, link_retained_retry)	design	active
+rust/crates/tx/src/replay/replay_order.rs	own_cut	verus	keep	r-w2-fold	Exact physical successor of the sealed end	design	active
+rust/crates/tx/src/replay/replay_order.rs	receipt_evidence	verus	keep	r-w10-system	The token of a serving writer, which names its database, as one ground of a stored receipt	design	active
+rust/crates/tx/src/replay/replay_order.rs	restore_spans	verus	keep	r-w1-core	Shared input of restore_spans: the replay reader's order of packets	inferred	active
+rust/crates/tx/src/replay/replay_order.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
+rust/crates/tx/src/replay/replay_order.rs	segment_boundary	verus	keep	r-w2-fold	Physical successor, retained trim and bounded request for the selected segment	design	active
+rust/crates/tx/src/replay/replay_order.rs	segment_collection	verus	keep	r-w3-reclaim	The successor position and the entry check that the replay visit takes	design	active
+rust/crates/tx/src/replay/replay_order.rs	system_time	verus	keep	r-w4-temporal	Shared input of system_time: the replay reader's order of packets	inferred	active
 rust/crates/tx/src/replay/replay_step.rs	fold_tx_engine_steps	verus	keep	r-w1-core	FOLD-TX-ENGINE-STEPS-1..8: pure verified durable_roots, page_reader, replay and db_writer transition steps (fold_tx_engine_steps)	design	active
 rust/crates/tx/src/replay/replay_w31_step.rs	w31_c08_steps	verus	keep	r-w1-core	W31-C08: Pure decisions for birth markers, private installation chains, sealed portable records, request arms and replay floors. (w31_c08_steps)	design	active
 rust/crates/tx/src/replay/replay_w50_step.rs	w50_a04_steps	verus	keep	r-w1-core	W50-A04: Warm and retained replay, transaction admission, witness selection, SQL corrections and writer addresses. (w50_a04_steps)	design	active

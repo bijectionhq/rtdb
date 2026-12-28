@@ -70,6 +70,8 @@ mod event_revision;
 mod version_line;
 
 
+#[path = "../../../rust/crates/tx/src/replay/replay_order.rs"]
+mod replay_order;
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
 mod visit;
 pub mod replay {

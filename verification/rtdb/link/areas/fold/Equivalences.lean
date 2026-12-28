@@ -65,7 +65,7 @@ theorem link_readiness_code
   simp [readiness_code, RTDB.Recovery.Readiness.readiness, tagReadiness]
   split <;> (try split) <;> (try split) <;> (try split) <;> simp_all
 
-/-! The replay reader of `rtdb-log` `segment_log::replay_order` against
+/-! The replay reader of `rtdb-tx` `replay::replay_order` against
 `RTDB.Log.ReplayOrder`. Inputs are `u64`, hence the bounds. -/
 
 theorem link_following (head : Nat) :

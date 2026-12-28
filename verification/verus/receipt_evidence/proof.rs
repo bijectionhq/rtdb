@@ -22,6 +22,8 @@ pub mod coord {
 }
 pub use line::Lsn;
 
+#[path = "../../../rust/crates/tx/src/replay/replay_order.rs"]
+mod replay_order;
 #[path = "../../../rust/crates/tx/src/replay/visit.rs"]
 mod visit;
 pub mod replay {

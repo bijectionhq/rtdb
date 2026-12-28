@@ -1,5 +1,40 @@
 [
   {
+    "name": "bypass_the_applied_anchor",
+    "file": "rust/crates/tx/src/replay/replay_order.rs",
+    "find": "} else if recorded {\n        Resume::Verify",
+    "replace": "} else if recorded && applied < target {\n        Resume::Verify",
+    "theorem": "link_resume"
+  },
+  {
+    "name": "repeat_the_checkpoint",
+    "file": "rust/crates/tx/src/replay/replay_order.rs",
+    "find": "Resume::Advance((applied + 1) as u64)",
+    "replace": "Resume::Advance(applied)",
+    "theorem": "link_resume"
+  },
+  {
+    "name": "checkpoint_rejects_exact_trim",
+    "file": "rust/crates/tx/src/replay/replay_order.rs",
+    "find": "out == (predecessor <= through),",
+    "replace": "out == (predecessor < through),",
+    "theorem": "link_admits_checkpoint"
+  },
+  {
+    "name": "trim_keeps_a_prefix_below_the_floor",
+    "file": "rust/crates/tx/src/replay/replay_order.rs",
+    "find": "floor == requested_from + 1 {",
+    "replace": "floor <= requested_from + 1 {",
+    "theorem": "link_after_trim"
+  },
+  {
+    "name": "trim_refuses_the_checkpoint_read",
+    "file": "rust/crates/tx/src/replay/replay_order.rs",
+    "find": "        } else if requested_from < floor && floor - 1 <= target {",
+    "replace": "        } else if requested_from < floor && floor <= target {",
+    "theorem": "link_after_trim"
+  },
+  {
     "name": "anchor_ignores_the_decoded_sections",
     "file": "rust/crates/tx/src/replay/anchor.rs",
     "find": "None => held_epoch == read_epoch && same_record && same_sections,",

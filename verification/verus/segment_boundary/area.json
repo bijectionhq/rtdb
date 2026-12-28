@@ -30,6 +30,7 @@
     "rust/crates/fold-persisted/src/head.rs"
   ],
   "required_functions": {
+    "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::laws::a_captured_head_resumes_right_above_itself": "verification/verus/segment_boundary/laws.rs",
     "proof::position::TxId::from_version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::position::TransactionKey::from_version": "rust/crates/storage-encoding/src/position/key.rs",

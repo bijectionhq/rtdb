@@ -24,6 +24,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::replay_order::admits_checkpoint": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::replay_order::admits_entry": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::replay_order::after_trim": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::replay_order::resume": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::journal_checkpoint::a_cut_at_the_last_version_leaves_a_position": "verification/verus/fold/journal_checkpoint.rs",
     "proof::cursor::after": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::journal_checkpoint::page_prefix": "verification/verus/fold/journal_checkpoint.rs",
@@ -195,6 +200,153 @@
     "proof::checkpoint::first_replayed": "rust/crates/tx/src/replay/checkpoint.rs"
   },
   "controls": {
+    "regress_at_the_applied_cut": {
+      "defect": "Refuse an exact checkpoint or an anchor at the requested cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "if applied > target {\n        return Resume::Regressed;",
+          "replace": "if applied >= target {\n        return Resume::Regressed;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_reapplies_the_checkpoint_record": {
+      "defect": "Start the application suffix on a position that was already folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "Resume::Advance(applied + 1)",
+          "replace": "Resume::Advance(applied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_ignore_a_gap": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    predecessor <= through\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "admits_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_skip_a_record": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    position == next && current_epoch <= entry_epoch\n",
+          "replace": "    position >= next && current_epoch <= entry_epoch\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "admits_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_replay_a_stale_epoch": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    position == next && current_epoch <= entry_epoch\n",
+          "replace": "    position == next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "admits_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_keep_the_prefix_for_a_foreign_anchor": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    } else if requested_from == checkpoint && verify == Some(checkpoint) {\n",
+          "replace": "    } else if requested_from == checkpoint && verify.is_some() {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "after_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_restart_past_the_captured_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    if checkpoint > target {\n",
+          "replace": "    if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "after_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_refuse_the_checkpoint_read": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "    if checkpoint > target {\n",
+          "replace": "    if checkpoint >= target {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "after_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "following_always_none": {
+      "defect": "`following` always ends with the answer `None`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "find": "head.checked_add(1)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_order.rs",
+          "function": "following",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cursor_bound_contract": {
       "defect": "Both the cursor and its contract report an exhausted log when only the next version is unrepresentable.",
       "mutate": [

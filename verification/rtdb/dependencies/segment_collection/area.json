@@ -475,7 +475,7 @@
     "proof::visit::Replayed::epoch": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::floor": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Replayed::covered": "rust/crates/tx/src/replay/visit.rs",
-    "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::admitted_park": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::parked::ParkedObject::written": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
     "proof::parked::ParkedObject::registration": "rust/crates/reclaim-ledger/src/collection/parked/identity.rs",
