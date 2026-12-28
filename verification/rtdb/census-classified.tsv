@@ -10808,8 +10808,7 @@ rust/crates/effects/src/actor/tla.rs	tla	shell	host-effects checks the byte guar
 rust/crates/effects/src/actor/tla.rs	transitions	shell	walks the reachable states and renders each step; tla_step::within_limit bounds them
 rust/crates/effects/src/cancel.rs	at_every_await	shell	Builds and judges one world per cut until the cancellation sweep completes.
 rust/crates/effects/src/cancel.rs	ended	shell	Extracts the completed result when the work was not dropped.
-rust/crates/effects/src/certificate.rs	certificate_cutoff	shell	Converts the wall reading to microseconds and wraps the cutoff from certificate_end_step::earlier and expiry.
-rust/crates/effects/src/certificate.rs	certificate_cutoff	shell	host-effects checks the checked subtraction of the host lag and the minimum supplied to expiry
+rust/crates/effects/src/certificate.rs	certificate_cutoff	shell	host-effects checks that earlier receives the wall reading and host lag in microseconds and expiry receives the result and i64::MIN
 rust/crates/effects/src/core_dumps.rs	disable	shell	sets the Unix core limit and Linux dumpable flag to zero and propagates syscall errors
 rust/crates/effects/src/cpu.rs	thread_cpu	shell	forwards the CPU meter read through a reference or Arc
 rust/crates/effects/src/deterministic.rs	active_at	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
@@ -10878,7 +10877,6 @@ rust/crates/effects/src/lib.rs	consume_budget	shell	passes the call to the runti
 rust/crates/effects/src/lib.rs	deadline_tick	shell	the deadline uses the wall and monotonic ports of the same host
 rust/crates/effects/src/lib.rs	elapsed	shell	elapsed samples the suspend counter before the tick and forwards both readings
 rust/crates/effects/src/lib.rs	now	shell	the start samples the tick before the suspend counter
-rust/crates/effects/src/lib.rs	query_instant	shell	host-effects checks that both query_parts results reach the instant constructor
 rust/crates/effects/src/lib.rs	task_stopped	shell	host-effects checks that only the panic flag reaches stop_message
 rust/crates/effects/src/lib.rs	until	shell	scoped-delivery checks the order of the two readings, the suspend on top of the ticks and the comparison of the end with now
 rust/crates/effects/src/lib.rs	yield_now	shell	yields once
@@ -10894,6 +10892,7 @@ rust/crates/effects/src/system.rs	entropy	shell	opens the host entropy port
 rust/crates/effects/src/system.rs	monotonic	shell	opens the host timeline port
 rust/crates/effects/src/system.rs	thread_cpu	shell	reads CLOCK_THREAD_CPUTIME_ID and maps OS and conversion errors to THREAD_CPU
 rust/crates/effects/src/system.rs	wall	shell	opens the host wall clock port
+rust/crates/effects/src/task.rs	capture	shell	Executor wraps Tokio's current handle when available. TaskGroup propagates its absence or pairs the executor with an empty JoinSet.
 rust/crates/embedded/src/capability.rs	fmt	shell	Formats the capability and support already carried by Unsupported.
 rust/crates/embedded/src/checkpoint.rs	capture	shell	Serializes the masked fold and table streams, retaining commits and answer bodies at the inclusive floor selected by fold_step::retained.
 rust/crates/embedded/src/checkpoint.rs	capture_frozen	shell	Copies frozen batch metadata and table sections into the batch named by each index entry.

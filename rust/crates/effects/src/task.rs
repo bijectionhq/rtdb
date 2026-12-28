@@ -64,6 +64,12 @@ impl TaskGroup {
     }
 }
 
+#[test]
+fn capture_without_a_runtime_returns_none() {
+    assert!(Executor::capture().is_none());
+    assert!(TaskGroup::capture().is_none());
+}
+
 #[tokio::test]
 async fn a_request_from_outside_the_single_thread_executor_runs_on_the_opening_runtime() {
     let group = TaskGroup::capture().unwrap();
