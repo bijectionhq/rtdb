@@ -11,7 +11,7 @@ use vstd::prelude::*;
 use rtdb_value::error::{
     public,
     BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, OutcomeEffect,
-    Overload, PublicationMoveCause, Remedy, Repeat, RouteRefusal, UnavailableKind,
+    Overload, Remedy, Repeat, RouteRefusal, UnavailableKind,
     UnsupportedKind,
 };
 use rtdb_value::timestamp::Timestamp;
@@ -248,48 +248,13 @@ pub fn overload_of(number: i32) -> Option<Overload> {
 }
 
 
-/// The number that names `cause` in an error and in a refusal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures move_cause_of(out) == Some(cause)))]
-pub fn move_cause_number(cause: PublicationMoveCause) -> i32 {
-    match cause {
-        PublicationMoveCause::Manifest => 1,
-        PublicationMoveCause::Root => 2,
-        PublicationMoveCause::Placement => 3,
-        PublicationMoveCause::Lease => 4,
-    }
-}
-
-/// `None` for no number and for one that this build does not know.
-#[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns move_cause_of(number)))]
-pub fn move_cause_of(number: i32) -> Option<PublicationMoveCause> {
-    match number {
-        1 => Some(PublicationMoveCause::Manifest),
-        2 => Some(PublicationMoveCause::Root),
-        3 => Some(PublicationMoveCause::Placement),
-        4 => Some(PublicationMoveCause::Lease),
-        _ => None,
-    }
-}
-
-/// How a staged publication ended, as an error carries it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct Release {
-    pub position: u64,
-    pub cap: Option<u64>,
-    pub released_bytes: Option<u64>,
-}
-
 /// The fields of an error that say its kind.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct KindForm {
     pub limit: Option<i32>,
     pub overload: Option<i32>,
-    pub move_cause: Option<i32>,
     pub receipt_position: Option<u64>,
-    pub release: Option<Release>,
     pub erased_unit: Option<Vec<u8>>,
 }
 
@@ -336,8 +301,6 @@ fn copied(bytes: &[u8]) -> Vec<u8> {
         Kind::Conflict(ConflictKind::RetryUnverifiable { position }) => Some(position),
         _ => None,
     },
-    *kind matches Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }) ==>
-        out.release == Some(Release { position, cap: Some(cap), released_bytes: Some(released_bytes) }),
 ))]
 pub fn kind_form(kind: &Kind) -> KindForm {
     let limit = match kind.limit() {
@@ -348,28 +311,15 @@ pub fn kind_form(kind: &Kind) -> KindForm {
         Kind::Busy(BusyKind::Overloaded(dimension)) => Some(overload_number(*dimension)),
         _ => None,
     };
-    let move_cause = match kind {
-        Kind::Conflict(ConflictKind::PublicationMoved { cause }) => Some(move_cause_number(*cause)),
-        _ => None,
-    };
     let receipt_position = match kind {
         Kind::Conflict(ConflictKind::RetryUnverifiable { position }) => Some(*position),
-        _ => None,
-    };
-    let release = match kind {
-        Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }) =>
-            Some(Release { position: *position, cap: None, released_bytes: Some(*released_bytes) }),
-        Kind::Conflict(ConflictKind::StagedErased { position, released_bytes }) =>
-            Some(Release { position: *position, cap: None, released_bytes: *released_bytes }),
-        Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }) =>
-            Some(Release { position: *position, cap: Some(*cap), released_bytes: Some(*released_bytes) }),
         _ => None,
     };
     let erased_unit = match kind {
         Kind::Conflict(ConflictKind::Erased { unit }) => Some(copied(unit.as_slice())),
         _ => None,
     };
-    KindForm { limit, overload, move_cause, receipt_position, release, erased_unit }
+    KindForm { limit, overload, receipt_position, erased_unit }
 }
 
 /// How an error and a refusal say `remedy`.

@@ -23,7 +23,6 @@ The shell `format-tags` binds each reader below to its tag.
 
 | Object | Tag | Reader | On mismatch |
 | --- | --- | --- | --- |
-| Durable local family | `rtdb/typed-memory/durable-family/v17` | `typed-memory` `FamilyDirectory::open` | Invalid data before decryption |
 | Segment evidence | `rtdb/evidence-terminal/v1`, `rtdb/evidence-fence-seal/v1` | `log` `kept_evidence`, `ScopedHeadRegisters::evidence` | `Corrupted` |
 | Seal preparations | `rtdb/seal-preparations/v1` | `log` `seal_preparations::read_preparations` | malformed register |
 | Head slot of a database retired before its birth | `rtdb/unborn-head/v1` | `history` `UnbornFenceReceipt::decode` | malformed register |
@@ -82,11 +81,9 @@ A database's own position in that layout is never read or replaced, so each proc
 | Control-plane registers | `format` of the register envelope, checked before the value | `store` `decode_envelope`, `decode_value` |
 | Purge receipts, masking marks | the same envelope, 1 | `log` `terminal_register::read` |
 | Due queue, fired dues, row deadlines | the same envelope, one number for each value type | `cell-due`, `row-deadlines` |
-| Independent database checkpoint | `RTDBKPR1` | `typed-memory` `LocalDatabase::open` |
-| Embedded image root, sealed image | `rtdb/embedded/root/v1`, `rtdb/embedded/image/v1`, as the bound context of the seal | `embedded` `images.rs` |
-| Embedded segment opening | `rtdb/embedded/opening/v1` | `embedded` `record.rs` |
-| Memory snapshot | `RTDBTMEM` 26, `RTDBTFUL` 27 | `typed-memory` `snapshot.rs` |
-| Linked family image | `RTDBFAMS` 15 | `typed-memory` `Families::from_full_snapshot_bytes` |
+| Embedded image root, sealed image | `rtdb/embedded/{root,image}/{birth,checkpoint}/<id>`, as the bound context of the seal | `embedded` `images.rs` |
+| Embedded database identity and read tokens | `rtdb/embedded/database-id/v1`, `rtdb/embedded/read-tokens` | `embedded` `database.rs`, `engine.rs` |
+| Embedded checkpoint image | bincode-encoded `checkpoint::Image` over shared `Entry` register sections and Arrow IPC streams | `embedded` `checkpoint.rs`, `local.rs` |
 | Portable session | 1 | `session` `portable.rs` |
 | Local read cache | `RDC2` | `read-tiers` `disk_cache.rs` |
 | Aligned rows | `RTDBAF01` | `value` `aligned.rs` |

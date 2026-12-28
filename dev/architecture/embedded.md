@@ -227,7 +227,7 @@ Tests inject faults through the simulated disk, so RTDB has no dependency on the
 The [public header](../../rust/crates/frame-evidence/src/frame_header/decision_kind.rs) of a standalone frame carries the decision kind and the stationary ordinal, and the frame commitment covers it.
 So a verifier refuses a stationary frame as evidence for a version without reading the body.
 
-The canonical body starts with the existing [decision kind](../../rust/crates/typed-memory/src/durable/stored.rs), the prior logical version and the resulting logical version.
+The canonical body starts with the [decision record](../../rust/crates/embedded/src/record.rs) kind tag, sequence and stationary ordinal, carrying the shared transaction-fold `Entry` payload from `local.rs`.
 It binds the database, schema generation, decision fingerprint, result commitment and exact typed payload.
 The opaque record commitment covers that entire encoding.
 The installation's Store metadata remains an opaque field where admitted by the typed codec.

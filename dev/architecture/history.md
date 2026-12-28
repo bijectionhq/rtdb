@@ -25,7 +25,7 @@ Both the decoder and the verifier enforce the same total of at most 64 seals, in
 ## Comparing an occupied receipt across recovery modes
 
 `RTDB.System.Multi.RecoveredImage.SnapshotComparison.retry_iff` compares the standalone receipt decoder with the installed directory at a ready turn.
-The standalone owner in `typed-memory/src/memory/snapshot.rs` stores a fingerprint and recorded answer.
+The standalone embedded owner in `rtdb-embedded` (`checkpoint.rs` and `local.rs`, over the shared transaction fold) stores receipts and recorded answers in the same fold register sections.
 The replicated model uses a symbolic comparison request and a decision.
 For an unmasked, unexpired ordinary key, agreement requires equality to the original to have the same truth value on this presentation.
 This leaves the native normalization, authenticated codecs, identity and disclosure checks with their owners.
@@ -456,13 +456,15 @@ The published root digest still authenticates the newest end of the sequence.
 
 ## Local database families
 
-A single caller serializes the passive [family directory](../../rust/crates/typed-memory/src/memory/family.rs) and its live memory databases.
-The [standalone example](../../rust/crates/typed-memory/examples/family.rs) drives a restore with a retained copy, continuation fork, terminal seal and retirement without a Store host.
+The legacy standalone `Families` in-memory directory was retired when `rtdb-typed-memory` was removed and `rtdb-embedded` moved onto the shared transaction fold (`rtdb-tx` and `rtdb-fold-persisted`).
+The family lifecycle, restore, split-seal, and inherited-receipt rules below describe the shared family semantics carried by `rtdb-history`, `rtdb-lineage`, and the hosted/embedded fold owners.
+
+A single caller serializes a local family directory and its live databases.
 A named fork writes a control entry immediately after its inherited cut.
 It records no global, client key, retry receipt or external clock sample.
 The lower-level fork remains available for a replica already supplied with the authoritative birth position.
 
-The [family transitions](../../rust/crates/typed-memory/src/memory/family/transition.rs) register a root, fork a child and retire a member together with its history lease.
+Family transitions register a root, fork a child and retire a member together with its history lease.
 A directory turn records all changed heads under one epoch.
 For expiry and control operations, `Families::control` checks capacity before handing over the engine and records a changed head even when the caller loses the reply.
 A read or floor raise can still proceed at the last epoch.
@@ -493,7 +495,7 @@ The seal records the exact closing cut. A later inherited purge may advance the 
 Each restore keeps the same `rtdb_history::basis::RestoreLink` used to open a history, including both times when the cap has a reading.
 Collecting the cap preserves that reading. A branch remembers its inherited restore separately from the branch's own change feed.
 
-Use [`Families::submit`](../../rust/crates/typed-memory/src/memory/family/transaction.rs) for an unticketed submission.
+Unticketed submissions and exclusive-writer transactions run through the shared transaction fold (`rtdb-tx` and `rtdb-embedded`).
 An integrating host calls `Families::transact` under its exclusive writer.
 The engine compares the retry horizon with the witnessed clock before offering any fresh admission.
 A retained receipt gets an immutable comparison against the incoming request.

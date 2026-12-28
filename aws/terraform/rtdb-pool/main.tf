@@ -410,6 +410,7 @@ resource "aws_ecs_service" "unit" {
     aws_iam_role_policy.node_disposal,
     aws_iam_role_policy.recovery_node,
     aws_iam_role_policy.follower_pool,
+    aws_iam_role_policy.worker_pool,
     aws_iam_role_policy.metrics,
   ]
   tags = var.tags

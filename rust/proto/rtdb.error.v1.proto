@@ -87,20 +87,6 @@ message ErrorDiagnostics {
   optional LimitKind limit = 3;
 }
 
-message StagingRelease {
-  uint64 position = 1;
-  optional uint64 cap = 2;
-  optional uint64 released_bytes = 3;
-}
-
-enum PublicationMovedCause {
-  PUBLICATION_MOVED_CAUSE_UNSPECIFIED = 0;
-  PUBLICATION_MOVED_CAUSE_MANIFEST = 1;
-  PUBLICATION_MOVED_CAUSE_ROOT = 2;
-  PUBLICATION_MOVED_CAUSE_PLACEMENT = 3;
-  PUBLICATION_MOVED_CAUSE_LEASE = 4;
-}
-
 // How the caller cures a refusal. rtdb.v1.tables.Refusal.Remedy has the same form.
 message Remedy {
   enum Repeat {
@@ -193,8 +179,8 @@ message Error {
   optional string root_pool = 13;
   // For a non-overload Busy kind, the originating RTDB code copied through relays.
   optional string busy_code = 15;
-  optional PublicationMovedCause publication_moved_cause = 16;
-  StagingRelease staging_release = 17;
+  reserved 16, 17;
+  reserved "publication_moved_cause", "staging_release";
   optional uint64 receipt_position = 18;
   // Absent if no repeat cures the refusal, or if the node does not know one.
   Remedy remedy = 19;

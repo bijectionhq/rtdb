@@ -1,6 +1,6 @@
 # Transaction subsystem
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-query`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-query`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-embedded`, `rtdb-engine-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-adapter-services`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 The reservation ticket, sealed conflict and encoded footprint belong to `rtdb-tx-contract`.
 The persisted journal reports its issued floor, restore fence and live turns.
@@ -188,7 +188,7 @@ Opening a batch that carries it checks it as follows.
 Sealing and authenticated opening compare the receipt basis with the frame's database and aligned version.
 The frame's R127 `system_time` binds the mint stamp, and reopening preserves the recorded expiry.
 
-`rtdb-tx` and `rtdb-typed-memory` supply their respective predecessors to the shared typed commit judge in `rtdb-query`.
+`rtdb-tx` (used by both hosted writers and `rtdb-embedded`) supplies predecessors to the shared typed commit judge in `rtdb-query`.
 On whole typed replay, `adapter_resolve::check_record` lowers the frame's writes at the applied cut in the same order as `Candidate::execute_adapter`.
 Writer and whole replay use the same `typed_storage` and `dropped_storage` transitions and compare ordered declarations.
 Widening preserves an existing table TTL and dropping resets it before a fresh declaration.

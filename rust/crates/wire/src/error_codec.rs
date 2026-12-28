@@ -14,14 +14,14 @@ use rtdb_value::error::{
     Remedy as NativeRemedy, UnavailableKind, UnsupportedKind,
 };
 
-use crate::error::v1::{Error, ErrorDiagnostics, ErrorKind, KeyState, Remedy as WireRemedy, StagingRelease};
+use crate::error::v1::{Error, ErrorDiagnostics, ErrorKind, KeyState, Remedy as WireRemedy};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod foreign_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod table;
 
-use table::{Release, RemedyForm};
+use table::RemedyForm;
 
 fn key_state(native: &Anomaly) -> KeyState {
     match native.kind {
@@ -92,8 +92,6 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
         root_pool: root.and_then(|root| root.pool).map(str::to_owned),
         busy_code: native.busy_code().map(str::to_owned),
         receipt_position: form.receipt_position,
-        staging_release: form.release.map(|Release { position, cap, released_bytes }| StagingRelease { position, cap, released_bytes }),
-        publication_moved_cause: form.move_cause,
         remedy: native.remedy().map(wire_remedy),
     }
 }
@@ -305,6 +303,40 @@ mod tests {
         let wire = encode_anomaly(&Anomaly::moved("private-pool".to_owned(), 22));
         assert_eq!(wire.kind(), ErrorKind::Unavailable);
         assert!(matches!(decode_anomaly(&wire).kind, Kind::Unavailable(_)));
+    }
+
+    #[test]
+    fn staged_publication_conflicts_encode_to_their_caller_actions() {
+        use rtdb_value::error::PublicationMoveCause;
+
+        for (kind, expected_wire, expected_decoded) in [
+            (
+                ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease },
+                ErrorKind::Conflict,
+                Kind::Conflict(ConflictKind::Conflict).code(),
+            ),
+            (
+                ConflictKind::PublicationAbandoned { position: 13, released_bytes: 17 },
+                ErrorKind::Conflict,
+                Kind::Conflict(ConflictKind::Conflict).code(),
+            ),
+            (
+                ConflictKind::StagedRestored { position: 13, cap: 9, released_bytes: 17 },
+                ErrorKind::Conflict,
+                Kind::Conflict(ConflictKind::Conflict).code(),
+            ),
+            (
+                ConflictKind::StagedErased { position: 13, released_bytes: None },
+                ErrorKind::Erased,
+                public::UNIT_ERASED_SINCE_DECISION.code(),
+            ),
+        ] {
+            let wire = encode_anomaly(&Anomaly::from_code(Kind::Conflict(kind).code(), "staged"));
+            assert_eq!(wire.kind(), expected_wire);
+            let decoded = decode_anomaly(&wire);
+            assert_eq!(decoded.code, expected_decoded);
+            assert_eq!(decoded.class() as i32, expected_wire as i32);
+        }
     }
 
     #[test]

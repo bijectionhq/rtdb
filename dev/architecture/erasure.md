@@ -416,8 +416,8 @@ No opening leaves a unit out of memory yet.
 
 ## The key of an erased row in the embedded engine
 
-`rtdb-typed-memory` takes the content of an erased row at once and keeps its key until the retained floor reaches the commit of the erase.
-The erase is pending until then, and `reclaim` settles it without a further commit (`memory/ended_rows.rs`, spec/erasure.allium, embedded purge).
+`rtdb-embedded` runs over the shared transaction fold (`rtdb-tx` and `rtdb-fold-persisted`), masking the content of an erased row at once and keeping its key in the live fold until the retained floor reaches the commit of the erase and a checkpoint drops it.
+The erase is pending until then, and `reclaim` settles it without a further commit (`spec/erasure.allium`, embedded purge).
 The other way was to answer purged at once and to put a stand-in without the key into each retained cut. It was not taken:
 
 - The key spells the place and the id, and both can name a person. So a stand-in can only name the position and the table.

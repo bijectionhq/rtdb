@@ -3424,10 +3424,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/append_settlement",
-      "status": "unproved"
-    },
-    {
       "id": "link/apply_before_observe",
       "status": "unproved"
     },
@@ -3508,15 +3504,7 @@
       "status": "unproved"
     },
     {
-      "id": "link/carried_marks",
-      "status": "unproved"
-    },
-    {
       "id": "link/catalog_publish",
-      "status": "unproved"
-    },
-    {
-      "id": "link/ceiling_stride",
       "status": "unproved"
     },
     {
@@ -3752,10 +3740,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/family_member",
-      "status": "unproved"
-    },
-    {
       "id": "link/feed_delivery",
       "status": "unproved"
     },
@@ -3848,10 +3832,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/image_end",
-      "status": "unproved"
-    },
-    {
       "id": "link/import_erase",
       "status": "unproved"
     },
@@ -3877,10 +3857,6 @@
     },
     {
       "id": "link/junction",
-      "status": "unproved"
-    },
-    {
-      "id": "link/keeper_advance",
       "status": "unproved"
     },
     {
@@ -4000,18 +3976,6 @@
       "status": "unproved"
     },
     {
-      "id": "link/memory_cut",
-      "status": "unproved"
-    },
-    {
-      "id": "link/memory_epoch",
-      "status": "unproved"
-    },
-    {
-      "id": "link/memory_evidence",
-      "status": "unproved"
-    },
-    {
       "id": "link/morsel_failure",
       "status": "unproved"
     },
@@ -4025,10 +3989,6 @@
     },
     {
       "id": "link/nearest_integer",
-      "status": "unproved"
-    },
-    {
-      "id": "link/neutral_annex",
       "status": "unproved"
     },
     {
@@ -4049,10 +4009,6 @@
     },
     {
       "id": "link/overdraft",
-      "status": "unproved"
-    },
-    {
-      "id": "link/packet_path",
       "status": "unproved"
     },
     {
@@ -4161,10 +4117,6 @@
     },
     {
       "id": "link/reclaim_kernel_step",
-      "status": "unproved"
-    },
-    {
-      "id": "link/record_charge",
       "status": "unproved"
     },
     {
@@ -4472,23 +4424,11 @@
       "status": "unproved"
     },
     {
-      "id": "link/trim_release",
-      "status": "unproved"
-    },
-    {
       "id": "link/typed_registry",
       "status": "unproved"
     },
     {
       "id": "link/unchanged_guard",
-      "status": "unproved"
-    },
-    {
-      "id": "link/uncovered",
-      "status": "unproved"
-    },
-    {
-      "id": "link/unread_descent",
       "status": "unproved"
     },
     {
@@ -5740,10 +5680,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/embedded_wal",
-      "status": "unproved"
-    },
-    {
       "id": "verus/end_run",
       "status": "unproved"
     },
@@ -5860,10 +5796,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/erase_turn",
-      "status": "unproved"
-    },
-    {
       "id": "verus/erasure_stage",
       "status": "unproved"
     },
@@ -5945,10 +5877,6 @@
     },
     {
       "id": "verus/family_key_run",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/family_member",
       "status": "unproved"
     },
     {
@@ -6829,14 +6757,6 @@
     },
     {
       "id": "verus/membership_step",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/memory_cut",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/memory_evidence",
       "status": "unproved"
     },
     {
@@ -8676,6 +8596,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/testkit_scenario",
+      "status": "unproved"
+    },
+    {
       "id": "verus/tests_beneath",
       "status": "unproved"
     },
@@ -10152,14 +10076,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w30_c05_steps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/w30_c06_steps",
-      "status": "unproved"
-    },
-    {
       "id": "verus/w30_c07_steps",
       "status": "unproved"
     },
@@ -10173,10 +10089,6 @@
     },
     {
       "id": "verus/w30_c10_steps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/w31_c02_steps",
       "status": "unproved"
     },
     {
@@ -10212,10 +10124,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w32_c02_steps",
-      "status": "unproved"
-    },
-    {
       "id": "verus/w32_c03_steps",
       "status": "unproved"
     },
@@ -10237,10 +10145,6 @@
     },
     {
       "id": "verus/w32_c08_steps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/w32_c09_steps",
       "status": "unproved"
     },
     {
@@ -10572,10 +10476,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w42_a02_steps",
-      "status": "unproved"
-    },
-    {
       "id": "verus/w42_a03_steps",
       "status": "unproved"
     },
@@ -10584,19 +10484,11 @@
       "status": "unproved"
     },
     {
-      "id": "verus/w42_a05_steps",
-      "status": "unproved"
-    },
-    {
       "id": "verus/w42_a06_steps",
       "status": "unproved"
     },
     {
       "id": "verus/w42_a07_steps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/w42_a08_steps",
       "status": "unproved"
     },
     {
@@ -10653,10 +10545,6 @@
     },
     {
       "id": "verus/w43_a05_steps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/w43_a06_steps",
       "status": "unproved"
     },
     {
@@ -10957,10 +10845,6 @@
     },
     {
       "id": "verus/w50_a13_steps",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/w50_a14_steps",
       "status": "unproved"
     },
     {

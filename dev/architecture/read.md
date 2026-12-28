@@ -31,7 +31,7 @@ Live, speculative and sealed point reads carry this maximum even when the row is
 Read preserves the maximum collected before a refusal, in-band or in the typed gRPC status, independently of optional work reporting.
 An empty read set has an explicit zero maximum.
 
-Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
+Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-embedded`, `rtdb-engine-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
 ## Query dependencies
 
@@ -68,7 +68,7 @@ Reconciliation intersects the caller's dependencies with the admitted closure, i
 It may outlive collection when the durable birth matches.
 A missing required opening or unresolved ledger lookup refuses the request.
 
-The [embedded adapter](../../rust/crates/typed-memory/src/durable/transitions.rs) keeps the owner guard through publication and may narrow comparison to changed addresses.
+The [embedded engine](../../rust/crates/embedded/src/engine.rs) keeps the owner guard through publication and shares the fold's admitted read paths.
 The [hosted writer](../../rust/crates/database/src/serving/observations.rs) compares bounded pages from one admitted head and carries the ordinary read delivery guard.
 The writer reports resource exhaustion for an oversized capture.
 An invalid selection and missing evidence keep their own refusals.
@@ -1677,7 +1677,7 @@ The typed engine owns query planning, scoring, and continuations.
 Rows, counts, and row aggregates whose predicate requires a unit seek the member unit index and hydrate only the named row keys.
 This plan also supplies the erasure dependencies of a recorded answer, including in a batch with a broader query of the same table.
 
-`rtdb-typed-memory` supplies in-memory row histories and signed sections through the section source defined by `rtdb-query`.
+`rtdb-embedded` supplies row histories and signed sections through the shared transaction fold (`rtdb-fold-persisted` and `rtdb-adapter-feeds`) and the section source defined by `rtdb-query`.
 Each retained table generation maintains an ordered unit-digest to row-key index alongside its histories.
 A unit lookup seeks the digest range and resolves the erasure mask on the named rows at that cut.
 It searches vectors exactly because it has no learned router.
@@ -1719,7 +1719,7 @@ The [hosted range reader](../../rust/crates/adapter-feeds/src/feeds/adapter_chan
 Both point and range feeds open [retained versions](../../rust/crates/fold-persisted/src/persisted/read_set/feed.rs) even at head, including closed files and cold runs under the same read admission.
 The head-only file set can omit an overwritten predecessor or the last put naming a deleted key.
 A point tombstone ends earlier coverage.
-The [embedded reader](../../rust/crates/typed-memory/src/memory.rs) keeps the replaced image at write time and checks the retained mask again at selection.
+The [embedded feed reader](../../rust/crates/embedded/src/feeds.rs) reads through the same `rtdb-adapter-feeds` retained-history path and checks the retained mask again at selection.
 Both require visibility over the table under the effective admission and inspect the original images for custody and lifetime before using the projected result.
 Restricted row-label access gets no transition even for an apparent insertion, since revealing which receipts were redacted would disclose private history.
 At a complete ordinary put, `matched = 0` means no match immediately before the edit in this selection only.

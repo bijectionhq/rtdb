@@ -1,5 +1,5 @@
 {
-  "summary": "Effect, limit, overload, move cause and remedy fields cross the shared wire envelope. Missing or unknown effects never report that the operation was unapplied. Unknown numbers do not select the first case.",
+  "summary": "Effect, limit, overload and remedy fields cross the shared wire envelope. Missing or unknown effects never report that the operation was unapplied. Unknown numbers do not select the first case.",
   "caller_sources": [
     "rust/crates/adapter-api/src/status.rs",
     "rust/crates/wire/src/error_codec.rs",
@@ -39,8 +39,6 @@
     "proof::table::refused_limit_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::overload_number": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::overload_of": "rust/crates/wire/src/error_codec/table.rs",
-    "proof::table::move_cause_number": "rust/crates/wire/src/error_codec/table.rs",
-    "proof::table::move_cause_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::copied": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::kind_form": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::remedy_form": "rust/crates/wire/src/error_codec/table.rs",
@@ -72,7 +70,6 @@
     "proof::laws::limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::refused_limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::laws::overload_reencodes_exactly": "verification/verus/error_table/laws.rs",
-    "proof::laws::move_cause_reencodes_exactly": "verification/verus/error_table/laws.rs",
     "proof::refusal_step::specific_step": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::query_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
     "proof::refusal_step::absence": "rust/crates/adapter-api/src/status/refusal_step.rs",
@@ -543,23 +540,6 @@
         }
       ]
     },
-    "two_causes_have_one_number": {
-      "defect": "A lease that moved is written as a placement that moved.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        PublicationMoveCause::Lease => 4,",
-          "replace": "        PublicationMoveCause::Lease => 3,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "move_cause_number",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_doubt_is_written_as_none": {
       "defect": "An attempt that may have applied is written as not applied.",
       "mutate": [
@@ -955,23 +935,6 @@
         }
       ]
     },
-    "move_cause_reader_accepts_alias": {
-      "defect": "The move cause reader also accepts 5 for PublicationMoveCause::Lease, which re-encodes as 4.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "        4 => Some(PublicationMoveCause::Lease),",
-          "replace": "        4 => Some(PublicationMoveCause::Lease),\n        5 => Some(PublicationMoveCause::Lease),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/error_table/laws.rs",
-          "function": "move_cause_reencodes_exactly",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "every_code_is_limit": {
       "defect": "Promises the same limit for every number, including unrecognized codes.",
       "mutate": [
@@ -1019,23 +982,6 @@
         {
           "file": "rust/crates/wire/src/error_codec/table.rs",
           "function": "overload_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "every_code_is_move_cause": {
-      "defect": "Promises the same move cause for every number, including unrecognized codes.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "returns move_cause_of(number)",
-          "replace": "returns Some(PublicationMoveCause::Root)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "move_cause_of",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1172,23 +1118,6 @@
         {
           "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
           "function": "missing_leaf",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "restore_omits_released_bytes": {
-      "defect": "The restored stage loses its released byte count.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "find": "cap: Some(*cap), released_bytes: Some(*released_bytes)",
-          "replace": "cap: Some(*cap), released_bytes: None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/error_codec/table.rs",
-          "function": "kind_form",
           "category": "postcondition not satisfied"
         }
       ]

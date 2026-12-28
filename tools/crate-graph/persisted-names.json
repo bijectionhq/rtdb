@@ -2465,7 +2465,6 @@
    "rtdb.error.v1.LimitKind",
    "rtdb.error.v1.OutcomeEffect",
    "rtdb.error.v1.OverloadDimension",
-   "rtdb.error.v1.PublicationMovedCause",
    "rtdb.error.v1.Remedy.Cause",
    "rtdb.error.v1.Remedy.Repeat",
    "rtdb.fold.HistoryAccessKind",
@@ -2701,13 +2700,11 @@
    "rtdb.error.v1.Error.kind=1",
    "rtdb.error.v1.Error.message=3",
    "rtdb.error.v1.Error.overload=7",
-   "rtdb.error.v1.Error.publication_moved_cause=16",
    "rtdb.error.v1.Error.receipt_position=18",
    "rtdb.error.v1.Error.remedy=19",
    "rtdb.error.v1.Error.root_id=10",
    "rtdb.error.v1.Error.root_pool=13",
    "rtdb.error.v1.Error.root_version=11",
-   "rtdb.error.v1.Error.staging_release=17",
    "rtdb.error.v1.ErrorDiagnostics.effect=2",
    "rtdb.error.v1.ErrorDiagnostics.limit=3",
    "rtdb.error.v1.ErrorDiagnostics.retry_after=1",
@@ -2718,9 +2715,6 @@
    "rtdb.error.v1.Remedy.least_position=5",
    "rtdb.error.v1.Remedy.repeat=1",
    "rtdb.error.v1.Remedy.restore_id=7",
-   "rtdb.error.v1.StagingRelease.cap=2",
-   "rtdb.error.v1.StagingRelease.position=1",
-   "rtdb.error.v1.StagingRelease.released_bytes=3",
    "rtdb.fold.AncestorEntry.database_id=1",
    "rtdb.fold.AncestorEntry.forked_at=2",
    "rtdb.fold.BasisEntry.database_id=1",
@@ -6447,7 +6441,6 @@
    "rtdb.error.v1.Error",
    "rtdb.error.v1.ErrorDiagnostics",
    "rtdb.error.v1.Remedy",
-   "rtdb.error.v1.StagingRelease",
    "rtdb.fold.AncestorEntry",
    "rtdb.fold.BasisEntry",
    "rtdb.fold.BranchTableEntry",
@@ -7534,11 +7527,6 @@
    "rtdb.error.v1.OverloadDimension.OVERLOAD_DIMENSION_UNSPECIFIED=0",
    "rtdb.error.v1.OverloadDimension.OVERLOAD_DIMENSION_WAKES_IN_FLIGHT=2",
    "rtdb.error.v1.OverloadDimension.OVERLOAD_DIMENSION_WATCH_SESSION_BYTES=12",
-   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_LEASE=4",
-   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_MANIFEST=1",
-   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_PLACEMENT=3",
-   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_ROOT=2",
-   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_UNSPECIFIED=0",
    "rtdb.error.v1.Remedy.Cause.CAUSE_BOUND_LOWERED=12",
    "rtdb.error.v1.Remedy.Cause.CAUSE_CURSOR_UNUSABLE=9",
    "rtdb.error.v1.Remedy.Cause.CAUSE_CUT_BEFORE_FLOOR=6",
@@ -7652,8 +7640,6 @@
    "rtdb.session.v1.Feature.FEATURE_CHANGES_APPLIED_POSITIONS=5",
    "rtdb.session.v1.Feature.FEATURE_CHANGES_PROGRESS_ONLY=4",
    "rtdb.session.v1.Feature.FEATURE_EXACT_READ=3",
-   "rtdb.session.v1.Feature.FEATURE_INGEST_APPEND_ON_EXISTS=1",
-   "rtdb.session.v1.Feature.FEATURE_INGEST_CREATE_ON_MISSING=2",
    "rtdb.session.v1.Feature.FEATURE_UNSPECIFIED=0",
    "rtdb.tx.CompareOp.COMPARE_OP_EQ=1",
    "rtdb.tx.CompareOp.COMPARE_OP_GE=6",
@@ -24482,6 +24468,21 @@
     "serde.variant PoolRole::Keeper"
    ],
    "reason": "Retiring keeper enrollment from the RTDB cell CA removed the keeper roles, EC2 placement lookup and its error and key prefix. The active Logkeeper WAL pin retains LOG_FORMAT 37."
+  },
+  {
+   "names": [
+    "proto.enum rtdb.error.v1.PublicationMovedCause",
+    "proto.field rtdb.error.v1.StagingRelease.cap=2",
+    "proto.field rtdb.error.v1.StagingRelease.position=1",
+    "proto.field rtdb.error.v1.StagingRelease.released_bytes=3",
+    "proto.message rtdb.error.v1.StagingRelease",
+    "proto.value rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_LEASE=4",
+    "proto.value rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_MANIFEST=1",
+    "proto.value rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_PLACEMENT=3",
+    "proto.value rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_ROOT=2",
+    "proto.value rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_UNSPECIFIED=0"
+   ],
+   "reason": "Retired dead staged-publication wire types PublicationMovedCause and StagingRelease from rtdb.error.v1 after staged publication RPCs were removed and rtdb.error.v1.Error cut over to caller-action ErrorKind; Error fields 16-17 and unused rtdb.session.v1.Feature values 1-2 are reserved."
   }
  ]
 }

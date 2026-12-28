@@ -875,9 +875,8 @@ Exposure compares that same family revision and the live bucket authority.
 ## Embedded single-writer storage
 
 A host opens a standalone database as [`EmbeddedDatabase`](embedded.md), which owns the clock, the log and its maintenance.
-The passive owner below it is [rtdb-typed-memory](../../rust/crates/typed-memory/src/durable.rs).
-The [standalone example](../../rust/crates/typed-memory/examples/local.rs) creates a table, checkpoints it, writes a row, reopens and reads its changes without a server.
-Use `LocalDatabase::memory` for volatile use.
+The passive transaction-fold engine below it is [rtdb-embedded](../../rust/crates/embedded/src/local.rs) (which replaced the retired `rtdb-typed-memory` crate, serving local logs directly through `rtdb-tx` and `rtdb-fold-persisted`).
+For volatile in-process SQL databases without a cell or disk log, use [`rtdb-engine-memory`](../../rust/crates/engine-memory/src/lib.rs) (`MemoryDatabase`).
 For durable databases and families pass `rtdb_embedded::Directory::new(path)` to `create` once under an existing parent, then to `open` with the same identity and secret key.
 After an interrupted `create`, `Directory::present` is false and the same `create` starts again.
 The caller supplies the principal, visibility and time and keeps the key outside the directory.
@@ -897,12 +896,11 @@ Use that snapshot to fork in memory. A live WAL view cannot add a child to its e
 An outer storage error differs from a native refusal, which can itself have a durable receipt.
 
 Use a trusted private directory on a filesystem with exclusive locks, atomic same-directory rename and working file and directory sync.
-The [incremental writer](../../rust/crates/typed-memory/src/durable/writer.rs) authenticates each decision and any host metadata under its database, key and WAL sequence.
+The [local log writer](../../rust/crates/embedded/src/local.rs) authenticates each decision and any host metadata under its database, key and WAL sequence.
 An ordinary submit stores the decided changes and collection evidence.
 A retry with no new effect needs no write.
 The WAL grows until explicit checkpoint.
-Only the [checkpoint](../../rust/crates/typed-memory/src/durable/checkpoint.rs) writes a full retained image for a standalone database.
-The standalone checkpoint format is `RTDBKPR1`.
+Only the [checkpoint](../../rust/crates/embedded/src/checkpoint.rs) writes a full retained image for a standalone database, encoding the shared fold's register sections, frozen Arrow IPC streams and signed deltas as a sealed `checkpoint::Image`.
 The [embedded adapter](../../rust/crates/embedded/src/lib.rs) holds an exclusive lease on the cached database.
 It binds the caller's identity and key to a local Logkeeper installation, whose keeper and register select the committed suffix.
 A standalone database keeps one signed frame for each decision in [log segments](embedded.md#the-decision-log), and its image beside the log under a key of its own.
@@ -912,7 +910,7 @@ An unfiltered child carries the full applicable chain, including through a secon
 The evidence retention rule keeps dense frames from the first retained nonzero cut and one cumulative predecessor for sparse evidence.
 A live receipt can outlast its original frame. Expiry needs a witnessed lower bound and a filtered birth inherits no receipts.
 
-The embedded image formats are `RTDBTMEM` 26 for materialized snapshots and `RTDBTFUL` 27 for full snapshots.
+The embedded checkpoint image seals its root and payload under `rtdb/embedded/{root,image}/{birth,checkpoint}/<id>` (`images.rs`), replacing the retired `RTDBTMEM` / `RTDBTFUL` standalone snapshot formats.
 Both images authenticate the root's writer discipline and the registered member's checkpoint at capture time. An unclaimed root can still join either kind of directory.
 A registered root requires a registered writer even after a detached copy, checkpoint rotation or WAL replay.
 Individual images carry no live directory lease. Rebinding requires the original discipline and a fresh lease.
@@ -1026,16 +1024,9 @@ Reopening rebuilds the key index and pending timers and rejects conflicting or p
 The host matches installation terms, including name and audience, against its own receipt.
 Use `Families::replay_fork` to read native standing from the very same publication.
 
-`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 15 to capture the complete live directory, including sealed members, under the caller's exclusive access.
-It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
-A directory binds each member to its live opening. A matching id, ledger contents and head cannot substitute for that binding.
-Use `Families::fork_members` to obtain a new directory together with its detached members. A metadata clone has no authority over engines.
-The directory owns the exact timed parent cut of each fork and copy kept by Restore.
-A kept copy inherits the prior head, even when Restore rewinds the writer.
-Use `Families::restore` and `Families::drop_member` for standalone directories.
-Raw restores and drops require a standalone engine without a live directory lease.
-For `ManagedFamilies`, keep the host's suspension and resume receipts in a
-[writer register](../../rust/crates/typed-memory/src/memory/family/register.rs).
+Note: the standalone `Families` (`RTDBFAMS`) and `LocalFamily` (`rtdb/typed-memory/durable-family/v17`) formats were retired with `rtdb-typed-memory`; `rtdb-embedded` now runs standalone databases and opaque journals (`journal.rs`) over the shared transaction fold.
+
+For managed family hosts, keep the host's suspension and resume receipts in a writer register alongside the directory.
 A new member starts at serving epoch one. Each registered image records its
 epoch, suspension status and a commitment to its receipt state. Receipt
 serialization must be stable across machines and reopenings.
@@ -1093,8 +1084,7 @@ An independent database still has a separate full snapshot format and the increm
 
 ## Local durable families
 
-`rtdb_typed_memory::durable::LocalFamily` owns one directory lock and one passive journal writer.
-The [standalone example](../../rust/crates/typed-memory/examples/durable_family.rs) creates a root and a branch, commits an application receipt, and reopens both in one transaction history.
+Durable family journals use the [opaque journal](../../rust/crates/embedded/src/journal.rs) in `rtdb-embedded` (`Kind::Family`) over the local decision log, replacing the retired `rtdb-typed-memory` `LocalFamily` writer and `rtdb/typed-memory/durable-family/v17` format.
 Read the committed image with `LocalFamily::observe` when no answer handle needs retention.
 It inspects a detached copy without publishing a generation.
 A standalone transaction uses `FamilyState::create_root`, `fork`, `restore`, `retire`, `submit`, `reclaim` and `progress`.
@@ -1131,7 +1121,7 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) derives its wrapping key under `rtdb/typed-memory/durable-family/v17`.
+The [opaque family journal](../../rust/crates/embedded/src/journal.rs) derives its installation scope under `rtdb/local/installation/v1`.
 One local keeper commits the family checkpoint, optional same-generation receipt and consecutive changes.
 A new family opening takes over at a fresh physical generation even if the logical sequence is stationary.
 Each family observation holds a shared Logkeeper directory lock from generation validation through copying the answer.
@@ -1140,9 +1130,9 @@ A delivered `snapshot` belongs to the caller and falls outside future local eras
 Publication, retirement and takeover take the same lock exclusively.
 Hosts release their answer guard before publication and reacquire it before delivering the result.
 Superseded handles must reopen.
-The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
+The family manifest binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.
-The [delta codec](../../rust/crates/typed-memory/src/durable/local/family/delta.rs) copies exact spans from that key in the preceding generation and supplies literal changes.
+A delta codec copies exact spans from that key in the preceding generation and supplies literal changes.
 Every typed change binds its kind, generation, predecessor and reconstructed image digest.
 Logkeeper authenticates the scope and orders all records, including stationary receipts.
 Opening checks the complete suffix against the selected image. A missing or divergent decision prevents serving.
@@ -1168,7 +1158,7 @@ All members share the same ordered log.
 The encoded family including metadata is limited to 128 MiB.
 Every full erase ledger reserves a fixed-width publication timestamp when it records an erase.
 An undated slot stores a false flag and zero padding, so even at the limit the post-retirement receipt fits without sampling the clock early.
-The [persistent radix tree](../../rust/crates/typed-memory/src/durable/local/family/manifest/tree.rs) splits at the first differing bit of each fixed-width record key.
+A persistent radix tree splits at the first differing bit of each fixed-width record key.
 Every node caches the record count, encoded extent and digest. A changed leaf replaces just its path to the root, with the same digest as rebuilding the checkpoint in sorted order.
 A native member tracks inserts, replacements at the same position and forgotten cuts since the previous durable decision.
 A detached candidate inherits that set privately. A new member contributes its complete history.
@@ -1194,16 +1184,16 @@ It carries no proof of answer contents, remote replication or disk sync.
 
 ## Embedded byte values
 
-An embedding can store bytes and opaque labels in binary columns on the
-[local typed writer](../../rust/crates/typed-memory/examples/local.rs).
+An embedding can store bytes and opaque labels in binary columns through
+[`rtdb-embedded`](../../rust/crates/embedded/src/local.rs).
 The host interprets the labels, projects authorized fields at the same cut,
 and maps erasure subjects to native units. The typed writer owns recovery,
 publication and unit closure for this schema like any other.
 
 ## Exporting retained relations
 
-The [transition reader](../../rust/crates/typed-memory/src/durable/transitions.rs)
-takes one to 256 explicit application table and place pairs. Every table must
+The [embedded feed reader](../../rust/crates/embedded/src/feeds.rs) and `rtdb-typed-model` observation engine
+take one to 256 explicit application table and place pairs. Every table must
 be governed by place. It admits each page against the exact cut with only
 the selected place visible. Row identity covers table, place, ID and the
 start of the valid interval. Instant series and wall-clock expiry are excluded.
@@ -1223,7 +1213,7 @@ The selected closures stay private. A subscriber sees only host-authorized handl
 source replacement and a bounded retry target. A zero-length retry means
 one step cannot fit. Malformed history is an error. A durable single writer
 can reconcile closures after collection under the same birth. Detached memory needs the retained predecessor.
-A [published family](../../rust/crates/typed-memory/src/durable/local/family.rs)
+A published family (over [`rtdb-embedded::journal`](../../rust/crates/embedded/src/journal.rs))
 checks the membership lease and the roster's key and cut before lending the
 member. Its durable identity binds the keeper incarnation, scope, root, member
 and birth. A checkpoint or takeover preserves that identity. A copied memory
@@ -1236,7 +1226,7 @@ That disk owns power loss, torn and reordered writes, and failed syncs.
 
 ## Opaque committed images
 
-[Decision segments](../../rust/crates/typed-memory/src/durable/decisions.rs) use the native WAL frame, replay scanner, file barrier and stopped-writer state for hosts that already own a checkpoint envelope.
+[Decision segments](../../rust/crates/embedded/src/decision_log.rs) use the native WAL frame, replay scanner, file barrier and stopped-writer state for hosts that already own a checkpoint envelope.
 Immutable segments use the passive frame scanner. Mutable attachments publish only through the keeper journal.
 The caller supplies the checkpoint digest and installs scratch state only after the entire scan succeeds.
 Its callback can bind host authentication to the exact preceding commitment.

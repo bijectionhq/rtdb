@@ -62,7 +62,7 @@ A put ending before the limit still contributes while retained.
 A census requires v2 coverage on every participating file and rejects cursors and witnesses from earlier section identities.
 The reader folds each place's eligible postings into its earliest and latest surviving commit at the cut.
 The section carries no application cells and receives no live-row retractions.
-`rtdb_typed_memory::memory::MemoryDatabase` adds the same posting in its commit's section delta and reads the resulting retained section under the family erase mask.
+`rtdb-embedded` (and `rtdb-engine-memory`'s `MemoryDatabase`) share the same transaction fold (`rtdb-fold-persisted`), adding the posting in each commit's section delta and reading the resulting retained section under the family erase mask.
 Flush and replay use the ordinary signed-section path, while compaction rebuilds occupancy from its retained outputs and erasure masks exact versions and closed units.
 An inherited section applies its fork cap, while a filtered fork materializes occupancy from its inherited rows during birth.
 Old files enter coverage through index maintenance.
