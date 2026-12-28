@@ -65,6 +65,26 @@ theorem two_contiguous_links_advance_exactly_twice {first middle last : Nat}
 #print axioms a_manifest_slot_requires_an_exact_match
 #print axioms two_contiguous_links_advance_exactly_twice
 
+/-- The inclusive end of the next extent in a database certificate. -/
+def extentEnd (before first last : Nat) : Option Nat :=
+  if first = before + 1 ∧ first ≤ last then some last else none
+
+def suffixReachesCut (through certified : Nat) : Prop :=
+  through = certified
+
+theorem a_completed_extent_covers_the_next_position {before first last through certified : Nat}
+    (advance : extentEnd before first last = some through)
+    (finish : suffixReachesCut through certified) :
+    first = before + 1 ∧ before < certified ∧ last = certified := by
+  unfold suffixReachesCut at finish
+  unfold extentEnd at advance
+  split at advance
+  · simp only [Option.some.injEq] at advance
+    omega
+  · contradiction
+
+#print axioms a_completed_extent_covers_the_next_position
+
 /-- The matching live records of a certified bucket must form a singleton. -/
 def uniqueOpening {α : Type} (matchesForBucket : List α) : Prop :=
   matchesForBucket.length = 1

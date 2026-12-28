@@ -91770,6 +91770,7 @@
         "rtdb_recovery_proof::failover::failover_w40_step::observed_point": "rust/crates/recovery-proof/src/failover/failover_w40_step.rs",
         "rtdb_recovery_proof::fence_step::closure_follows": "rust/crates/recovery-proof/src/fence_step.rs",
         "rtdb_recovery_proof::fence_step::fence_step": "rust/crates/recovery-proof/src/fence_step.rs",
+        "rtdb_recovery_proof::recovery_step::advance_extent": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::after_create": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::bucket_family_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::bucket_fields_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
@@ -91787,7 +91788,7 @@
         "rtdb_recovery_proof::recovery_step::restore_member_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::settlement_bound_micros": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::shipment_inventory_count_ok": "rust/crates/recovery-proof/src/recovery_step.rs",
-        "rtdb_recovery_proof::recovery_step::suffix_extent_contiguous": "rust/crates/recovery-proof/src/recovery_step.rs",
+        "rtdb_recovery_proof::recovery_step::suffix_reaches_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::recovery_step::tenure_covers_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
         "rtdb_recovery_proof::replaced::replaced_step::are_apart": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
         "rtdb_recovery_proof::replaced::replaced_step::carried_from_another": "rust/crates/recovery-proof/src/replaced/replaced_step.rs",
@@ -92121,12 +92122,26 @@
           "replace": "    suffix_len < usize::MAX && objects_len == suffix_len + 1\n",
           "defect": "shipment_inventory_count_ok allows objects map to contain certificate locator."
         },
-        "w12_recovery_step_suffix_extent_contiguous_allows_inverted": {
-          "function": "rtdb_recovery_proof::recovery_step::suffix_extent_contiguous",
+        "a_suffix_advances_across_an_inverted_extent": {
+          "function": "rtdb_recovery_proof::recovery_step::advance_extent",
           "file": "rust/crates/recovery-proof/src/recovery_step.rs",
-          "find": "    follows_prev && extent_last >= extent_first\n",
-          "replace": "    follows_prev\n",
-          "defect": "suffix_extent_contiguous ignores extent_last >= extent_first."
+          "find": "next == first && first <= last",
+          "replace": "next == first",
+          "defect": "An inverted extent moves the end back before the next position."
+        },
+        "a_suffix_advances_only_to_the_first_position": {
+          "function": "rtdb_recovery_proof::recovery_step::advance_extent",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "first <= last => Some(last)",
+          "replace": "first <= last => Some(first)",
+          "defect": "A multi-position extent loses every position after its first."
+        },
+        "a_short_suffix_reaches_the_signed_cut": {
+          "function": "rtdb_recovery_proof::recovery_step::suffix_reaches_cut",
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "    certified == through\n",
+          "replace": "    certified >= through\n",
+          "defect": "A suffix that stops before the certified cut is accepted."
         },
         "w12_recovery_step_tenure_covers_cut_allows_end": {
           "function": "rtdb_recovery_proof::recovery_step::tenure_covers_cut",

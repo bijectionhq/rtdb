@@ -38,6 +38,16 @@ pub open spec fn bucket_family_matches_spec(domain: bool, founder: bool) -> bool
     domain && founder
 }
 
+// lean-link: certified_cut = RTDB.System.RegionReturn.extentEnd
+pub open spec fn advance_extent_spec(before: u64, first: u64, last: u64) -> Option<u64> {
+    if first == before + 1 && first <= last { Some(last) } else { None }
+}
+
+// lean-link: certified_cut = RTDB.System.RegionReturn.suffixReachesCut
+pub open spec fn suffix_reaches_cut_spec(through: u64, certified: u64) -> bool {
+    through == certified
+}
+
 // lean-link: certified_cut = RTDB.System.RegionReturn.imageMatchesCut
 pub open spec fn image_cut_matches_spec(
     same_basis: bool, position: u64, through: u64, time: i64, certified_time: i64,
@@ -189,17 +199,36 @@ pub fn certificate_base_valid(
     base_first == base_last && certified_revision > 0
 }
 
-/// Whether a suffix extent immediately follows the prior position and is non-inverted.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (follows_prev && extent_last >= extent_first),
+/// Advance the inclusive end only across a nonempty extent starting at the next position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == advance_extent_spec(before, first, last),
+        out matches Some(end) ==> before < end && end == last,
 ))]
-pub fn suffix_extent_contiguous(
-    follows_prev: bool,
-    extent_first: u64,
-    extent_last: u64,
-) -> bool {
-    follows_prev && extent_last >= extent_first
+pub(crate) fn advance_extent(before: u64, first: u64, last: u64) -> Option<u64> {
+    match before.checked_add(1) {
+        Some(next) if next == first && first <= last => Some(last),
+        _ => None,
+    }
+}
+
+/// The base or the last suffix extent must end exactly at the signed position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == suffix_reaches_cut_spec(through, certified)))]
+pub(crate) fn suffix_reaches_cut(through: u64, certified: u64) -> bool {
+    certified == through
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_suffix_extends_the_base_without_gaps_overlap_or_wraparound() {
+    assert_eq!(advance_extent(7, 8, 11), Some(11));
+    assert_eq!(advance_extent(7, 7, 11), None);
+    assert_eq!(advance_extent(7, 9, 11), None);
+    assert_eq!(advance_extent(7, 8, 7), None);
+    assert_eq!(advance_extent(u64::MAX - 1, u64::MAX, u64::MAX), Some(u64::MAX));
+    assert_eq!(advance_extent(u64::MAX, 0, 0), None);
+    assert!(suffix_reaches_cut(11, 11));
+    assert!(!suffix_reaches_cut(10, 11));
+    assert!(!suffix_reaches_cut(12, 11));
 }
 
 /// The basis binds the database and logical version independently of the physical log position.

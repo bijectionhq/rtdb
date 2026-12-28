@@ -3,7 +3,7 @@
 use rtdb_value::error::public;
 use std::{collections::BTreeSet, num::NonZeroU64};
 
-use rtdb_storage_encoding::{coord::{Lsn, TimedCut}, counter::follows, object::path::below};
+use rtdb_storage_encoding::{coord::{Lsn, TimedCut}, object::path::below};
 use rtdb_value::{error::{Anomaly, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -143,12 +143,10 @@ impl CertificateBody {
     fn check_suffix_continuity(&self) -> Result<()> {
         let mut through = self.base.last;
         for extent in &self.suffix {
-            if !recovery_step::suffix_extent_contiguous(follows(extent.first, through), extent.first, extent.last) {
-                return Err(fault("Recovery certificate does not cover a contiguous suffix"));
-            }
-            through = extent.last;
+            through = recovery_step::advance_extent(through, extent.first, extent.last)
+                .ok_or_else(|| fault("Recovery certificate does not cover a contiguous suffix"))?;
         }
-        if through != self.through {
+        if !recovery_step::suffix_reaches_cut(through, self.through) {
             return Err(fault("Recovery inventory does not reach the certified cut"));
         }
         Ok(())

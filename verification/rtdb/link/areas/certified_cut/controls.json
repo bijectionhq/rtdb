@@ -56,6 +56,20 @@
     "theorem": "link_observed_point_spec"
   },
   {
+    "name": "a_suffix_can_skip_a_position",
+    "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "find": "first == before + 1 && first <= last",
+    "replace": "first > before && first <= last",
+    "theorem": "link_advance_extent_spec"
+  },
+  {
+    "name": "a_suffix_can_end_beyond_the_cut",
+    "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "find": "    through == certified\n}",
+    "replace": "    through >= certified\n}",
+    "theorem": "link_suffix_reaches_cut_spec"
+  },
+  {
     "name": "an_image_from_another_basis_matches_the_cut",
     "file": "rust/crates/recovery-proof/src/recovery_step.rs",
     "find": "same_basis && position == through && time == certified_time",

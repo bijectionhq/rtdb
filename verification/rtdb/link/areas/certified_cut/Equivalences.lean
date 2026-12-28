@@ -63,6 +63,17 @@ theorem link_observed_point_spec {D : Type} [Nonempty D] (database : D) (version
 
 #print axioms link_observed_point_spec
 
+theorem link_advance_extent_spec (before first last : Nat) :
+    advance_extent_spec before first last = extentEnd before first last := by
+  simp [advance_extent_spec, extentEnd]
+
+theorem link_suffix_reaches_cut_spec (through certified : Nat) :
+    suffix_reaches_cut_spec through certified ↔ suffixReachesCut through certified := by
+  simp [suffix_reaches_cut_spec, suffixReachesCut]
+
+#print axioms link_advance_extent_spec
+#print axioms link_suffix_reaches_cut_spec
+
 theorem link_image_cut_matches_spec (sameBasis : Bool) (position through : Nat) (time certifiedTime : Int) :
     image_cut_matches_spec sameBasis position through time certifiedTime ↔
       imageMatchesCut sameBasis position through time certifiedTime := by

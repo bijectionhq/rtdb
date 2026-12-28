@@ -114,7 +114,8 @@
     "proof::recovery_step::cut_time_within_bucket": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::open_erase_within_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::certificate_base_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
-    "proof::recovery_step::suffix_extent_contiguous": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::advance_extent": "rust/crates/recovery-proof/src/recovery_step.rs",
+    "proof::recovery_step::suffix_reaches_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::image_cut_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::tenure_covers_cut": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::shipment_inventory_count_ok": "rust/crates/recovery-proof/src/recovery_step.rs",
@@ -1705,19 +1706,53 @@
         }
       ]
     },
-    "w12_recovery_step_suffix_extent_contiguous_allows_inverted": {
-      "defect": "suffix_extent_contiguous ignores extent_last >= extent_first.",
+    "a_suffix_advances_across_an_inverted_extent": {
+      "defect": "An inverted extent moves the end back before the next position.",
       "mutate": [
         {
           "file": "rust/crates/recovery-proof/src/recovery_step.rs",
-          "find": "    follows_prev && extent_last >= extent_first\n",
-          "replace": "    follows_prev\n"
+          "find": "next == first && first <= last",
+          "replace": "next == first"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/recovery-proof/src/recovery_step.rs",
-          "function": "suffix_extent_contiguous",
+          "function": "advance_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suffix_advances_only_to_the_first_position": {
+      "defect": "A multi-position extent loses every position after its first.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "first <= last => Some(last)",
+          "replace": "first <= last => Some(first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "function": "advance_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_suffix_reaches_the_signed_cut": {
+      "defect": "A suffix that stops before the certified cut is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "    certified == through\n",
+          "replace": "    certified >= through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "function": "suffix_reaches_cut",
           "category": "postcondition not satisfied"
         }
       ]
