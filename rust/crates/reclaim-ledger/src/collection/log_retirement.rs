@@ -96,8 +96,8 @@ impl LogRetirement {
 
     /// The end of the log and the deadline of its keys, once all of them are retired and no copy is left.
     pub(super) fn whole(&self) -> Option<Completion> {
-        let ended = self.ended.filter(|_| self.copies.is_empty())?;
-        ended.keys_until.map(|until| Completion { end: ended.end, until: until.as_micros() })
+        let ended = self.ended.map(|ended| (ended.end, ended.keys_until));
+        step::whole_log(ended, self.copies.len()).map(|(end, until)| Completion { end, until: until.as_micros() })
     }
 
     /// Where the log ended, once it was given up as a whole.
@@ -137,10 +137,10 @@ impl LogRetirement {
 
     /// Refuses another end of the same log.
     fn end_at(&mut self, end: u64, segments: &[SegmentSpan]) -> Result<()> {
-        match self.ended {
-            Some(ended) if ended.end == end => Ok(()),
-            Some(_) => Err(malformed_retirement()),
-            None => {
+        match step::end_edit(self.ended.map(|ended| ended.end), end) {
+            step::EndEdit::Replay => Ok(()),
+            step::EndEdit::Conflict => Err(malformed_retirement()),
+            step::EndEdit::Record(end) => {
                 self.ended = Some(EndedLog { end, keys_until: None, disposed: false });
                 self.owe_copies(segments);
                 Ok(())

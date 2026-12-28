@@ -342,7 +342,7 @@
         "rust/crates/reclaim-ledger/src/collection/log_retirement.rs"
       ],
       "require": {
-        "an ended log goes only for its own database and at the one end stored for it": "Some\\(ended\\)\\s+if\\s+ended\\.end\\s+==\\s+end\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Some\\(_\\)\\s+=>\\s+Err\\(malformed_retirement\\(\\)\\),[\\s\\S]*?if\\s+given_up\\.db\\(\\)\\s+!=\\s+database\\s+\\{\\s+return\\s+Err\\(malformed_retirement\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+ended\\s+=\\s+row\\.ended\\.filter\\(\\|ended\\|\\s+ended\\.end\\s+==\\s+end\\.0\\)\\.ok_or_else\\(malformed_retirement\\)\\?;"
+        "an ended log goes only for its own database and at the one end stored for it": "match\\s+step::end_edit\\(self\\.ended\\.map\\(\\|ended\\|\\s+ended\\.end\\),\\s+end\\)\\s+\\{\\s+step::EndEdit::Replay\\s+=>\\s+Ok\\(\\(\\)\\),\\s+step::EndEdit::Conflict\\s+=>\\s+Err\\(malformed_retirement\\(\\)\\),\\s+step::EndEdit::Record\\(end\\)\\s+=>\\s+\\{\\s+self\\.ended\\s+=\\s+Some\\(EndedLog\\s+\\{\\s+end,\\s+keys_until:\\s+None,\\s+disposed:\\s+false\\s+\\}\\);\\s+self\\.owe_copies\\(segments\\);[\\s\\S]*?if\\s+given_up\\.db\\(\\)\\s+!=\\s+database\\s+\\{\\s+return\\s+Err\\(malformed_retirement\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+ended\\s+=\\s+row\\.ended\\.filter\\(\\|ended\\|\\s+ended\\.end\\s+==\\s+end\\.0\\)\\.ok_or_else\\(malformed_retirement\\)\\?;"
       }
     },
     {

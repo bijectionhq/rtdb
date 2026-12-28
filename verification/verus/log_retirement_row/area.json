@@ -1,5 +1,5 @@
 {
-  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. An edited trim is confirmed only by a complete receipt and a successful tagged write. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
+  "summary": "What the row of a log retirement lets a reader conclude. A record is unreadable only where its key is retired and no copy that is still owed reaches down to it, a later pass takes nothing back, and an ended log is gone only with its last copy. Only a first end installs copies, and only the same end may replay. Its key deadline is usable when no recovery copy remains, even if disposal is still owed. An edited trim is confirmed only by a complete receipt and a successful tagged write. Premises: the deadlines were compared with a witnessed time before they are used here, the row is replaced by its tag, and Logkeeper's receipts say truly which keys are retired.",
   "flags": [
     "--edition",
     "2024",
@@ -28,7 +28,9 @@
     "proof::laws::changed_trim_requires_both_receipts": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::recorded_keys_cover_the_confirmed_trim": "verification/verus/log_retirement_row/laws.rs",
     "proof::log_retirement_step::is_owed": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
-    "proof::log_retirement_step::valid_row": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
+    "proof::log_retirement_step::valid_row": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::end_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::whole_log": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
   },
   "controls": {
     "a_lower_cut_replaces_a_higher_one": {
@@ -333,6 +335,40 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
           "function": "frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reinstall_an_end_on_replay": {
+      "defect": "Replaying the stored end resets the deadline and disposal receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(end) if end == proposed => EndEdit::Replay,",
+          "replace": "Some(end) if end == proposed => EndEdit::Record(proposed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "end_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "use_a_deadline_with_an_owed_copy": {
+      "defect": "The whole-log deadline releases the last recovery copy before deletion.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some((end, Some(until))) if copies == 0 => Some((end, until)),",
+          "replace": "Some((end, Some(until))) if copies <= 1 => Some((end, until)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "whole_log",
           "category": "postcondition not satisfied"
         }
       ]

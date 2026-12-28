@@ -11,6 +11,43 @@ use vstd::prelude::*;
 /// At capacity the newest lease takes over the one before it.
 pub(super) const MAX_KEY_LEASES: usize = 16;
 
+/// Only the first observation installs an end and its outstanding copies.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum EndEdit {
+    Record(u64),
+    Replay,
+    Conflict,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == EndEdit::Record(proposed) <==> stored is None,
+    out is Replay <==> stored == Some(proposed),
+    out is Conflict <==> (stored is Some && stored != Some(proposed)),
+))]
+pub(super) fn end_edit(stored: Option<u64>, proposed: u64) -> EndEdit {
+    match stored {
+        None => EndEdit::Record(proposed),
+        Some(end) if end == proposed => EndEdit::Replay,
+        Some(_) => EndEdit::Conflict,
+    }
+}
+
+/// A whole-log key deadline is usable once every recovery copy has gone.
+/// The separate disposal receipt can still be outstanding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match ended {
+        Some((end, Some(until))) => out == if copies == 0 { Some((end, until)) } else { None },
+        Some((_, None)) | None => out is None,
+    },
+))]
+pub(super) fn whole_log<D>(ended: Option<(u64, Option<D>)>, copies: usize) -> Option<(u64, D)> {
+    match ended {
+        Some((end, Some(until))) if copies == 0 => Some((end, until)),
+        Some(_) | None => None,
+    }
+}
+
 /// In an ascending lease list the last frontier bounds every earlier one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (format_ok && ascends && count <= MAX_KEY_LEASES && gone <= through && trimmed <= through),
@@ -156,6 +193,22 @@ pub(super) fn is_owed(ended: Option<bool>, copies: usize, trimmed: u64, through:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_never_reinstalls_the_ending() {
+        assert!(matches!(end_edit(None, 0), EndEdit::Record(0)));
+        assert!(matches!(end_edit(Some(7), 7), EndEdit::Replay));
+        assert!(matches!(end_edit(Some(7), 8), EndEdit::Conflict));
+        assert!(matches!(end_edit(Some(7), 6), EndEdit::Conflict));
+    }
+
+    #[test]
+    fn the_whole_log_needs_its_own_deadline_and_no_copies() {
+        assert_eq!(whole_log::<i64>(None, 0), None);
+        assert_eq!(whole_log::<i64>(Some((7, None)), 0), None);
+        assert_eq!(whole_log(Some((7, Some(-1))), 1), None);
+        assert_eq!(whole_log(Some((7, Some(-1))), 0), Some((7, -1)));
+    }
 
     #[test]
     fn an_existing_empty_row_still_requires_its_tag() {

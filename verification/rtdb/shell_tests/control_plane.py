@@ -4360,7 +4360,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
              "|| self.read_root_register(database).await?.is_some()", ""),
             ("one log is given up at one end",
-             "Some(_) => Err(malformed_retirement()),", "Some(_) => Ok(()),"),
+             "step::EndEdit::Conflict => Err(malformed_retirement()),", "step::EndEdit::Conflict => Ok(()),"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(

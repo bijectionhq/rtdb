@@ -86873,6 +86873,7 @@
         "rtdb_reclaim_ledger::collection::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::completed_trim": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::end_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::frontier": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::given_up_through": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
@@ -86884,6 +86885,7 @@
         "rtdb_reclaim_ledger::collection::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::uncovered_cut_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::valid_row": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::whole_log": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::awaits_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::corroborates": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::pin_write_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
@@ -87332,6 +87334,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
           "find": "recorded && readable && named <= capacity\n}",
           "replace": "recorded && named <= capacity\n}"
+        },
+        "log_retirement_reinstall_an_end_on_replay": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::end_edit",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(end) if end == proposed => EndEdit::Replay,",
+          "replace": "Some(end) if end == proposed => EndEdit::Record(proposed),"
+        },
+        "log_retirement_use_a_deadline_with_an_owed_copy": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::whole_log",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some((end, Some(until))) if copies == 0 => Some((end, until)),",
+          "replace": "Some((end, Some(until))) if copies <= 1 => Some((end, until)),"
         },
         "log_retirement_confirms_a_different_cut": {
           "function": "rtdb_reclaim_ledger::collection::log_retirement_step::completed_trim",

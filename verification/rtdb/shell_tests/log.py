@@ -1419,7 +1419,7 @@ class LogShellTests(ShellCase):
             ("an edit of what is given up replaces only the row it was made on",
              "step::observation_step(observed, LogRetirement::default())", "step::observation_step(None, LogRetirement::default())"),
             ("an ended log goes only for its own database and at the one end stored for it",
-             "Some(_) => Err(malformed_retirement()),", "Some(_) => Ok(()),"),
+             "step::EndEdit::Conflict => Err(malformed_retirement()),", "step::EndEdit::Conflict => Ok(()),"),
             ("an ended log goes only for its own database and at the one end stored for it",
              "if given_up.db() != database { return Err(malformed_retirement()); }", ""),
             ("an ended log goes only for its own database and at the one end stored for it",

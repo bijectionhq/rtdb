@@ -49,7 +49,7 @@
         "rust/crates/reclaim-ledger/src/collection/log_retirement.rs"
       ],
       "require": {
-        "one log is given up at one end": "fn\\s+end_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?Some\\(ended\\)\\s+if\\s+ended\\.end\\s+==\\s+end\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Some\\(_\\)\\s+=>\\s+Err\\(malformed_retirement\\(\\)\\),"
+        "one log is given up at one end": "fn\\s+end_at\\((?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+step::end_edit\\(self\\.ended\\.map\\(\\|ended\\|\\s+ended\\.end\\),\\s+end\\)\\s+\\{\\s+step::EndEdit::Replay\\s+=>\\s+Ok\\(\\(\\)\\),\\s+step::EndEdit::Conflict\\s+=>\\s+Err\\(malformed_retirement\\(\\)\\),\\s+step::EndEdit::Record\\(end\\)\\s+=>\\s+\\{\\s+self\\.ended\\s+=\\s+Some\\(EndedLog\\s+\\{\\s+end,\\s+keys_until:\\s+None,\\s+disposed:\\s+false\\s+\\}\\);\\s+self\\.owe_copies\\(segments\\);"
       }
     }
   ]

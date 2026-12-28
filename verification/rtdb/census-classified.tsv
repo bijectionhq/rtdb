@@ -29370,7 +29370,7 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	default	shell	Builds
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	edit_ended_log	shell	Applies the edit through edit_log_retirement and refuses an absent ending.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	edit_log_retirement	shell	Edits the row paired with its tag by observation_step and retries when finish_edit discards the proposal.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	encode	shell	Serializes the retirement row as JSON bytes and maps encoding failure to malformed_retirement.
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	end_at	shell	Records the first end with its copies and rejects a different end on replay.
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	end_at	shell	Applies step::end_edit to the stored and proposed ends, installs copies only for Record and maps Conflict to malformed_retirement.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	end_log_for_test	shell	Stores the supplied ending through the retirement row edit for test support.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	give_up	shell	Advances a live row through step::given_up_through and records copies for shipped history.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	give_up_through	shell	Checks both coverage witnesses, lists newly ended spans and stores the give-up before destruction.
@@ -29392,7 +29392,7 @@ rust/crates/reclaim-ledger/src/collection/log_retirement.rs	trim_log	shell	Trims
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_from	shell	Checks the requested end through Completion::at and wraps its deadline.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_through	shell	Supplies the witnessed deadline predicate to unreadable_where.
 rust/crates/reclaim-ledger/src/collection/log_retirement.rs	unreadable_where	shell	Finds the latest expired key coverage and the earliest remaining copy for step::frontier.
-rust/crates/reclaim-ledger/src/collection/log_retirement.rs	whole	shell	Projects the end and key deadline into a completion once the last copy has gone.
+rust/crates/reclaim-ledger/src/collection/log_retirement.rs	whole	shell	Passes the stored end, optional key deadline and copy count to step::whole_log and converts its receipt to microseconds.
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	awaits_cut_of	shell	reads the record; lost_cut_step::awaits_cut decides
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	awaits_lost_cut	shell	closes the claims once awaits_cut_of says that the cut is recorded
 rust/crates/reclaim-ledger/src/collection/lost_cut.rs	busy	shell	refusal constructor
