@@ -120706,6 +120706,7 @@
         "rtdb_writer::pipeline::writer::decisions::resolution_step::stop_at_pinned": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::decisions::resolution_step::wait_for_copies": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_capacity": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_masks": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::earliest_step": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::anchors_alone": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::append_records": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -124603,6 +124604,13 @@
           "find": "    source == actual && source != replacement && bound\n}",
           "replace": "    source == actual && bound\n}",
           "defect": "Accepts a replacement that is the source."
+        },
+        "writer_burst_wave_crosses_miss": {
+          "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_masks",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "if missed || !repays { None } else { Some(mark) }",
+          "replace": "if !repays { None } else { Some(mark) }",
+          "defect": "Lets a parallel wave borrow the pass mark after a miss."
         },
         "writer_installed_tail_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::installed_tail",

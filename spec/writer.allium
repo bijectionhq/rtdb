@@ -1072,6 +1072,7 @@ rule GroupCommitQueuedWrites {
     -- Retries of a refreshing key remain behind its original request.
     -- Refreshed requests retain their resident admission and take priority over new intake.
     -- A pinned request cannot be bypassed, and the writer drains outstanding refresh work before crossing an ordering barrier or ending the turn.
+    -- A parallel wave takes the exact family mask mark held for this pass only before its first miss and with enough members for parallel admission.
     -- Each decision borrows its own preparation slot and consumes transaction reads only when it reaches the first read round.
     -- Only deferred requests discard their prepared witnesses, and each repair remains associated with its originating request.
     -- Refresh can replace missing keys of a deferred member only at the identical predecessor and generation.

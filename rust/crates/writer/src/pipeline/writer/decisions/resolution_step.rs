@@ -28,6 +28,11 @@ pub open spec fn stop_at_pinned_spec(missed: bool, pinned: bool) -> bool {
     pinned && missed
 }
 
+// lean-link: writer_burst = RTDB.Writer.Burst.waveMasks
+pub open spec fn wave_masks_spec(missed: bool, repays: bool, held: bool) -> bool {
+    held && repays && !missed
+}
+
 // lean-link: writer_burst = RTDB.Writer.Burst.waveCapacity
 pub open spec fn wave_capacity_spec(requests: usize, room: usize) -> usize {
     if requests <= room { requests } else { room }
@@ -101,6 +106,17 @@ pub(super) fn stop_at_pinned(missed: bool, pinned: bool) -> bool {
     missed && pinned
 }
 
+/// A parallel wave borrows the mark of this pass. After a miss, each member needs its own turn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() <==> wave_masks_spec(missed, repays, closure.is_ok()),
+        out matches Some(mark) ==> closure == Ok(mark),
+))]
+pub(super) fn wave_masks<T, E>(missed: bool, repays: bool, closure: Result<T, E>) -> Option<T> {
+    let Ok(mark) = closure else { return None };
+    if missed || !repays { None } else { Some(mark) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == wave_capacity_spec(requests, room),
@@ -162,4 +178,13 @@ pub(super) fn erase_room(closing: usize, removals: usize) -> usize {
 ))]
 pub(super) fn complete_attempt(replayed: bool, suspended: bool) -> bool {
     !replayed && !suspended
+}
+
+#[test]
+fn a_wave_needs_the_pass_mark_and_cannot_follow_a_miss() {
+    let mark: Result<u64, ()> = Ok(7);
+    assert_eq!(wave_masks(false, true, mark), Some(7));
+    assert_eq!(wave_masks(true, true, mark), None);
+    assert_eq!(wave_masks(false, false, mark), None);
+    assert_eq!(wave_masks(false, true, Err::<u64, _>(())), None);
 }

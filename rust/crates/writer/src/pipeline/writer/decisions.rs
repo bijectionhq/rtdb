@@ -846,8 +846,9 @@ impl Writes<'_> {
     }
 
     async fn install_group_wave(&mut self, requests: &mut [DecisionInput<'_>], pass: &mut GroupPass) -> Option<usize> {
-        if pass.missed || !decisions_w29_step::wave_repays(requests.len()) { return None; }
-        let Ok(family_mask_read) = &pass.closure else { return None };
+        let family_mask_read = resolution_step::wave_masks(
+            pass.missed, decisions_w29_step::wave_repays(requests.len()), pass.closure.as_ref(),
+        )?;
         let installed = Box::pin(self.try_parallel_adapter_wave(
             requests, &mut pass.decisions, &mut pass.deferred_drops, &mut pass.clock, pass.features, family_mask_read,
         )).await;

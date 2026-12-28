@@ -24,6 +24,7 @@
     "proof::resolution_step::wait_for_copies": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
     "proof::resolution_step::installed_tail": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
     "proof::resolution_step::stop_at_pinned": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+    "proof::resolution_step::wave_masks": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
     "proof::resolution_step::wave_capacity": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
     "proof::resolution_step::needs_staged_versions": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
     "proof::resolution_step::repair_charge": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
@@ -289,6 +290,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
           "function": "stop_at_pinned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_burst_wave_crosses_miss": {
+      "defect": "Lets a parallel wave borrow the pass mark after a miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "find": "if missed || !repays { None } else { Some(mark) }",
+          "replace": "if !repays { None } else { Some(mark) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+          "function": "wave_masks",
           "category": "postcondition not satisfied"
         }
       ]

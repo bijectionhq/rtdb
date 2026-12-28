@@ -50,6 +50,9 @@ def installedTail (installed : Nat) : Option Nat :=
 def stopAtPinned (missed pinned : Bool) : Prop :=
   missed = true ∧ pinned = true
 
+def waveMasks (missed repays held : Bool) : Prop :=
+  missed = false ∧ repays = true ∧ held = true
+
 def waveCapacity (requests room : Nat) : Nat :=
   min requests room
 
@@ -157,6 +160,10 @@ theorem no_local_replay {task : Bool} (same missing suspended : Bool)
   simp [rebaseLocally, needs, completeAttempt]
 
 theorem pinned_miss_stops : stopAtPinned true true := ⟨rfl, rfl⟩
+
+theorem a_wave_cannot_cross_a_pinned_miss {missed pinned repays held : Bool}
+    (stop : stopAtPinned missed pinned) : ¬ waveMasks missed repays held := by
+  simp [waveMasks, stop.1]
 
 theorem erase_room_exact (closing removals : Nat) :
     eraseRoom closing removals = closing + removals ↔ closing + removals < 2 ^ 64 := by

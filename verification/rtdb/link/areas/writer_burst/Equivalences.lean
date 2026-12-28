@@ -84,6 +84,11 @@ theorem link_stop_at_pinned_spec (missed pinned : Bool) :
   unfold stop_at_pinned_spec Burst.stopAtPinned
   grind
 
+theorem link_wave_masks_spec (missed repays held : Bool) :
+    wave_masks_spec missed repays held ↔ Burst.waveMasks missed repays held := by
+  unfold wave_masks_spec Burst.waveMasks
+  grind
+
 theorem link_wave_capacity_spec (requests room : Nat) :
     wave_capacity_spec requests room = Burst.waveCapacity requests room := by
   unfold wave_capacity_spec Burst.waveCapacity
