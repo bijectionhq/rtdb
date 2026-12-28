@@ -19,8 +19,8 @@
     "alloc::collections::btree::set::BTreeSet::none": "rust/crates/storage-encoding/src/keyed.rs",
     "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::alter": "rust/crates/storage-encoding/src/keyed.rs",
-    "proof::keyed::conversion::impl&%0::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
-    "proof::keyed::conversion::impl&%0::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+    "proof::keyed::conversion::impl&%0::T::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+    "proof::keyed::conversion::impl&%0::T::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
     "proof::keyed::conversion::impl&%1::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
     "proof::keyed::conversion::impl&%1::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
     "proof::keyed::conversion::impl&%2::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
@@ -164,7 +164,7 @@
         {
           "file": "verification/verus/keyed_index/laws.rs",
           "function": "a_faithful_clone_lends_the_stored_key",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         },
         {
           "file": "verification/verus/keyed_index/laws.rs",

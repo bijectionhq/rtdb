@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, strictly_cloned}, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// A map whose copies share their entries, so a changed copy costs what it changes. Its laws are those stated below.
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub type SharedMap<K, V> = imbl::OrdMap<K, V>;
 
 #[cfg(not(verus_keep_ghost))]

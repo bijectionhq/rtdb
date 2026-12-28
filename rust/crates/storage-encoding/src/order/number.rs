@@ -184,6 +184,12 @@ proof fn decimals_go_by_height(left: int, left_scale: int, right: int, right_sca
     }
 }
 
+proof fn integers_go_by_height(left: int, right: int)
+    ensures int_order(left, right) == heights((1, left, 1), (1, right, 1)),
+{
+    broadcast use vstd::arithmetic::mul::group_mul_basics;
+}
+
 proof fn integers_beside_doubles_go_by_height(value: int, bits: u64)
     ensures
         int_float_order(value, bits) == heights((1, value, 1), double_height(bits)),
@@ -381,6 +387,7 @@ pub fn compare<'k, 'a, F: Fn(Part<'k, 'a>) -> Vec<u8> + Copy>(left: Number<'k, '
     proof! {
         assert(ten_to(0) == 1);
         match (left, right) {
+            (Number::Integer(a), Number::Integer(b)) => { integers_go_by_height(a as int, b as int); }
             (Number::Integer(a), Number::Double(b)) => { integers_beside_doubles_go_by_height(a as int, b); }
             (Number::Double(a), Number::Integer(b)) => { integers_beside_doubles_go_by_height(b as int, a); }
             (Number::Double(a), Number::Double(b)) => { if one_zero(left) && one_zero(right) { doubles_go_by_height(a, b); } }

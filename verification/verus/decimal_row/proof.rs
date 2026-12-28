@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 // The mounted sources name the crate that owns limbs and powers of ten.
+extern crate self as rtdb_scalar;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/limbs.rs"]

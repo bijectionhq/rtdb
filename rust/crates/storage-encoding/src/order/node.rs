@@ -321,6 +321,9 @@ pub proof fn the_ways_of_keys_stand<'a>(rest: Rest<'a>, zone: Zone, among: Among
     requires families_stand(rest, zone, among),
     ensures stand(key_ways(rest, among)),
 {
+    hide(rtdb_scalar::lex::before);
+    hide(settled_order);
+    hide(head_order);
     let ways = key_ways(rest, among);
     heads_stand_in_one_order(rest, zone, among);
     assert forall|a: KeyHead<'a>, b: KeyHead<'a>| among(a) && among(b) implies #[trigger] mutual(ways, a, b) by {

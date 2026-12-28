@@ -284,6 +284,16 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "map_probe",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "map_replace",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/one_table/laws.rs",
           "function": "standard_map_frame",
           "category": "assertion failed"
