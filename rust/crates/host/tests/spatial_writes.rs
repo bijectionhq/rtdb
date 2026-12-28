@@ -319,6 +319,38 @@ async fn sql_spatial_orders_resolved_distances_then_nulls_and_rechecks_inline_fi
         let sql = format!("SELECT _id FROM places ORDER BY ST_Distance(shape, ?) {order}, _id LIMIT 2");
         assert_eq!(ordered(session.query_sql(&sql, vec![point(0.)]).await.unwrap()).await, expected);
     }
+    for (condition, args, expected) in [
+        ("ST_Distance(shape, ST_MakePoint(0, 0)) <= 0", vec![], vec![4]),
+        ("ST_Distance(ST_MakePoint(?, ?), shape) < ?", vec![Value::I64(0), Value::I64(0), Value::I64(1200)], vec![4, 5, 6]),
+        ("0 >= ST_Distance(ST_GeomFromText(?), shape)", vec![Value::Utf8("POINT(0 0)".into())], vec![4]),
+        ("? > ST_Distance(shape, ST_GeomFromGeoJSON(?))",
+            vec![Value::F64(0.), Value::Utf8(r#"{"type":"Point","coordinates":[0,0]}"#.into())], vec![]),
+        ("ST_Covers(ST_MakeEnvelope(?, ?, ?, ?), shape)",
+            vec![Value::I64(-1), Value::I64(-1), Value::I64(1), Value::I64(1)], vec![4, 5, 6]),
+        ("ST_Intersects(shape, ST_MakeEnvelope(-1, -1, 1, 1)) AND district = 1", vec![], vec![5, 6]),
+    ] {
+        let sql = format!("SELECT _id FROM places WHERE {condition}");
+        assert_eq!(ids(session.query_sql(&sql, args.clone()).await.unwrap()).await, expected, "{sql}");
+        let mut explain = session.query_sql(&format!("EXPLAIN ANALYZE {sql}"), args).await.unwrap();
+        let mut paths = Vec::new();
+        while let Some(batch) = explain.next_batch().await.unwrap() {
+            let batch = batch.as_record_batch();
+            for row in 0..batch.num_rows() {
+                if let Value::Struct(scan) = read_value(batch.schema().field(2), batch.column(2).as_ref(), row).unwrap() {
+                    paths.push(scan.get("scan_access_path").cloned().unwrap_or(Value::Null));
+                }
+            }
+        }
+        assert_eq!(paths, [Value::Utf8("side-index".into())], "{sql}");
+    }
+    for (condition, expected) in [
+        ("ST_IsEmpty(shape) AND ST_GeometryType(shape) = 'ST_Polygon'", vec![3]),
+        ("ST_X(shape) IS NULL AND ST_Y(shape) IS NULL", vec![1, 3]),
+        ("ST_AsText(ST_GeomFromGeoJSON(ST_AsGeoJSON(shape))) = 'POINT(0 0)'", vec![4]),
+        ("ST_X(ST_GeomFromText(ST_AsText(shape))) = 10 AND ST_Y(shape) = 0", vec![2]),
+    ] {
+        assert_eq!(read(&mut session, &format!("SELECT _id FROM places WHERE {condition}")).await, expected);
+    }
     let Value::Binary(tagged) = point(0.) else { panic!() };
     let raw = Value::Binary(tagged[1..].to_vec());
     let by_distance = "ORDER BY ST_Distance(shape, ST_GeomFromWKB($1)), _id";
@@ -402,6 +434,33 @@ async fn sql_spatial_orders_resolved_distances_then_nulls_and_rechecks_inline_fi
     assert_eq!(ordered(session.query_sql(history, vec![point(0.)]).await.unwrap()).await, [4, 5, 6, 2, 1, 3, 4]);
     let current = "SELECT _id FROM places WHERE district = 1 ORDER BY spatial_distance(shape, ?), _id LIMIT 10";
     assert_eq!(ordered(session.query_sql(current, vec![point(0.)]).await.unwrap()).await, [5, 6, 2, 1, 3, 4]);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn sql_envelopes_keep_seam_samples_clamped_bands_and_maximal_parallels() {
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("rtdb", placed::eraser().await).unwrap();
+    let covered = "SELECT 1 WHERE ST_Covers(ST_Envelope(ST_GeomFromText($1)), ST_GeomFromText($1))";
+    for input in ["MULTIPOINT((170 30),(-170 30),(-0.1 40))", "MULTIPOINT((170 30),(-170 30),(-0.1 30))"] {
+        assert_eq!(ids(session.query_sql(covered, vec![Value::Utf8(input.into())]).await.unwrap()).await, [1]);
+    }
+    for input in [
+        "POLYGON((-180 1e-13,-90 1e-13,0 1e-13,90 1e-13,-180 1e-13))",
+        "LINESTRING(180 -1e-13,90 -1e-13,0 -1e-13,-90 -1e-13,-180 -1e-13)",
+    ] {
+        let sql = "SELECT 1 FROM (SELECT ST_Envelope(ST_GeomFromText(?)) AS g) AS b
+                   WHERE ST_Equals(g, ST_Envelope(g)) AND ST_AsWKB(g) = ST_AsWKB(ST_Envelope(g))";
+        assert_eq!(ids(session.query_sql(sql, vec![Value::Utf8(input.into())]).await.unwrap()).await, [1]);
+    }
+    let members = (0..5).map(|part| {
+        let points = (0..8192).map(|i| format!("{} 30", (part * 8192 + i) as f64 / 256.)).collect::<Vec<_>>();
+        format!("MULTIPOINT({})", points.join(","))
+    }).collect::<Vec<_>>();
+    let input = Value::Utf8(format!("GEOMETRYCOLLECTION({})", members.join(",")));
+    let sql = "SELECT 1 WHERE ST_Covers(ST_Envelope(ST_GeomFromText(?)), ST_MakePoint(80, 30))";
+    assert_eq!(ids(session.query_sql(sql, vec![input]).await.unwrap()).await, [1]);
     drop(session);
     placed.stop().await;
 }

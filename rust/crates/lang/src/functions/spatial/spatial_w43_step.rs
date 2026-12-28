@@ -1,4 +1,4 @@
-//! Measurements can have no result even when every input is present.
+//! Measurements and point ordinates can have no result even when every input is present.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -12,6 +12,7 @@ verus! {
 
 pub(super) open spec fn measurement(id: ScalarId) -> bool {
     id is StDistance || id is SpatialDistance || id is StLength || id is StArea || id is StPerimeter
+        || id is StX || id is StY
 }
 
 }
@@ -19,5 +20,5 @@ pub(super) open spec fn measurement(id: ScalarId) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == measurement(id)))]
 pub(super) fn intrinsically_nullable(id: ScalarId) -> bool {
     matches!(id, ScalarId::StDistance | ScalarId::SpatialDistance | ScalarId::StLength | ScalarId::StArea)
-        || matches!(id, ScalarId::StPerimeter)
+        || matches!(id, ScalarId::StPerimeter | ScalarId::StX | ScalarId::StY)
 }

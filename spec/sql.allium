@@ -29,10 +29,24 @@
 -- ST_Envelope takes the shortest circular longitude span covering the geometry and includes great elliptic edge extrema and enclosed poles.
 -- Empty input yields an empty polygon, and dimensions that coincide on the auxiliary sphere collapse to a line or a point.
 -- An equatorial span uses arcs of at most ninety degrees.
+-- Circular ordering preserves the original longitudes of samples and bounding meridians across the antimeridian.
 -- A non-equatorial parallel retains every sample and splits long lines at shared endpoints within the coordinate limit of each WKB array.
+-- When shared endpoints would exceed the aggregate position bound, an enclosing area extends the parallel by 1e-12 degrees of latitude on each side, clipped at the poles.
 -- Area envelopes use short arcs, with inward-bowing sides moved toward the equator to keep the box covered.
 -- A full turn forms a band or cap, and the whole Earth is represented by two hemispheres in a collection.
+-- A full-turn side clamped to the equator uses positive zero and four edges, preserving the same representation on repeated evaluation.
 -- A hole excludes its polar interior from the latitude bounds, and taking the envelope of an envelope band preserves its boundary.
+-- ST_GeomFromText and ST_GeomFromGeoJSON admit one WGS84 XY geometry from text and return canonical tagged geometry.
+-- ST_AsText emits canonical ISO WKT and ST_AsGeoJSON emits canonical GeoJSON, both without position metadata.
+-- ST_MakePoint takes longitude then latitude and ST_MakeEnvelope takes west, south, east and north in degrees.
+-- Both constructors require finite longitudes in [-180,180] and latitudes in [-90,90].
+-- ST_MakeEnvelope requires south below north and positive eastward width, crossing the antimeridian when west exceeds east.
+-- West -180 and east 180 specify a complete turn, while the reverse pair has zero width.
+-- The result is a closed polygon using the area envelope rules, including polar caps and the two-hemisphere collection for the whole Earth.
+-- ST_X and ST_Y return the longitude and latitude of a nonempty point and return null for an empty point or any non-point.
+-- ST_IsEmpty tests whether the geometry has no positions, including collections of empty members.
+-- ST_GeometryType retains the declared kind even for empties and returns ST_Point, ST_LineString, ST_Polygon, ST_MultiPoint, ST_MultiLineString, ST_MultiPolygon or ST_GeometryCollection.
+-- Each spatial constructor, formatter and accessor returns null if any argument is null.
 -- ST_GeomFromWKB admits ISO WKB as WGS84 XY and ST_AsWKB exports canonical geometry bytes without position metadata.
 -- EXPLAIN chooses scan access from the statement's admitted index providers and the declarations common to its captured partitions.
 -- It reports the chosen access without opening scans, and EXPLAIN ANALYZE records the paths the execution actually opens.

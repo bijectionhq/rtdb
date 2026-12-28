@@ -10,7 +10,7 @@ mod spatial_w43_step;
 
 use rtdb_geometry::{
     Coords, Geometry, GeometrySpace, GeometryWork, Kind, LARGE, Pos, arcs, centroid,
-    measure::{Measurement, measure}, predicates::{self, TopologyPredicate}, wkb,
+    measure::{Measurement, measure}, predicates::{self, TopologyPredicate}, wkb, wkt,
 };
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS, geometry_error, invalid};
 use rtdb_value::{
@@ -170,28 +170,37 @@ fn tagged(geometry: &Geometry) -> Result<Value> {
     Ok(Value::Binary(SpatialValue::Geometry(&geometry.wkb()).encode()?))
 }
 
-/// Keep longitudes unwrapped until the final vertices, including across the seam.
+/// Wrap interpolated vertices and give the seam a single representative.
 fn longitude(x: f64) -> f64 {
     if x >= 180.0 { x - 360.0 } else { x }
 }
+
+fn eastward_span(west: f64, east: f64) -> f64 {
+    if east < west { (180.0 - west) + (east + 180.0) } else { east - west }
+}
+
+const LATITUDE_PADDING: f64 = 1e-12;
 
 /// At the midpoint of a great elliptic edge, tan(latitude) is multiplied by
 /// sec(half the longitude span). Move inward-bowing sides toward the equator
 /// enough that even the summit stays outside the box.
 fn envelope_side(west: f64, east: f64, latitude: f64, south: bool) -> Vec<Pos> {
     if latitude.abs() == 90.0 { return vec![[west, latitude]]; }
-    let span = east - west;
+    let span = eastward_span(west, east);
     let inward = if south { latitude > 0.0 } else { latitude < 0.0 };
-    let max_step = if latitude == 0.0 { 90.0 } else { 5.0 };
-    let steps = (span / max_step).ceil().max(1.0) as usize;
-    let step = span / steps as f64;
+    let subdivisions = |limit: f64| (span / limit).ceil().max(1.0) as usize;
     let y = if inward {
+        let step = span / subdivisions(5.0) as f64;
         let angle = latitude.to_radians();
         let tangent = libm::atan2(libm::sin(angle) * libm::cos((step / 2.0).to_radians()), libm::cos(angle));
-        (tangent.to_degrees().abs() - 1e-12).max(0.0).copysign(latitude)
+        (tangent.to_degrees().abs() - LATITUDE_PADDING).max(0.0).copysign(latitude)
     } else { latitude };
-    let mut side: Vec<_> = (0..steps).map(|k| [longitude(west + k as f64 * step), y]).collect();
-    side.push([longitude(east), y]);
+    let (steps, y) = if y == 0.0 { (subdivisions(90.0), 0.0) } else { (subdivisions(5.0), y) };
+    let step = span / steps as f64;
+    let mut side = Vec::with_capacity(steps + 1);
+    side.push([west, y]);
+    side.extend((1..steps).map(|k| [longitude(west + k as f64 * step), y]));
+    side.push([east, y]);
     if !south { side.reverse(); }
     side
 }
@@ -199,25 +208,31 @@ fn envelope_side(west: f64, east: f64, latitude: f64, south: bool) -> Vec<Pos> {
 fn full_band(south: f64, north: f64) -> (Kind, Coords) {
     // A band has no meridian seam. Its boundary consists of two closed
     // parallels, one for a cap, or two complementary hemispheres for Earth.
+    let boundary = |latitude, lower| {
+        let mut ring = envelope_side(-180., 180., latitude, lower);
+        // WKB requires coordinate equality at closure, even at the seam.
+        for point in &mut ring { point[0] = longitude(point[0]); }
+        ring
+    };
     if south == -90.0 && north == 90.0 {
         let hemispheres = [true, false].map(|lower| Geometry::new(
-            Kind::Polygon, Coords::Lines(vec![envelope_side(-180., 180., 0., lower)]), GeometrySpace::wgs84_xy(),
+            Kind::Polygon, Coords::Lines(vec![boundary(0., lower)]), GeometrySpace::wgs84_xy(),
         ));
         return (Kind::GeometryCollection, Coords::Collection(hemispheres.into()));
     }
     let mut rings = Vec::new();
-    if south > -90.0 { rings.push(envelope_side(-180., 180., south, true)); }
-    if north < 90.0 { rings.push(envelope_side(-180., 180., north, false)); }
+    if south > -90.0 { rings.push(boundary(south, true)); }
+    if north < 90.0 { rings.push(boundary(north, false)); }
     (Kind::Polygon, Coords::Lines(rings))
 }
 
 fn envelope_area([west, south, east, north]: [f64; 4]) -> (Kind, Coords) {
-    if east - west >= 360.0 {
+    if west == -180.0 && east == 180.0 {
         return full_band(south, north);
     }
     let mut ring = envelope_side(west, east, south, true);
     let both_poles = south == -90.0 && north == 90.0;
-    if both_poles { ring.push([longitude(east), 0.0]); }
+    if both_poles { ring.push([east, 0.0]); }
     ring.extend(envelope_side(west, east, north, false));
     if both_poles { ring.push([west, 0.0]); }
     if let Some(&first) = ring.first() { ring.push(first); }
@@ -269,19 +284,40 @@ fn extend_arcs(
             let [lo, bottom, hi, top] = arcs::arc_bounds(*a, *b);
             *south = (*south).min(bottom);
             *north = (*north).max(top);
-            spans.push((lo, hi));
+            if bottom == -90.0 || top == 90.0 {
+                spans.push((lo, hi));
+            } else {
+                // arc_bounds unwraps its eastern endpoint. Recover the original
+                // ordinate from the edge before splitting it at the seam.
+                let west = longitude(lo);
+                let east = longitude(if lo == a[0] { b[0] } else { a[0] });
+                if east < west {
+                    spans.extend([(west, 180.0), (-180.0, east)]);
+                } else {
+                    spans.push((west, east));
+                }
+            }
         }
     }
     Ok(())
 }
 
-fn longitude_cover(
-    spans: Vec<(f64, f64)>, full_turn: bool, pole_x: f64, work: &mut GeometryWork,
-) -> Result<(f64, f64)> {
-    if full_turn { return Ok((-180., 180.)); }
-    if spans.is_empty() { return Ok((pole_x, pole_x)); }
-    work.allocate(6 * spans.len() * size_of::<(f64, f64)>()).map_err(geometry_error)?;
-    Ok(arcs::covering(spans.into_iter()))
+/// Take the complement of the widest gap. Only widths use arithmetic:
+/// both ends of the result come directly from the ordered spans.
+fn longitude_cover(mut spans: Vec<(f64, f64)>, full_turn: bool, pole_x: f64) -> (f64, f64) {
+    if full_turn { return (-180., 180.); }
+    spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((&(first, mut end), rest)) = spans.split_first() else { return (pole_x, pole_x); };
+    let mut widest = 0.0;
+    let mut cover = (-180., 180.);
+    for &(start, stop) in rest {
+        if start - end > widest {
+            widest = start - end;
+            cover = (start, end);
+        }
+        end = end.max(stop);
+    }
+    if (180.0 - end) + (first + 180.0) > widest { (first, end) } else { cover }
 }
 
 /// A pole has no preferred longitude. A path ending there occupies only
@@ -293,20 +329,29 @@ fn envelope_bounds(geometry: &Geometry, work: &mut GeometryWork) -> Result<Optio
     let mut south = 90.0_f64;
     let mut north = -90.0_f64;
     let mut pole_x = 0.0;
-    work.allocate(2 * count * size_of::<(f64, f64)>()).map_err(geometry_error)?;
-    let mut spans = Vec::with_capacity(2 * count);
+    let mut seam = 180.0;
+    work.allocate(3 * count * size_of::<(f64, f64)>()).map_err(geometry_error)?;
+    let mut spans = Vec::with_capacity(3 * count);
     geometry.for_each(|&[x, y]| {
         south = south.min(y);
         north = north.max(y);
-        if y.abs() < 90.0 { spans.push((x, x)); } else { pole_x = longitude(x); }
+        if y.abs() < 90.0 {
+            if x == -180.0 { seam = x; }
+            spans.push((longitude(x), longitude(x)));
+        } else {
+            pole_x = longitude(x);
+        }
     });
     let polygons = geometry.polygons();
     let full_turn = include_poles(&polygons, &mut south, &mut north, work)?;
     for path in geometry.lines().into_iter().chain(polygons.into_iter().flatten()) {
         extend_arcs(path, &mut spans, &mut south, &mut north, work)?;
     }
-    let (west, east) = longitude_cover(spans, full_turn, pole_x, work)?;
-    Ok(Some([west, south, east, north]))
+    let (west, east) = longitude_cover(spans, full_turn, pole_x);
+    // Keep a lone +180 sample as written. When both spellings occur
+    // prefer -180, except for the two distinct ends of a full turn.
+    let original = |x| if x == -180.0 && east != 180.0 { seam } else { x };
+    Ok(Some([original(west), south, original(east), north]))
 }
 
 fn band_parallel(ring: &[Pos], eastward: bool) -> Option<f64> {
@@ -342,23 +387,32 @@ fn envelope_parallel(
     work.allocate(count * (size_of::<f64>() + 2 * size_of::<Pos>())).map_err(geometry_error)?;
     let mut xs = Vec::with_capacity(count);
     xs.extend([west, east]);
-    geometry.for_each(|&[x, _]| {
-        let x = longitude(x);
-        xs.push(if x < west { x + 360.0 } else { x });
-    });
-    xs.sort_unstable_by(f64::total_cmp);
+    geometry.for_each(|&[x, _]| xs.push(x));
+    if xs.contains(&-180.0) && xs.contains(&180.0) && (west, east) != (-180., 180.) {
+        xs.retain(|&x| x != 180.0);
+    }
+    xs.sort_unstable_by(|a, b| (*a < west).cmp(&(*b < west)).then_with(|| a.total_cmp(b)));
     xs.dedup();
     let mut line = Vec::with_capacity(xs.len() + 2);
-    for [a, b] in xs.array_windows::<2>() {
-        line.push([longitude(*a), latitude]);
-        if b - a >= 180.0 { line.push([longitude((a + b) / 2.0), latitude]); }
+    for &[a, b] in xs.array_windows::<2>() {
+        line.push([a, latitude]);
+        let span = eastward_span(a, b);
+        if span >= 180.0 { line.push([longitude(a + span / 2.0), latitude]); }
     }
-    line.push([longitude(east), latitude]);
+    line.push([east, latitude]);
     if line.len() <= LARGE.ring_coordinates {
         return Ok((Kind::LineString, Coords::Points(line)));
     }
     // Split by edges so the last point of each part starts the next.
     let stride = LARGE.ring_coordinates - 1;
+    let parts = (line.len() - 1).div_ceil(stride);
+    if line.len() + parts - 1 > LARGE.coordinates {
+        // A connected line would exceed the aggregate position bound.
+        // Use the same outward allowance as the bowed sides of an area.
+        let south = (latitude - LATITUDE_PADDING).max(-90.0);
+        let north = (latitude + LATITUDE_PADDING).min(90.0);
+        return Ok(envelope_area([west, south, east, north]));
+    }
     let parts = (0..line.len() - 1).step_by(stride)
         .map(|start| line.iter().skip(start).take(LARGE.ring_coordinates).copied().collect())
         .collect();
@@ -378,7 +432,7 @@ fn envelope(geometry: &Geometry, work: &mut GeometryWork) -> Result<Geometry> {
             use spatial_step::Envelope;
             let aligned = arcs::direction([west, 0.0]) == arcs::direction([longitude(east), 0.0]);
             let level = arcs::direction(lo) == arcs::direction(hi);
-            match spatial_step::envelope_step(east - west < 180.0, aligned, level) {
+            match spatial_step::envelope_step(eastward_span(west, east) < 180.0, aligned, level) {
                 Envelope::Point => (Kind::Point, Coords::Point(lo)),
                 Envelope::Meridian => {
                     let line = if north - south >= 180.0 { vec![lo, [west, 0.0], hi] } else { vec![lo, hi] };
@@ -425,8 +479,71 @@ fn eval_st_geomfromwkb(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     tagged(&geometry)
 }
 
-fn eval_st_unsupported(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Err(Anomaly::from_code(crate::errors::UNSUPPORTED, "Spatial helper not implemented for this representation"))
+/// Row-local constructors shared by scalar execution and fixed index probes.
+pub enum GeometryInput<'a> {
+    Wkt(&'a str),
+    GeoJson(&'a str),
+    Point(Pos),
+    Envelope([f64; 4]),
+}
+
+impl GeometryInput<'_> {
+    pub fn encode(self, work: &mut GeometryWork) -> Result<Vec<u8>> {
+        let space = GeometrySpace::wgs84_xy();
+        work.charge(1).map_err(geometry_error)?;
+        let geometry = match self {
+            Self::Wkt(text) => wkt::decode_with_work(text, &space, &LARGE, work).map_err(geometry_error)?,
+            Self::GeoJson(text) => Geometry::from_geojson_with_work(text, &space, &LARGE, work).map_err(geometry_error)?,
+            Self::Point([x, y]) => {
+                check_position(x, y)?;
+                let point = [x, y].map(|v| if v == 0.0 { 0.0 } else { v });
+                Geometry::new(Kind::Point, Coords::Point(point), space)
+            }
+            Self::Envelope(bounds @ [west, south, east, north]) => {
+                check_position(west, south)?;
+                check_position(east, north)?;
+                if south >= north || eastward_span(west, east) == 0.0 {
+                    return Err(invalid("ST_MakeEnvelope requires positive width and height"));
+                }
+                let (kind, coords) = envelope_area(bounds);
+                let candidate = Geometry::new(kind, coords, space);
+                work.allocate(candidate.retained_bytes()).map_err(geometry_error)?;
+                wkb::decode_with_work(&candidate.wkb(), &candidate.space, &LARGE, work).map_err(geometry_error)?
+            }
+        };
+        work.allocate(2 * geometry.wkb_len() + 1).map_err(geometry_error)?;
+        SpatialValue::Geometry(&geometry.wkb()).encode()
+    }
+}
+
+fn check_position(x: f64, y: f64) -> Result<()> {
+    if !(-180.0..=180.0).contains(&x) || !(-90.0..=90.0).contains(&y) {
+        return Err(invalid("Expected WGS84 longitude and latitude"));
+    }
+    Ok(())
+}
+
+fn eval_constructor(id: ScalarId, args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) { return Ok(Value::Null); }
+    let ordinate = |value: &Value| number(value).ok_or_else(|| invalid("Expected a numeric ordinate"));
+    let input = match (id, args) {
+        (ScalarId::StGeomFromText, [Value::Utf8(text)]) => GeometryInput::Wkt(text),
+        (ScalarId::StGeomFromGeoJson, [Value::Utf8(text)]) => GeometryInput::GeoJson(text),
+        (ScalarId::StMakePoint, [x, y]) => GeometryInput::Point([ordinate(x)?, ordinate(y)?]),
+        (ScalarId::StMakeEnvelope, [w, s, e, n]) => GeometryInput::Envelope([
+            ordinate(w)?, ordinate(s)?, ordinate(e)?, ordinate(n)?,
+        ]),
+        _ => return Err(invalid("Invalid geometry constructor arguments")),
+    };
+    let _lease = ctx.budget.reserve(WORK_BYTES)?;
+    input.encode(&mut GeometryWork::with_limits(WORK_STEPS, WORK_BYTES)).map(Value::Binary)
+}
+
+fn eval_ordinate(args: &[Value], ctx: &EvalContext<'_>, select: fn(Pos) -> f64) -> Result<Value> {
+    eval_st_unary(args, ctx, |g, _| Ok(match &g.coords {
+        Coords::Point(point) => Value::F64(select(*point)),
+        _ => Value::Null,
+    }))
 }
 
 fn definition(id: ScalarId, name: &'static str, params: Params, result: ScalarType, evaluate: RowFn) -> FunctionDef {
@@ -477,8 +594,28 @@ pub fn defs() -> Vec<FunctionDef> {
         definition(ScalarId::StGeomFromWkb, "st_geomfromwkb", unary(), ScalarType::Binary, eval_st_geomfromwkb),
         definition(ScalarId::StAsWkb, "st_aswkb", unary(), ScalarType::Binary,
             |a, c| eval_st_unary(a, c, |g, _| Ok(Value::Binary(g.wkb())))),
-        definition(ScalarId::StAsText, "st_astext", Params::fixed([TypePattern::Binary]), ScalarType::Utf8, eval_st_unsupported),
-        definition(ScalarId::StGeomFromText, "st_geomfromtext", Params::fixed([TypePattern::Text]), ScalarType::Binary, eval_st_unsupported),
+        definition(ScalarId::StAsText, "st_astext", unary(), ScalarType::Utf8,
+            |a, c| eval_st_unary(a, c, |g, w| wkt::encode_with_work(g, w).map(Value::Utf8).map_err(geometry_error))),
+        definition(ScalarId::StGeomFromText, "st_geomfromtext", Params::fixed([TypePattern::Text]), ScalarType::Binary,
+            |a, c| eval_constructor(ScalarId::StGeomFromText, a, c)),
+        definition(ScalarId::StAsGeoJson, "st_asgeojson", unary(), ScalarType::Utf8,
+            |a, c| eval_st_unary(a, c, |g, w| {
+                w.charge(g.wkb_len()).map_err(geometry_error)?;
+                w.allocate(4 * g.wkb_len()).map_err(geometry_error)?;
+                Ok(Value::Utf8(g.js_json()))
+            })),
+        definition(ScalarId::StGeomFromGeoJson, "st_geomfromgeojson", Params::fixed([TypePattern::Text]), ScalarType::Binary,
+            |a, c| eval_constructor(ScalarId::StGeomFromGeoJson, a, c)),
+        definition(ScalarId::StMakePoint, "st_makepoint", Params::fixed([TypePattern::Numeric, TypePattern::Numeric]),
+            ScalarType::Binary, |a, c| eval_constructor(ScalarId::StMakePoint, a, c)),
+        definition(ScalarId::StMakeEnvelope, "st_makeenvelope", Params::Fixed(vec![TypePattern::Numeric; 4]),
+            ScalarType::Binary, |a, c| eval_constructor(ScalarId::StMakeEnvelope, a, c)),
+        definition(ScalarId::StX, "st_x", unary(), ScalarType::F64, |a, c| eval_ordinate(a, c, |[x, _]| x)),
+        definition(ScalarId::StY, "st_y", unary(), ScalarType::F64, |a, c| eval_ordinate(a, c, |[_, y]| y)),
+        definition(ScalarId::StIsEmpty, "st_isempty", unary(), ScalarType::Bool,
+            |a, c| eval_st_unary(a, c, |g, _| Ok(Value::Bool(g.is_empty())))),
+        definition(ScalarId::StGeometryType, "st_geometrytype", unary(), ScalarType::Utf8,
+            |a, c| eval_st_unary(a, c, |g, _| Ok(Value::Utf8(format!("ST_{}", g.kind.name()))))),
     ]
 }
 
@@ -616,7 +753,63 @@ mod tests {
         let samples = [[170., 30.], [180., 30.], [-170., 30.]];
         let line = envelope_of(multipoint(&samples));
         assert_eq!(line.kind, Kind::LineString);
+        assert_eq!(line.coords, Coords::Points(samples.to_vec()));
         for p in samples { assert!(covers(&line, p)); }
+        let edge = shape(Kind::LineString, Coords::Points(vec![[-180., 10.], [180., 20.]]));
+        assert_eq!(envelope_of(edge).coords, Coords::Points(vec![[-180., 10.], [-180., 20.]]));
+    }
+
+    #[test]
+    fn crossing_envelopes_keep_exact_endpoints_and_intermediate_samples() {
+        for y in [30., 40.] {
+            let input = multipoint(&[[170., 30.], [-170., 30.], [-0.1, y]]);
+            let result = envelope_of(input.clone());
+            assert_eq!(call("st_covers", &[tagged(&result).unwrap(), input]).unwrap(), Value::Bool(true));
+            let mut east = false;
+            result.for_each(|p| east |= p[0].to_bits() == (-0.1_f64).to_bits());
+            assert!(east);
+        }
+        let line = envelope_of(multipoint(&[[170., 30.], [-170., 30.], [-0.2, 30.], [-0.1, 30.]]));
+        assert_eq!(line.coords, Coords::Points(vec![[170., 30.], [-170., 30.], [-0.2, 30.], [-0.1, 30.]]));
+        let path = shape(Kind::LineString, Coords::Points(vec![[179.95, 10.], [-0.1, 20.]]));
+        assert!(covers(&envelope_of(path), [-0.1, 20.]));
+    }
+
+    #[test]
+    fn equator_clamped_caps_and_bands_are_fixed_points() {
+        for sign in [1., -1.] {
+            for y in [1e-14, 1e-12] {
+                let parallel = |height| [-180., -90., 0., 90., -180.].map(|x| [x * sign, height * sign]).to_vec();
+                let cap = shape(Kind::Polygon, Coords::Lines(vec![parallel(y)]));
+                let band = shape(Kind::LineString, Coords::Points(parallel(y)));
+                for input in [cap, band] {
+                    let result = envelope_of(input);
+                    let Coords::Lines(rings) = &result.coords else { panic!() };
+                    assert!(rings.iter().any(|r| r.len() == 5 && r.iter().all(|p| p[1].to_bits() == 0)));
+                    let again = envelope_of(tagged(&result).unwrap());
+                    assert_eq!(result, again);
+                    assert_eq!(call("st_equals", &[tagged(&result).unwrap(), tagged(&again).unwrap()]).unwrap(), Value::Bool(true));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn maximal_parallels_cover_every_sample_within_the_aggregate_limit() {
+        for count in LARGE.coordinates - 3..=LARGE.coordinates {
+            let latitude = if count % 2 == 0 { 30. } else { -30. };
+            let samples: Vec<_> = (0..count).map(|i| [i as f64 / 256., latitude]).collect();
+            let members = samples.chunks(LARGE.ring_coordinates).map(|chunk| Geometry::new(
+                Kind::MultiPoint, Coords::MultiPoint(chunk.iter().copied().map(Some).collect()), GeometrySpace::wgs84_xy(),
+            )).collect();
+            let result = envelope_of(shape(Kind::GeometryCollection, Coords::Collection(members)));
+            assert_eq!(result.kind, Kind::Polygon);
+            assert!(result.position_count() < LARGE.ring_coordinates);
+            let area = tagged(&result).unwrap();
+            for batch in samples.chunks(512) {
+                assert_eq!(call("st_covers", &[area.clone(), multipoint(batch)]).unwrap(), Value::Bool(true));
+            }
+        }
     }
 
     #[test]
@@ -734,6 +927,71 @@ mod tests {
             [0., 0.], [0., 1.], [1., 1.], [1., 0.], [0., 0.],
         ]])));
         for p in [[0., -90.], [0., 90.], [180., 0.]] { assert!(covers(&globe, p)); }
+    }
+
+    #[test]
+    fn text_bridges_and_point_accessors_share_binary_admission() {
+        let p = call("st_makepoint", &[Value::F64(-0.1), Value::I64(40)]).unwrap();
+        assert_eq!(p, point(-0.1, 40.));
+        assert_eq!(call("st_x", &[p.clone()]).unwrap(), Value::F64(-0.1));
+        assert_eq!(call("st_y", &[p.clone()]).unwrap(), Value::F64(40.));
+        assert_eq!(call("st_isempty", &[p.clone()]).unwrap(), Value::Bool(false));
+        for (export, import, text) in [
+            ("st_astext", "st_geomfromtext", "POINT(-0.1 40)"),
+            ("st_asgeojson", "st_geomfromgeojson", r#"{"type":"Point","coordinates":[-0.1,40]}"#),
+        ] {
+            let value = Value::Utf8(text.into());
+            assert_eq!(call(export, &[p.clone()]).unwrap(), value);
+            assert_eq!(call(import, &[value]).unwrap(), p);
+            assert!(call(import, &[Value::Utf8("bad".into())]).is_err());
+        }
+        for kind in Kind::ALL {
+            let empty = shape(kind, Coords::Empty);
+            assert_eq!(call("st_geometrytype", &[empty.clone()]).unwrap(), Value::Utf8(format!("ST_{}", kind.name())));
+            assert_eq!(call("st_isempty", &[empty.clone()]).unwrap(), Value::Bool(true));
+            for name in ["st_x", "st_y"] {
+                assert_eq!(call(name, &[empty.clone()]).unwrap(), Value::Null);
+                assert_eq!(call(name, &[square()]).unwrap(), Value::Null);
+            }
+        }
+        for name in ["st_x", "st_y", "st_isempty", "st_geometrytype", "st_geomfromtext", "st_astext",
+            "st_geomfromgeojson", "st_asgeojson"] {
+            assert_eq!(call(name, &[Value::Null]).unwrap(), Value::Null);
+        }
+        for (name, count) in [("st_makepoint", 2), ("st_makeenvelope", 4)] {
+            for i in 0..count {
+                let mut args = vec![Value::I64(0); count];
+                args[i] = Value::Null;
+                assert_eq!(call(name, &args).unwrap(), Value::Null);
+            }
+        }
+        for [x, y] in [[181., 0.], [0., -91.], [f64::NAN, f64::NAN], [0., f64::INFINITY]] {
+            assert!(call("st_makepoint", &[Value::F64(x), Value::F64(y)]).is_err());
+        }
+    }
+
+    #[test]
+    fn make_envelope_preserves_directed_spans_poles_and_full_turns() {
+        let make = |bounds: [f64; 4]| call("st_makeenvelope", &bounds.map(Value::F64));
+        for (bounds, inside, outside) in [
+            ([170., -5., -170., 5.], [180., 0.], [0., 0.]),
+            ([-170., -5., 170., 5.], [0., 0.], [180., 0.]),
+            ([170., 30., -0.1, 40.], [-0.1, 40.], [0., 40.]),
+            ([-180., 80., 180., 90.], [0., 90.], [0., 70.]),
+            ([-10., -90., 10., 90.], [0., -90.], [90., 0.]),
+        ] {
+            let area = make(bounds).unwrap();
+            assert_eq!(call("st_geometrytype", &[area.clone()]).unwrap(), Value::Utf8("ST_Polygon".into()));
+            for ([x, y], covered) in [(inside, true), (outside, false)] {
+                assert_eq!(call("st_covers", &[area.clone(), point(x, y)]).unwrap(), Value::Bool(covered));
+            }
+        }
+        let earth = make([-180., -90., 180., 90.]).unwrap();
+        assert_eq!(call("st_geometrytype", &[earth]).unwrap(), Value::Utf8("ST_GeometryCollection".into()));
+        for bounds in [[0., 0., 0., 1.], [180., 0., -180., 1.], [0., 1., 1., 0.], [0., 0., 1., 0.],
+            [-181., 0., 1., 1.], [0., -91., 1., 1.], [0., 0., f64::NAN, 1.], [0., 0., 1., 91.]] {
+            assert!(make(bounds).is_err());
+        }
     }
 
     #[test]

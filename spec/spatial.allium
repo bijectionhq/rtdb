@@ -5,7 +5,11 @@
 use "./catalog.allium" as catalog
 use "./read.allium" as read
 
--- Native values and ISO WKB are admitted in the declared coordinate space under the same geometry tier.
+-- Native values, ISO WKB, ISO WKT and GeoJSON geometry objects share admission in the declared coordinate space and geometry tier.
+-- Text decoding charges input bytes and bounds each array and collection depth before admitting the complete geometry.
+-- WKT accepts both flat and parenthesized MultiPoint positions and emits parenthesized positions, uppercase geometry names and round-tripping ordinates.
+-- Typed EMPTY members survive formatting even when all members are empty.
+-- Trailing input, unsupported dimensions and malformed topology are refused.
 -- Admission preserves kind, dimensions, typed empties and the distinction between absent geometry and unknown position accuracy.
 -- Exact evaluation and its portable binding use the same operation arity, operand rules and typed refusals.
 -- Geographic area uses the same edge turns for a polygon and the exposed boundary of a collection.
@@ -40,8 +44,11 @@ entity SpatialPostings {
 
 value SpatialClaimOperands {
     -- The region, operation and radius of a spatial_match or positive ST predicate conjunct are resolved at the read.
-    -- A fixed target may be a tagged literal or parameter or ST_GeomFromWKB of a literal or parameter.
-    -- The latter is tagged and admitted at execution, with a primary read on refusal so the original scalar determines the error.
+    -- A fixed target is a tagged literal or parameter, or a call to ST_GeomFromWKB, ST_GeomFromText, ST_GeomFromGeoJSON, ST_MakePoint or ST_MakeEnvelope with literal or parameter arguments.
+    -- The claim keeps the constructor and each argument in order, admitting the target at execution and taking a primary read on constructor refusal so the original scalar determines the error.
+    -- A positive conjunct bounding ST_Distance by a fixed radius with < or <= seeks the inclusive within_distance cover.
+    -- Exchanging the comparison operands and reversing the operator or exchanging the distance arguments keeps that cover.
+    -- The SQL residual retains the exact comparison, including the exclusion of the boundary for strict inequalities.
     -- For within_distance, spatial_match also accepts the operation literal before the region.
     -- A stored right operand exchanges Contains with Within and Covers with CoveredBy.
     -- Intersects, Touches, Crosses, Overlaps, Equals and DWithin retain their operation in either order.
@@ -93,7 +100,7 @@ rule SpatialCandidatesNarrowExactResolution {
     -- A parameterized limit permits this ordering without granting a literal posting cutoff.
     -- A primary point lookup takes precedence even when the keys become known only at parameter binding.
     -- When the keys are known at planning, EXPLAIN shows the point lookup without a spatial claim.
-    -- A positive DWithin or within_distance conjunct for the same column and target caps the final ring at its inclusive radius and excludes nulls.
+    -- A positive DWithin, within_distance or ST_Distance upper bound for the same column and target caps the final ring at its inclusive radius and excludes nulls.
     -- Of several such literal radii on the same target, the smallest finite nonnegative radius bounds the search regardless of conjunct order.
     -- With a different target or another bounded region on that column, a narrowing scan takes precedence over unbounded distance ordering.
     -- The interval union preserves every integer gap, including an even key between odd endpoints, and charges retained growth before allocation.

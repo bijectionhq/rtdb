@@ -19625,6 +19625,32 @@ rust/crates/geometry/src/wkb.rs	view	shell	gives each value its view
 rust/crates/geometry/src/wkb.rs	wkb	shell	makes room for wkb_len and calls append_wkb
 rust/crates/geometry/src/wkb.rs	wkb_error	shell	constructs the typed refusal
 rust/crates/geometry/src/wkb.rs	wkb_len	shell	sums the parts; wkb_step decides the bytes of each
+rust/crates/geometry/src/wkt.rs	body	shell	maps the WKT syntax of each geometry kind into native admission arrays
+rust/crates/geometry/src/wkt.rs	decode_with_work	shell	reads one complete WKT geometry and supplies the native admission tree
+rust/crates/geometry/src/wkt.rs	deserialize	shell	directs JSON tokens to the budgeted admission visitor
+rust/crates/geometry/src/wkt.rs	encode_with_work	shell	formats a geometry under the caller’s allocation and step limits
+rust/crates/geometry/src/wkt.rs	expecting	shell	describes the GeoJSON token domain for syntax errors
+rust/crates/geometry/src/wkt.rs	from_geojson_with_work	shell	decodes one complete JSON object and delegates to shared geometry admission
+rust/crates/geometry/src/wkt.rs	geometry	shell	checks collection depth and dimensions on input and preserves kind and heights on output
+rust/crates/geometry/src/wkt.rs	line	shell	reads one position list for line or ring admission
+rust/crates/geometry/src/wkt.rs	list	shell	reads and writes delimited member sequences including empty members
+rust/crates/geometry/src/wkt.rs	ordinate	shell	reads one finite WKT number and requires separation between ordinates
+rust/crates/geometry/src/wkt.rs	point	shell	reads a parenthesized WKT position
+rust/crates/geometry/src/wkt.rs	position	shell	allocates the declared number of ordinates and reads a position
+rust/crates/geometry/src/wkt.rs	push	shell	bounds each input array and reserves its growth before allocation
+rust/crates/geometry/src/wkt.rs	refuse	shell	retains the original geometry work refusal across the serde error boundary
+rust/crates/geometry/src/wkt.rs	require	shell	reports a missing WKT delimiter through the geometry refusal type
+rust/crates/geometry/src/wkt.rs	take	shell	consumes one optional punctuation token
+rust/crates/geometry/src/wkt.rs	text_budget	shell	checks the tier byte limit and charges text before scanning
+rust/crates/geometry/src/wkt.rs	visit_f64	shell	forwards JSON numbers to the native admission tree
+rust/crates/geometry/src/wkt.rs	visit_i64	shell	forwards signed JSON integers to the native admission tree
+rust/crates/geometry/src/wkt.rs	visit_map	shell	reads the two geometry members and refuses duplicate names
+rust/crates/geometry/src/wkt.rs	visit_seq	shell	decodes JSON arrays directly into bounded admission arrays
+rust/crates/geometry/src/wkt.rs	visit_str	shell	charges the owned JSON type name before copying
+rust/crates/geometry/src/wkt.rs	visit_u64	shell	converts nonnegative JSON integers to binary64 ordinates
+rust/crates/geometry/src/wkt.rs	whitespace	shell	skips ASCII whitespace between WKT tokens
+rust/crates/geometry/src/wkt.rs	word	shell	matches one complete case-insensitive WKT keyword
+rust/crates/geometry/src/wkt.rs	write	shell	charges each emitted token and bounds output buffer growth
 rust/crates/grpc-flight/src/arrow.rs	add	shell	maps checked Flight addition to the allocation status
 rust/crates/grpc-flight/src/arrow.rs	admit_arguments	shell	binds the funded batch and calls column validation under a schema reservation
 rust/crates/grpc-flight/src/arrow.rs	allocation	shell	renders an unrepresentable bound as the Flight allocation error
@@ -22580,14 +22606,19 @@ rust/crates/lang/src/functions/session_info.rs	utf8_nullable	shell	one fixed res
 rust/crates/lang/src/functions/session_info.rs	writes_relation	shell	resolves one relation and asks the names whether it is written
 rust/crates/lang/src/functions/spatial.rs	band_parallel	shell	checks each expected position after the contracted parallel length check
 rust/crates/lang/src/functions/spatial.rs	bound	shell	converts an optional number and reports a failed valid_bound check
+rust/crates/lang/src/functions/spatial.rs	check_position	shell	refuses nonfinite or out-of-range WGS84 coordinates
 rust/crates/lang/src/functions/spatial.rs	decode_region	shell	decodes and validates the region selected by region_mode
 rust/crates/lang/src/functions/spatial.rs	definition	shell	builds the kernel descriptor using intrinsically_nullable for its result rule
 rust/crates/lang/src/functions/spatial.rs	defs	shell	registers the spatial kernels with arity supplied by max_arguments
+rust/crates/lang/src/functions/spatial.rs	eastward_span	shell	computes a directed angular width without unwrapping either stored endpoint
+rust/crates/lang/src/functions/spatial.rs	encode	shell	admits row and probe constructors identically and returns tagged WKB
 rust/crates/lang/src/functions/spatial.rs	envelope	shell	builds a WGS84 bounding-box geometry from a prepared geometry
 rust/crates/lang/src/functions/spatial.rs	envelope_area	shell	builds a valid WGS84 envelope polygon without antimeridian inversion or antipodal edges
 rust/crates/lang/src/functions/spatial.rs	envelope_bounds	shell	computes minimal longitude span and great-elliptic latitude bounds for ST_Envelope
-rust/crates/lang/src/functions/spatial.rs	envelope_parallel	shell	builds a WGS84 parallel LineString or chunked MultiLineString within WKB ring coordinate limits
+rust/crates/lang/src/functions/spatial.rs	envelope_parallel	shell	orders exact samples cyclically and uses an enclosing area if shared endpoints exceed the tier
 rust/crates/lang/src/functions/spatial.rs	envelope_side	shell	subdivides an envelope edge at safe angular steps
+rust/crates/lang/src/functions/spatial.rs	eval_constructor	shell	propagates nulls and converts SQL arguments for geometry constructors
+rust/crates/lang/src/functions/spatial.rs	eval_ordinate	shell	returns the selected ordinate only for a nonempty point
 rust/crates/lang/src/functions/spatial.rs	eval_spatial_dispatch	shell	checks arity, nulls and bounds with spatial_step before invoking the predicate
 rust/crates/lang/src/functions/spatial.rs	eval_spatial_distance	shell	dispatches the distance overload
 rust/crates/lang/src/functions/spatial.rs	eval_spatial_match	shell	dispatches the match overload
@@ -22599,7 +22630,6 @@ rust/crates/lang/src/functions/spatial.rs	eval_st_intersects	shell	binds the int
 rust/crates/lang/src/functions/spatial.rs	eval_st_measure	shell	evaluates ST_Area and ST_Length through rtdb_geometry::measure
 rust/crates/lang/src/functions/spatial.rs	eval_st_topology	shell	checks pair_null and passes decoded geometry to the selected topology kernel
 rust/crates/lang/src/functions/spatial.rs	eval_st_unary	shell	evaluates unary ST_* accessors and conversions
-rust/crates/lang/src/functions/spatial.rs	eval_st_unsupported	shell	returns the typed refusal for unavailable geometry operations
 rust/crates/lang/src/functions/spatial.rs	eval_st_within	shell	binds the within predicate
 rust/crates/lang/src/functions/spatial.rs	evaluate_region	shell	reserves work, evaluates the decoded geometry and filters by past_lower_bound
 rust/crates/lang/src/functions/spatial.rs	extend_arcs	shell	charges one path and accumulates the extrema of arcs away from the poles
@@ -22608,7 +22638,7 @@ rust/crates/lang/src/functions/spatial.rs	include_poles	shell	extends the latitu
 rust/crates/lang/src/functions/spatial.rs	is_envelope_band	shell	recognizes already-expanded envelope bands and polar caps to keep ST_Envelope idempotent
 rust/crates/lang/src/functions/spatial.rs	is_null	shell	recognizes both null-like value variants
 rust/crates/lang/src/functions/spatial.rs	longitude	shell	normalizes a longitude into the canonical WGS84 range
-rust/crates/lang/src/functions/spatial.rs	longitude_cover	shell	selects a complete turn, a lone pole or the charged covering of observed spans
+rust/crates/lang/src/functions/spatial.rs	longitude_cover	shell	selects the complement of the widest gap while retaining the original longitudes
 rust/crates/lang/src/functions/spatial.rs	polygon_poles	shell	checks whether each pole remains inside every ring under the geometry work budget
 rust/crates/lang/src/functions/spatial.rs	spatial_predicate	shell	translates operation names and reported_center into geometry predicates
 rust/crates/lang/src/functions/spatial.rs	tagged	shell	tags a validated geometry as a SQL binary SpatialValue
@@ -31100,16 +31130,18 @@ rust/crates/sql-indexes/src/search.rs	validate_columns	shell	hands the counts of
 rust/crates/sql-indexes/src/search.rs	version_scores	shell	sums the scores of each version
 rust/crates/sql-indexes/src/spatial.rs	alternatives	shell	Walks every disjunct and binds operands accepted by equality_operand_step and membership_step.
 rust/crates/sql-indexes/src/spatial.rs	atom_matches	shell	Projects nulls, family, exactness and equality into posting_atom_step.
+rust/crates/sql-indexes/src/spatial.rs	bind	shell	admits each fixed constructor with the scalar codec and declines unusable probes
 rust/crates/sql-indexes/src/spatial.rs	bind_filters	shell	builds a claim or cover where spatial_step admits one
 rust/crates/sql-indexes/src/spatial.rs	check_posting_key	shell	Decodes the marker and identity, checking posting_kind and posting_id_step.
 rust/crates/sql-indexes/src/spatial.rs	contains	shell	constructs or looks up one registry value
+rust/crates/sql-indexes/src/spatial.rs	coordinates	shell	binds a fixed number of numeric probe arguments in constructor order
 rust/crates/sql-indexes/src/spatial.rs	corrupt_posting	shell	Constructs the spatial posting corruption anomaly.
 rust/crates/sql-indexes/src/spatial.rs	cover	shell	Binds the spatial predicate and delegates the speculative cover result to cover_result_step.
-rust/crates/sql-indexes/src/spatial.rs	decode	shell	Reads the probe and optional radius described by claim_header_step, then checks complete consumption.
+rust/crates/sql-indexes/src/spatial.rs	decode	shell	validates the claim header and reads each constructor’s operands, operation, radius and filters
 rust/crates/sql-indexes/src/spatial.rs	decode_operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	default	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	distance_probe	shell	extracts an indexed spatial column and constant target from a distance call
-rust/crates/sql-indexes/src/spatial.rs	encode	shell	claim codec over the literal tags of spatial_step
+rust/crates/sql-indexes/src/spatial.rs	encode	shell	writes the probe constructor and its ordered operands in the spatial claim
 rust/crates/sql-indexes/src/spatial.rs	encode_operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	encoding	shell	option and column checks of spatial_step with their typed refusals
 rust/crates/sql-indexes/src/spatial.rs	from_value	shell	claim codec over the literal tags of spatial_step
@@ -31119,11 +31151,11 @@ rust/crates/sql-indexes/src/spatial.rs	inline_filters	shell	extracts inline side
 rust/crates/sql-indexes/src/spatial.rs	into_owned	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	kind	shell	constructs or looks up one registry value
 rust/crates/sql-indexes/src/spatial.rs	literal_bound	shell	Projects comparable finite, nonnegative radius literals and gives unbound operands infinite cost.
-rust/crates/sql-indexes/src/spatial.rs	location	shell	resolves a tagged spatial binary or ST_GeomFromWKB parameter at execution time
+rust/crates/sql-indexes/src/spatial.rs	location	shell	resolves tagged geometry or a constructor and attempts budgeted location admission
 rust/crates/sql-indexes/src/spatial.rs	match_operands	shell	Decodes spatial_match arguments and reads a radius only for the arity accepted by names_radius.
 rust/crates/sql-indexes/src/spatial.rs	matches_posting	shell	Checks the key before walking inline fields and requiring a complete payload.
 rust/crates/sql-indexes/src/spatial.rs	nominate	shell	walks postings of the kinds and covers that spatial_step names
-rust/crates/sql-indexes/src/spatial.rs	of	shell	Projects the region constructor or the claim operands for a spatial scalar.
+rust/crates/sql-indexes/src/spatial.rs	of	shell	recognizes fixed constructor operands and positive spatial conjuncts including distance upper bounds
 rust/crates/sql-indexes/src/spatial.rs	operand	shell	claim codec over the literal tags of spatial_step
 rust/crates/sql-indexes/src/spatial.rs	order_claim	shell	builds an ordered ClaimShape for ascending SQL spatial distance kNN
 rust/crates/sql-indexes/src/spatial.rs	propose	shell	Enumerates spatial declarations on non-point queries and asks propose_for for their access paths.

@@ -1310,3 +1310,38 @@ fn a_short_form_answers_as_its_long_form() {
     assert_eq!(row(&above, &Value::I64(3)), Err("rtdb.lang/division-by-zero"));
     assert_eq!(row(&above, &Value::Null), Err("rtdb.lang/division-by-zero"));
 }
+
+#[test]
+fn spatial_constructors_and_nullable_ordinates_agree_in_rows_and_arrow() {
+    use rtdb_lang::ScalarId as S;
+
+    let effects = DeterministicEffects::new(Seed(14), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(32 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let ty = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let schema = Schema::new(vec![Field { data_type: ty.clone(), ..int_field(0, "wkt") }]).unwrap();
+    let rows = [
+        Value::Utf8("POINT(-0.1 40)".into()),
+        Value::Utf8("POINT EMPTY".into()),
+        Value::Utf8("LINESTRING(1 2,3 4)".into()),
+        Value::Null,
+    ];
+    let batch = typed_batch(&[(&ty, &rows)], &budget);
+    let unary = |id, arg| builtin_call(id, vec![arg]);
+    let g = unary(S::StGeomFromText, Expr::column(ColumnId(0), ty));
+    let g = unary(S::StGeomFromGeoJson, unary(S::StAsGeoJson, g));
+    let point = builtin_call(S::StMakePoint, vec![unary(S::StX, g.clone()), unary(S::StY, g.clone())]);
+    let expr = unary(S::StAsText, point);
+    let program = Program::bind_builtin(&expr, &schema).unwrap();
+    let params = BoundParameters::empty();
+    let mut run = ProgramRun::with_builtins(&program, &params);
+    let expected = [rows[0].clone(), Value::Null, Value::Null, Value::Null];
+    assert_eq!(run.eval_values(&batch, &ctx).unwrap(), expected);
+    for (row, value) in rows.iter().zip(expected) {
+        assert_eq!(run.eval_row(ExpressionRow::Values(std::slice::from_ref(row)), &ctx).unwrap(), value);
+    }
+    for expr in [expr, unary(S::StGeometryType, g.clone()), unary(S::StIsEmpty, g)] {
+        assert_arrow_row_parity(&expr, &schema, &batch, &ctx);
+    }
+}

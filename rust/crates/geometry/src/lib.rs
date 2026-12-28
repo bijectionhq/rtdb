@@ -93,6 +93,7 @@ pub mod utm;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vector;
 pub mod wkb;
+pub mod wkt;
 
 #[cfg(test)]
 mod value_tests;
