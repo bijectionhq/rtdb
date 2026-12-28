@@ -61803,6 +61803,7 @@
         "rtdb_index_witness::witness::witness_step::kept_retraction": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::ordered_member_len_valid": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::prefixed_member": "rust/crates/index-witness/src/witness/witness_step.rs",
+        "rtdb_index_witness::witness::witness_step::complete_places": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::read_places_decision": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::watch_place_range_bounded": "rust/crates/index-witness/src/witness/witness_step.rs",
         "rtdb_index_witness::witness::witness_step::witness_context_matches": "rust/crates/index-witness/src/witness/witness_step.rs",
@@ -62031,10 +62032,16 @@
           "replace": "    size <= max_bytes as u64\n}"
         },
         "w9_witness_read_places_ignores_unknown": {
+          "function": "rtdb_index_witness::witness::witness_step::complete_places",
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "find": "if has_unknown_range { None } else { Some(places) }\n}",
+          "replace": "Some(places)\n}"
+        },
+        "w9_witness_loses_row_scope": {
           "function": "rtdb_index_witness::witness::witness_step::read_places_decision",
           "file": "rust/crates/index-witness/src/witness/witness_step.rs",
-          "find": "    } else if has_unknown_range {\n        ReadPlacesDecision::Unknown",
-          "replace": "    } else if has_unknown_range {\n        ReadPlacesDecision::Captured"
+          "find": "Some(places) => ReadPlacesDecision::FromRowScope(places),",
+          "replace": "Some(_) => ReadPlacesDecision::Selected,"
         },
         "w9_witness_token_len_allows_overflow": {
           "function": "rtdb_index_witness::witness::witness_step::witness_token_len_valid",

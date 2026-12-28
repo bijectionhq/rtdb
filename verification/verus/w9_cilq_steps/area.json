@@ -25,6 +25,7 @@
     "proof::witness_step::witness_membership_tag_matches": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::ordered_member_len_valid": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::watch_place_range_bounded": "rust/crates/index-witness/src/witness/witness_step.rs",
+    "proof::witness_step::complete_places": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::read_places_decision": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::clock_boundary_due": "rust/crates/index-witness/src/witness/witness_step.rs",
     "proof::witness_step::clock_effective_time": "rust/crates/index-witness/src/witness/witness_step.rs",
@@ -256,12 +257,29 @@
       ]
     },
     "w9_witness_read_places_ignores_unknown": {
-      "defect": "Read places decision returns Captured even when range is unknown.",
+      "defect": "A range with an undecodable place leaves a partial set of destinations.",
       "mutate": [
         {
           "file": "rust/crates/index-witness/src/witness/witness_step.rs",
-          "find": "    } else if has_unknown_range {\n        ReadPlacesDecision::Unknown",
-          "replace": "    } else if has_unknown_range {\n        ReadPlacesDecision::Captured"
+          "find": "if has_unknown_range { None } else { Some(places) }\n}",
+          "replace": "Some(places)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "function": "complete_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_witness_loses_row_scope": {
+      "defect": "The predicate replaces the actual captured row places.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/witness_step.rs",
+          "find": "Some(places) => ReadPlacesDecision::FromRowScope(places),",
+          "replace": "Some(_) => ReadPlacesDecision::Selected,"
         }
       ],
       "expect": [

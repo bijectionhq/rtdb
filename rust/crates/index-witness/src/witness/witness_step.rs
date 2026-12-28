@@ -17,15 +17,12 @@ pub enum WitnessEncodeMode {
     Membership,
 }
 
-/// Classification of the places a read touched for `DerivedFootprint::read_places`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+/// Which source determines the places a read touched.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ReadPlacesDecision {
-    FromRowScope,
+pub enum ReadPlacesDecision<P> {
+    FromRowScope(P),
     Selected,
-    Captured,
-    Unknown,
+    FromRanges,
 }
 
 /// Whether a witness's captured database, incarnation, and reader scope match the evaluator context.
@@ -117,28 +114,26 @@ pub fn watch_place_range_bounded(hi_nonempty: bool, hi_le_end: bool) -> bool {
     hi_nonempty && hi_le_end
 }
 
-/// Classifies `DerivedFootprint::read_places` from row scope, membership presence, and range completeness.
-#[cfg_attr(verus_keep_ghost, verus_spec(decision =>
-    ensures
-        has_row_scope ==> (decision is FromRowScope),
-        (!has_row_scope && !has_membership) ==> (decision is Selected),
-        (!has_row_scope && has_membership && has_unknown_range) ==> (decision is Unknown),
-        (!has_row_scope && has_membership && !has_unknown_range) ==> (decision is Captured),
+/// Row histories carry their own places, even when the footprint also holds a registry.
+#[cfg_attr(verus_keep_ghost, verus_spec(decision => ensures
+    row_scope matches Some(places) ==> decision == ReadPlacesDecision::FromRowScope(places),
+    (row_scope is None && !has_membership) ==> (decision is Selected),
+    (row_scope is None && has_membership) ==> (decision is FromRanges),
 ))]
-pub fn read_places_decision(
-    has_row_scope: bool,
-    has_membership: bool,
-    has_unknown_range: bool,
-) -> ReadPlacesDecision {
-    if has_row_scope {
-        ReadPlacesDecision::FromRowScope
-    } else if !has_membership {
-        ReadPlacesDecision::Selected
-    } else if has_unknown_range {
-        ReadPlacesDecision::Unknown
-    } else {
-        ReadPlacesDecision::Captured
+pub fn read_places_decision<P>(row_scope: Option<P>, has_membership: bool) -> ReadPlacesDecision<P> {
+    match row_scope {
+        Some(places) => ReadPlacesDecision::FromRowScope(places),
+        None if has_membership => ReadPlacesDecision::FromRanges,
+        None => ReadPlacesDecision::Selected,
     }
+}
+
+/// One undecodable range invalidates the entire set, including places already collected.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if has_unknown_range { None } else { Some(places) },
+))]
+pub fn complete_places<P>(places: P, has_unknown_range: bool) -> Option<P> {
+    if has_unknown_range { None } else { Some(places) }
 }
 
 /// A moving window may reach a later transfer, but never the open end of time.

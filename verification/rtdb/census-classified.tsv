@@ -20551,7 +20551,7 @@ rust/crates/index-witness/src/witness.rs	admit_kept	shell	Applies kept_boundary_
 rust/crates/index-witness/src/witness.rs	advance	shell	Drains boundaries selected by clock_boundary_due in timestamp order and stops at the first matcher recheck.
 rust/crates/index-witness/src/witness.rs	changed	shell	Groups admitted membership entries by destination and rechecks on nonzero signed coverage in the valid window.
 rust/crates/index-witness/src/witness.rs	check_context	shell	Supplies database, incarnation and scope comparisons to witness_context_matches and maps rejection to an invalid token.
-rust/crates/index-witness/src/witness.rs	collect_table_places	shell	Decodes places from the requested table’s lower bounds and marks an undecodable range unknown.
+rust/crates/index-witness/src/witness.rs	collect_table_places	shell	Decodes lower bounds for the requested table and passes the set and any decoding failure to complete_places.
 rust/crates/index-witness/src/witness.rs	combine	shell	Appends projections in order, skipping duplicate membership dependencies.
 rust/crates/index-witness/src/witness.rs	commit	shell	Dispatches admitted entries to candidate or summary matchers. The clock joins due changes at the effective commit time. Totals compare net rows, contributors and observed sums.
 rust/crates/index-witness/src/witness.rs	commit_non_membership	shell	Routes ranged writes with Sections::kept_rows and partitioned writes with their place map. Row histories are judged separately.
@@ -20584,7 +20584,7 @@ rust/crates/index-witness/src/witness.rs	ordered_member	shell	Passes the decoded
 rust/crates/index-witness/src/witness.rs	ordered_member_value	shell	Decodes the indicated binary or ID column and applies ordered_member_len_valid to its length.
 rust/crates/index-witness/src/witness.rs	parts_at	shell	Collects row, registry and range evidence for the requested place for the touch check.
 rust/crates/index-witness/src/witness.rs	ranges	shell	Wraps a section and its key ranges as an ordered projection.
-rust/crates/index-witness/src/witness.rs	read_places	shell	Supplies row scope, membership and range completeness to read_places_decision and attaches the captured places.
+rust/crates/index-witness/src/witness.rs	read_places	shell	Uses read_places_decision to return the captured row scope, use predicate selection or collect the table’s range places.
 rust/crates/index-witness/src/witness.rs	receives_kept_counts	shell	TotalWitness declares that its summary accepts kept counts.
 rust/crates/index-witness/src/witness.rs	refused	shell	Maps the restoration refusal to the fixed invalid derived token anomaly.
 rust/crates/index-witness/src/witness.rs	registry_keys_at	shell	Maps admitted member keys to registry row keys using the declared arity.

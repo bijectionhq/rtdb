@@ -304,29 +304,25 @@ impl<A: Clone> DerivedFootprint<A> {
     /// The places of `table`, the table of the read's own predicate, that the read took rows from. The ranges of a
     /// registry select grants and not rows of `table`.
     pub fn read_places(&self, table: &TableRef) -> ReadPlaces {
-        let row_scope = self.row_scope();
-        let has_membership = self.memberships().next().is_some();
-        let mut places = BTreeSet::new();
-        let mut unknown = false;
-        if row_scope.is_none() && has_membership {
-            self.collect_table_places(table, &mut places, &mut unknown);
-        }
-        match witness_step::read_places_decision(row_scope.is_some(), has_membership, unknown) {
-            ReadPlacesDecision::FromRowScope => row_scope.map_or(ReadPlaces::Selected, |(places, _)| ReadPlaces::Captured(places.clone())),
+        let row_scope = self.row_scope().map(|(places, _)| places);
+        match witness_step::read_places_decision(row_scope, self.membership().is_some()) {
+            ReadPlacesDecision::FromRowScope(places) => ReadPlaces::Captured(places.clone()),
             ReadPlacesDecision::Selected => ReadPlaces::Selected,
-            ReadPlacesDecision::Captured => ReadPlaces::Captured(places),
-            ReadPlacesDecision::Unknown => ReadPlaces::Unknown,
+            ReadPlacesDecision::FromRanges => self.collect_table_places(table).map_or(ReadPlaces::Unknown, ReadPlaces::Captured),
         }
     }
 
-    fn collect_table_places(&self, table: &TableRef, places: &mut BTreeSet<Vec<u8>>, unknown: &mut bool) {
+    fn collect_table_places(&self, table: &TableRef) -> Option<BTreeSet<Vec<u8>>> {
+        let mut places = BTreeSet::new();
+        let mut unknown = false;
         self.visit_ranges(|section, (lo, _)| {
             if section.table != *table { return; }
             match split_ordered_component(lo) {
                 Some((place, _)) => { places.insert(place); }
-                None => *unknown = true,
+                None => unknown = true,
             }
         });
+        witness_step::complete_places(places, unknown)
     }
 
     /// The captured destinations of a membership read. Registry ranges select grants, not data rows.
@@ -922,8 +918,12 @@ mod tests {
         assert_eq!(ranges(range.clone()).read_places(&table), ReadPlaces::Selected);
         assert_eq!(ranges(range).with_membership(membership.clone()).read_places(&table), ReadPlaces::Captured(granted.clone()));
         assert_eq!(DerivedFootprint::<()>::rows(granted.clone(), None).with_membership(membership.clone()).read_places(&table),
-            ReadPlaces::Captured(granted));
-        assert_eq!(ranges((Vec::new(), Vec::new())).with_membership(membership).read_places(&table), ReadPlaces::Unknown);
+            ReadPlaces::Captured(granted.clone()));
+        let partial = ranges(prefix_range(ordered_component(b"known"))).combine(ranges((Vec::new(), Vec::new())))
+            .with_membership(membership);
+        assert_eq!(partial.read_places(&table), ReadPlaces::Unknown);
+        let scoped = partial.combine(DerivedFootprint::rows(granted.clone(), None));
+        assert_eq!(scoped.read_places(&table), ReadPlaces::Captured(granted));
     }
 
     #[test]
