@@ -1,5 +1,5 @@
 {
-  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The last decision for a membership wins. Distinct decisions commute on both the members and the surviving groups. Standard membership follows from vstd for a valid set, an order whose ties mean identity and a faithful clone of the borrowed component. Stored-key effects and the displaced elements determine membership changes and emptiness for borrowed names. Adapter conversion and raw imbl effects remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
+  "summary": "A calendar of keys by time and a set of marked keys follow a change of one entry, and an item is listed under exactly the groups where it stands. The last decision for a membership wins. Distinct decisions commute on both the members and the surviving groups. Standard membership follows from vstd for a valid set, an order whose ties mean identity and a faithful clone of the borrowed component. Stored-key effects and the displaced elements determine membership changes and emptiness for borrowed names. The key conversions require value-preserving clones. Raw imbl effects remain premises. For the write's own standard map, the order of Iid and the vstd view establish that exactly the written rows are asked for, each from the minimum of the commit and that row's times.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
@@ -19,6 +19,12 @@
     "alloc::collections::btree::set::BTreeSet::none": "rust/crates/storage-encoding/src/keyed.rs",
     "alloc::collections::btree::set::BTreeSet::is_none": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::alter": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::conversion::impl&%0::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+    "proof::keyed::conversion::impl&%0::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+    "proof::keyed::conversion::impl&%1::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+    "proof::keyed::conversion::impl&%1::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+    "proof::keyed::conversion::impl&%2::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+    "proof::keyed::conversion::impl&%2::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
     "proof::keyed::stored_key": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::stored_pair": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::borrowed_key_round_trip": "verification/verus/keyed_index/laws.rs",
@@ -52,6 +58,40 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "a_probe_denies_its_callback_result": {
+      "defect": "A key probe rejects the result of invoking the callback at the stored key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "ensures call_ensures(f, (&<Self as Stored<S>>::stored(*self),), out),",
+          "replace": "ensures !call_ensures(f, (&<Self as Stored<S>>::stored(*self),), out),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "function": "with_ref",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_stored_key_changes_its_name": {
+      "defect": "Conversion must produce a key different from the one requested.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "ensures out == <Self as Stored<S>>::stored(self),",
+          "replace": "ensures out != <Self as Stored<S>>::stored(self),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "function": "into_stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "persistent_membership_wrong_result": {
       "defect": "The stored probe reports absence for a member.",
       "mutate": [

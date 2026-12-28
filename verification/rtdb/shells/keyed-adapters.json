@@ -8,13 +8,20 @@
       }
     },
     {
+      "paths": ["rust/crates/storage-encoding/src/keyed/conversion.rs"],
+      "require": {
+        "an owned key is lent and stored unchanged": "impl<T> KeyOf<T> for T \\{\\s*type Cloned = \\(\\);\\s*fn with_ref<R, F: FnOnce[^{}]+>\\([^{}]+\\{ f\\(self\\) \\}\\s*fn into_stored\\(self\\) -> T \\{ self \\}\\s*\\}",
+        "a borrowed key is lent directly and cloned only for storage": "impl<Borrowed: Clone> KeyOf<Borrowed> for &Borrowed \\{\\s*type Cloned = Borrowed;\\s*fn with_ref<R, F: FnOnce[^{}]+>\\([^{}]+\\{ f\\(\\*self\\) \\}\\s*fn into_stored\\(self\\) -> Borrowed \\{ stored_key\\(self\\) \\}\\s*\\}",
+        "both pair conversions preserve the prefix and clone the same suffix": "impl<A: Copy, T: Clone> KeyOf<\\(A, T\\)> for \\(A, &T\\) \\{\\s*type Cloned = T;\\s*fn with_ref<R, F: FnOnce[^{}]+>\\([^{}]+\\{ f\\(&stored_pair\\(\\*self\\)\\) \\}\\s*fn into_stored\\(self\\) -> \\(A, T\\) \\{ stored_pair\\(self\\) \\}\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/storage-encoding/src/keyed.rs"],
       "require": {
         "only the three proved key forms receive the erased marker": "^mod erased \\{[\\s\\S]*?pub trait StoredForm<S> \\{\\}\\s*impl<T> StoredForm<T> for T \\{\\}\\s*impl<T> StoredForm<T> for &T \\{\\}\\s*impl<A, T> StoredForm<\\(A, T\\)> for \\(A, &T\\) \\{\\}\\s*pub trait Stored<S>: StoredForm<S> \\{\\}\\s*impl<S, T: StoredForm<S>> Stored<S> for T \\{\\}\\s*\\}\\s*#\\[cfg\\(not\\(verus_keep_ghost\\)\\)\\]\\s*pub use erased::\\{Contained, Ordered, Shown, Stored\\};",
         "key conversion stays private and requires a stored form": "^trait KeyOf<S>: Stored<S> \\{",
-        "an owned key is lent and stored unchanged": "impl<T> KeyOf<T> for T \\{\\s*fn with_ref<R>\\([^{}]+\\{ f\\(self\\) \\}\\s*fn into_stored\\(self\\) -> T \\{ self \\}\\s*\\}",
-        "a borrowed key is lent directly and cloned only for storage": "fn stored_key<T: Clone>\\(key: &T\\) -> T \\{ T::clone\\(key\\) \\}[\\s\\S]*?impl<T: Clone> KeyOf<T> for &T \\{\\s*fn with_ref<R>\\([^{}]+\\{ f\\(\\*self\\) \\}\\s*fn into_stored\\(self\\) -> T \\{ stored_key\\(self\\) \\}\\s*\\}",
-        "both pair conversions preserve the prefix and clone the same suffix": "fn stored_pair<A: Copy, T: Clone>\\(key: \\(A, &T\\)\\) -> \\(A, T\\) \\{\\s*\\(key\\.0, stored_key\\(key\\.1\\)\\)\\s*\\}[\\s\\S]*?impl<A: Copy, T: Clone> KeyOf<\\(A, T\\)> for \\(A, &T\\) \\{\\s*fn with_ref<R>\\([^{}]+\\{ f\\(&stored_pair\\(\\*self\\)\\) \\}\\s*fn into_stored\\(self\\) -> \\(A, T\\) \\{ stored_pair\\(self\\) \\}\\s*\\}",
+        "the borrowed key is cloned once": "fn stored_key<T: Clone>\\(key: &T\\) -> T \\{ T::clone\\(key\\) \\}",
+        "a pair preserves the prefix and clones only the suffix": "fn stored_pair<A: Copy, T: Clone>\\(key: \\(A, &T\\)\\) -> \\(A, T\\) \\{\\s*\\(key\\.0, stored_key\\(key\\.1\\)\\)\\s*\\}",
         "the first passing entry is sought in ascending order": "fn first_where<[^{}]+\\{\\s*super::first_in_bounds\\(bounds\\(after, through\\), \\|range\\| self\\.range::<K, _>\\(range\\), test\\)\\s*\\}",
         "the standard map reads and writes exactly the requested key": "Tables<K, V> for BTreeMap<K, V> \\{\\s*fn get\\([^{}]+\\{ super::map_probe\\(self, key\\) \\}\\s*fn set\\([^{}]+\\{ super::map_replace\\(self, key, made\\); \\}\\s*\\}",
         "the persistent map borrows for lookup and owns the inserted key": "Tables<K, V> for imbl::OrdMap<S, V>\\s*where S: Ord \\+ Clone, K: KeyOf<S>, V: Clone \\{\\s*fn get\\([^{}]+\\{ key\\.with_ref\\(\\|k\\| imbl::OrdMap::get\\(self, k\\)\\) \\}\\s*fn set\\([^{}]+\\{ self\\.insert\\(key\\.into_stored\\(\\), made\\); \\}\\s*\\}",

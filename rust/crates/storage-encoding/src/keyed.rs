@@ -7,7 +7,7 @@
 //! The shipped tree operations expose both the vstd relation and the exact edit or lookup it gives for lawful keys.
 //! The map and set laws compose these operations over successive edits and borrowed names.
 //! They require a valid tree and a lawful order in which only identical keys tie.
-//! The borrowed-key laws derive faithful conversion when cloning the borrowed component preserves its value.
+//! The three KeyOf implementations lend and store the same key when cloning the borrowed component preserves its value.
 //! Applying these laws to an adapter still requires its tree, order and clone premises.
 //! Ordered range enumeration and the persistent collections remain premises.
 //! The scan over those entries is checked separately by `one_table`.
@@ -418,34 +418,30 @@ where
     found
 }
 
-/// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+/// A probe and an insertion name the same stored key when the cloned component is faithful.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 trait KeyOf<S>: Stored<S> {
-    fn with_ref<R>(&self, f: impl FnOnce(&S) -> R) -> R;
+    /// An owned key moves unchanged, so its cloned component is the unit type.
+    type Cloned: Clone;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires
+            forall|a: Self::Cloned, b: Self::Cloned| #[trigger] strictly_cloned(a, b) ==> a == b,
+            forall|probe: &S| #[trigger] call_requires(f, (probe,)),
+        ensures call_ensures(f, (&<Self as Stored<S>>::stored(*self),), out),
+    ))]
+    fn with_ref<R, F: FnOnce(&S) -> R>(&self, f: F) -> R;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires forall|a: Self::Cloned, b: Self::Cloned| #[trigger] strictly_cloned(a, b) ==> a == b,
+        ensures out == <Self as Stored<S>>::stored(self),
+    ))]
     fn into_stored(self) -> S;
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl<T> KeyOf<T> for T {
-    fn with_ref<R>(&self, f: impl FnOnce(&T) -> R) -> R { f(self) }
-    fn into_stored(self) -> T { self }
-}
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl<T: Clone> KeyOf<T> for &T {
-    fn with_ref<R>(&self, f: impl FnOnce(&T) -> R) -> R { f(*self) }
-    fn into_stored(self) -> T { stored_key(self) }
-}
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl<A: Copy, T: Clone> KeyOf<(A, T)> for (A, &T) {
-    fn with_ref<R>(&self, f: impl FnOnce(&(A, T)) -> R) -> R { f(&stored_pair(*self)) }
-    fn into_stored(self) -> (A, T) { stored_pair(self) }
-}
+#[path = "keyed/conversion.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod conversion;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[path = "keyed_step.rs"]

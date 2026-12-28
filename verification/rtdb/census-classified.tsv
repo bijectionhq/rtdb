@@ -31616,13 +31616,11 @@ rust/crates/storage-encoding/src/keyed.rs	enter	shell	keyed-adapters checks the 
 rust/crates/storage-encoding/src/keyed.rs	first_where	shell	Passes both cuts to bounds and lends the map range to first_in_bounds, which handles rejection and scans for the first match.
 rust/crates/storage-encoding/src/keyed.rs	get	shell	keyed-adapters checks the wiring only, the adapter passes the requested key to map_probe or lends its stored form to OrdMap::get
 rust/crates/storage-encoding/src/keyed.rs	holds	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_probe or the persistent membership query
-rust/crates/storage-encoding/src/keyed.rs	into_stored	shell	Returns an owned key directly or passes a borrowed key to stored_key or stored_pair.
 rust/crates/storage-encoding/src/keyed.rs	is_none	shell	keyed-adapters checks the wiring only, the adapter forwards persistent group emptiness to OrdSet::is_empty
 rust/crates/storage-encoding/src/keyed.rs	leave	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_leave or decodes the persistent removal with was_present
 rust/crates/storage-encoding/src/keyed.rs	none	shell	keyed-adapters checks the wiring only, the adapter constructs an empty persistent group with OrdSet::new
 rust/crates/storage-encoding/src/keyed.rs	set	shell	keyed-adapters checks the wiring only, the adapter passes the supplied entry to map_replace or inserts it under the stored form of its key
 rust/crates/storage-encoding/src/keyed.rs	take	shell	keyed-adapters checks the wiring only, the adapter returns the entry removed by OrdMap at the supplied key
-rust/crates/storage-encoding/src/keyed.rs	with_ref	shell	lends the stored form of a key to one call
 rust/crates/storage-encoding/src/list_value.rs	admit_signed	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	all_f32_or_null	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	all_f64_or_null	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins

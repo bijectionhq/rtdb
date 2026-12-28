@@ -99998,6 +99998,16 @@
         "rust/crates/storage-encoding/src/keyed.rs": 2,
         "rust/crates/storage-encoding/src/tree.rs": 2
       },
+      "impl_owners": {
+        "rust/crates/storage-encoding/src/keyed/conversion.rs": {
+          "T::with_ref": "impl&%0",
+          "T::into_stored": "impl&%0",
+          "Borrowed::with_ref": "impl&%1",
+          "Borrowed::into_stored": "impl&%1",
+          "with_ref": "impl&%2",
+          "into_stored": "impl&%2"
+        }
+      },
       "required": {
         "rtdb_storage_encoding::budget::limits::Budget::new": "rust/crates/storage-encoding/src/budget/limits.rs",
         "rtdb_storage_encoding::budget::limits::Budget::spent": "rust/crates/storage-encoding/src/budget/limits.rs",
@@ -100368,6 +100378,12 @@
         "rtdb_storage_encoding::key_id::stored::KeyId::cmp": "rust/crates/storage-encoding/src/lawful_keys.rs",
         "rtdb_storage_encoding::key_id::stored::KeyId::eq": "rust/crates/storage-encoding/src/lawful_keys.rs",
         "rtdb_storage_encoding::key_id::stored::KeyId::partial_cmp": "rust/crates/storage-encoding/src/lawful_keys.rs",
+        "rtdb_storage_encoding::keyed::conversion::impl&%0::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+        "rtdb_storage_encoding::keyed::conversion::impl&%0::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+        "rtdb_storage_encoding::keyed::conversion::impl&%1::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+        "rtdb_storage_encoding::keyed::conversion::impl&%1::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+        "rtdb_storage_encoding::keyed::conversion::impl&%2::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+        "rtdb_storage_encoding::keyed::conversion::impl&%2::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
         "rtdb_storage_encoding::keyed::alter": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::change_one": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::keyed_step::bound": "rust/crates/storage-encoding/src/keyed_step.rs",
