@@ -128,6 +128,227 @@
     "proof::principal_step::has_subject": "rust/crates/trust/src/principal/principal_step.rs"
   },
   "controls": {
+    "cache_request_waits_for_backstop": {
+      "defect": "Delay a requested refresh until the next backstop.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "RefreshEvent::Requested => Backstop::Immediate,",
+          "replace": "RefreshEvent::Requested => Backstop::FromStart(period),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "backstop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_retains_wrong_slot": {
+      "defect": "Keep an opened signer after a change of slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "Some((true, signer)) => Some(signer), Some((false, _)) | None => None",
+          "replace": "Some((_, signer)) => Some(signer), None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_slot_change_without_version": {
+      "defect": "Accept different signer material at the same signer version.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "(cell_changed || same_roots) && (signer_changed || same_slot)\n}",
+          "replace": "(cell_changed || same_roots)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_round_exact_micros_up": {
+      "defect": "Spend an extra microsecond on an exact elapsed duration.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "if nanos % 1_000 == 0 { whole } else { whole + 1 }",
+          "replace": "whole + 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "elapsed_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_wrong_authority_fresh": {
+      "defect": "Publish an observation from another authority when versions are consistent.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "if !authority || !versions => Installation::Stale",
+          "replace": "if !versions => Installation::Stale"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "installation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_past_session_cutoff": {
+      "defect": "Continue to use a lease beyond the session cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "    upper < expires && before_cutoff && separate_issuer\n}",
+          "replace": "    upper < expires && separate_issuer\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "lease_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_overflow_wraps": {
+      "defect": "Return the earliest timestamp on overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "if elapsed > room { i64::MAX }",
+          "replace": "if elapsed > room { i64::MIN }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "project",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_expired_has_time": {
+      "defect": "Return a remaining duration after expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "if expires < upper { None }",
+          "replace": "if expires < upper { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_reverses_required_floor": {
+      "defect": "Use the last read versions even when a stale observation demands newer ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "match stale { Some(required) => required, None => seen }",
+          "replace": "seen"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_wrong_stream": {
+      "defect": "Accept an observation naming another stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "    cell && pool && stream_matches && issuer_matches\n}",
+          "replace": "    cell && pool && issuer_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "same_authority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_reanchors_on_rollback": {
+      "defect": "Reanchor the credential clock at a rolled-back wall time.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "Some(last) if last >= wall => (last, false)",
+          "replace": "Some(last) if last >= wall => (wall, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_stale_signer": {
+      "defect": "Install a signer on a stale observation when the slot matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "    fresh && same_slot\n}",
+          "replace": "    same_slot\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "signer_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_ignores_witness": {
+      "defect": "Ignore a witnessed time ahead of the wall clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "find": "Some(floor) if floor > wall => floor",
+          "replace": "Some(floor) if floor > wall => wall"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/policy_cache/cache_step.rs",
+          "function": "wall_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "bearer_skips_subject_binding": {
       "defect": "Admit a bearer bound to a different subject key.",
       "mutate": [
