@@ -120,6 +120,7 @@ mod tests {
 
     #[test]
     fn each_register_is_counted_on_the_page_that_holds_it() {
+        assert_eq!(RootSection::NAMED_SNAPSHOTS, IndexHead::NAMED_SNAPSHOTS);
         for (family, section) in RootSection::REGISTERS {
             assert_eq!(RootSection::of(family), section);
             assert_eq!(section.page() == RootPage::Schema, IndexHead::NAMED_SNAPSHOTS.contains(&family), "{family}");

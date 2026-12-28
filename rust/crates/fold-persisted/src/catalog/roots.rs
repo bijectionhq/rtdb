@@ -470,7 +470,7 @@ pub fn catalog_event(sections: &rtdb_history::Entry) -> Result<Option<CatalogEve
 }
 
 /// The largest page of a new root. An opener reads each page whole, and a sixteenth is left for what sealing adds.
-pub use crate::catalog::pages::root::ROOT_PAGE_BYTES;
+pub use crate::catalog::pages::ROOT_PAGE_BYTES;
 
 /// Refuses a root of which one page is larger than `limit`. The older root stays, and the database opens from it and its log.
 fn require_whole_reads(pages: impl IntoIterator<Item = usize>, limit: usize) -> Result<()> {

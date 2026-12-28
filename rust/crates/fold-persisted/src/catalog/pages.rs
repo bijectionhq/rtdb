@@ -81,7 +81,7 @@ mod extension;
 mod census_pages;
 mod series;
 mod series_catalog;
-pub(crate) use series::SeriesPages;
+pub(crate) use series::{SeriesPages, ValueDelta};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod census_shape;
@@ -105,6 +105,7 @@ use sketch_images::{SketchImages, TopSketch};
 #[cfg(any(test, feature = "test-support"))]
 use sketch_images::SketchPage;
 pub use head_memory::HeadMemory;
+pub use root::ROOT_PAGE_BYTES;
 pub use section_sizes::{RootPage, RootSection, SectionSizes};
 pub use tables::PublicationPages;
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};

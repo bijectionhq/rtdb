@@ -185,7 +185,7 @@ impl SeriesPages {
         let wanted = keep(&first)?;
         if wanted as u64 > length { return Err(corrupt("Oversized series prefix")); }
         let mut out = Vec::with_capacity(wanted);
-        out.extend_from_slice(&first[..wanted.min(first.len())]);
+        out.extend_from_slice(first.get(..wanted).unwrap_or(&first));
         let mut hash = Sha256::new_with_prefix(&first);
         let mut remaining = length.checked_sub(first.len() as u64).ok_or_else(|| corrupt("Short series value"))?;
         drop(first);
@@ -196,7 +196,7 @@ impl SeriesPages {
             remaining -= size;
             hash.update(&part);
             let take = series_w40_step::taken(part.len(), wanted, out.len());
-            out.extend_from_slice(&part[..take]);
+            out.extend_from_slice(part.get(..take).ok_or_else(|| corrupt("Wrong series page length"))?);
         }
         if remaining != 0 || Digest::from(hash.finalize()) != id {
             return Err(corrupt("A series value differs from its index"));

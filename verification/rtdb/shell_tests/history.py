@@ -58,14 +58,14 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements(
                 "fold-subfolds", "new roots check the entire delta before the first page write", before, (after,),
             )
-        for before, after in (
-            ("rtdb_blob::WHOLE_OBJECT_BYTES / 16 * 15", "rtdb_blob::WHOLE_OBJECT_BYTES"),
-            ("match page_limit::beyond(&pages.into_iter().collect::<Vec<_>>(), limit)",
+        for law, before, after in (
+            ("the provider leaves a sixteenth for root pages",
+             "rtdb_blob::WHOLE_OBJECT_BYTES / 16 * 15", "rtdb_blob::WHOLE_OBJECT_BYTES"),
+            ("the provider leaves a sixteenth and the largest excess refuses the root",
+             "match page_limit::beyond(&pages.into_iter().collect::<Vec<_>>(), limit)",
              "match page_limit::beyond(&pages.into_iter().collect::<Vec<_>>(), usize::MAX)"),
         ):
-            self.check_rejected_replacements(
-                "fold-subfolds", "the provider leaves a sixteenth and the largest excess refuses the root", before, (after,),
-            )
+            self.check_rejected_replacements("fold-subfolds", law, before, (after,))
 
     def test_collection_and_certification_use_the_same_two_floors(self):
         law = "collection wakes and certifies at the same bounded position"
@@ -4194,8 +4194,8 @@ class HistoryShellTests(ShellCase):
              "message BranchTableEntry { bytes placed_stage = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/catalog/proto/publication.proto", "    message Derivation {",
              "    message Derivation { bytes placed_owner = 98;", "PO-1 descriptor source changed"),
-            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::FenceEdits>()",
-             "inventory.add::<crate::history::FenceEdits>()", "PO-1 open admission set changed"),
+            ("rust/crates/fold-persisted/src/catalog/inventory.rs", "inventory.add_lazy::<crate::history::SetGlobals>()",
+             "inventory.add::<crate::history::SetGlobals>()", "PO-1 open admission set changed"),
         ):
             with self.subTest(path=path, original=original), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)

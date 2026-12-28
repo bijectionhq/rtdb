@@ -1,7 +1,7 @@
 mod decision;
 pub(crate) mod inventory;
 mod pages;
-pub(crate) use pages::SeriesPages;
+pub(crate) use pages::{SeriesPages, ValueDelta};
 mod placed;
 pub mod retirement;
 pub(crate) mod root_ref;

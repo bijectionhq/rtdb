@@ -15,7 +15,7 @@ mod values_w43_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod values_w47_step;
 
-pub(crate) use crate::catalog::pages::series::ValueDelta;
+pub(crate) use crate::catalog::ValueDelta;
 
 type Directory = BTreeMap<[u8; 32], ValueDelta>;
 
