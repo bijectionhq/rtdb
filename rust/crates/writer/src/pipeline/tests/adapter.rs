@@ -2057,7 +2057,7 @@ async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     let mut definition = adapter_definition();
     definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
     let condition = adapter::Mutation::RequireUnique(adapter::UniqueCondition {
-        table: definition.table.clone(), index: "by_value".into(), place: ADAPTER_PLACE.to_vec(),
+        table: definition.table.clone(), index: "by_value".into(), partition_key: ADAPTER_PLACE.to_vec(),
         values: vec![CellValue::Binary(b"same".to_vec())],
     });
     cell.at(1_000);

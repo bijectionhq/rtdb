@@ -1405,6 +1405,8 @@ rule FailSessionTransaction {
 -- Its rows and secondary entries route by the ordered encoding of that field.
 -- A table without a partition declaration stores its keys at Home.
 -- A point deletion, retraction or atomic addition names the whole ordered primary key as carried by Arrow _id.
+-- Retained submissions and row images carry this same key, including puts and their validity bounds.
+-- A unique tuple probe supplies the partition key and the ordered index values.
 -- Missing, malformed and oversized keys are refused before a point operation is judged.
 -- The client opens separate lazy channels for calls and feeds and returns any channel construction refusal to its caller.
 -- Typed tables are served by the gRPC service rtdb.v1.Rtdb on the pool's one listener, routed by path.

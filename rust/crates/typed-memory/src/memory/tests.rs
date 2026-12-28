@@ -2549,7 +2549,7 @@ fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
     def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
     apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     let condition = Mutation::RequireUnique(UniqueCondition {
-        table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8("fox".into())],
+        table: table(), index: "by_body".into(), partition_key: b"one".to_vec(), values: vec![Value::Utf8("fox".into())],
     });
     let submit = |db: &mut MemoryDatabase, time, ops, visibility: &DecisionScope| {
         let request = Submit {
@@ -2585,7 +2585,7 @@ fn many_unique_conditions_of_one_batch_each_count_the_rows_that_it_moved() {
     apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::KEY_PREFIX.into() } }]);
     apply(&mut db, 2, vec![put(1, "fox", b"fixture/u1"), put(2, "owl", b"fixture/u2")]);
     let unique = |body: &str| Mutation::RequireUnique(UniqueCondition {
-        table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8(body.into())],
+        table: table(), index: "by_body".into(), partition_key: b"one".to_vec(), values: vec![Value::Utf8(body.into())],
     });
     let submit = |db: &mut MemoryDatabase, time, ops| {
         let request = Submit {
@@ -2619,7 +2619,7 @@ fn uniqueness_enforces_covered_live_staged_ordered_index_and_checks_visibility()
     apply(&mut db, 2, vec![put(1, "fox", b"fixture/u1")]);
 
     let unique_of = |body: &str| Mutation::RequireUnique(UniqueCondition {
-        table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8(body.into())],
+        table: table(), index: "by_body".into(), partition_key: b"one".to_vec(), values: vec![Value::Utf8(body.into())],
     });
     let submit = |db: &mut MemoryDatabase, time, ops, visibility: &DecisionScope| {
         let request = Submit {

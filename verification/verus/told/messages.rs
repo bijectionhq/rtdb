@@ -206,7 +206,7 @@ pub mod kept {
     pub mod mutation {
         use super::RetractBound;
         pub struct Retract {
-            pub table: u8, pub place: u8, pub id: u8, pub from: Option<RetractBound>, pub to: Option<RetractBound>, pub scope_keys: u8,
+            pub table: u8, pub primary_key: u8, pub from: Option<RetractBound>, pub to: Option<RetractBound>, pub scope_keys: u8,
         }
         pub struct BindingRef {
             pub place: u8, pub subject: u8, pub proposed_unit: u8, pub must_exist: Option<bool>, pub descendant: u8,
@@ -214,7 +214,7 @@ pub mod kept {
         }
     }
     pub struct PutRow {
-        pub id: u8, pub place: u8, pub scope_keys: u8, pub valid_from: Option<Instant>, pub valid_to: Option<Instant>,
+        pub primary_key: u8, pub scope_keys: u8, pub valid_from: Option<Instant>, pub valid_to: Option<Instant>,
         pub expires: Option<Instant>, pub columns: u8,
     }
     pub struct AtomicAdd {

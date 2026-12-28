@@ -1610,7 +1610,7 @@ fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, conditi
     use rtdb_typed_model::model::{IndexKind, MAX_KEY_BYTES};
 
     let overlay = changed.overlay;
-    let UniqueCondition { table, index, place, values } = condition;
+    let UniqueCondition { table, index, partition_key: place, values } = condition;
     let invalid = || Refusal::InvalidMutation { mutation };
     let def = overlay.defined(table)?;
     let time = overlay.view.time;

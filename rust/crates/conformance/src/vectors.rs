@@ -1723,7 +1723,7 @@ impl Fixture {
         let mut def = self.def("uniqueness");
         def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
         let tuple = |body: &str| UniqueCondition {
-            table: def.table.clone(), index: "by_body".into(), place: HERE.to_vec(), values: vec![Value::Utf8(body.into())],
+            table: def.table.clone(), index: "by_body".into(), partition_key: HERE.to_vec(), values: vec![Value::Utf8(body.into())],
         };
         let write = |id, body| put(&def, row(HERE, id, body));
         let invalid = || Expected::Refused(Refusal::InvalidMutation { mutation: 0 });

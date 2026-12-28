@@ -293,7 +293,7 @@ A new process that repeats a durable key has no memory of a lost send, so an unr
 It settles the key with a closing request, a different body under the same key whose window ends before any recorded time.
 The receipt comparison runs first and the window is judged before every guard and mutation, so a vacant key records the late refusal and an occupied key returns `KeyConflict`.
 An undecided end keeps `MAY_HAVE_APPLIED` through `CompletionUnknown` or the original diagnostic with `prior_use_unknown`, which pgwire reports as `40003`.
-Statement transactions and status lookups (`rtdb.v1.sql.RetryKey`), typed batches (`rtdb.v1.tables.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
+Statement transactions, structured transactions and status lookups (`rtdb.v1.tables.RetryKey`), and portable session `ClientKey` (`horizon_micros`, `key_nonce`) carry the lifetime class explicitly on the wire and decode into `RetryIdentity` before routing or ordering.
 Native and session keys always carry a horizon. A native key without one is refused as incorrect.
 Before a native or session key reaches a register, the ledger or the log, `ClientKey` replaces its nonce by a digest under the same horizon, with a tag for the kind of submission.
 The digest is plain and does not protect against guessing. It keeps clear text out of names, listings and logs until the horizon.
@@ -362,7 +362,7 @@ The SQL resolver carries each update row's original IID into its mutation batch,
 The mutation columns stay in their original order when the resolver projects off the `RETURNING` columns, so response aliases cannot change the IID used for the move.
 `rtdb-adapter-services` serves `rtdb.v1.Rtdb` and `rtdb.admin.v1.Admin` through its internal `protocol` module.
 `rtdb-adapter-api` publishes both message families.
-`rtdb.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
+`rtdb.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_key_prefix` and `_units`, native valid time, and an optional `_expires`.
 Submit and publication ingress admit exact put attachments in `Put.generation_units` and refuse the retired `Put.generation_unit` field before Protobuf decoding discards it.
 
 **Table versions at ordered Submit**

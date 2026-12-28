@@ -431,12 +431,12 @@ impl Mutation {
     }
 }
 
-/// An exact ordered-index tuple at one logical place, judged at commit.
+/// An exact ordered-index tuple in one partition, judged at commit.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct UniqueCondition {
     pub table: TableName,
     pub index: String,
-    pub place: Vec<u8>,
+    pub partition_key: Vec<u8>,
     pub values: Vec<TypedValue>,
 }
 

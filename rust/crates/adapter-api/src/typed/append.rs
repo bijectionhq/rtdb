@@ -127,8 +127,8 @@ fn unique(condition: &proto::UniqueCondition) -> Result<(), Status> {
         "a unique condition must name an index tuple",
     )?;
     require(
-        append_step::counted_within(condition.place.len(), MAX_KEY_BYTES),
-        "a unique condition must name a bounded logical place",
+        append_step::counted_within(condition.partition_key.len(), MAX_KEY_BYTES),
+        "a unique condition must name a bounded partition key",
     )
 }
 

@@ -325,7 +325,7 @@ impl Schedule {
                 && row.columns.get("value") == Some(&wanted)
         }).map(|row| row.id).collect();
         let condition = adapter::Mutation::RequireUnique(adapter::UniqueCondition {
-            table: adapter_table(), index: "by_value".into(), place: place.to_vec(), values: vec![wanted],
+            table: adapter_table(), index: "by_value".into(), partition_key: place.to_vec(), values: vec![wanted],
         });
         let verdict = self.verdict(Vec::new(), Some(condition)).await;
         let claim = format!("one {value:?} at {place:?}, held by {holders:?}");
