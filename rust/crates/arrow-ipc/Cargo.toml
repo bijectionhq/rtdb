@@ -10,7 +10,7 @@ license = "Apache-2.0"
 publish.workspace = true
 
 [features]
-default = ["lz4", "zstd"]
+default = []
 lz4 = ["dep:lz4_flex"]
 zstd = ["dep:zstd"]
 

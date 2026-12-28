@@ -64,6 +64,7 @@ protoc-bin-vendored.workspace = true
 rtdb-wire-build.workspace = true
 
 [dev-dependencies]
+rtdb-arrow-ipc = { workspace = true, features = ["zstd"] }
 rtdb-adapter-api = { path = ".", features = ["grpc"] }
 base64.workspace = true
 http.workspace = true

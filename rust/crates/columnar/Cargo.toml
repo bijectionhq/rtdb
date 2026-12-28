@@ -10,6 +10,8 @@ publish = false
 verify = true
 
 [features]
+lz4 = ["rtdb-arrow-ipc/lz4"]
+zstd = ["rtdb-arrow-ipc/zstd"]
 verus = ["rtdb-budget/verus", "rtdb-storage-encoding/verus", "rtdb-value/verus"]
 
 [dependencies]
@@ -30,6 +32,7 @@ stacker.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-arrow-ipc = { workspace = true, features = ["lz4", "zstd"] }
 
 [lints]
 workspace = true

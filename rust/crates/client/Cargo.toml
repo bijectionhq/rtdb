@@ -37,7 +37,7 @@ futures.workspace = true
 parking_lot.workspace = true
 prost.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
-rtdb-arrow-ipc.workspace = true
+rtdb-arrow-ipc = { workspace = true, features = ["lz4", "zstd"] }
 rtdb-client-api = { workspace = true, features = ["arrow"] }
 rtdb-crypto.workspace = true
 rtdb-domain.workspace = true

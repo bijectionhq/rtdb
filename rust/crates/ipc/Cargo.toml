@@ -13,7 +13,7 @@ verify = true
 verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-value/verus"]
 
 [dependencies]
-rtdb-arrow-ipc.workspace = true
+rtdb-arrow-ipc = { workspace = true, features = ["lz4", "zstd"] }
 rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }

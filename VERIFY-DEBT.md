@@ -12511,3 +12511,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   - [ ] Run lint and vocabulary checks, shell controls and affected Verus and Lean proofs for row encoding, interest keys, ordered scans and replay.
 - [ ] refactor(host): opt into servers, oidc and tls at their consumers (unverified)
   - [ ] Run `cargo test --locked -p rtdb-host assemble`, `cargo test --locked -p rtdb-auth --features oidc oidc`, `cargo test --locked -p rtdb-pgwire startup`, `cargo test --locked -p rtdb-net --features tls contract`, `cargo test --locked -p rtdb-unit-store lineage` and `cargo test --locked -p rtdb-scratch scratch`. Check the CLI and deploy feature sets.
+
+- [ ] refactor(ipc): request compression at stream boundaries (unverified)
+  - [ ] Run `cargo test --locked -p rtdb-arrow-ipc --features lz4,zstd compression`, `cargo test --locked -p rtdb-columnar ipc` and `cargo test --locked -p rtdb-ipc compression`. Check Flight and client stream interoperability.
