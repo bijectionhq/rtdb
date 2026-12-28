@@ -25,6 +25,7 @@
   "required_functions": {
     "proof::oidc_step::client_admitted": "rust/crates/auth/src/oidc/oidc_step.rs",
     "proof::memory_step::next_version": "rust/crates/blob/src/memory_step.rs",
+    "proof::memory_step::fits": "rust/crates/blob/src/memory_step.rs",
     "proof::memory_step::readable": "rust/crates/blob/src/memory_step.rs",
     "proof::memory_step::active_hold": "rust/crates/blob/src/memory_step.rs",
     "proof::memory_step::permits_fork": "rust/crates/blob/src/memory_step.rs",
@@ -216,6 +217,23 @@
         {
           "file": "rust/crates/blob/src/memory_step.rs",
           "function": "next_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "blob_counts_released_bytes_against_the_limit": {
+      "defect": "Refuses a replacement that fits once the bytes it replaces are gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "if released < retained { retained - released } else { 0 };\n",
+          "replace": "if released < retained { retained } else { 0 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "function": "fits",
           "category": "postcondition not satisfied"
         }
       ]

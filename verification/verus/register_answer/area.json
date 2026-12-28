@@ -1,10 +1,13 @@
 {
-  "summary": "Read-back identifies the proposed write by its full identity and its predecessor by both identity and tag. A caller hears of a definite refusal only when no send succeeded. A lost answer leaves doubt until the record settles the write. Only a landed or definitively lost write yields a CAS decision. This relies on Error::is_unknown_write distinguishing uncertain failures and rtdb_blob::mutation::settle_tagged_mutation classifying read-back evidence.",
+  "summary": "Read-back identifies the proposed write by its full identity and its predecessor by both identity and tag. A caller hears of a definite refusal only when no send succeeded. A lost answer leaves doubt until the record settles the write. Only a landed or definitively lost write yields a CAS decision. The settlement of a read-back and the doubt between sends are those that rtdb_blob ships. This relies on Error::is_unknown_write distinguishing uncertain failures.",
   "caller_sources": [
+    "rust/crates/blob/src/mutation.rs",
     "rust/crates/store/src/register.rs"
   ],
   "flags": [
     "--no-external-by-default",
+    "--verify-module",
+    "mutation_step",
     "--verify-module",
     "answer_step",
     "--verify-module",
@@ -31,7 +34,12 @@
     "proof::laws::a_reading_tells_no_more_than_it_shows": "verification/verus/register_answer/laws.rs",
     "proof::laws::an_equal_tag_is_not_the_same_record": "verification/verus/register_answer/laws.rs",
     "proof::laws::answer_helpers_preserve_doubt_and_identity": "verification/verus/register_answer/laws.rs",
-    "proof::laws::a_delete_retries_only_the_observed_write": "verification/verus/register_answer/laws.rs"
+    "proof::laws::a_delete_retries_only_the_observed_write": "verification/verus/register_answer/laws.rs",
+    "proof::mutation_step::settle_immutable": "rust/crates/blob/src/mutation/mutation_step.rs",
+    "proof::mutation_step::settle_tagged_mutation": "rust/crates/blob/src/mutation/mutation_step.rs",
+    "proof::mutation_step::after_send": "rust/crates/blob/src/mutation/mutation_step.rs",
+    "proof::laws::a_reading_settles_the_write_by_identity": "verification/verus/register_answer/laws.rs",
+    "proof::laws::a_refusal_decides_only_a_write_without_doubt": "verification/verus/register_answer/laws.rs"
   },
   "controls": {
     "a_lost_answer_leaves_no_doubt": {
@@ -438,6 +446,91 @@
         {
           "file": "verification/verus/register_answer/laws.rs",
           "function": "a_delete_retries_only_the_observed_write",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_object_wins_an_immutable_name": {
+      "defect": "An object with other content counts as the published one.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "find": "(true, false) => ImmutableSettlement::Conflict,",
+          "replace": "(true, false) => ImmutableSettlement::Won,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "function": "settle_immutable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_create_is_resent_under_a_deletable_name": {
+      "defect": "An absent name sends a create again although a delete may have hidden the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "find": "(true, false) if !deletable => TaggedSettlement::Resend,",
+          "replace": "(true, false) => TaggedSettlement::Resend,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "function": "settle_tagged_mutation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_settles_an_earlier_send": {
+      "defect": "A refusal decides the write while an earlier send has no answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "find": "Sent::Refused if !prior => (false, Attempt::Refused),",
+          "replace": "Sent::Refused if !prior || prior => (false, Attempt::Refused),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "function": "after_send",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settlement_contract_admits_any_landing": {
+      "defect": "Allow a write to be settled as landed without its own record.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "find": "    out == if present && own {",
+          "replace": "    out is Landed || out == if present && own {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "function": "a_reading_settles_the_write_by_identity",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "send_contract_admits_a_refusal_in_doubt": {
+      "defect": "Allow a refusal to decide a write that an earlier send left in doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "find": "out.1 is Refused <==> result is Refused && !prior",
+          "replace": "out.1 is Refused ==> result is Refused"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/register_answer/laws.rs",
+          "function": "a_refusal_decides_only_a_write_without_doubt",
           "category": "assertion failed"
         }
       ]

@@ -1,4 +1,4 @@
-//! Version, read and upload decisions for the in-memory provider.
+//! Version, capacity, read and upload decisions for the in-memory provider.
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
@@ -11,6 +11,15 @@ use vstd::prelude::*;
 ))]
 pub(super) fn next_version(current: u64) -> Option<u64> {
     current.checked_add(1)
+}
+
+/// Whether `incoming` more bytes fit once `released` of the retained ones are gone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (if released < retained { retained - released } else { 0 }) + incoming <= limit,
+))]
+pub(super) fn fits(limit: usize, retained: usize, incoming: usize, released: usize) -> bool {
+    let kept = if released < retained { retained - released } else { 0 };
+    kept <= limit && incoming <= limit - kept
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

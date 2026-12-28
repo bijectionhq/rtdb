@@ -10555,10 +10555,14 @@
         "rtdb_blob::key::space::FamilySpace::spelling": "rust/crates/blob/src/key/space.rs",
         "rtdb_blob::memory::memory_step::active_hold": "rust/crates/blob/src/memory_step.rs",
         "rtdb_blob::memory::memory_step::completion": "rust/crates/blob/src/memory_step.rs",
+        "rtdb_blob::memory::memory_step::fits": "rust/crates/blob/src/memory_step.rs",
         "rtdb_blob::memory::memory_step::next_version": "rust/crates/blob/src/memory_step.rs",
         "rtdb_blob::memory::memory_step::permits_fork": "rust/crates/blob/src/memory_step.rs",
         "rtdb_blob::memory::memory_step::readable": "rust/crates/blob/src/memory_step.rs",
         "rtdb_blob::memory::memory_step::revoke": "rust/crates/blob/src/memory_step.rs",
+        "rtdb_blob::mutation::mutation_step::after_send": "rust/crates/blob/src/mutation/mutation_step.rs",
+        "rtdb_blob::mutation::mutation_step::settle_immutable": "rust/crates/blob/src/mutation/mutation_step.rs",
+        "rtdb_blob::mutation::mutation_step::settle_tagged_mutation": "rust/crates/blob/src/mutation/mutation_step.rs",
         "rtdb_blob::namespace::namespace_step::names_something": "rust/crates/blob/src/namespace_step.rs",
         "rtdb_blob::object::delete_outcome::DeleteOutcome::is_absent": "rust/crates/blob/src/object/delete_outcome.rs",
         "rtdb_blob::object::delete_outcome::DeleteOutcome::is_deleted": "rust/crates/blob/src/object/delete_outcome.rs",
@@ -11776,6 +11780,30 @@
           "find": "base.checked_add(1)?",
           "replace": "base.checked_add(2)?",
           "defect": "Refuses a key that is exactly as long as a key may be."
+        },
+        "another_object_wins_an_immutable_name": {
+          "function": "rtdb_blob::mutation::mutation_step::settle_immutable",
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "find": "(true, false) => ImmutableSettlement::Conflict,",
+          "replace": "(true, false) => ImmutableSettlement::Won,"
+        },
+        "a_create_is_resent_under_a_deletable_name": {
+          "function": "rtdb_blob::mutation::mutation_step::settle_tagged_mutation",
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "find": "(true, false) if !deletable => TaggedSettlement::Resend,",
+          "replace": "(true, false) => TaggedSettlement::Resend,"
+        },
+        "a_refusal_settles_an_earlier_send": {
+          "function": "rtdb_blob::mutation::mutation_step::after_send",
+          "file": "rust/crates/blob/src/mutation/mutation_step.rs",
+          "find": "Sent::Refused if !prior => (false, Attempt::Refused),",
+          "replace": "Sent::Refused if !prior || prior => (false, Attempt::Refused),"
+        },
+        "blob_counts_released_bytes_against_the_limit": {
+          "function": "rtdb_blob::memory::memory_step::fits",
+          "file": "rust/crates/blob/src/memory_step.rs",
+          "find": "if released < retained { retained - released } else { 0 };\n",
+          "replace": "if released < retained { retained } else { 0 };\n"
         }
       },
       "left_out": {

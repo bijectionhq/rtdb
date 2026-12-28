@@ -3019,6 +3019,14 @@ rust/crates/blob/src/contract.rs	deletes_only_its_tag	shell	contract suite: asse
 rust/crates/blob/src/contract.rs	exercise	shell	contract suite: runs its parts in order and counts the listed objects
 rust/crates/blob/src/contract.rs	reads_nothing_at	shell	contract suite: asserts what three reads of a missing key answer
 rust/crates/blob/src/contract.rs	replaces_only_its_tag	shell	contract suite: asserts the answers of a current and a stale replace
+rust/crates/blob/src/durable.rs	create	shell	opens the staged file with the options of the caller and pairs it with its live name
+rust/crates/blob/src/durable.rs	publish	shell	renames the synced staged file to its live name and hands on what still has to be settled
+rust/crates/blob/src/durable.rs	publish_new	shell	hard-links the synced staged file to its live name; only AlreadyExists answers None and any other error passes on
+rust/crates/blob/src/durable.rs	settle	shell	flushes the directory entry of the live name through the barriers of the caller
+rust/crates/blob/src/durable.rs	sync	shell	flushes the written file through the barriers and only then gives the state that can be published
+rust/crates/blob/src/durable.rs	sync_directory	shell	opens the directory and flushes its handle; on Windows it refuses a handle that is no directory
+rust/crates/blob/src/durable.rs	sync_entry	shell	flushes the parent of the path, or the working directory for a bare name; the barriers of a policy forward to it
+rust/crates/blob/src/durable.rs	sync_file	shell	uses fsync alone on Apple under SyncPolicy::Fsync and sync_all everywhere else; the barriers of a policy forward to it
 rust/crates/blob/src/error.rs	aborted	shell	error_step::either_is_unknown decides the doubt; puts the anomaly of the abort beside that of the upload
 rust/crates/blob/src/error.rs	after_change	shell	keeps an error that is in doubt and tells every other one as a failure that is
 rust/crates/blob/src/error.rs	capacity_detail	shell	copies resource bounds into their diagnostic fields and reports task failures
@@ -3105,6 +3113,7 @@ rust/crates/blob/src/key.rs	root	shell	constructs the unprefixed storage root
 rust/crates/blob/src/key.rs	serialize	shell	passes the text to serde
 rust/crates/blob/src/key.rs	space_key	shell	allocates the located key and maps the size refusal
 rust/crates/blob/src/memory.rs	abort	shell	Validates the handle and key under the lock, runs revoke and reports ownership when the stage already ended.
+rust/crates/blob/src/memory.rs	admit_bytes	shell	Refuses with the limit and the retained bytes where fits does not hold; a store without a capacity takes everything.
 rust/crates/blob/src/memory.rs	allocate_fork	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	cancel_fork	shell	Applies permits_fork to the held token comparison before removing the handle and returning the fence.
 rust/crates/blob/src/memory.rs	certifies_tagged_absence	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
@@ -3137,8 +3146,10 @@ rust/crates/blob/src/memory.rs	stage	shell	in-memory simulated BlobStore: one lo
 rust/crates/blob/src/memory.rs	stage_id	shell	checks the namespace of an upload token and parses its body as an id, or refuses it as unsent
 rust/crates/blob/src/memory.rs	transfer_fork	shell	Validates bytes and applies permits_fork before consuming the handle and issuing the conditional create.
 rust/crates/blob/src/memory.rs	version	shell	looks up the key, or names the missing object
+rust/crates/blob/src/memory.rs	with_capacity	shell	mounts an empty store with generation tags and the byte capacity that it is given
 rust/crates/blob/src/memory.rs	without_native_sha256	shell	in-memory simulated BlobStore: one lookup or transition under the state lock, or a fixed answer; Condition judges a write, and provider pages the listings
 rust/crates/blob/src/memory.rs	write	shell	asks Condition::holds of the current tag, then stores the bytes under the next version with the tag of its mode
+rust/crates/blob/src/mutation.rs	begin	shell	latches the doubt before the send is polled and keeps the earlier doubt for finish, where after_send decides
 rust/crates/blob/src/namespace.rs	fmt	shell	writes the identity as its text is written
 rust/crates/blob/src/namespace.rs	from_probe	shell	names_something decides whether the identity is refused
 rust/crates/blob/src/object.rs	abort_seen	shell	Borrows the published metadata and names each abort case for the shared AbortSeen projections.
@@ -3205,7 +3216,7 @@ rust/crates/blob/src/provider.rs	abort	shell	Reads the stage, dispatches abort_a
 rust/crates/blob/src/provider.rs	allocate_fork	shell	Uses fork_fits before minting the token and storing the allocation marker.
 rust/crates/blob/src/provider.rs	cancel_fork	shell	Aborts the native upload and translates is_fenced into the corresponding fork cancellation reply.
 rust/crates/blob/src/provider.rs	certifies_tagged_absence	shell	The remote provider never certifies tagged absence.
-rust/crates/blob/src/provider.rs	check_precondition	shell	The default driver accepts a tag without additional provider checks.
+rust/crates/blob/src/provider.rs	check_precondition	shell	Runs the tag check of an S3 source and accepts every tag of the others.
 rust/crates/blob/src/provider.rs	children	shell	Deduplicates borrowed child_listing_name results, filters by precedes and after_cursor, and emits the page and its continuation.
 rust/crates/blob/src/provider.rs	complete	shell	Claims the generation accepted by ready_start, publishes the suffix at that offset and conditionally persists its receipt.
 rust/crates/blob/src/provider.rs	completed	shell	Reads the receipt and current object, checking the tag before hashing and the digest afterward with field_matches.
@@ -3221,6 +3232,7 @@ rust/crates/blob/src/provider.rs	head	shell	Reads the tagged body and constructs
 rust/crates/blob/src/provider.rs	inventory	shell	Lists the physical prefix, rejects out-of-prefix entries and decodes each relative key.
 rust/crates/blob/src/provider.rs	list_children	shell	Lists the prefix and passes its keys to children.
 rust/crates/blob/src/provider.rs	list_page	shell	Pages the inventory and reads metadata for each returned key.
+rust/crates/blob/src/provider.rs	objects	shell	Clones the unversioned store or waits for the current store of a cloud source.
 rust/crates/blob/src/provider.rs	open	shell	Passes the provider, monotonic clock and probed profile to OpenedProvider::from_probed.
 rust/crates/blob/src/provider.rs	page	shell	Applies precedes and after_cursor to ordered keys, takes page_size entries and wraps the continuation.
 rust/crates/blob/src/provider.rs	physical	shell	Joins the configured prefix when present and otherwise copies the key.
@@ -3235,7 +3247,8 @@ rust/crates/blob/src/provider.rs	run	shell	Acquires the current driver store ins
 rust/crates/blob/src/provider.rs	stage	shell	Mints a token and sends its marked body in an absent-only write.
 rust/crates/blob/src/provider.rs	stage_key	shell	Decodes the upload handle and formats the staging key under the physical target digest.
 rust/crates/blob/src/provider.rs	transfer_fork	shell	Verifies the payload and exchanges the generation accepted by fork_allocated for the ready body before completing it.
-rust/crates/blob/src/provider/versions.rs	check_selector	shell	Accepts the selector by default so providers can impose their own checks.
+rust/crates/blob/src/provider/versions.rs	check_selector	shell	Runs the selector check of an S3 source and accepts every selector of a bearer source.
+rust/crates/blob/src/provider/versions.rs	current	shell	Clones the pinned S3 store or runs the opener of a bearer source for one with a fresh token.
 rust/crates/blob/src/provider/versions.rs	erase	shell	Issues deletions in order, uses after_deletion to retain uncertainty across missing versions and confirms absence by listing again.
 rust/crates/blob/src/provider/versions.rs	list_versions	shell	Scopes the listing, rejects a memory cursor and translates provider entries and the next cursor into inventory evidence.
 rust/crates/blob/src/provider/versions.rs	observe_head	shell	Reads the rooted object and restores the requested key in the metadata.

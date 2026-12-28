@@ -1,38 +1,9 @@
 //! Evidence from an immutable publication or a conditional register write.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ImmutableSettlement { Won, Conflict, Unsettled }
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mutation_step;
 
-pub fn settle_immutable(present: bool, matches: bool) -> ImmutableSettlement {
-    match (present, matches) {
-        (false, _) => ImmutableSettlement::Unsettled,
-        (true, false) => ImmutableSettlement::Conflict,
-        (true, true) => ImmutableSettlement::Won,
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum TaggedSettlement { Landed, Lost, Resend, Superseded }
-
-pub fn settle_tagged_mutation(
-    create: bool, replaceable: bool, deletable: bool, present: bool, own: bool, predecessor: bool,
-) -> TaggedSettlement {
-    if present && own { return TaggedSettlement::Landed; }
-    match (create, present) {
-        (true, true) if !replaceable && !deletable => TaggedSettlement::Lost,
-        (true, false) if !deletable => TaggedSettlement::Resend,
-        (false, true) if predecessor => TaggedSettlement::Resend,
-        _ => TaggedSettlement::Superseded,
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sent { Committed, Refused, Unknown }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Attempt { Committed, Refused, Settle }
+pub use mutation_step::{Attempt, ImmutableSettlement, Sent, TaggedSettlement, settle_immutable, settle_tagged_mutation};
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct MutationSends {
@@ -56,12 +27,9 @@ impl MutationSends {
 
 impl PendingSend<'_> {
     pub fn finish(self, result: Sent) -> Attempt {
-        self.owner.in_doubt = self.prior || result == Sent::Unknown;
-        match result {
-            Sent::Committed => Attempt::Committed,
-            Sent::Refused if !self.prior => Attempt::Refused,
-            Sent::Refused | Sent::Unknown => Attempt::Settle,
-        }
+        let (in_doubt, attempt) = mutation_step::after_send(self.prior, result);
+        self.owner.in_doubt = in_doubt;
+        attempt
     }
 }
 

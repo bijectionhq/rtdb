@@ -103,13 +103,12 @@ impl MemoryBlobStore {
     pub fn set_clock_micros(&self, now: i64) { self.state.lock().now = now; }
 
     fn admit_bytes(&self, state: &State, incoming: usize, released: usize) -> Result<()> {
-        if let Some(limit) = self.capacity_bytes {
-            let projected = state.retained_bytes.saturating_sub(released).checked_add(incoming);
-            if projected.is_none_or(|total| total > limit) {
-                return Err(Error::MemoryLimit { requested: incoming, limit, retained: state.retained_bytes });
+        match self.capacity_bytes {
+            Some(limit) if !memory_step::fits(limit, state.retained_bytes, incoming, released) => {
+                Err(Error::MemoryLimit { requested: incoming, limit, retained: state.retained_bytes })
             }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     fn write(

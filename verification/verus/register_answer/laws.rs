@@ -1,5 +1,6 @@
 // What a caller hears of a mutation that was sent once or more often.
 use crate::answer_step::*;
+use crate::mutation_step::{Sent, after_send, settle_tagged_mutation};
 use vstd::prelude::*;
 
 verus! {
@@ -92,6 +93,32 @@ fn answer_helpers_preserve_doubt_and_identity(
     assert(fmt_ok <==> found_fmt == expected_fmt);
     let non_nil = is_non_nil_bytes(id);
     assert(non_nil <==> non_nil_bytes(id@));
+}
+
+/// REGISTER-ANSWER-6: a reading settles a write by identity. Only the record of the write itself shows that it landed. A
+/// create is lost only to a record that nothing replaces or deletes. A write is sent again only while its predecessor stands
+/// with the tag that was read, or while a name that is never deleted is still absent.
+fn a_reading_settles_the_write_by_identity(
+    replaceable: bool, deletable: bool, proposed: u128, observed: Option<u128>, predecessor: Option<(u128, bool)>,
+) {
+    let evidence = write_evidence(proposed, observed, predecessor);
+    let present = !matches!(evidence, WriteEvidence::Absent);
+    let own = matches!(evidence, WriteEvidence::Own);
+    let stands = matches!(evidence, WriteEvidence::Predecessor);
+    let settled = settle_tagged_mutation(predecessor.is_none(), replaceable, deletable, present, own, stands);
+    assert(settled is Landed <==> observed == Some(proposed));
+    assert(settled is Lost ==> predecessor is None && observed is Some && !replaceable && !deletable);
+    assert(settled is Resend && observed is None ==> predecessor is None && !deletable);
+    assert(settled is Resend && observed is Some ==> predecessor == Some((observed->0, true)));
+}
+
+/// REGISTER-ANSWER-7: a send without an answer leaves a doubt that no later send takes away, and a refusal decides the write
+/// only where there is none.
+fn a_refusal_decides_only_a_write_without_doubt(first: Sent, later: Sent) {
+    let (doubt, _) = after_send(false, first);
+    let (left, attempt) = after_send(doubt, later);
+    assert(first is Unknown ==> left);
+    assert(attempt is Refused ==> later is Refused && !(first is Unknown));
 }
 
 }
