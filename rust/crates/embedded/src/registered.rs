@@ -9,7 +9,7 @@ use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::{NodePorts, engine::Engine, fold_step, local::{decode, encode}, maintenance::{Failure, Maintenance}};
+use crate::{NodePorts, engine::Engine, fold_step, limits_step, local::{decode, encode}, maintenance::{Failure, Maintenance}};
 
 mod registered_step;
 mod registered_w41_step;
@@ -144,10 +144,10 @@ impl<P: HostProjection> Installed<P> {
     fn rotate(&mut self) -> Result<(), Failure<io::Error>> {
         let bound = self.projection.bound().map_err(Failure::Other)?;
         let metadata = self.projection.encode().map_err(Failure::Other)?;
-        if !fold_step::fits(metadata.len() as u64, bound as u64) { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
+        if !limits_step::fits(metadata.len() as u64, bound as u64) { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
         self.image.metadata = metadata;
         let image = encode(&self.image).map_err(Failure::Other)?;
-        if !fold_step::fits(image.len() as u64, self.journal.object_limit() as u64) { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
+        if !limits_step::fits(image.len() as u64, self.journal.object_limit() as u64) { return Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())); }
         self.journal.checkpoint(self.journal.end(), &image).map_err(Failure::Other)?;
         self.checkpoint = self.image.sequence;
         Ok(())

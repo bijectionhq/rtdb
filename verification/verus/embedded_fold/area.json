@@ -37,9 +37,6 @@
     "proof::fold_step::receipt_index": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::publication": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::replay_follows": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::fits": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::removal_only": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::image_limit": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::exclusive": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::newer": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::floor_clamp": "rust/crates/embedded/src/fold_step.rs",
@@ -385,57 +382,6 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "replay_follows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "embedded_fits": {
-      "defect": "A frame exactly at its limit is refused.",
-      "mutate": [
-        {
-          "file": "rust/crates/embedded/src/fold_step.rs",
-          "find": "    size <= limit\n",
-          "replace": "    size < limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/embedded/src/fold_step.rs",
-          "function": "fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "embedded_removal_only": {
-      "defect": "An empty submission takes the removal allowance.",
-      "mutate": [
-        {
-          "file": "rust/crates/embedded/src/fold_step.rs",
-          "find": "count != 0 && all_remove",
-          "replace": "all_remove"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/embedded/src/fold_step.rs",
-          "function": "removal_only",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "embedded_image_limit": {
-      "defect": "Growing writes can exceed the configured image limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/embedded/src/fold_step.rs",
-          "find": "    if reducing { maximum } else { configured }\n",
-          "replace": "    maximum\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/embedded/src/fold_step.rs",
-          "function": "image_limit",
           "category": "postcondition not satisfied"
         }
       ]

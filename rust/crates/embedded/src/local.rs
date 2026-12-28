@@ -21,6 +21,7 @@ use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::checkpoint::Image;
+use crate::limits_step;
 use crate::fold_step::{self, Barrier, Constraint, Publication, Stop};
 use crate::{NodePorts, SubmitError, engine::{Decision as Prepared, Engine, Page, ReadOptions, inline, invalid}};
 
@@ -183,12 +184,12 @@ impl Local {
 
     fn publish(&mut self, entry: Entry, next: Engine, reducing: bool) -> Result<Tip, SubmitError> {
         let body = encode(&entry).map_err(SubmitError::Storage)?;
-        if !fold_step::fits(body.len() as u64, self.log.append_limit() as u64) { return Err(SubmitError::TooLarge); }
+        if !limits_step::fits(body.len() as u64, self.log.append_limit() as u64) { return Err(SubmitError::TooLarge); }
         let decision = Decision::new(self.log.tip(), entry.kind(), next.cut().basis.version(), &body)
             .ok_or_else(|| SubmitError::Storage(corrupt()))?;
         let expected = decision.next();
-        let limit = fold_step::image_limit(reducing, self.limit, MAX_IMAGE_LIMIT) as u64;
-        if !fold_step::fits(body.len() as u64, limit) { return Err(SubmitError::TooLarge); }
+        let limit = limits_step::image_limit(reducing, self.limit, MAX_IMAGE_LIMIT) as u64;
+        if !limits_step::fits(body.len() as u64, limit) { return Err(SubmitError::TooLarge); }
         Self::check_image(&next, expected, limit)?;
         self.log.append(decision).map_err(SubmitError::Refused)?;
         self.install_after_barrier(next, expected)
@@ -197,7 +198,7 @@ impl Local {
     fn check_image(next: &Engine, expected: Tip, limit: u64) -> Result<(), SubmitError> {
         let snapshot = Image::capture(next, expected).map_err(|error| SubmitError::Storage(io::Error::other(error)))?;
         let size = bincode::DefaultOptions::new().serialized_size(&snapshot).map_err(|_| SubmitError::TooLarge)?;
-        if !fold_step::fits(size, limit) { return Err(SubmitError::TooLarge); }
+        if !limits_step::fits(size, limit) { return Err(SubmitError::TooLarge); }
         Ok(())
     }
 
@@ -270,7 +271,7 @@ impl Local {
                 let all_remove = request.ops.iter().all(|op| matches!(op,
                     Mutation::Delete { .. } | Mutation::Erase(_) | Mutation::SweepExpired(_) | Mutation::DropTable { .. }
                 ));
-                let reducing = fold_step::removal_only(request.ops.len(), all_remove);
+                let reducing = limits_step::removal_only(request.ops.len(), all_remove);
                 let tip = self.publish(Entry::Transaction(bytes), *next, reducing)?;
                 (evidence, Some(tip))
             }
@@ -394,7 +395,7 @@ fn collect_expiries(
         let all_ended = shown.iter().all(|end| matches!(end, ShownEnd::At(at) if fold_step::due(*at, expires)));
         if fold_step::expiry_candidate(unread, exact, all_ended) {
             page.insert((expires, table.clone(), key));
-            if !fold_step::fits(page.len() as u64, SWEEP_PAGE_SIZE as u64) { page.pop_last(); }
+            if !limits_step::fits(page.len() as u64, SWEEP_PAGE_SIZE as u64) { page.pop_last(); }
         }
     }
 }
@@ -478,6 +479,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use crate::fold_step::*;
+    use crate::limits_step::*;
 
     #[test]
     fn earliest_constraint_wins_with_holds_first_on_ties() {

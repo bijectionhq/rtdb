@@ -181,21 +181,6 @@ pub(crate) fn replay_follows(prior_matches: bool, kind_matches: bool) -> bool {
     prior_matches && kind_matches
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> size <= limit))]
-pub(crate) fn fits(size: u64, limit: u64) -> bool {
-    size <= limit
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (count > 0 && all_remove)))]
-pub(crate) fn removal_only(count: usize, all_remove: bool) -> bool {
-    count != 0 && all_remove
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if reducing { maximum } else { configured })))]
-pub(crate) fn image_limit(reducing: bool, configured: usize, maximum: usize) -> usize {
-    if reducing { maximum } else { configured }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> references == 1))]
 pub(crate) fn exclusive(references: usize) -> bool {
     references == 1

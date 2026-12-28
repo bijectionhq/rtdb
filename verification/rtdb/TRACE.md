@@ -1063,7 +1063,7 @@ The table says what is registered. A run record says what passed.
 | [`effect_kind`](../verus/effect_kind/area.json) | 13 | 16 | `rust/crates/tx/src/record_effect/kind.rs`, `rust/crates/tx/src/record_effect/recorded.rs` |
 | [`element_place`](../verus/element_place/area.json) | 11 | 8 | `rust/crates/format/src/metadata/element_place.rs` |
 | [`embedded_feed`](../verus/embedded_feed/area.json) | 4 | 5 | `rust/crates/embedded/src/session/interests/interest_step.rs` |
-| [`embedded_fold`](../verus/embedded_fold/area.json) | 30 | 30 | `rust/crates/embedded/src/fold_step.rs` |
+| [`embedded_fold`](../verus/embedded_fold/area.json) | 27 | 27 | `rust/crates/embedded/src/fold_step.rs` |
 | [`embedded_wal`](../verus/embedded_wal/area.json) | 60 | 53 | `rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs`, `rust/crates/typed-memory/src/durable/local/family/family_step.rs`, `rust/crates/typed-memory/src/durable/local_step.rs`, `rust/crates/typed-memory/src/durable/wal.rs`, `rust/crates/typed-memory/src/memory/clock_step.rs`, `rust/crates/typed-memory/src/memory/control_step.rs` |
 | [`end_run`](../verus/end_run/area.json) | 8 | 12 | `rust/crates/cell/src/lifecycle/end_run.rs` |
 | [`end_runs`](../verus/end_runs/area.json) | 5 | 6 | `rust/crates/keys/src/bucket/end_runs.rs` |
@@ -2172,7 +2172,7 @@ The table says what is registered. A run record says what passed.
 | [`w31_c08_steps`](../verus/w31_c08_steps/area.json) | 11 | 12 | `rust/crates/log/src/scoped_head/birth_gate/birth_step.rs`, `rust/crates/session/src/portable/portable_w31_step.rs`, `rust/crates/tx/src/replay/replay_w31_step.rs`, `rust/crates/tx/src/transact/decide/decide_w31_step.rs` |
 | [`w31_c09_steps`](../verus/w31_c09_steps/area.json) | 12 | 12 | `rust/crates/log/src/database_scope/database_scope_w31_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs` |
 | [`w31_c10_steps`](../verus/w31_c10_steps/area.json) | 2 | 2 | `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs` |
-| [`w32_c01_steps`](../verus/w32_c01_steps/area.json) | 9 | 5 | `rust/crates/embedded/src/capability/capability_step.rs`, `rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs` |
+| [`w32_c01_steps`](../verus/w32_c01_steps/area.json) | 7 | 7 | `rust/crates/embedded/src/capability/capability_step.rs`, `rust/crates/embedded/src/limits_step.rs` |
 | [`w32_c02_steps`](../verus/w32_c02_steps/area.json) | 10 | 8 | `rust/crates/typed-memory/src/memory/family/image_w32_step.rs` |
 | [`w32_c03_steps`](../verus/w32_c03_steps/area.json) | 14 | 8 | `rust/crates/frame-evidence/src/decision_log_step.rs`, `rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs` |
 | [`w32_c04_steps`](../verus/w32_c04_steps/area.json) | 12 | 10 | `rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs`, `rust/crates/local-log/src/site/site_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs` |

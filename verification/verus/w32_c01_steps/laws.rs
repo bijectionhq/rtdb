@@ -1,11 +1,8 @@
-//! Composition laws for the decisions of an embedded database, its family journal and the size of its snapshot.
-
-use crate::{capability_step, snapshot_w32_step};
+//! Embedded capability and checkpoint admission.
+use crate::{capability_step, limits_step};
 use vstd::prelude::*;
 
 verus! {
-
-
 
 /// The kinds that are not served fall into two answers, and only one of them says that the kind belongs here.
 proof fn only_a_missing_kind_can_still_arrive(capability: capability_step::Capability)
@@ -16,29 +13,19 @@ proof fn only_a_missing_kind_can_still_arrive(capability: capability_step::Capab
 {
 }
 
-
-
-/// Two charges leave what one charge of both would.
-proof fn charges_add_up(left: Option<usize>, one: usize, other: usize)
-    requires one + other <= usize::MAX,
-    ensures
-        snapshot_w32_step::left_after(snapshot_w32_step::left_after(left, one), other)
-            == snapshot_w32_step::left_after(left, (one + other) as usize),
+/// Removal-only work can use the full image ceiling but still needs to fit one append.
+fn submission_fits(
+    body: u64, image: u64, append: u64, configured: usize, maximum: usize, count: usize, all_remove: bool,
+) -> (out: bool)
+    ensures out <==> (body <= append && if count > 0 && all_remove {
+        body as int <= maximum as int && image as int <= maximum as int
+    } else {
+        body as int <= configured as int && image as int <= configured as int
+    }),
 {
-}
-
-/// No charge, however small, brings back an allowance that was exceeded.
-proof fn an_exceeded_allowance_stays_exceeded(bytes: usize, over: usize, later: usize)
-    requires over > bytes,
-    ensures snapshot_w32_step::left_after(snapshot_w32_step::left_after(Some(bytes), over), later) is None,
-{
-}
-
-/// The size that is kept for an entry is what a later count charges for it.
-proof fn what_was_charged_is_what_was_spent(before: usize, length: usize)
-    requires length <= before,
-    ensures snapshot_w32_step::taken(before, snapshot_w32_step::left_after(Some(before), length)) == Some(length),
-{
+    let reducing = limits_step::removal_only(count, all_remove);
+    let limit = limits_step::image_limit(reducing, configured, maximum) as u64;
+    limits_step::fits(body, append) && limits_step::fits(body, limit) && limits_step::fits(image, limit)
 }
 
 }

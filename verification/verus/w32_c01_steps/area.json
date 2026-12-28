@@ -1,10 +1,10 @@
 {
-  "summary": "Pure decisions for the opening, submissions and clock of an embedded database, what its engine serves, the replay of a family journal and the size of a full snapshot.",
+  "summary": "Embedded capabilities and admission under the append and checkpoint image limits.",
   "caller_sources": [
-    "rust/crates/embedded/src/database.rs",
     "rust/crates/embedded/src/capability.rs",
-    "rust/crates/typed-memory/src/durable/local/family/journal.rs",
-    "rust/crates/typed-memory/src/memory/snapshot.rs"
+    "rust/crates/embedded/src/database.rs",
+    "rust/crates/embedded/src/local.rs",
+    "rust/crates/embedded/src/registered.rs"
   ],
   "flags": [
     "--edition",
@@ -16,13 +16,11 @@
   "required_functions": {
     "proof::capability_step::support": "rust/crates/embedded/src/capability/capability_step.rs",
     "proof::capability_step::require": "rust/crates/embedded/src/capability/capability_step.rs",
-    "proof::snapshot_w32_step::charged": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
-    "proof::snapshot_w32_step::spent": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
-    "proof::snapshot_w32_step::known_size": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
     "proof::laws::only_a_missing_kind_can_still_arrive": "verification/verus/w32_c01_steps/laws.rs",
-    "proof::laws::charges_add_up": "verification/verus/w32_c01_steps/laws.rs",
-    "proof::laws::an_exceeded_allowance_stays_exceeded": "verification/verus/w32_c01_steps/laws.rs",
-    "proof::laws::what_was_charged_is_what_was_spent": "verification/verus/w32_c01_steps/laws.rs"
+    "proof::limits_step::fits": "rust/crates/embedded/src/limits_step.rs",
+    "proof::limits_step::image_limit": "rust/crates/embedded/src/limits_step.rs",
+    "proof::limits_step::removal_only": "rust/crates/embedded/src/limits_step.rs",
+    "proof::laws::submission_fits": "verification/verus/w32_c01_steps/laws.rs"
   },
   "controls": {
     "w32_c01_capability_support": {
@@ -59,53 +57,87 @@
         }
       ]
     },
-    "w32_c01_snapshot_charged": {
-      "defect": "Gives an exceeded allowance back.",
+    "embedded_fits": {
+      "defect": "A frame exactly at its limit is refused.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
-          "find": "            if length <= bytes { Some(bytes - length) } else { None }\n",
-          "replace": "            if length <= bytes { Some(bytes - length) } else { Some(0) }\n"
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    size <= limit\n",
+          "replace": "    size < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
-          "function": "charged",
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "fits",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w32_c01_snapshot_spent": {
-      "defect": "Takes what is left for what was spent.",
+    "embedded_image_limit": {
+      "defect": "Growing writes can exceed the configured image limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
-          "find": "{ Some(before - rest) }",
-          "replace": "{ Some(rest) }"
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    if reducing { maximum } else { configured }\n",
+          "replace": "    maximum\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
-          "function": "spent",
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "image_limit",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "w32_c01_snapshot_known_size": {
-      "defect": "Takes the size of an entry that changed since.",
+    "embedded_removal_only": {
+      "defect": "An empty submission takes the removal allowance.",
       "mutate": [
         {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
-          "find": "            if same { Some(length) } else { None }\n",
-          "replace": "            Some(length)\n"
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "count != 0 && all_remove",
+          "replace": "all_remove"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
-          "function": "known_size",
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "removal_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "removal_bypasses_append_limit": {
+      "defect": "A removal can grow beyond the journal append limit.",
+      "mutate": [
+        {
+          "file": "verification/verus/w32_c01_steps/laws.rs",
+          "find": "limits_step::fits(body, append) &&",
+          "replace": "(reducing || limits_step::fits(body, append)) &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w32_c01_steps/laws.rs",
+          "function": "submission_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_body_is_measured": {
+      "defect": "Admission measures the body twice and ignores the new checkpoint image.",
+      "mutate": [
+        {
+          "file": "verification/verus/w32_c01_steps/laws.rs",
+          "find": "limits_step::fits(image, limit)",
+          "replace": "limits_step::fits(body, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w32_c01_steps/laws.rs",
+          "function": "submission_fits",
           "category": "postcondition not satisfied"
         }
       ]
