@@ -68,7 +68,7 @@
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "predicate guards draw from the whole append and sealed guards retain the operation cap": "(?s)Some\\(Guard::Witnessed\\(_\\)\\) => return operation\\(guard\\),\\s*None => None,\\s*\\};\\s*table\\(\\s*predicate\\s*\\.ok_or_else\\(.*?\\?\\s*\\.table\\s*\\.as_ref\\(\\),?\\s*\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?Ok\\(\\(\\)\\)\\s*\\}"
+        "predicate guards draw from the whole append and sealed guards retain the operation cap": "(?s)Some\\(Guard::Witnessed\\(_\\)\\) => return operation\\(guard\\),\\s*Some\\(Guard::Claim\\(_\\) \\| Guard::Version\\(_\\) \\| Guard::CountAtMost\\(_\\)\\) =>\\s*return Err\\(invalid_request_status\\(\"Unexpected statement guard\"\\)\\.into\\(\\)\\),\\s*None => None,\\s*\\};\\s*table\\(\\s*predicate\\s*\\.ok_or_else\\(.*?\\?\\s*\\.table\\s*\\.as_ref\\(\\),?\\s*\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {
@@ -100,7 +100,7 @@
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "only an answer guard deducts its recipe contents from the operation charge": "(?s)Some\\(Guard::Answer\\(_\\)\\) => \\{\\s*return operation_bytes\\(\\s*guard\\s*\\.encoded_len\\(\\)\\s*\\.saturating_sub\\(answer_recipe_bytes\\(guard\\)\\),?\\s*\\);\\s*\\}\\s*Some\\(Guard::Witnessed\\(_\\)\\) => return operation\\(guard\\)"
+        "only an answer guard deducts its recipe contents from the operation charge": "(?s)Some\\(Guard::Query\\(_\\)\\) => \\{\\s*return operation_bytes\\(\\s*guard\\s*\\.encoded_len\\(\\)\\s*\\.saturating_sub\\(answer_recipe_bytes\\(guard\\)\\),?\\s*\\);\\s*\\}\\s*Some\\(Guard::Witnessed\\(_\\)\\) => return operation\\(guard\\)"
       }
     },
     {

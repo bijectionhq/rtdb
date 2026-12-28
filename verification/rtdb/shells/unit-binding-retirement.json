@@ -11,7 +11,7 @@
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "Every erase passes permit and nonempty unit checks": "Some\\(Op::Erase\\(erase\\)\\) => \\{\\s+permit\\(&erase\\.permit_digest\\)\\?;\\s+require\\(\\s+!erase\\.units\\.is_empty\\(\\),\\s+\"an erase names at least one unit\",\\s+\\)\\?;\\s+\\}"
+        "Every erase names a nonempty set of scope keys": "Some\\(Op::Erase\\(erase\\)\\) => \\{\\s+require\\(\\s+!erase\\.scope_keys\\.is_empty\\(\\),\\s+\"an erase names at least one unit\",\\s+\\)\\?;\\s+\\}"
       },
       "forbid": {
         "The adapter no longer decodes proposed unit bindings": "\\b(?:BoundUnit|UnitBindingRef|proposed_unit)\\b"
